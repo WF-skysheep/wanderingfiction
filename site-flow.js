@@ -124,8 +124,9 @@
   }
 
   function boot() {
-    render();
-    loadFlow().then((flow) => update(flow)).catch(() => {});
+    try {
+      document.querySelectorAll('.wf-flow').forEach(el => el.remove());
+    } catch (_) {}
   }
 
   if (document.readyState === 'loading') {
