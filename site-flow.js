@@ -72,27 +72,8 @@
   }
 
   function render(flow = null) {
-    const host = document.querySelector('main, .wrap, .shell');
-    if (!host || document.querySelector('.wf-flow')) return;
-
-    const section = document.createElement('section');
-    section.className = 'wf-flow';
-    section.setAttribute('aria-labelledby', 'wfFlowTitle');
-    section.innerHTML = `
-      <div class="wf-flow-head">
-        <div>
-          <p class="wf-flow-kicker">WF 工作路径</p>
-          <h2 id="wfFlowTitle">六个功能，一条路径</h2>
-          <p class="wf-flow-subtitle">从参考到设定，再到创作、行动和整理；账号与进度在网站、安卓端同步。</p>
-        </div>
-        <p class="wf-flow-status" data-flow-status>登录后显示你的今日进度</p>
-      </div>
-      <div class="wf-flow-steps">
-        ${steps.map((step, index) => stepMarkup(step, index, flow)).join('')}
-      </div>
-      <p class="wf-flow-focus" data-flow-focus></p>
-    `;
-    host.insertBefore(section, host.firstElementChild);
+    // 隐藏顶部工作路径栏，保持全站界面极致纯净简洁
+    return;
   }
 
   async function loadFlow() {
