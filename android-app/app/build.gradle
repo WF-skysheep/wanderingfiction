@@ -1,0 +1,54 @@
+plugins {
+    id "com.android.application"
+}
+
+def signingPropertiesFile = rootProject.file("keystore.properties")
+def signingProperties = new Properties()
+if (signingPropertiesFile.exists()) {
+    signingPropertiesFile.withInputStream { signingProperties.load(it) }
+}
+def versionProperties = new Properties()
+rootProject.file("version.properties").withInputStream { versionProperties.load(it) }
+
+android {
+    namespace = "xyz.wanderingfiction.app"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "xyz.wanderingfiction.app"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = Integer.parseInt(versionProperties["VERSION_CODE"])
+        versionName = versionProperties["VERSION_NAME"]
+    }
+
+    signingConfigs {
+        release {
+            if (!signingProperties.isEmpty()) {
+                storeFile = rootProject.file(signingProperties["storeFile"])
+                storePassword = signingProperties["storePassword"]
+                keyAlias = signingProperties["keyAlias"]
+                keyPassword = signingProperties["keyPassword"]
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            signingConfig = signingConfigs.release
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+    }
+}

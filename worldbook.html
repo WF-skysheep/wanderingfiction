@@ -1,0 +1,1764 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WF · 流浪世界书</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230f766e' d='M6 5h9a5 5 0 0 1 5 5v17h-9a5 5 0 0 1-5-5z'/%3E%3Cpath fill='%23115e59' d='M19 7h7v20h-7z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./site-assistant.css?v=20260730-collab1">
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --panel: rgba(255, 255, 255, 0.82);
+      --panel-strong: rgba(255, 255, 255, 0.94);
+      --border: #e1e6ed;
+      --border-strong: #cfd8e3;
+      --text: #111827;
+      --muted: #667085;
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --primary-soft: rgba(15, 118, 110, 0.1);
+      --danger: #b42318;
+      --danger-soft: rgba(180, 35, 24, 0.08);
+      --shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 14px 14px 32px;
+      color: var(--text);
+      background: var(--bg);
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      position: relative;
+      z-index: 0;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background-image:
+        linear-gradient(rgba(246, 248, 251, 0.56), rgba(246, 248, 251, 0.56)),
+        url("./school-of-athens-bg.jpg");
+      background-size: cover;
+      background-position: center;
+      transform: scale(1.02);
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: -20% -10%;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(30% 28% at 16% 22%, rgba(30, 64, 175, 0.13), transparent 70%),
+        radial-gradient(28% 28% at 84% 18%, rgba(12, 148, 136, 0.11), transparent 72%),
+        radial-gradient(34% 30% at 50% 88%, rgba(180, 83, 9, 0.12), transparent 74%);
+    }
+
+    @media (max-width: 600px) {
+      body::before {
+        background-image:
+          linear-gradient(rgba(246, 248, 251, 0.56), rgba(246, 248, 251, 0.56)),
+          url("./school-of-athens-bg-mobile.jpg");
+      }
+
+      body::after { display: none; }
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+    }
+
+    button,
+    .btn {
+      min-height: 36px;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: #fff;
+      background: var(--primary);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.2;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .16s ease, box-shadow .2s ease, background-color .2s ease;
+    }
+
+    button:hover,
+    .btn:hover {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 16px rgba(15, 118, 110, 0.18);
+    }
+
+    button:disabled {
+      opacity: .48;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    button.ghost,
+    .btn.ghost {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border);
+    }
+
+    button.soft {
+      color: var(--primary);
+      background: var(--primary-soft);
+      border: 1px solid rgba(15, 118, 110, 0.2);
+    }
+
+    button.danger {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border: 1px solid rgba(180, 35, 24, 0.2);
+    }
+
+    input,
+    select,
+    textarea {
+      width: 100%;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 9px 10px;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.96);
+      font-size: 13px;
+      line-height: 1.45;
+      transition: border-color .2s ease, box-shadow .2s ease;
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 112px;
+    }
+
+    input:focus,
+    select:focus,
+    textarea:focus {
+      outline: none;
+      border-color: rgba(15, 118, 110, 0.58);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.11);
+    }
+
+    label {
+      display: grid;
+      gap: 6px;
+      color: #344054;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .wrap {
+      width: min(1400px, 100%);
+      margin: 0 auto;
+      display: grid;
+      gap: 12px;
+      animation: wfPageIn .65s ease-out both;
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      box-shadow: var(--shadow);
+    }
+
+    .topbar {
+      padding: 12px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      animation: wfCardUp .55s ease-out both;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.25;
+    }
+
+    .eyebrow {
+      margin: 0 0 5px;
+      color: var(--primary);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .muted {
+      margin: 5px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .auth-gate {
+      padding: 28px 18px;
+      text-align: center;
+      animation: wfCardUp .55s .08s ease-out both;
+    }
+
+    .auth-gate h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .auth-gate .btn {
+      margin-top: 16px;
+    }
+
+    .shell {
+      min-height: 680px;
+      display: grid;
+      grid-template-columns: 286px minmax(0, 1fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .rail,
+    .editor {
+      animation: wfCardUp .55s ease-out both;
+    }
+
+    .rail {
+      min-width: 0;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      animation-delay: .08s;
+    }
+
+    .rail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .rail-head h2 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .worldbook-list {
+      min-height: 180px;
+      display: grid;
+      align-content: start;
+      gap: 4px;
+      overflow: auto;
+    }
+
+    .book-row {
+      width: 100%;
+      min-height: 58px;
+      padding: 9px;
+      display: grid;
+      justify-items: stretch;
+      align-content: center;
+      gap: 4px;
+      color: var(--text);
+      background: transparent;
+      border: 1px solid transparent;
+      text-align: left;
+      box-shadow: none;
+    }
+
+    .book-row:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.78);
+      border-color: var(--border);
+      box-shadow: none;
+    }
+
+    .book-row.active {
+      color: var(--text);
+      background: var(--primary-soft);
+      border-color: rgba(15, 118, 110, 0.25);
+    }
+
+    .book-row strong {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 13px;
+    }
+
+    .book-row span {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .editor {
+      min-width: 0;
+      padding: 12px;
+      animation-delay: .14s;
+    }
+
+    .empty {
+      min-height: 620px;
+      display: grid;
+      place-items: center;
+      align-content: center;
+      gap: 10px;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .empty h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .detail {
+      display: grid;
+      gap: 12px;
+    }
+
+    .detail-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .detail-head h2 {
+      margin: 0;
+      max-width: 720px;
+      overflow-wrap: anywhere;
+      font-size: 21px;
+      line-height: 1.3;
+    }
+
+    .stats {
+      margin-top: 7px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .stat {
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 4px 7px;
+      color: #475467;
+      background: rgba(255, 255, 255, 0.68);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .tab {
+      min-width: max-content;
+      color: #475467;
+      background: transparent;
+      border: 1px solid transparent;
+      box-shadow: none;
+    }
+
+    .tab:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.7);
+      box-shadow: none;
+    }
+
+    .tab.active {
+      color: var(--primary);
+      background: var(--primary-soft);
+      border-color: rgba(15, 118, 110, 0.2);
+    }
+
+    .tab-panel {
+      min-height: 510px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .form-grid .wide {
+      grid-column: 1 / -1;
+    }
+
+    .field-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .count {
+      color: #98a2b3;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .section-actions {
+      margin-top: 12px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .segmented {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .segmented button {
+      min-width: max-content;
+      color: #475467;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid var(--border);
+      box-shadow: none;
+    }
+
+    .segmented button.active {
+      color: #fff;
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+
+    .content-split {
+      margin-top: 10px;
+      min-height: 455px;
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.52);
+    }
+
+    .entry-list {
+      min-width: 0;
+      border-right: 1px solid var(--border);
+      overflow: auto;
+    }
+
+    .entry-list-head {
+      padding: 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(248, 250, 252, 0.82);
+    }
+
+    .entry-list-head strong {
+      font-size: 12px;
+    }
+
+    .entry-row,
+    .relation-row {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: background-color .18s ease;
+    }
+
+    .entry-row:hover,
+    .entry-row.active,
+    .relation-row:hover {
+      background: var(--primary-soft);
+    }
+
+    .entry-row strong,
+    .relation-row strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+
+    .entry-row p,
+    .relation-row p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .entry-form {
+      padding: 12px;
+      display: grid;
+      align-content: start;
+      gap: 11px;
+    }
+
+    .entry-form h3,
+    .relations h3,
+    .ai-panel h3 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .entry-form textarea {
+      min-height: 190px;
+    }
+
+    .relation-layout {
+      display: grid;
+      grid-template-columns: minmax(320px, .8fr) minmax(0, 1.2fr);
+      gap: 12px;
+    }
+
+    .relation-form,
+    .relation-list,
+    .ai-panel {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.55);
+    }
+
+    .relation-form,
+    .ai-panel {
+      padding: 12px;
+      display: grid;
+      align-content: start;
+      gap: 11px;
+    }
+
+    .relation-list {
+      overflow: hidden;
+    }
+
+    .relation-list-head {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(248, 250, 252, 0.82);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .relation-row {
+      cursor: default;
+    }
+
+    .relation-row .row-actions {
+      margin-top: 8px;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .relation-row button {
+      min-height: 30px;
+      padding: 5px 8px;
+      font-size: 11px;
+    }
+
+    .ai-layout {
+      display: grid;
+      grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+      gap: 12px;
+    }
+
+    .ai-output {
+      min-height: 260px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 8px;
+      padding: 11px;
+      color: #344054;
+      background: rgba(248, 250, 252, 0.68);
+      font-size: 13px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .ai-draft {
+      display: grid;
+      gap: 8px;
+    }
+
+    .notice {
+      margin: 0;
+      padding: 10px;
+      border: 1px solid rgba(15, 118, 110, 0.18);
+      border-radius: 8px;
+      color: #475467;
+      background: var(--primary-soft);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(15, 23, 42, 0.44);
+      backdrop-filter: blur(8px);
+    }
+
+    .modal-mask.show {
+      display: flex;
+    }
+
+    .modal {
+      width: min(560px, 100%);
+      max-height: min(86vh, 720px);
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      background: rgba(255, 255, 255, 0.98);
+      box-shadow: 0 26px 70px rgba(15, 23, 42, 0.26);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .modal-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+
+    .icon-btn {
+      width: 34px;
+      min-width: 34px;
+      min-height: 34px;
+      padding: 0;
+      color: var(--text);
+      background: #fff;
+      border: 1px solid var(--border);
+      font-size: 18px;
+    }
+
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 50;
+      max-width: min(380px, calc(100vw - 32px));
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: #fff;
+      background: #102a43;
+      box-shadow: 0 16px 38px rgba(15, 23, 42, 0.28);
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .toast.err {
+      background: #7a271a;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @keyframes wfPageIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes wfCardUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 920px) {
+      .shell {
+        grid-template-columns: 1fr;
+      }
+
+      .rail {
+        max-height: 310px;
+      }
+
+      .worldbook-list {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .content-split,
+      .relation-layout,
+      .ai-layout {
+        grid-template-columns: 1fr;
+      }
+
+      .entry-list {
+        max-height: 260px;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+      }
+    }
+
+    @media (max-width: 620px) {
+      body {
+        padding: 10px 10px 26px;
+      }
+
+      .topbar,
+      .editor {
+        padding: 10px;
+      }
+
+      .brand h1 {
+        font-size: 21px;
+      }
+
+      .topbar .actions,
+      .detail-head .actions {
+        width: 100%;
+      }
+
+      .topbar .actions > *,
+      .detail-head .actions > * {
+        flex: 1 1 auto;
+      }
+
+      .worldbook-list {
+        grid-template-columns: 1fr;
+        min-height: 0;
+        max-height: 220px;
+      }
+
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .form-grid .wide {
+        grid-column: auto;
+      }
+
+      .detail-head {
+        flex-direction: column;
+      }
+
+      .tab-panel {
+        min-height: 440px;
+      }
+
+      .content-split {
+        min-height: 0;
+      }
+
+      .entry-form {
+        padding: 10px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="./site-ui.css?v=20260730-perf2">
+  <link rel="stylesheet" href="./site-flow.css?v=20260819-flow1">
+</head>
+<body data-wf-page="worldbook">
+  <main class="wrap">
+    <header class="topbar panel">
+      <div class="brand">
+        <p class="eyebrow">模块四</p>
+        <h1>流浪世界书</h1>
+        <p id="whoami" class="muted">正在检查登录状态...</p>
+      </div>
+      <div class="actions">
+        <a class="btn ghost" href="index.html">返回主页</a>
+        <a class="btn ghost" href="wf.html">流浪小说</a>
+        <a class="btn ghost" href="https://www.wanderingfiction.xyz" target="_blank" rel="noopener">角色酒馆</a>
+      </div>
+    </header>
+
+    <section id="authGate" class="auth-gate panel hidden">
+      <h2>登录后使用世界书</h2>
+      <p class="muted">WF 账号全站通用。</p>
+      <a class="btn" href="wf.html">前往登录</a>
+    </section>
+
+    <section id="appShell" class="shell hidden">
+      <aside class="rail panel">
+        <div class="rail-head">
+          <h2>我的世界</h2>
+          <button id="newWorldbookBtn" type="button">新建</button>
+        </div>
+        <input id="worldbookSearch" type="search" placeholder="搜索世界书">
+        <div id="worldbookList" class="worldbook-list"></div>
+      </aside>
+
+      <section class="editor panel">
+        <div id="emptyState" class="empty">
+          <h2>还没有世界书</h2>
+          <p class="muted">从一个名字开始。</p>
+          <button id="emptyCreateBtn" type="button">新建世界书</button>
+        </div>
+
+        <div id="detailView" class="detail hidden">
+          <div class="detail-head">
+            <div>
+              <h2 id="detailTitle">世界书</h2>
+              <div class="stats">
+                <span id="entryStat" class="stat">0 条设定</span>
+                <span id="relationStat" class="stat">0 条关系</span>
+                <span id="projectStat" class="stat">未关联小说</span>
+              </div>
+            </div>
+            <div class="actions">
+              <button id="exportBtn" class="soft" type="button">导出酒馆 JSON</button>
+              <button id="deleteWorldbookBtn" class="danger" type="button">删除世界书</button>
+            </div>
+          </div>
+
+          <nav class="tabs" role="tablist" aria-label="世界书编辑区">
+            <button class="tab active" type="button" role="tab" data-tab="overview">总览</button>
+            <button class="tab" type="button" role="tab" data-tab="entries">设定条目</button>
+            <button class="tab" type="button" role="tab" data-tab="relations">关系</button>
+            <button class="tab" type="button" role="tab" data-tab="ai">AI 助手</button>
+          </nav>
+
+          <section id="tab-overview" class="tab-panel">
+            <div class="form-grid">
+              <label>
+                世界书名称
+                <input id="bookTitle" maxlength="80">
+              </label>
+              <label>
+                关联流浪小说
+                <select id="linkedProject"></select>
+              </label>
+              <label>
+                题材
+                <input id="bookGenre" maxlength="120" placeholder="例如：都市奇幻">
+              </label>
+              <label>
+                故事气质
+                <input id="bookTone" maxlength="120" placeholder="例如：克制、悬疑">
+              </label>
+              <label class="wide">
+                <span class="field-head"><span>世界前提</span><span id="premiseCount" class="count">0 / 8000</span></span>
+                <textarea id="bookPremise" maxlength="8000" placeholder="这个世界最重要的背景与现状"></textarea>
+              </label>
+              <label class="wide">
+                <span class="field-head"><span>核心冲突</span><span id="conflictCount" class="count">0 / 8000</span></span>
+                <textarea id="bookConflict" maxlength="8000" placeholder="推动人物行动的主要矛盾"></textarea>
+              </label>
+              <label class="wide">
+                <span class="field-head"><span>世界规则</span><span id="rulesCount" class="count">0 / 8000</span></span>
+                <textarea id="bookRules" maxlength="8000" placeholder="不能被随意打破的规律、限制与代价"></textarea>
+              </label>
+            </div>
+            <div class="section-actions">
+              <button id="saveOverviewBtn" type="button">保存总览</button>
+            </div>
+          </section>
+
+          <section id="tab-entries" class="tab-panel hidden">
+            <div id="categoryTabs" class="segmented" aria-label="设定分类">
+              <button class="active" type="button" data-category="character">人物</button>
+              <button type="button" data-category="location">地点</button>
+              <button type="button" data-category="faction">阵营</button>
+              <button type="button" data-category="timeline">时间线</button>
+              <button type="button" data-category="rule">规则</button>
+            </div>
+            <div class="content-split">
+              <div class="entry-list">
+                <div class="entry-list-head">
+                  <strong id="entryListTitle">人物</strong>
+                  <button id="newEntryBtn" class="soft" type="button">新建条目</button>
+                </div>
+                <div id="entryList"></div>
+              </div>
+              <form id="entryForm" class="entry-form">
+                <h3 id="entryFormTitle">新建人物</h3>
+                <label>
+                  分类
+                  <select id="entryCategory">
+                    <option value="character">人物</option>
+                    <option value="location">地点</option>
+                    <option value="faction">阵营</option>
+                    <option value="timeline">时间线</option>
+                    <option value="rule">规则</option>
+                  </select>
+                </label>
+                <label>
+                  标题
+                  <input id="entryTitle" maxlength="80" placeholder="名称或事件标题">
+                </label>
+                <label>
+                  触发关键词
+                  <input id="entryKeywords" placeholder="用逗号分隔">
+                </label>
+                <label>
+                  <span class="field-head"><span>设定内容</span><span id="entryCount" class="count">0 / 8000</span></span>
+                  <textarea id="entryContent" maxlength="8000" placeholder="身份、目标、限制、历史或与剧情有关的细节"></textarea>
+                </label>
+                <label>
+                  排序
+                  <input id="entryOrder" type="number" min="-10000" max="10000" value="0">
+                </label>
+                <div class="section-actions">
+                  <button id="deleteEntryBtn" class="danger hidden" type="button">删除</button>
+                  <button id="saveEntryBtn" type="submit">保存条目</button>
+                </div>
+              </form>
+            </div>
+          </section>
+
+          <section id="tab-relations" class="tab-panel hidden">
+            <div class="relation-layout">
+              <form id="relationForm" class="relation-form">
+                <h3 id="relationFormTitle">新建关系</h3>
+                <label>
+                  起点
+                  <select id="relationSource"></select>
+                </label>
+                <label>
+                  终点
+                  <select id="relationTarget"></select>
+                </label>
+                <label>
+                  关系名称
+                  <input id="relationLabel" maxlength="80" placeholder="例如：守护、敌对、隶属">
+                </label>
+                <label>
+                  关系说明
+                  <textarea id="relationDescription" maxlength="1200" placeholder="这段关系如何影响人物或世界"></textarea>
+                </label>
+                <div class="section-actions">
+                  <button id="cancelRelationBtn" class="ghost hidden" type="button">取消编辑</button>
+                  <button id="saveRelationBtn" type="submit">保存关系</button>
+                </div>
+              </form>
+              <div class="relation-list">
+                <div class="relation-list-head">关系列表</div>
+                <div id="relationList"></div>
+              </div>
+            </div>
+          </section>
+
+          <section id="tab-ai" class="tab-panel hidden">
+            <div class="ai-layout">
+              <form id="aiForm" class="ai-panel">
+                <h3>AI 设定助手</h3>
+                <label>
+                  工作方式
+                  <select id="aiMode">
+                    <option value="entry">补充设定</option>
+                    <option value="review">检查一致性</option>
+                  </select>
+                </label>
+                <label id="aiCategoryLabel">
+                  设定分类
+                  <select id="aiCategory">
+                    <option value="character">人物</option>
+                    <option value="location">地点</option>
+                    <option value="faction">阵营</option>
+                    <option value="timeline">时间线</option>
+                    <option value="rule">规则</option>
+                  </select>
+                </label>
+                <label>
+                  要求
+                  <textarea id="aiRequirement" maxlength="800" placeholder="描述希望补充或重点检查的内容"></textarea>
+                </label>
+                <button id="runAiBtn" type="submit">开始生成</button>
+              </form>
+              <div class="ai-panel">
+                <h3>结果</h3>
+                <div id="aiOutput" class="ai-output">等待生成。</div>
+                <div id="aiDraftActions" class="section-actions hidden">
+                  <button id="applyAiDraftBtn" type="button">带入设定条目</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <div id="createMask" class="modal-mask" aria-hidden="true">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="createTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="createTitle">新建世界书</h2>
+          <p class="muted">先建立总览，详细设定可以随后补充。</p>
+        </div>
+        <button id="closeCreateBtn" class="icon-btn" type="button" aria-label="关闭">×</button>
+      </div>
+      <form id="createForm" class="form-grid">
+        <label class="wide">
+          世界书名称
+          <input id="createBookTitle" maxlength="80" placeholder="例如：雾港纪事" required>
+        </label>
+        <label>
+          题材
+          <input id="createGenre" maxlength="120" placeholder="例如：都市奇幻">
+        </label>
+        <label>
+          故事气质
+          <input id="createTone" maxlength="120" placeholder="例如：安静、悬疑">
+        </label>
+        <label class="wide">
+          关联流浪小说
+          <select id="createProject"></select>
+        </label>
+        <label class="wide">
+          世界前提
+          <textarea id="createPremise" maxlength="8000" placeholder="一句话或一段话即可"></textarea>
+        </label>
+        <div class="section-actions wide">
+          <button class="ghost" type="button" id="cancelCreateBtn">取消</button>
+          <button id="submitCreateBtn" type="submit">创建世界书</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const LOCAL_API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+      ? "http://127.0.0.1:8788"
+      : "";
+    const DOMAIN_API_BASE = LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz";
+    function safeStorageGet(key) {
+      try { return window.localStorage.getItem(key) || ""; } catch { return ""; }
+    }
+
+    const API_CANDIDATES = Array.from(new Set([
+      window.API_BASE_URL,
+      window.WF_API_BASE,
+      safeStorageGet("API_BASE_URL"),
+      safeStorageGet("WF_API_BASE"),
+      LOCAL_API_BASE,
+      DOMAIN_API_BASE,
+      LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz",
+    ].filter(Boolean).map((value) => String(value).replace(/\/$/, ""))));
+
+    const CATEGORY_LABELS = {
+      character: "人物",
+      location: "地点",
+      faction: "阵营",
+      timeline: "时间线",
+      rule: "规则",
+    };
+
+    const state = {
+      apiBase: API_CANDIDATES[0] || "",
+      user: null,
+      worldbooks: [],
+      projects: [],
+      selectedId: "",
+      detail: null,
+      category: "character",
+      selectedEntryId: "",
+      selectedRelationId: "",
+      aiDraft: null,
+      overviewDirty: false,
+    };
+
+    const el = (id) => document.getElementById(id);
+    let toastTimer = null;
+
+    function toast(message, isError = false) {
+      const node = el("toast");
+      node.textContent = message || "";
+      node.classList.toggle("err", isError);
+      node.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => node.classList.remove("show"), 2600);
+    }
+
+    function escapeHtml(value) {
+      return String(value || "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll("\"", "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+
+    function setBusy(button, busy, busyText = "处理中...") {
+      if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
+      button.disabled = busy;
+      button.textContent = busy ? busyText : button.dataset.idleText;
+    }
+
+    async function api(path, options = {}) {
+      let lastError = null;
+      for (const base of API_CANDIDATES) {
+        try {
+          const response = await fetch(base + "/wf/api" + path, {
+            method: options.method || "GET",
+            credentials: "include",
+            headers: options.body
+              ? { "Content-Type": "application/json", ...(options.headers || {}) }
+              : options.headers,
+            body: options.body ? JSON.stringify(options.body) : undefined,
+          });
+          const type = response.headers.get("content-type") || "";
+          const data = type.includes("application/json") ? await response.json() : await response.text();
+          if (!response.ok) {
+            const error = new Error((data && data.error) || `HTTP ${response.status}`);
+            error.responseReceived = true;
+            throw error;
+          }
+          state.apiBase = base;
+          return data;
+        } catch (error) {
+          if (error.responseReceived) throw error;
+          lastError = error;
+        }
+      }
+      throw lastError || new Error("后端连接失败");
+    }
+
+    function projectOptions(selectedId = "") {
+      const options = ['<option value="">不关联小说</option>'];
+      for (const project of state.projects) {
+        options.push(
+          `<option value="${escapeHtml(project.id)}" ${project.id === selectedId ? "selected" : ""}>${escapeHtml(project.name)}</option>`
+        );
+      }
+      return options.join("");
+    }
+
+    function refreshProjectSelects() {
+      el("createProject").innerHTML = projectOptions("");
+      el("linkedProject").innerHTML = projectOptions(state.detail?.worldbook?.linkedProjectId || "");
+    }
+
+    function updateCount(inputId, countId, max) {
+      el(countId).textContent = `${el(inputId).value.length} / ${max}`;
+    }
+
+    function bindCount(inputId, countId, max) {
+      el(inputId).addEventListener("input", () => updateCount(inputId, countId, max));
+    }
+
+    function renderWorldbookList() {
+      const query = el("worldbookSearch").value.trim().toLowerCase();
+      const items = state.worldbooks.filter((item) =>
+        !query || item.title.toLowerCase().includes(query) || item.genre.toLowerCase().includes(query)
+      );
+      const list = el("worldbookList");
+      if (!items.length) {
+        list.innerHTML = `<p class="muted">${query ? "没有匹配的世界书。" : "暂无世界书。"}</p>`;
+        return;
+      }
+      list.innerHTML = items.map((item) => `
+        <button class="book-row ${item.id === state.selectedId ? "active" : ""}" type="button" data-book-id="${item.id}">
+          <strong>${escapeHtml(item.title)}</strong>
+          <span>${item.entryCount} 条设定 · ${item.relationCount} 条关系${item.linkedProjectName ? ` · ${escapeHtml(item.linkedProjectName)}` : ""}</span>
+        </button>
+      `).join("");
+      list.querySelectorAll("[data-book-id]").forEach((button) => {
+        button.addEventListener("click", () => selectWorldbook(button.dataset.bookId));
+      });
+    }
+
+    async function loadWorldbooks(preferredId = "") {
+      const data = await api("/worldbooks");
+      state.worldbooks = Array.isArray(data.worldbooks) ? data.worldbooks : [];
+      const availableIds = new Set(state.worldbooks.map((item) => item.id));
+      if (preferredId && availableIds.has(preferredId)) state.selectedId = preferredId;
+      if (state.selectedId && !availableIds.has(state.selectedId)) state.selectedId = "";
+      renderWorldbookList();
+      if (!state.worldbooks.length) {
+        state.detail = null;
+        el("emptyState").classList.remove("hidden");
+        el("detailView").classList.add("hidden");
+        return;
+      }
+      if (!state.selectedId) state.selectedId = state.worldbooks[0].id;
+      await loadWorldbookDetail(state.selectedId);
+    }
+
+    async function selectWorldbook(id) {
+      if (!id || id === state.selectedId) return;
+      if (state.overviewDirty && !window.confirm("总览还有未保存的修改，仍要切换吗？")) return;
+      state.overviewDirty = false;
+      state.selectedId = id;
+      state.selectedEntryId = "";
+      state.selectedRelationId = "";
+      renderWorldbookList();
+      await loadWorldbookDetail(id);
+    }
+
+    function fillOverview() {
+      const book = state.detail.worldbook;
+      el("detailTitle").textContent = book.title;
+      el("bookTitle").value = book.title || "";
+      el("bookGenre").value = book.genre || "";
+      el("bookTone").value = book.tone || "";
+      el("bookPremise").value = book.premise || "";
+      el("bookConflict").value = book.coreConflict || "";
+      el("bookRules").value = book.worldRules || "";
+      refreshProjectSelects();
+      updateCount("bookPremise", "premiseCount", 8000);
+      updateCount("bookConflict", "conflictCount", 8000);
+      updateCount("bookRules", "rulesCount", 8000);
+      el("entryStat").textContent = `${state.detail.entries.length} 条设定`;
+      el("relationStat").textContent = `${state.detail.relations.length} 条关系`;
+      el("projectStat").textContent = book.linkedProjectName || "未关联小说";
+      state.overviewDirty = false;
+    }
+
+    async function loadWorldbookDetail(id) {
+      const data = await api(`/worldbooks/${id}`);
+      state.detail = data;
+      const summaryIndex = state.worldbooks.findIndex((item) => item.id === id);
+      if (summaryIndex >= 0) {
+        state.worldbooks[summaryIndex] = {
+          ...state.worldbooks[summaryIndex],
+          title: data.worldbook.title,
+          genre: data.worldbook.genre,
+          entryCount: data.entries.length,
+          relationCount: data.relations.length,
+          linkedProjectName: data.worldbook.linkedProjectName || "",
+        };
+      }
+      el("emptyState").classList.add("hidden");
+      el("detailView").classList.remove("hidden");
+      fillOverview();
+      renderEntries();
+      renderRelations();
+      renderWorldbookList();
+    }
+
+    async function saveOverview() {
+      if (!state.detail) return;
+      const button = el("saveOverviewBtn");
+      setBusy(button, true, "保存中...");
+      try {
+        await api(`/worldbooks/${state.selectedId}`, {
+          method: "POST",
+          body: {
+            title: el("bookTitle").value.trim(),
+            genre: el("bookGenre").value.trim(),
+            tone: el("bookTone").value.trim(),
+            premise: el("bookPremise").value.trim(),
+            coreConflict: el("bookConflict").value.trim(),
+            worldRules: el("bookRules").value.trim(),
+            linkedProjectId: el("linkedProject").value,
+          },
+        });
+        state.overviewDirty = false;
+        await loadWorldbooks(state.selectedId);
+        toast("世界书总览已保存");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    function setTab(tabName) {
+      document.querySelectorAll(".tab").forEach((button) => {
+        const active = button.dataset.tab === tabName;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      ["overview", "entries", "relations", "ai"].forEach((name) => {
+        el(`tab-${name}`).classList.toggle("hidden", name !== tabName);
+      });
+    }
+
+    function setCategory(category) {
+      state.category = CATEGORY_LABELS[category] ? category : "character";
+      document.querySelectorAll("[data-category]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.category === state.category);
+      });
+      el("entryListTitle").textContent = CATEGORY_LABELS[state.category];
+      renderEntries();
+      clearEntryForm();
+    }
+
+    function renderEntries() {
+      if (!state.detail) return;
+      const entries = state.detail.entries.filter((entry) => entry.category === state.category);
+      const list = el("entryList");
+      if (!entries.length) {
+        list.innerHTML = '<p class="muted" style="padding:10px;">暂无条目。</p>';
+        return;
+      }
+      list.innerHTML = entries.map((entry) => `
+        <div class="entry-row ${entry.id === state.selectedEntryId ? "active" : ""}" data-entry-id="${entry.id}">
+          <strong>${escapeHtml(entry.title)}</strong>
+          <p>${escapeHtml(entry.content || "暂无内容")}</p>
+        </div>
+      `).join("");
+      list.querySelectorAll("[data-entry-id]").forEach((node) => {
+        node.addEventListener("click", () => editEntry(node.dataset.entryId));
+      });
+    }
+
+    function clearEntryForm() {
+      state.selectedEntryId = "";
+      el("entryFormTitle").textContent = `新建${CATEGORY_LABELS[state.category]}`;
+      el("entryCategory").value = state.category;
+      el("entryTitle").value = "";
+      el("entryKeywords").value = "";
+      el("entryContent").value = "";
+      el("entryOrder").value = "0";
+      el("deleteEntryBtn").classList.add("hidden");
+      updateCount("entryContent", "entryCount", 8000);
+      renderEntries();
+    }
+
+    function editEntry(id) {
+      const entry = state.detail?.entries.find((item) => item.id === id);
+      if (!entry) return;
+      state.selectedEntryId = entry.id;
+      state.category = entry.category;
+      document.querySelectorAll("[data-category]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.category === state.category);
+      });
+      el("entryListTitle").textContent = CATEGORY_LABELS[state.category];
+      el("entryFormTitle").textContent = `编辑${CATEGORY_LABELS[entry.category]}`;
+      el("entryCategory").value = entry.category;
+      el("entryTitle").value = entry.title;
+      el("entryKeywords").value = entry.keywords.join("，");
+      el("entryContent").value = entry.content;
+      el("entryOrder").value = String(entry.sortOrder || 0);
+      el("deleteEntryBtn").classList.remove("hidden");
+      updateCount("entryContent", "entryCount", 8000);
+      renderEntries();
+    }
+
+    async function saveEntry(event) {
+      event.preventDefault();
+      if (!state.detail) return;
+      const body = {
+        category: el("entryCategory").value,
+        title: el("entryTitle").value.trim(),
+        keywords: el("entryKeywords").value,
+        content: el("entryContent").value.trim(),
+        sortOrder: Number(el("entryOrder").value || 0),
+      };
+      const button = el("saveEntryBtn");
+      setBusy(button, true, "保存中...");
+      try {
+        const path = state.selectedEntryId
+          ? `/worldbooks/${state.selectedId}/entries/${state.selectedEntryId}`
+          : `/worldbooks/${state.selectedId}/entries`;
+        const result = await api(path, { method: "POST", body });
+        const entryId = state.selectedEntryId || result.id;
+        await loadWorldbookDetail(state.selectedId);
+        setTab("entries");
+        setCategory(body.category);
+        editEntry(entryId);
+        toast("设定条目已保存");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function deleteEntry() {
+      if (!state.selectedEntryId || !window.confirm("删除条目后，相关关系也会一并删除。确定继续吗？")) return;
+      const button = el("deleteEntryBtn");
+      setBusy(button, true, "删除中...");
+      try {
+        await api(`/worldbooks/${state.selectedId}/entries/${state.selectedEntryId}`, { method: "DELETE" });
+        state.selectedEntryId = "";
+        await loadWorldbookDetail(state.selectedId);
+        setTab("entries");
+        clearEntryForm();
+        toast("设定条目已删除");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    function relationOptions(selectedId = "") {
+      const entries = state.detail?.entries || [];
+      if (!entries.length) return '<option value="">暂无设定条目</option>';
+      return [
+        '<option value="">请选择</option>',
+        ...entries.map((entry) =>
+          `<option value="${entry.id}" ${entry.id === selectedId ? "selected" : ""}>${CATEGORY_LABELS[entry.category]} · ${escapeHtml(entry.title)}</option>`
+        ),
+      ].join("");
+    }
+
+    function clearRelationForm() {
+      state.selectedRelationId = "";
+      el("relationFormTitle").textContent = "新建关系";
+      el("relationSource").innerHTML = relationOptions("");
+      el("relationTarget").innerHTML = relationOptions("");
+      el("relationLabel").value = "";
+      el("relationDescription").value = "";
+      el("cancelRelationBtn").classList.add("hidden");
+    }
+
+    function editRelation(id) {
+      const relation = state.detail?.relations.find((item) => item.id === id);
+      if (!relation) return;
+      state.selectedRelationId = relation.id;
+      el("relationFormTitle").textContent = "编辑关系";
+      el("relationSource").innerHTML = relationOptions(relation.sourceEntryId);
+      el("relationTarget").innerHTML = relationOptions(relation.targetEntryId);
+      el("relationLabel").value = relation.label;
+      el("relationDescription").value = relation.description;
+      el("cancelRelationBtn").classList.remove("hidden");
+    }
+
+    function renderRelations() {
+      if (!state.detail) return;
+      clearRelationForm();
+      const list = el("relationList");
+      if (!state.detail.relations.length) {
+        list.innerHTML = '<p class="muted" style="padding:10px;">暂无关系。</p>';
+        return;
+      }
+      list.innerHTML = state.detail.relations.map((relation) => `
+        <div class="relation-row">
+          <strong>${escapeHtml(relation.sourceTitle)} —${escapeHtml(relation.label)}→ ${escapeHtml(relation.targetTitle)}</strong>
+          <p>${escapeHtml(relation.description || "暂无说明")}</p>
+          <div class="row-actions">
+            <button class="soft" type="button" data-edit-relation="${relation.id}">编辑</button>
+            <button class="danger" type="button" data-delete-relation="${relation.id}">删除</button>
+          </div>
+        </div>
+      `).join("");
+      list.querySelectorAll("[data-edit-relation]").forEach((button) => {
+        button.addEventListener("click", () => editRelation(button.dataset.editRelation));
+      });
+      list.querySelectorAll("[data-delete-relation]").forEach((button) => {
+        button.addEventListener("click", () => deleteRelation(button.dataset.deleteRelation));
+      });
+    }
+
+    async function saveRelation(event) {
+      event.preventDefault();
+      const body = {
+        sourceEntryId: el("relationSource").value,
+        targetEntryId: el("relationTarget").value,
+        label: el("relationLabel").value.trim(),
+        description: el("relationDescription").value.trim(),
+      };
+      const button = el("saveRelationBtn");
+      setBusy(button, true, "保存中...");
+      try {
+        const path = state.selectedRelationId
+          ? `/worldbooks/${state.selectedId}/relations/${state.selectedRelationId}`
+          : `/worldbooks/${state.selectedId}/relations`;
+        await api(path, { method: "POST", body });
+        await loadWorldbookDetail(state.selectedId);
+        setTab("relations");
+        toast("关系已保存");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function deleteRelation(id) {
+      if (!window.confirm("确定删除这条关系吗？")) return;
+      try {
+        await api(`/worldbooks/${state.selectedId}/relations/${id}`, { method: "DELETE" });
+        await loadWorldbookDetail(state.selectedId);
+        setTab("relations");
+        toast("关系已删除");
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    function updateAiMode() {
+      const review = el("aiMode").value === "review";
+      el("aiCategoryLabel").classList.toggle("hidden", review);
+      el("runAiBtn").textContent = review ? "检查一致性" : "生成设定";
+    }
+
+    async function runAi(event) {
+      event.preventDefault();
+      const mode = el("aiMode").value;
+      const button = el("runAiBtn");
+      setBusy(button, true, mode === "review" ? "检查中..." : "生成中...");
+      state.aiDraft = null;
+      el("aiDraftActions").classList.add("hidden");
+      el("aiOutput").textContent = mode === "review" ? "正在检查世界书..." : "正在生成设定...";
+      try {
+        const result = await api(`/worldbooks/${state.selectedId}/ai-assist`, {
+          method: "POST",
+          body: {
+            mode,
+            category: el("aiCategory").value,
+            requirement: el("aiRequirement").value.trim(),
+          },
+        });
+        if (result.mode === "review") {
+          el("aiOutput").textContent = result.review || "未发现需要补充的问题。";
+        } else {
+          state.aiDraft = result.entry;
+          el("aiOutput").innerHTML = `
+            <div class="ai-draft">
+              <strong>${escapeHtml(CATEGORY_LABELS[result.entry.category])} · ${escapeHtml(result.entry.title)}</strong>
+              <span>${escapeHtml((result.entry.keywords || []).join("，"))}</span>
+              <div>${escapeHtml(result.entry.content)}</div>
+            </div>
+          `;
+          el("aiDraftActions").classList.remove("hidden");
+        }
+      } catch (error) {
+        el("aiOutput").textContent = error.message;
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+        updateAiMode();
+      }
+    }
+
+    function applyAiDraft() {
+      if (!state.aiDraft) return;
+      setTab("entries");
+      setCategory(state.aiDraft.category);
+      el("entryCategory").value = state.aiDraft.category;
+      el("entryTitle").value = state.aiDraft.title;
+      el("entryKeywords").value = (state.aiDraft.keywords || []).join("，");
+      el("entryContent").value = state.aiDraft.content;
+      updateCount("entryContent", "entryCount", 8000);
+      el("entryTitle").focus();
+      toast("AI 草稿已带入，确认后保存");
+    }
+
+    async function downloadExport() {
+      const button = el("exportBtn");
+      setBusy(button, true, "导出中...");
+      let lastError = null;
+      try {
+        for (const base of API_CANDIDATES) {
+          try {
+            const response = await fetch(`${base}/wf/api/worldbooks/${state.selectedId}/export`, {
+              credentials: "include",
+            });
+            if (!response.ok) {
+              const data = await response.json().catch(() => ({}));
+              throw new Error(data.error || `HTTP ${response.status}`);
+            }
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = `${state.detail.worldbook.title}-世界书.json`;
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            URL.revokeObjectURL(url);
+            toast("酒馆世界书已导出");
+            return;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        throw lastError || new Error("导出失败");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    function openCreateModal() {
+      refreshProjectSelects();
+      el("createMask").classList.add("show");
+      el("createMask").setAttribute("aria-hidden", "false");
+      document.body.style.overflow = "hidden";
+      el("createBookTitle").focus();
+    }
+
+    function closeCreateModal() {
+      el("createMask").classList.remove("show");
+      el("createMask").setAttribute("aria-hidden", "true");
+      document.body.style.overflow = "";
+    }
+
+    async function createWorldbook(event) {
+      event.preventDefault();
+      const button = el("submitCreateBtn");
+      setBusy(button, true, "创建中...");
+      try {
+        const result = await api("/worldbooks", {
+          method: "POST",
+          body: {
+            title: el("createBookTitle").value.trim(),
+            genre: el("createGenre").value.trim(),
+            tone: el("createTone").value.trim(),
+            premise: el("createPremise").value.trim(),
+            linkedProjectId: el("createProject").value,
+          },
+        });
+        el("createForm").reset();
+        closeCreateModal();
+        await loadWorldbooks(result.id);
+        toast("世界书已创建");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function deleteWorldbook() {
+      if (!state.detail || !window.confirm(`确定删除“${state.detail.worldbook.title}”吗？其中的设定和关系会一并删除。`)) return;
+      const button = el("deleteWorldbookBtn");
+      setBusy(button, true, "删除中...");
+      try {
+        await api(`/worldbooks/${state.selectedId}`, { method: "DELETE" });
+        state.selectedId = "";
+        state.detail = null;
+        await loadWorldbooks();
+        toast("世界书已删除");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function bootstrap() {
+      try {
+        const me = await api("/auth/me");
+        if (!me.loggedIn) {
+          el("whoami").textContent = "当前未登录";
+          el("authGate").classList.remove("hidden");
+          el("appShell").classList.add("hidden");
+          return;
+        }
+        state.user = me.user;
+        el("whoami").textContent = `当前用户：${me.user.username}`;
+        el("authGate").classList.add("hidden");
+        el("appShell").classList.remove("hidden");
+        const projectsData = await api("/worldbooks/projects");
+        state.projects = Array.isArray(projectsData.projects) ? projectsData.projects : [];
+        refreshProjectSelects();
+        await loadWorldbooks();
+      } catch (error) {
+        el("whoami").textContent = "连接失败";
+        el("authGate").classList.remove("hidden");
+        toast(error.message, true);
+      }
+    }
+
+    document.querySelectorAll(".tab").forEach((button) => {
+      button.addEventListener("click", () => setTab(button.dataset.tab));
+    });
+    document.querySelectorAll("[data-category]").forEach((button) => {
+      button.addEventListener("click", () => setCategory(button.dataset.category));
+    });
+
+    ["bookTitle", "bookGenre", "bookTone", "bookPremise", "bookConflict", "bookRules", "linkedProject"].forEach((id) => {
+      el(id).addEventListener("input", () => { state.overviewDirty = true; });
+      el(id).addEventListener("change", () => { state.overviewDirty = true; });
+    });
+
+    bindCount("bookPremise", "premiseCount", 8000);
+    bindCount("bookConflict", "conflictCount", 8000);
+    bindCount("bookRules", "rulesCount", 8000);
+    bindCount("entryContent", "entryCount", 8000);
+    el("worldbookSearch").addEventListener("input", renderWorldbookList);
+    el("newWorldbookBtn").addEventListener("click", openCreateModal);
+    el("emptyCreateBtn").addEventListener("click", openCreateModal);
+    el("closeCreateBtn").addEventListener("click", closeCreateModal);
+    el("cancelCreateBtn").addEventListener("click", closeCreateModal);
+    el("createMask").addEventListener("click", (event) => {
+      if (event.target === el("createMask")) closeCreateModal();
+    });
+    el("createForm").addEventListener("submit", createWorldbook);
+    el("saveOverviewBtn").addEventListener("click", saveOverview);
+    el("newEntryBtn").addEventListener("click", clearEntryForm);
+    el("entryForm").addEventListener("submit", saveEntry);
+    el("deleteEntryBtn").addEventListener("click", deleteEntry);
+    el("entryCategory").addEventListener("change", () => {
+      if (!state.selectedEntryId) setCategory(el("entryCategory").value);
+    });
+    el("relationForm").addEventListener("submit", saveRelation);
+    el("cancelRelationBtn").addEventListener("click", clearRelationForm);
+    el("aiForm").addEventListener("submit", runAi);
+    el("aiMode").addEventListener("change", updateAiMode);
+    el("applyAiDraftBtn").addEventListener("click", applyAiDraft);
+    el("exportBtn").addEventListener("click", downloadExport);
+    el("deleteWorldbookBtn").addEventListener("click", deleteWorldbook);
+
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && el("createMask").classList.contains("show")) closeCreateModal();
+    });
+    window.addEventListener("beforeunload", (event) => {
+      if (!state.overviewDirty) return;
+      event.preventDefault();
+      event.returnValue = "";
+    });
+    bootstrap();
+    updateAiMode();
+  </script>
+  <script src="./site-flow.js?v=20260819-flow1" defer></script>
+  <script src="./site-assistant.js?v=20260730-perf2" defer></script>
+</body>
+</html>

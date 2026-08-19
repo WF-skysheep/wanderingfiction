@@ -1,27 +1,25 @@
 {
-  "name": "ocr-deepseek-translator",
-  "version": "1.2.0",
+  "name": "wandering-fiction",
+  "version": "1.0.0",
   "private": true,
-  "description": "Cloudflare Pages frontend + standalone Worker backend for DeepSeek OCR translation",
+  "description": "Static WanderingFiction site with Aliyun Node backend",
   "scripts": {
-    "dev": "wrangler pages dev .",
-    "deploy": "wrangler pages deploy .",
-    "worker:dev": "wrangler dev --config wrangler.worker.toml",
-    "worker:deploy": "wrangler deploy --config wrangler.worker.toml",
-    "worker:wf:migrate:local": "wrangler d1 execute wf-db --config wrangler.worker.toml --local --file worker-backend/migrations/001_wf.sql",
-    "worker:wf:migrate:remote": "wrangler d1 execute wf-db --config wrangler.worker.toml --remote --file worker-backend/migrations/001_wf.sql",
+    "dev": "npm run aliyun:dev",
+    "apk:build": "android-app/scripts/build-release.sh",
+    "apk:deploy": "android-app/scripts/deploy-release.sh",
+    "apk:clean": "android-app/scripts/run-gradle.sh clean",
     "aliyun:migrate": "node aliyun-backend/migrate.js",
     "aliyun:dev": "NODE_ENV=development node aliyun-backend/server.js",
-    "aliyun:start": "NODE_ENV=production node aliyun-backend/server.js"
+    "aliyun:start": "NODE_ENV=production node aliyun-backend/server.js",
+    "check": "node --check aliyun-backend/server.js && node --check aliyun-backend/wf-app.js && node --check aliyun-backend/db.js && node --check aliyun-backend/ai-provider.js && node --check aliyun-backend/site-knowledge.js && node --check aliyun-backend/rate-limit.js && node --check aliyun-backend/st-bridge.js && node --check site-assistant.js && node --check site-flow.js && node --check scripts/smoke-test.js",
+    "test": "node scripts/smoke-test.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
     "better-sqlite3": "^11.10.0",
     "cookie-parser": "^1.4.7",
+    "dotenv": "^17.3.1",
     "express": "^4.21.2",
     "uuid": "^11.1.0"
-  },
-  "devDependencies": {
-    "wrangler": "^4.38.0"
   }
 }

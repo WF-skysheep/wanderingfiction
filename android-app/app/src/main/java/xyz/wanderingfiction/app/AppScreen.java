@@ -1,0 +1,25 @@
+package xyz.wanderingfiction.app;
+
+import android.view.View;
+
+public interface AppScreen {
+    String NAV_HOME = "home";
+    String NAV_FEATURES = "features";
+    String NAV_PACA = "paca";
+    String NAV_PROFILE = "profile";
+
+    String title();
+    String assistantPath();
+    View createView();
+
+    default String navSection() {
+        return "";
+    }
+
+    default void onVisible() {
+    }
+
+    default boolean handleBack() {
+        return false;
+    }
+}

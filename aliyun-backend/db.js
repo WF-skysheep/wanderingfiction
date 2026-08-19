@@ -8,6 +8,10 @@ function openDatabase(dbPath) {
   const db = new Database(absPath);
   db.pragma('foreign_keys = ON');
   db.pragma('journal_mode = WAL');
+  db.pragma('synchronous = NORMAL');
+  db.pragma('busy_timeout = 5000');
+  db.pragma('temp_store = MEMORY');
+  db.pragma('cache_size = -8192');
   return db;
 }
 
@@ -15,6 +19,695 @@ function runMigrations(db) {
   const sqlPath = path.join(__dirname, 'migrations', '001_init.sql');
   const sql = fs.readFileSync(sqlPath, 'utf8');
   db.exec(sql);
+  ensureCreatorCommunityTables(db);
+  ensureProjectColumns(db);
+  ensureContinuationHandoffColumns(db);
+  ensureWritingDraftTables(db);
+  ensureMessageColumns(db);
+  ensureProjectCollaborationTables(db);
+  ensureProjectFeedbackColumns(db);
+  ensureProjectOutlineTables(db);
+  ensureContinuationOutlineColumns(db);
+  ensureWritingDraftOutlineColumns(db);
+  ensureLibraryTables(db);
+  ensureWorldbookTables(db);
+  ensurePacaTables(db);
+  ensureKeeperTables(db);
+  ensureOperationalIndexes(db);
+}
+
+function ensureCreatorCommunityTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS creator_profiles (
+      user_id TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL DEFAULT '',
+      bio TEXT NOT NULL DEFAULT '',
+      specialties TEXT NOT NULL DEFAULT '[]',
+      collaboration_status TEXT NOT NULL DEFAULT 'open'
+        CHECK (collaboration_status IN ('open', 'selective', 'unavailable')),
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_creator_profiles_status
+      ON creator_profiles(collaboration_status, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS creator_follows (
+      follower_id TEXT NOT NULL,
+      followed_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (follower_id, followed_id),
+      FOREIGN KEY (follower_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (followed_id) REFERENCES users(id) ON DELETE CASCADE,
+      CHECK (follower_id <> followed_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_creator_follows_followed_created
+      ON creator_follows(followed_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_creator_follows_follower_created
+      ON creator_follows(follower_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_subscriptions (
+      subscriber_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (subscriber_id, project_id),
+      FOREIGN KEY (subscriber_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_subscriptions_project_created
+      ON project_subscriptions(project_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_subscriptions_subscriber_created
+      ON project_subscriptions(subscriber_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_feedback (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      author_id TEXT,
+      category TEXT NOT NULL
+        CHECK (category IN ('highlight', 'question', 'inspiration', 'suggestion')),
+      content TEXT NOT NULL,
+      creator_response TEXT NOT NULL DEFAULT '',
+      responded_by TEXT,
+      responded_at TEXT,
+      linked_discussion_id TEXT,
+      linked_task_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (responded_by) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (linked_discussion_id) REFERENCES project_discussions(id) ON DELETE SET NULL,
+      FOREIGN KEY (linked_task_id) REFERENCES project_tasks(id) ON DELETE SET NULL,
+      CHECK (linked_discussion_id IS NULL OR linked_task_id IS NULL)
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_feedback_project_created
+      ON project_feedback(project_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_feedback_author_created
+      ON project_feedback(author_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_feedback_supports (
+      feedback_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (feedback_id, user_id),
+      FOREIGN KEY (feedback_id) REFERENCES project_feedback(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_feedback_supports_user
+      ON project_feedback_supports(user_id, created_at DESC);
+  `);
+}
+
+function ensureProjectFeedbackColumns(db) {
+  const columns = db.prepare('PRAGMA table_info(project_feedback)').all();
+  const names = new Set(columns.map((column) => column.name));
+  const definitions = {
+    creator_response: "TEXT NOT NULL DEFAULT ''",
+    responded_by: 'TEXT REFERENCES users(id) ON DELETE SET NULL',
+    responded_at: 'TEXT',
+    linked_discussion_id:
+      'TEXT REFERENCES project_discussions(id) ON DELETE SET NULL',
+    linked_task_id: 'TEXT REFERENCES project_tasks(id) ON DELETE SET NULL',
+  };
+  for (const [name, definition] of Object.entries(definitions)) {
+    if (!names.has(name)) {
+      db.exec(`ALTER TABLE project_feedback ADD COLUMN ${name} ${definition}`);
+    }
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_project_feedback_discussion
+      ON project_feedback(linked_discussion_id);
+    CREATE INDEX IF NOT EXISTS idx_project_feedback_task
+      ON project_feedback(linked_task_id);
+  `);
+}
+
+function ensureProjectColumns(db) {
+  const cols = db.prepare('PRAGMA table_info(projects)').all();
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has('is_pinned')) {
+    db.exec('ALTER TABLE projects ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!names.has('pinned_at')) {
+    db.exec('ALTER TABLE projects ADD COLUMN pinned_at TEXT');
+  }
+  if (!names.has('collaboration_brief')) {
+    db.exec("ALTER TABLE projects ADD COLUMN collaboration_brief TEXT NOT NULL DEFAULT ''");
+  }
+}
+
+function ensureContinuationHandoffColumns(db) {
+  const columns = db.prepare('PRAGMA table_info(continuations)').all();
+  const names = new Set(columns.map((column) => column.name));
+  const definitions = {
+    handoff_progress: "TEXT NOT NULL DEFAULT ''",
+    handoff_threads: "TEXT NOT NULL DEFAULT ''",
+    handoff_suggestion: "TEXT NOT NULL DEFAULT ''",
+  };
+  for (const [name, definition] of Object.entries(definitions)) {
+    if (!names.has(name)) {
+      db.exec(`ALTER TABLE continuations ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
+function ensureContinuationOutlineColumns(db) {
+  const columns = db.prepare('PRAGMA table_info(continuations)').all();
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has('outline_node_id')) {
+    db.exec(`
+      ALTER TABLE continuations
+      ADD COLUMN outline_node_id TEXT
+        REFERENCES project_outline_nodes(id) ON DELETE SET NULL
+    `);
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_continuations_outline_node
+      ON continuations(outline_node_id, seq ASC)
+  `);
+}
+
+function ensureWritingDraftTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS writing_drafts (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      draft_type TEXT NOT NULL CHECK (draft_type IN ('opening', 'continuation')),
+      project_id TEXT,
+      opening_mode TEXT NOT NULL DEFAULT 'manual' CHECK (opening_mode IN ('manual', 'ai')),
+      title TEXT NOT NULL DEFAULT '',
+      content TEXT NOT NULL DEFAULT '',
+      ai_requirement TEXT NOT NULL DEFAULT '',
+      handoff_progress TEXT NOT NULL DEFAULT '',
+      handoff_threads TEXT NOT NULL DEFAULT '',
+      handoff_suggestion TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      CHECK (
+        (draft_type = 'opening' AND project_id IS NULL) OR
+        (draft_type = 'continuation' AND project_id IS NOT NULL)
+      )
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_writing_drafts_opening_owner
+      ON writing_drafts(owner_id)
+      WHERE draft_type = 'opening';
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_writing_drafts_continuation_owner_project
+      ON writing_drafts(owner_id, project_id)
+      WHERE draft_type = 'continuation';
+    CREATE INDEX IF NOT EXISTS idx_writing_drafts_owner_updated
+      ON writing_drafts(owner_id, updated_at DESC);
+  `);
+  const columns = db.prepare('PRAGMA table_info(writing_drafts)').all();
+  const names = new Set(columns.map((column) => column.name));
+  const definitions = {
+    handoff_progress: "TEXT NOT NULL DEFAULT ''",
+    handoff_threads: "TEXT NOT NULL DEFAULT ''",
+    handoff_suggestion: "TEXT NOT NULL DEFAULT ''",
+  };
+  for (const [name, definition] of Object.entries(definitions)) {
+    if (!names.has(name)) {
+      db.exec(`ALTER TABLE writing_drafts ADD COLUMN ${name} ${definition}`);
+    }
+  }
+}
+
+function ensureWritingDraftOutlineColumns(db) {
+  const columns = db.prepare('PRAGMA table_info(writing_drafts)').all();
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has('outline_node_id')) {
+    db.exec(`
+      ALTER TABLE writing_drafts
+      ADD COLUMN outline_node_id TEXT
+        REFERENCES project_outline_nodes(id) ON DELETE SET NULL
+    `);
+  }
+  if (!names.has('outline_complete')) {
+    db.exec(`
+      ALTER TABLE writing_drafts
+      ADD COLUMN outline_complete INTEGER NOT NULL DEFAULT 0
+        CHECK (outline_complete IN (0, 1))
+    `);
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_writing_drafts_outline_node
+      ON writing_drafts(outline_node_id)
+  `);
+}
+
+function ensureMessageColumns(db) {
+  const columns = db.prepare('PRAGMA table_info(messages)').all();
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has('kind')) {
+    db.exec("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'system'");
+  }
+  if (!names.has('title')) {
+    db.exec("ALTER TABLE messages ADD COLUMN title TEXT NOT NULL DEFAULT ''");
+  }
+  if (!names.has('project_id')) {
+    db.exec('ALTER TABLE messages ADD COLUMN project_id TEXT');
+  }
+  if (!names.has('action')) {
+    db.exec("ALTER TABLE messages ADD COLUMN action TEXT NOT NULL DEFAULT ''");
+  }
+  if (!names.has('target_id')) {
+    db.exec("ALTER TABLE messages ADD COLUMN target_id TEXT NOT NULL DEFAULT ''");
+  }
+}
+
+function ensureProjectCollaborationTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS project_discussions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      author_id TEXT,
+      category TEXT NOT NULL CHECK (category IN ('idea', 'plot', 'character', 'continuity', 'world')),
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_discussions_project_created
+      ON project_discussions(project_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_discussions_author
+      ON project_discussions(author_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_discussion_supports (
+      discussion_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (discussion_id, user_id),
+      FOREIGN KEY (discussion_id) REFERENCES project_discussions(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_discussion_supports_user
+      ON project_discussion_supports(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_discussion_replies (
+      id TEXT PRIMARY KEY,
+      discussion_id TEXT NOT NULL,
+      author_id TEXT,
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (discussion_id) REFERENCES project_discussions(id) ON DELETE CASCADE,
+      FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_discussion_replies_discussion_created
+      ON project_discussion_replies(discussion_id, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_project_discussion_replies_author
+      ON project_discussion_replies(author_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_discussion_consensus (
+      discussion_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'adopted', 'closed')),
+      outcome TEXT NOT NULL DEFAULT '',
+      resolved_by TEXT,
+      linked_task_id TEXT,
+      resolved_at TEXT,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (discussion_id) REFERENCES project_discussions(id) ON DELETE CASCADE,
+      FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (linked_task_id) REFERENCES project_tasks(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_discussion_consensus_status
+      ON project_discussion_consensus(status, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_discussion_consensus_task
+      ON project_discussion_consensus(linked_task_id);
+
+    CREATE TABLE IF NOT EXISTS continuation_reviews (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      continuation_id TEXT NOT NULL,
+      author_id TEXT,
+      category TEXT NOT NULL
+        CHECK (category IN ('continuity', 'character', 'plot', 'world', 'style', 'highlight')),
+      content TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+      resolved_by TEXT,
+      resolved_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (continuation_id) REFERENCES continuations(id) ON DELETE CASCADE,
+      FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_continuation_reviews_project_status
+      ON continuation_reviews(project_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuation_reviews_continuation
+      ON continuation_reviews(continuation_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuation_reviews_author
+      ON continuation_reviews(author_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS continuation_revisions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      continuation_id TEXT NOT NULL,
+      editor_id TEXT,
+      before_content TEXT NOT NULL,
+      after_content TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (continuation_id) REFERENCES continuations(id) ON DELETE CASCADE,
+      FOREIGN KEY (editor_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_continuation_revisions_continuation_created
+      ON continuation_revisions(continuation_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuation_revisions_project_created
+      ON continuation_revisions(project_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuation_revisions_editor
+      ON continuation_revisions(editor_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS continuation_revision_reviews (
+      revision_id TEXT NOT NULL,
+      review_id TEXT NOT NULL,
+      linked_at TEXT NOT NULL,
+      PRIMARY KEY (revision_id, review_id),
+      FOREIGN KEY (revision_id) REFERENCES continuation_revisions(id) ON DELETE CASCADE,
+      FOREIGN KEY (review_id) REFERENCES continuation_reviews(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_continuation_revision_reviews_review
+      ON continuation_revision_reviews(review_id, revision_id);
+
+    CREATE TABLE IF NOT EXISTS project_recruitment (
+      project_id TEXT PRIMARY KEY,
+      is_open INTEGER NOT NULL DEFAULT 0 CHECK (is_open IN (0, 1)),
+      pitch TEXT NOT NULL DEFAULT '',
+      roles TEXT NOT NULL DEFAULT '[]',
+      updated_by TEXT,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_recruitment_open
+      ON project_recruitment(is_open, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_team_members (
+      project_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT '协作者',
+      added_by TEXT,
+      joined_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, user_id),
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (added_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_team_members_user
+      ON project_team_members(user_id, joined_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_tasks (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'todo'
+        CHECK (status IN ('todo', 'in_progress', 'done')),
+      assignee_id TEXT,
+      due_date TEXT,
+      created_by TEXT,
+      completed_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_tasks_project_status
+      ON project_tasks(project_id, status, due_date, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_tasks_assignee_status
+      ON project_tasks(assignee_id, status, due_date, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS project_collaboration_requests (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      requester_id TEXT NOT NULL,
+      recipient_id TEXT NOT NULL,
+      request_type TEXT NOT NULL CHECK (request_type IN ('application', 'invitation')),
+      role TEXT NOT NULL DEFAULT '',
+      message TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'accepted', 'declined', 'withdrawn')),
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      responded_by TEXT,
+      responded_at TEXT,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (requester_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (recipient_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (responded_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_project_collaboration_requests_pending
+      ON project_collaboration_requests(project_id, requester_id, recipient_id, request_type)
+      WHERE status = 'pending';
+    CREATE INDEX IF NOT EXISTS idx_project_collaboration_requests_recipient
+      ON project_collaboration_requests(recipient_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_collaboration_requests_requester
+      ON project_collaboration_requests(requester_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_collaboration_requests_project
+      ON project_collaboration_requests(project_id, status, created_at DESC);
+  `);
+}
+
+function ensureProjectOutlineTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS project_outline_nodes (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'planned'
+        CHECK (status IN ('planned', 'writing', 'drafted')),
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      linked_task_id TEXT,
+      linked_discussion_id TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (linked_task_id) REFERENCES project_tasks(id) ON DELETE SET NULL,
+      FOREIGN KEY (linked_discussion_id) REFERENCES project_discussions(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_outline_nodes_project_order
+      ON project_outline_nodes(project_id, sort_order ASC, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_project_outline_nodes_project_status
+      ON project_outline_nodes(project_id, status, sort_order ASC);
+    CREATE INDEX IF NOT EXISTS idx_project_outline_nodes_task
+      ON project_outline_nodes(linked_task_id);
+    CREATE INDEX IF NOT EXISTS idx_project_outline_nodes_discussion
+      ON project_outline_nodes(linked_discussion_id);
+  `);
+}
+
+function ensureLibraryTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS library_books (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      author TEXT NOT NULL,
+      file_name TEXT NOT NULL,
+      storage_key TEXT NOT NULL UNIQUE,
+      mime_type TEXT NOT NULL,
+      file_ext TEXT,
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      uploaded_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_library_books_title ON library_books(title);
+    CREATE INDEX IF NOT EXISTS idx_library_books_author ON library_books(author);
+    CREATE INDEX IF NOT EXISTS idx_library_books_created ON library_books(created_at DESC);
+  `);
+}
+
+function ensureWorldbookTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS worldbooks (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      genre TEXT NOT NULL DEFAULT '',
+      tone TEXT NOT NULL DEFAULT '',
+      premise TEXT NOT NULL DEFAULT '',
+      core_conflict TEXT NOT NULL DEFAULT '',
+      world_rules TEXT NOT NULL DEFAULT '',
+      linked_project_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (linked_project_id) REFERENCES projects(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_worldbooks_owner_updated
+      ON worldbooks(owner_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_worldbooks_linked_project
+      ON worldbooks(linked_project_id);
+
+    CREATE TABLE IF NOT EXISTS worldbook_entries (
+      id TEXT PRIMARY KEY,
+      worldbook_id TEXT NOT NULL,
+      category TEXT NOT NULL CHECK (category IN ('character', 'location', 'faction', 'timeline', 'rule')),
+      title TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      keywords TEXT NOT NULL DEFAULT '[]',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (worldbook_id) REFERENCES worldbooks(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_worldbook_entries_book_category
+      ON worldbook_entries(worldbook_id, category, sort_order, created_at);
+
+    CREATE TABLE IF NOT EXISTS worldbook_relations (
+      id TEXT PRIMARY KEY,
+      worldbook_id TEXT NOT NULL,
+      source_entry_id TEXT NOT NULL,
+      target_entry_id TEXT NOT NULL,
+      label TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (worldbook_id) REFERENCES worldbooks(id) ON DELETE CASCADE,
+      FOREIGN KEY (source_entry_id) REFERENCES worldbook_entries(id) ON DELETE CASCADE,
+      FOREIGN KEY (target_entry_id) REFERENCES worldbook_entries(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_worldbook_relations_book
+      ON worldbook_relations(worldbook_id, created_at);
+  `);
+}
+
+function ensurePacaTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS paca_days (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      plan_date TEXT NOT NULL,
+      reward_60 TEXT NOT NULL DEFAULT '',
+      reward_80 TEXT NOT NULL DEFAULT '',
+      reward_100 TEXT NOT NULL DEFAULT '',
+      claimed_60_at TEXT,
+      claimed_80_at TEXT,
+      claimed_100_at TEXT,
+      daily_report TEXT,
+      report_generated_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+      UNIQUE(owner_id, plan_date)
+    );
+    CREATE INDEX IF NOT EXISTS idx_paca_days_owner_date
+      ON paca_days(owner_id, plan_date DESC);
+
+    CREATE TABLE IF NOT EXISTS paca_tasks (
+      id TEXT PRIMARY KEY,
+      day_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      planned_score INTEGER NOT NULL CHECK (planned_score BETWEEN 1 AND 100),
+      actual_score INTEGER CHECK (actual_score IS NULL OR actual_score BETWEEN 0 AND 100),
+      completed_at TEXT,
+      evaluation TEXT NOT NULL DEFAULT '',
+      reflection TEXT NOT NULL DEFAULT '',
+      improvement TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (day_id) REFERENCES paca_days(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_paca_tasks_day_order
+      ON paca_tasks(day_id, sort_order, created_at);
+
+    CREATE TABLE IF NOT EXISTS project_task_paca_links (
+      project_task_id TEXT NOT NULL,
+      paca_task_id TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      plan_date TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (project_task_id, user_id),
+      FOREIGN KEY (project_task_id) REFERENCES project_tasks(id) ON DELETE CASCADE,
+      FOREIGN KEY (paca_task_id) REFERENCES paca_tasks(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_task_paca_links_user_date
+      ON project_task_paca_links(user_id, plan_date DESC);
+
+    CREATE TABLE IF NOT EXISTS paca_action_sessions (
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      duration_seconds INTEGER NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (task_id) REFERENCES paca_tasks(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_paca_sessions_task_started
+      ON paca_action_sessions(task_id, started_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_paca_sessions_one_active_task
+      ON paca_action_sessions(task_id) WHERE ended_at IS NULL;
+  `);
+}
+
+function ensureKeeperTables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS keeper_categories (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_keeper_categories_owner_created
+      ON keeper_categories(owner_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS keeper_items (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      category_id TEXT,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      stored_at TEXT NOT NULL,
+      location TEXT NOT NULL DEFAULT 'items' CHECK (location IN ('items', 'home')),
+      optimized_at TEXT,
+      optimized_reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (category_id) REFERENCES keeper_categories(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_keeper_items_owner_state
+      ON keeper_items(owner_id, optimized_at, location, stored_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_keeper_items_category
+      ON keeper_items(category_id, optimized_at, stored_at DESC);
+  `);
+}
+
+function ensureOperationalIndexes(db) {
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_projects_list_order
+      ON projects(is_pinned DESC, pinned_at ASC, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_projects_current_writer
+      ON projects(current_writer_id);
+    CREATE INDEX IF NOT EXISTS idx_projects_creator_created
+      ON projects(creator_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuations_author_created
+      ON continuations(author_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_messages_unread_user
+      ON messages(user_id, is_read);
+    CREATE INDEX IF NOT EXISTS idx_messages_user_unread_created
+      ON messages(user_id, is_read, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_messages_project_created
+      ON messages(project_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_library_books_title_nocase
+      ON library_books(title COLLATE NOCASE);
+    CREATE INDEX IF NOT EXISTS idx_library_books_author_nocase
+      ON library_books(author COLLATE NOCASE);
+  `);
 }
 
 module.exports = {

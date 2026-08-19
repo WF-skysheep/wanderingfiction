@@ -1,19 +1,47 @@
 const path = require('path');
+require('dotenv').config({
+  path: process.env.WF_ENV_FILE || path.join(__dirname, '.env'),
+  override: true,
+  quiet: true,
+});
 const { createApp } = require('./wf-app');
 const { openDatabase, runMigrations } = require('./db');
 const { createAIProvider } = require('./ai-provider');
+const { createRateLimiter } = require('./rate-limit');
 
 const PORT = Number(process.env.PORT || process.env.ALIYUN_API_PORT || 8788);
 const DB_PATH = process.env.WF_DB_PATH || path.join(process.cwd(), 'aliyun-backend', 'data', 'wf.db');
 const CORS_ORIGIN = process.env.CORS_ORIGIN || process.env.WF_CORS_ORIGIN || '*';
+const MAX_CITY_NAME_LENGTH = 80;
+const CITY_INTRO_CACHE_VERSION = 'v2';
+const AI_REQUEST_TIMEOUT_MS = 30 * 1000;
+const SHANGHAI_DATE_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+let cleanedCityCacheCycle = '';
+
+function aiRequestSignal() {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(AI_REQUEST_TIMEOUT_MS);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_REQUEST_TIMEOUT_MS);
+  if (typeof timer.unref === 'function') timer.unref();
+  return controller.signal;
+}
 
 const db = openDatabase(DB_PATH);
 runMigrations(db);
+ensureCityIntroCacheTable(db);
 
 const app = createApp({
   db,
   aiProvider: createAIProvider(process.env),
   corsOrigin: CORS_ORIGIN === '*' ? '' : CORS_ORIGIN,
+  siteRoot: process.env.WF_SITE_ROOT || path.resolve(__dirname, '..'),
 });
 
 app.use((req, res, next) => {
@@ -36,128 +64,111 @@ app.use((req, res, next) => {
   next();
 });
 
+// 城市介绍无需登录却会消耗上游 API 额度，按 IP 限流防刷。
+const cityIntroLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: '请求过于频繁，请稍后再试' });
+
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'aliyun-backend', wf: true, ocr: true, netease: true });
+  res.json({
+    ok: true,
+    service: 'aliyun-backend',
+    wf: true,
+    library: true,
+    worldbooks: true,
+    paca: true,
+    keeper: true,
+    tavern: true,
+    assistant: true,
+    collaborationTasks: true,
+    creatorWorkspace: true,
+    creatorNotifications: true,
+    collaborationRecruitmentBoard: true,
+    writingContext: true,
+    continuationHandoffs: true,
+    collaborativeOutline: true,
+    projectSubscriptions: true,
+    projectFeedback: true,
+    feedbackWorkflow: true,
+  });
 });
 
-app.post('/api/translate', async (req, res) => {
+app.post('/api/city-intro', cityIntroLimiter, async (req, res) => {
   try {
-    const sourceText = req.body?.sourceText;
-    const targetLanguage = req.body?.targetLanguage;
+    const city = String(req.body?.city || '').trim();
+    const country = String(req.body?.country || '').trim();
     const model = normalizeModel(req.body?.model);
+    const cycleKey = getShanghaiDateKey();
+    if (!city) return res.status(400).json({ error: 'city is required' });
+    if (city.length > MAX_CITY_NAME_LENGTH) return res.status(400).json({ error: `city must be ${MAX_CITY_NAME_LENGTH} characters or fewer` });
+    if (country.length > MAX_CITY_NAME_LENGTH) return res.status(400).json({ error: `country must be ${MAX_CITY_NAME_LENGTH} characters or fewer` });
 
-    if (!sourceText || typeof sourceText !== 'string') {
-      return res.status(400).json({ error: 'sourceText is required' });
-    }
-    if (!targetLanguage || typeof targetLanguage !== 'string') {
-      return res.status(400).json({ error: 'targetLanguage is required' });
-    }
-    if (!process.env.DEEPSEEK_API_KEY) {
-      return res.status(500).json({ error: 'Missing DEEPSEEK_API_KEY' });
-    }
-
-    const systemPrompt = [
-      '你是专业翻译助手。',
-      `请先识别用户文本的原始语言，再翻译为：${targetLanguage}。`,
-      '请严格只输出 JSON，不要输出任何多余文本。',
-      '{"source_language":"<检测到的语言>","translated_text":"<翻译结果>"}',
-    ].join('\n');
-
-    const upstream = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: sourceText },
-        ],
-        temperature: 0.2,
-      }),
-    });
-
-    const raw = await upstream.text();
-    if (!upstream.ok) {
-      return res.status(upstream.status).json({ error: `DeepSeek request failed: ${upstream.status}`, detail: raw });
-    }
-
-    const data = JSON.parse(raw);
-    const content = data?.choices?.[0]?.message?.content?.trim();
-    if (!content) return res.status(502).json({ error: 'No translated content returned by DeepSeek' });
-
-    const parsed = parseTranslationPayload(content);
-    return res.json({ translatedText: parsed.translatedText, sourceLanguage: parsed.sourceLanguage, model });
-  } catch (error) {
-    return res.status(500).json({ error: 'Internal server error', detail: String(error?.message || error) });
-  }
-});
-
-app.get('/api/netease/profile', async (_req, res) => {
-  try {
-    const cookie = process.env.NETEASE_COOKIE;
-    if (!cookie) return res.status(500).json({ error: 'Missing NETEASE_COOKIE' });
-
-    const upstream = await fetch('https://music.163.com/api/nuser/account/get', {
-      method: 'GET',
-      headers: neteaseHeaders(cookie),
-    });
-
-    const data = await parseJsonSafe(await upstream.text());
-    if (!upstream.ok || !data || data.code !== 200) {
-      return res.status(502).json({ error: 'Failed to verify NetEase login profile', detail: data || { status: upstream.status } });
-    }
-
-    return res.json({ userId: data?.profile?.userId ?? null, nickname: data?.profile?.nickname ?? null });
-  } catch (error) {
-    return res.status(500).json({ error: 'NetEase profile request failed', detail: String(error?.message || error) });
-  }
-});
-
-app.get('/api/netease/random-song', async (_req, res) => {
-  try {
-    const cookie = process.env.NETEASE_COOKIE;
-    if (!cookie) return res.status(500).json({ error: 'Missing NETEASE_COOKIE' });
-
-    const upstream = await fetch('https://music.163.com/api/v1/discovery/recommend/songs', {
-      method: 'GET',
-      headers: neteaseHeaders(cookie),
-    });
-
-    const data = await parseJsonSafe(await upstream.text());
-    const list = Array.isArray(data?.recommend) ? data.recommend : [];
-    if (!upstream.ok || data?.code !== 200 || list.length === 0) {
-      return res.status(502).json({ error: 'Failed to fetch recommended songs from NetEase', detail: data || { status: upstream.status } });
-    }
-
-    const shuffled = [...list].sort(() => Math.random() - 0.5);
-    const csrfToken = extractCsrfToken(cookie);
-
-    for (const selected of shuffled.slice(0, 8)) {
-      const songId = selected?.id;
-      if (!songId) continue;
-      const streamUrl = await fetchNeteasePlayableUrl(songId, cookie, csrfToken);
-      if (!streamUrl) continue;
-
-      const artists = Array.isArray(selected?.artists)
-        ? selected.artists.map((a) => a?.name).filter(Boolean)
-        : [];
-
+    cleanupOldCityIntroCache(db, cycleKey);
+    const cached = db
+      .prepare('SELECT intro, model FROM city_intro_cache WHERE cycle_key = ? AND city = ? AND country = ?')
+      .get(cycleKey, city, country);
+    if (cached && cached.intro) {
       return res.json({
-        id: songId,
-        name: selected?.name || '未知歌曲',
-        artists,
-        coverUrl: selected?.album?.picUrl || '',
-        reason: selected?.reason || '随机推荐',
-        streamUrl,
+        intro: cached.intro,
+        model: cached.model || 'cached',
+        cached: true,
+        cycleKey,
       });
     }
 
-    return res.status(502).json({ error: 'No playable song found in current recommendations' });
+    let intro = '';
+    let finalModel = model;
+    if (!process.env.DEEPSEEK_API_KEY) {
+      intro = buildCityIntroFallback(city, country);
+      finalModel = 'fallback';
+    } else {
+      const systemPrompt = [
+        '你是城市文化向导。',
+        '请用简体中文写一段约200字（180-230字）城市介绍。',
+        '内容应包含：地理位置、历史文化、城市气质、旅行亮点。',
+        '不要使用标题、列表、Markdown，不要加引号。',
+      ].join('\n');
+
+      const userPrompt = `城市：${city}${country ? `（${country}）` : ''}`;
+      const upstream = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        signal: aiRequestSignal(),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: 0.7,
+        }),
+      });
+
+      const raw = await upstream.text();
+      if (!upstream.ok) {
+        return res.status(upstream.status).json({ error: `DeepSeek request failed: ${upstream.status}`, detail: raw });
+      }
+
+      const data = JSON.parse(raw);
+      const content = String(data?.choices?.[0]?.message?.content || '').trim();
+      intro = content ? normalizeCityIntro(content) : buildCityIntroFallback(city, country);
+      if (!content) finalModel = 'fallback';
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO city_intro_cache (cycle_key, city, country, intro, model, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(cycle_key, city, country) DO UPDATE SET
+         intro = excluded.intro,
+         model = excluded.model,
+         updated_at = excluded.updated_at`
+    ).run(cycleKey, city, country, intro, finalModel, now, now);
+
+    return res.json({ intro, model: finalModel, cached: false, cycleKey });
   } catch (error) {
-    return res.status(500).json({ error: 'NetEase random recommendation request failed', detail: String(error?.message || error) });
+    return res.status(500).json({ error: 'Internal server error', detail: String(error?.message || error) });
   }
 });
 
@@ -165,56 +176,6 @@ app.listen(PORT, () => {
   console.log(`[ALIYUN BACKEND] running on http://0.0.0.0:${PORT}`);
   console.log(`[ALIYUN BACKEND] db: ${DB_PATH}`);
 });
-
-function parseTranslationPayload(content) {
-  const direct = tryParseJson(content);
-  if (direct) return normalizeResult(direct, content);
-
-  const match = content.match(/\{[\s\S]*\}/);
-  if (match) {
-    const extracted = tryParseJson(match[0]);
-    if (extracted) return normalizeResult(extracted, content);
-  }
-
-  return { sourceLanguage: '未知', translatedText: content };
-}
-
-function tryParseJson(value) {
-  try { return JSON.parse(value); } catch { return null; }
-}
-
-function normalizeResult(parsed, fallbackText) {
-  const sourceLanguage =
-    (typeof parsed.source_language === 'string' && parsed.source_language.trim()) ||
-    (typeof parsed.sourceLanguage === 'string' && parsed.sourceLanguage.trim()) ||
-    '未知';
-
-  const translatedText =
-    (typeof parsed.translated_text === 'string' && parsed.translated_text.trim()) ||
-    (typeof parsed.translatedText === 'string' && parsed.translatedText.trim()) ||
-    fallbackText;
-
-  return { sourceLanguage, translatedText };
-}
-
-function neteaseHeaders(cookie) {
-  return {
-    Accept: 'application/json, text/plain, */*',
-    Referer: 'https://music.163.com/',
-    'User-Agent':
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36',
-    Cookie: cookie,
-  };
-}
-
-function parseJsonSafe(raw) {
-  try { return JSON.parse(raw); } catch { return null; }
-}
-
-function extractCsrfToken(cookie) {
-  const match = cookie.match(/(?:^|;\s*)__csrf=([^;]+)/);
-  return match ? match[1] : '';
-}
 
 function normalizeModel(input) {
   const raw = typeof input === 'string' ? input.trim().toLowerCase() : '';
@@ -224,24 +185,40 @@ function normalizeModel(input) {
   return 'deepseek-chat';
 }
 
-async function fetchNeteasePlayableUrl(songId, cookie, csrfToken) {
-  const endpoint = `https://music.163.com/api/song/enhance/player/url/v1?csrf_token=${encodeURIComponent(csrfToken)}`;
-  const body = new URLSearchParams({
-    ids: JSON.stringify([songId]),
-    level: 'standard',
-    encodeType: 'mp3',
-  }).toString();
+function buildCityIntroFallback(city, country) {
+  const where = country ? `${country}的${city}` : city;
+  return `${where}是一座在历史层次与现代节奏之间保持平衡的城市。它的街区肌理往往能看到旧建筑、市场与新商业空间并置，日常生活的细节里带着本地语言、饮食与公共空间习惯。无论是清晨的街景、傍晚的河岸或山海天际线，城市都在不同光线下呈现出独特性格。对于旅行者来说，这里既适合按地标快速打卡，也适合放慢步调，从社区步行、博物馆与咖啡馆中理解这座城市的真实温度。`;
+}
 
-  const upstream = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      ...neteaseHeaders(cookie),
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body,
-  });
+function normalizeCityIntro(content) {
+  return String(content || '')
+    .replace(/\s+/g, ' ')
+    .replace(/^["“”]+|["“”]+$/g, '')
+    .trim();
+}
 
-  const data = await parseJsonSafe(await upstream.text());
-  const url = data?.data?.[0]?.url;
-  return typeof url === 'string' && url.startsWith('http') ? url : '';
+function ensureCityIntroCacheTable(dbConn) {
+  dbConn.exec(`
+    CREATE TABLE IF NOT EXISTS city_intro_cache (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cycle_key TEXT NOT NULL,
+      city TEXT NOT NULL,
+      country TEXT NOT NULL DEFAULT '',
+      intro TEXT NOT NULL,
+      model TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(cycle_key, city, country)
+    );
+  `);
+}
+
+function cleanupOldCityIntroCache(dbConn, currentCycleKey) {
+  if (cleanedCityCacheCycle === currentCycleKey) return;
+  dbConn.prepare('DELETE FROM city_intro_cache WHERE cycle_key <> ?').run(currentCycleKey);
+  cleanedCityCacheCycle = currentCycleKey;
+}
+
+function getShanghaiDateKey() {
+  return `${SHANGHAI_DATE_FORMATTER.format(new Date())}-${CITY_INTRO_CACHE_VERSION}`;
 }

@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>主页</title>
+  <title>WF · 主页</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230f766e' d='M5 16 16 5l11 11-11 11z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./site-assistant.css?v=20260730-collab1">
   <style>
     :root {
       --bg: #f6f8fb;
@@ -13,6 +15,9 @@
       --muted: #6b7280;
       --primary: #0f766e;
       --primary-hover: #115e59;
+      --glow-a: rgba(30, 64, 175, 0.14);
+      --glow-b: rgba(12, 148, 136, 0.12);
+      --glow-c: rgba(180, 83, 9, 0.14);
     }
 
     * { box-sizing: border-box; }
@@ -42,27 +47,42 @@
       transform: scale(1.02);
     }
 
+    body::after {
+      content: "";
+      position: fixed;
+      inset: -25% -10%;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(32% 30% at 14% 22%, var(--glow-a), transparent 68%),
+        radial-gradient(30% 32% at 82% 16%, var(--glow-b), transparent 72%),
+        radial-gradient(36% 28% at 48% 88%, var(--glow-c), transparent 74%);
+    }
+
     .container {
       max-width: 1260px;
       margin: 0 auto;
       display: grid;
       gap: 12px;
+      animation: wfPageIn .75s ease-out both;
     }
 
     .top-strip {
-      background: rgba(255, 255, 255, 0.7);
+      background: rgba(255, 255, 255, 0.72);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 12px;
       display: grid;
       grid-template-columns: 1fr;
       gap: 10px;
-      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 12px 26px rgba(15, 23, 42, 0.11);
+      backdrop-filter: blur(10px);
+      animation: wfCardUp .72s ease-out both;
     }
 
     @media (min-width: 980px) {
       .top-strip {
-        grid-template-columns: 1fr 1fr 1.4fr;
+        grid-template-columns: 1fr 1.2fr 1.1fr;
         align-items: stretch;
       }
     }
@@ -71,21 +91,74 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 10px;
-      background: rgba(252, 253, 255, 0.78);
+      background: rgba(252, 253, 255, 0.8);
       min-height: 132px;
+      transition: transform .26s ease, box-shadow .26s ease, background-color .26s ease;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+      animation: wfCardUp .66s ease-out both;
+    }
+
+    .strip-col:nth-child(1) { animation-delay: .08s; }
+    .strip-col:nth-child(2) { animation-delay: .16s; }
+    .strip-col:nth-child(3) { animation-delay: .24s; }
+
+    .strip-col:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 14px 28px rgba(15, 23, 42, 0.14);
+      background: rgba(255, 255, 255, 0.9);
     }
 
     .calendar-col {
       display: flex;
       flex-direction: column;
-      justify-content: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      overflow: hidden;
     }
 
-    .map-col {
+    .welcome-row {
       display: flex;
-      flex-direction: column;
-      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .wf-welcome {
+      margin: 0;
+      max-width: 100%;
+      font-family: "Times New Roman", "Noto Serif SC", serif;
+      font-size: clamp(20px, 2.4vw, 28px);
+      font-weight: 800;
+      letter-spacing: 1px;
+      line-height: 1.1;
+      white-space: nowrap;
       overflow: hidden;
+      text-overflow: ellipsis;
+      background: linear-gradient(90deg, #7c2d12 0%, #c2410c 50%, #9a3412 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      text-shadow: 0 2px 14px rgba(124, 45, 18, 0.2);
+    }
+
+    .android-download {
+      min-height: 36px;
+      padding: 7px 11px;
+      border: 1px solid #b8d7cf;
+      border-radius: 8px;
+      background: #e8f4f0;
+      color: #0f766e;
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1.2;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: background-color .18s ease, border-color .18s ease;
+    }
+
+    .android-download:hover {
+      border-color: #7eb9aa;
+      background: #dcefe9;
     }
 
     .strip-title {
@@ -158,17 +231,128 @@
       font-weight: 700;
     }
 
-    .big.place {
-      margin-top: 8px;
-      font-size: 20px;
-      line-height: 1.35;
-    }
-
     .small {
       margin: 6px 0 0;
       font-size: 12px;
       color: var(--muted);
       line-height: 1.45;
+    }
+
+    .city-name {
+      margin: 6px 0 0;
+      font-size: 20px;
+      font-weight: 800;
+      line-height: 1.3;
+      color: #0f172a;
+    }
+
+    .city-intro {
+      margin: 8px 0 0;
+      font-size: 13px;
+      line-height: 1.6;
+      color: #334155;
+      max-height: 104px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .city-intro::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 32px;
+      pointer-events: none;
+      background: linear-gradient(rgba(252, 253, 255, 0), rgba(252, 253, 255, 0.96));
+    }
+
+    .city-more {
+      margin-top: 8px;
+      align-self: flex-start;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      min-height: 36px;
+      padding: 7px 11px;
+      background: rgba(255, 255, 255, 0.9);
+      color: #0f766e;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: background-color .2s ease, transform .18s ease;
+    }
+
+    .city-more:hover {
+      background: #fff;
+      transform: translateY(-1px);
+    }
+
+    .intro-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(8px);
+    }
+
+    .intro-modal.open {
+      display: flex;
+    }
+
+    .intro-dialog {
+      width: min(680px, 100%);
+      max-height: min(76vh, 620px);
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+      padding: 16px;
+    }
+
+    .intro-dialog-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .intro-dialog h2 {
+      margin: 0;
+      font-size: 22px;
+      line-height: 1.25;
+      font-family: "Times New Roman", "Noto Serif SC", serif;
+    }
+
+    .intro-dialog p {
+      margin: 0;
+      color: #334155;
+      line-height: 1.75;
+      font-size: 15px;
+    }
+
+    .intro-close {
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      width: 32px;
+      height: 32px;
+      background: #fff;
+      color: #111827;
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    .map-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
     }
 
     .small.tight {
@@ -184,39 +368,86 @@
       overflow: hidden;
       background: #f8fafc;
       flex: 1;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65);
     }
 
     .map-box iframe {
       width: 100%;
       height: 100%;
       border: 0;
+      transition: transform .55s ease;
     }
 
-    .grid-3x3 {
+    .map-col:hover .map-box iframe {
+      transform: scale(1.018);
+    }
+
+    .module-grid {
       display: grid;
       grid-template-columns: 1fr;
       gap: 12px;
     }
 
     @media (min-width: 760px) {
-      .grid-3x3 { grid-template-columns: repeat(2, 1fr); }
+      .module-grid { grid-template-columns: repeat(2, 1fr); }
     }
 
     @media (min-width: 1080px) {
-      .grid-3x3 { grid-template-columns: repeat(3, 1fr); }
+      .module-grid { grid-template-columns: repeat(3, 1fr); }
     }
 
     .tile {
-      min-height: 160px;
-      background: rgba(255, 255, 255, 0.74);
+      min-height: 180px;
+      background: rgba(255, 255, 255, 0.76);
       border: 1px solid var(--border);
       border-radius: 14px;
       padding: 12px;
-      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
+      box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       gap: 10px;
+      position: relative;
+      overflow: hidden;
+      transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease, background-color .25s ease;
+      animation: wfCardUp .62s ease-out both;
+    }
+
+    .tile::after {
+      content: none;
+    }
+
+    .tile:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 18px 34px rgba(15, 23, 42, 0.14);
+      border-color: rgba(30, 64, 175, 0.28);
+      background: rgba(255, 255, 255, 0.9);
+    }
+
+    .tile:nth-child(1) { animation-delay: .30s; }
+    .tile:nth-child(2) { animation-delay: .36s; }
+    .tile:nth-child(3) { animation-delay: .42s; }
+    .tile:nth-child(4) { animation-delay: .48s; }
+    .tile:nth-child(5) { animation-delay: .54s; }
+    .tile:nth-child(6) { animation-delay: .60s; }
+    .tile-heading,
+    .tile h2,
+    .tile p,
+    .tile .btn {
+      position: relative;
+      z-index: 1;
+    }
+
+    .tile-heading {
+      display: grid;
+      gap: 5px;
+    }
+
+    .module-kicker {
+      color: #0f766e;
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1.2;
     }
 
     .tile h2 {
@@ -242,90 +473,60 @@
       color: #fff;
       background: var(--primary);
       cursor: pointer;
+      transition: transform .18s ease, box-shadow .2s ease, background-color .2s ease;
     }
 
-    .tile .btn:hover { background: var(--primary-hover); }
-
-    .placeholder {
-      color: #94a3b8;
-      font-size: 13px;
-      font-weight: 700;
+    .tile .btn:hover {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 10px 18px rgba(15, 118, 110, 0.22);
     }
 
-    .bgm-bar {
-      position: fixed;
-      left: 10px;
-      right: 10px;
-      bottom: 10px;
-      z-index: 30;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      background: rgba(248, 250, 252, 0.92);
-      backdrop-filter: blur(8px);
-      padding: 5px 8px 6px;
-      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+    @keyframes wfPageIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
     }
 
-    .row {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
+    @keyframes wfCardUp {
+      from { opacity: 0; transform: translateY(14px) scale(.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
     }
 
-    .meta {
-      flex: 1 1 240px;
-      margin: 0;
-      color: #64748b;
-      font-size: 11px;
-      line-height: 1.35;
-      min-height: 14px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    @media (max-width: 600px) {
+      body::before {
+        background-image:
+          linear-gradient(rgba(246, 248, 251, 0.5), rgba(246, 248, 251, 0.5)),
+          url("./school-of-athens-bg-mobile.jpg");
+      }
+
+      body::after {
+        display: none;
+      }
     }
 
-    .actions {
-      display: flex;
-      gap: 5px;
-      flex-wrap: wrap;
-    }
-
-    .btn {
-      border: 0;
-      border-radius: 8px;
-      padding: 5px 8px;
-      font-size: 11px;
-      font-weight: 700;
-      color: #fff;
-      background: var(--primary);
-      cursor: pointer;
-    }
-
-    .btn:hover { background: var(--primary-hover); }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-
-    .status {
-      margin: 3px 0 0;
-      font-size: 11px;
-      color: #64748b;
-      min-height: 14px;
-    }
-
-    #player {
-      width: 100%;
-      margin-top: 3px;
-      height: 28px;
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
     }
   </style>
+  <link rel="stylesheet" href="./site-ui.css?v=20260730-perf2">
+  <link rel="stylesheet" href="./site-flow.css?v=20260819-flow1">
 </head>
-<body>
+<body data-wf-page="home">
   <main class="container">
     <section class="top-strip">
       <article class="strip-col calendar-col">
+        <div class="welcome-row">
+          <p class="wf-welcome">欢迎来到WF</p>
+          <a
+            class="android-download"
+            href="./downloads/WanderingFiction-latest.apk"
+            download
+            aria-label="下载流浪地 Android 最新版"
+          >↓ Android 下载</a>
+        </div>
         <div class="calendar-bottom">
           <div>
-            <p id="clockText" class="clock">--:--:--</p>
+            <p id="clockText" class="clock">--:--</p>
             <p id="calendarSub" class="clock-sub">--</p>
           </div>
           <div class="vintage-calendar">
@@ -337,294 +538,337 @@
       </article>
 
       <article class="strip-col">
-        <p class="strip-title">天气</p>
-        <p id="weatherMain" class="big">加载中...</p>
-        <p id="weatherSub" class="small">等待定位后查询天气</p>
-        <p id="geoText" class="big place">正在获取你所在的位置...</p>
+        <p class="strip-title">流浪地</p>
+        <p id="cityName" class="city-name">加载中...</p>
+        <p id="cityIntro" class="city-intro">正在生成城市介绍...</p>
+        <button id="cityMoreBtn" class="city-more" type="button">展开全文</button>
       </article>
 
       <article class="strip-col map-col">
-        <p id="locationSub" class="small tight">定位中...（若失败将显示默认位置）</p>
+        <p id="mapTitle" class="small tight">今日城市地图</p>
         <div class="map-box">
-          <iframe id="mapFrame" title="设备地图位置" loading="lazy"></iframe>
+          <iframe id="mapFrame" title="今日城市地图" loading="lazy"></iframe>
         </div>
       </article>
     </section>
 
-    <section class="grid-3x3">
+    <section class="module-grid" aria-label="核心功能">
       <article class="tile">
-        <h2>OCR 翻译工具</h2>
-        <p>进入完整 OCR 识别与翻译页面（含高精度、仅识别、历史记录、导出 PDF）。</p>
-        <a class="btn" href="tool.html">进入工具</a>
+        <div class="tile-heading">
+          <span class="module-kicker">模块一</span>
+          <h2>流浪小说</h2>
+        </div>
+        <p>发现创作者、组建创作团队并接力写同一个故事；招募协作、共享设定与云草稿让网页和应用随时接着写。</p>
+        <a class="btn" href="wf.html">开始创作</a>
       </article>
-
       <article class="tile">
-        <h2>流浪小说</h2>
-        <p>进入“源--WF”接力续写社区：登录后可建项目、抢续写权、协作创作。</p>
-        <a class="btn" href="wf.html">进入模块</a>
+        <div class="tile-heading">
+          <span class="module-kicker">模块二</span>
+          <h2>WF 图书馆</h2>
+        </div>
+        <p>不登录也能逛书目，登录后即可把喜欢的书下载带走，慢慢读。</p>
+        <a class="btn" href="library.html">进入图书馆</a>
       </article>
-      <article class="tile"><h2>模块 3</h2><p class="placeholder">预留</p></article>
-      <article class="tile"><h2>模块 4</h2><p class="placeholder">预留</p></article>
-      <article class="tile"><h2>模块 5</h2><p class="placeholder">预留</p></article>
-      <article class="tile"><h2>模块 6</h2><p class="placeholder">预留</p></article>
-      <article class="tile"><h2>模块 7</h2><p class="placeholder">预留</p></article>
-      <article class="tile"><h2>模块 8</h2><p class="placeholder">预留</p></article>
-      <article class="tile"><h2>模块 9</h2><p class="placeholder">预留</p></article>
+      <article class="tile">
+        <div class="tile-heading">
+          <span class="module-kicker">模块三</span>
+          <h2>AI 角色酒馆</h2>
+        </div>
+        <p>创建属于你的角色和世界观，和 TA 展开一段可以一直聊下去的故事。用 WF 账号登录，每个人都有自己的独立空间。</p>
+        <a class="btn" href="https://www.wanderingfiction.xyz" target="_blank" rel="noopener">进入酒馆</a>
+      </article>
+      <article class="tile">
+        <div class="tile-heading">
+          <span class="module-kicker">模块四</span>
+          <h2>流浪世界书</h2>
+        </div>
+        <p>整理世界前提、人物、地点、阵营和时间线，并将设定连接到流浪小说与 AI 角色酒馆。</p>
+        <a class="btn" href="worldbook.html">开始构建</a>
+      </article>
+      <article class="tile">
+        <div class="tile-heading">
+          <span class="module-kicker">模块五</span>
+          <h2>PACA</h2>
+        </div>
+        <p>用 Plan、Action、Check、Award 完成每日行动闭环，记录时间与得分，并生成 AI 每日报告。</p>
+        <a class="btn" href="paca.html">开始规划</a>
+      </article>
+      <article class="tile">
+        <div class="tile-heading">
+          <span class="module-kicker">模块六</span>
+          <h2>极简扶正器</h2>
+        </div>
+        <p>整理物品与分类，在物品和家之间移动，并把已经用完、卖出或舍弃的记录放入极简历史。</p>
+        <a class="btn" href="keeper.html">开始整理</a>
+      </article>
     </section>
   </main>
 
-  <section class="bgm-bar" aria-label="背景音乐播放器">
-    <div class="row">
-      <p id="songMeta" class="meta">正在初始化随机推荐...</p>
-      <div class="actions">
-        <button id="playRandomBtn" class="btn">播放</button>
-        <button id="nextBtn" class="btn">下一首</button>
-        <button id="checkLoginBtn" class="btn">登录状态</button>
+  <div id="introModal" class="intro-modal" aria-hidden="true">
+    <section class="intro-dialog" role="dialog" aria-modal="true" aria-labelledby="introModalTitle">
+      <div class="intro-dialog-head">
+        <h2 id="introModalTitle">城市介绍</h2>
+        <button id="introCloseBtn" class="intro-close" type="button" aria-label="关闭">×</button>
       </div>
-    </div>
-    <audio id="player" controls preload="none" controlsList="nodownload noplaybackrate"></audio>
-    <p id="status" class="status"></p>
-  </section>
+      <p id="introModalText"></p>
+    </section>
+  </div>
 
   <script>
+    const LOCAL_API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname) ? "http://127.0.0.1:8788" : "";
+    const DOMAIN_API_BASE = LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz";
+    function safeStorageGet(key) {
+      try {
+        return window.localStorage.getItem(key) || "";
+      } catch {
+        return "";
+      }
+    }
+
     const API_CANDIDATES = Array.from(new Set([
       window.API_BASE_URL,
       window.WF_API_BASE,
-      window.localStorage.getItem("API_BASE_URL"),
-      window.localStorage.getItem("WF_API_BASE"),
-      `${window.location.protocol}//api.wanderingfiction.xyz`,
-      "http://api.wanderingfiction.xyz",
-      "https://api.wanderingfiction.xyz",
-      "http://127.0.0.1:8788"
+      safeStorageGet("API_BASE_URL"),
+      safeStorageGet("WF_API_BASE"),
+      LOCAL_API_BASE,
+      DOMAIN_API_BASE,
+      LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz"
     ].filter(Boolean).map((x) => String(x).replace(/\/$/, ""))));
-    let ACTIVE_API_BASE = API_CANDIDATES[0];
 
     const clockTextEl = document.getElementById("clockText");
     const calendarSubEl = document.getElementById("calendarSub");
     const calendarHeadEl = document.getElementById("calendarHead");
     const calendarDayEl = document.getElementById("calendarDay");
     const calendarWeekEl = document.getElementById("calendarWeek");
-    const weatherMainEl = document.getElementById("weatherMain");
-    const weatherSubEl = document.getElementById("weatherSub");
-    const geoTextEl = document.getElementById("geoText");
+    const cityNameEl = document.getElementById("cityName");
+    const cityIntroEl = document.getElementById("cityIntro");
+    const cityMoreBtnEl = document.getElementById("cityMoreBtn");
+    const introModalEl = document.getElementById("introModal");
+    const introModalTitleEl = document.getElementById("introModalTitle");
+    const introModalTextEl = document.getElementById("introModalText");
+    const introCloseBtnEl = document.getElementById("introCloseBtn");
     const mapFrameEl = document.getElementById("mapFrame");
-    const locationSubEl = document.getElementById("locationSub");
-
-    const player = document.getElementById("player");
-    const songMeta = document.getElementById("songMeta");
-    const statusEl = document.getElementById("status");
-    const playRandomBtn = document.getElementById("playRandomBtn");
-    const nextBtn = document.getElementById("nextBtn");
-    const checkLoginBtn = document.getElementById("checkLoginBtn");
-
-    let loadingSong = false;
+    const mapTitleEl = document.getElementById("mapTitle");
+    let currentCityLabel = "城市介绍";
+    let currentCityIntro = "";
+    let calendarTimer = 0;
+    let renderedDateKey = "";
+    const CITY_CACHE_KEY = "wf_daily_city_intro_v1";
+    const timeFormatter = new Intl.DateTimeFormat("zh-CN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+    const monthDayFormatter = new Intl.DateTimeFormat("zh-CN", {
+      month: "long",
+      day: "numeric",
+    });
+    const weekFormatter = new Intl.DateTimeFormat("zh-CN", { weekday: "long" });
+    const yearFormatter = new Intl.DateTimeFormat("zh-CN", { year: "numeric" });
 
     function renderCalendar() {
       const now = new Date();
-      const timeText = new Intl.DateTimeFormat("zh-CN", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      }).format(now);
-      const monthDayText = new Intl.DateTimeFormat("zh-CN", {
-        month: "long",
-        day: "numeric",
-      }).format(now);
-      const weekText = new Intl.DateTimeFormat("zh-CN", { weekday: "long" }).format(now);
-      const yearText = new Intl.DateTimeFormat("zh-CN", { year: "numeric" }).format(now);
+      const timeText = timeFormatter.format(now);
+      if (clockTextEl.textContent !== timeText) clockTextEl.textContent = timeText;
 
-      clockTextEl.textContent = timeText;
-      calendarSubEl.textContent = `${yearText} · ${monthDayText}`;
-      calendarHeadEl.textContent = `${yearText}年`;
+      const dateKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+      if (dateKey === renderedDateKey) return;
+      renderedDateKey = dateKey;
+      const yearText = yearFormatter.format(now);
+      calendarSubEl.textContent = `${yearText} · ${monthDayFormatter.format(now)}`;
+      calendarHeadEl.textContent = yearText;
       calendarDayEl.textContent = String(now.getDate()).padStart(2, "0");
-      calendarWeekEl.textContent = weekText;
+      calendarWeekEl.textContent = weekFormatter.format(now);
     }
 
-    function weatherCodeToText(code) {
-      const map = {
-        0: "晴", 1: "基本晴", 2: "多云", 3: "阴",
-        45: "雾", 48: "雾凇", 51: "小毛毛雨", 53: "毛毛雨", 55: "大毛毛雨",
-        56: "冻毛毛雨", 57: "强冻毛毛雨", 61: "小雨", 63: "中雨", 65: "大雨",
-        66: "冻雨", 67: "强冻雨", 71: "小雪", 73: "中雪", 75: "大雪",
-        77: "雪粒", 80: "阵雨", 81: "强阵雨", 82: "暴雨阵雨",
-        85: "阵雪", 86: "强阵雪", 95: "雷暴", 96: "雷暴伴小冰雹", 99: "雷暴伴大冰雹"
-      };
-      return map[code] || `天气码 ${code}`;
-    }
-
-    function setMapByLatLon(lat, lon) {
-      const d = 0.02;
-      const left = lon - d;
-      const right = lon + d;
-      const top = lat + d;
-      const bottom = lat - d;
-      const src = `https://www.openstreetmap.org/export/embed.html?bbox=${left}%2C${bottom}%2C${right}%2C${top}&layer=mapnik&marker=${lat}%2C${lon}`;
-      mapFrameEl.src = src;
-    }
-
-    function setDefaultMap() {
-      const lat = 31.2304;
-      const lon = 121.4737;
-      setMapByLatLon(lat, lon);
-    }
-
-    async function resolveLocationText(lat, lon) {
-      const url = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=zh`;
-      const resp = await fetch(url);
-      const data = await resp.json();
-
-      const country = data?.countryName || "未知国家";
-      const province = data?.principalSubdivision || "未知省份";
-      const city = data?.city || data?.locality || "未知城市";
-      const locality = data?.locality || data?.city || "未知区域";
-      return `${country} · ${province} · ${city} · ${locality}`;
-    }
-
-    async function loadWeatherAndLocation() {
-      if (!navigator.geolocation) {
-        weatherMainEl.textContent = "无法定位";
-        weatherSubEl.textContent = "浏览器不支持定位";
-        geoTextEl.textContent = "无法识别你所在的国家省市";
-        locationSubEl.textContent = "无法定位，已显示默认位置（上海）";
-        setDefaultMap();
-        return;
-      }
-
-      navigator.geolocation.getCurrentPosition(async (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(5));
-        const lon = Number(pos.coords.longitude.toFixed(5));
-        locationSubEl.textContent = `纬度 ${lat}，经度 ${lon}`;
-        setMapByLatLon(lat, lon);
-        geoTextEl.textContent = "正在解析你所在的国家省市...";
-
-        try {
-          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto`;
-          const resp = await fetch(url);
-          const data = await resp.json();
-          const cur = data?.current;
-          if (!cur) throw new Error("天气数据为空");
-
-          const weatherText = weatherCodeToText(cur.weather_code);
-          weatherMainEl.textContent = `${weatherText} ${cur.temperature_2m}°C`;
-          weatherSubEl.textContent = `风速 ${cur.wind_speed_10m} km/h`;
-        } catch {
-          weatherMainEl.textContent = "天气加载失败";
-          weatherSubEl.textContent = "请稍后重试";
-        }
-
-        try {
-          geoTextEl.textContent = await resolveLocationText(lat, lon);
-        } catch {
-          geoTextEl.textContent = "位置解析失败（可检查网络后重试）";
-        }
-      }, (err) => {
-        weatherMainEl.textContent = "定位失败";
-        weatherSubEl.textContent = "无法获取天气";
-        geoTextEl.textContent = "无法识别你所在的国家省市";
-        locationSubEl.textContent = `定位失败，已显示默认位置（上海）：${err.message}`;
-        setDefaultMap();
-      }, {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 600000,
-      });
-    }
-
-    function setStatus(message) {
-      statusEl.textContent = message || "";
-    }
-
-    function formatSongMeta(song) {
-      const artists = Array.isArray(song.artists) && song.artists.length ? song.artists.join(" / ") : "未知歌手";
-      return `${song.name} - ${artists}`;
-    }
-
-    async function apiGet(path) {
-      const ordered = [ACTIVE_API_BASE, ...API_CANDIDATES.filter((x) => x !== ACTIVE_API_BASE)];
-      let lastNetworkError = null;
-
-      for (const base of ordered) {
-        try {
-          const resp = await fetch(`${base}${path}`);
-          const data = await resp.json().catch(() => ({}));
-          ACTIVE_API_BASE = base;
-          return { resp, data };
-        } catch (error) {
-          lastNetworkError = error;
-        }
-      }
-
-      throw new Error(lastNetworkError?.message || "后端连接失败");
-    }
-
-    async function fetchRandomSong() {
-      const { resp, data } = await apiGet("/api/netease/random-song");
-      if (!resp.ok) {
-        throw new Error(data.error || `拉取随机推荐失败：HTTP ${resp.status}`);
-      }
-      if (!data.streamUrl) {
-        throw new Error("后端未返回可播放链接。");
-      }
-      if (typeof data.streamUrl === "string" && data.streamUrl.startsWith("http://")) {
-        data.streamUrl = `https://${data.streamUrl.slice("http://".length)}`;
-      }
-      return data;
-    }
-
-    async function playRandomSong(auto = false) {
-      if (loadingSong) return;
-      loadingSong = true;
-      playRandomBtn.disabled = true;
-      nextBtn.disabled = true;
-
-      try {
-        setStatus(auto ? "自动加载随机推荐中..." : "正在获取随机推荐...");
-        const song = await fetchRandomSong();
-        player.src = song.streamUrl;
-        songMeta.textContent = formatSongMeta(song);
-        await player.play();
-        setStatus("播放中");
-      } catch (error) {
-        setStatus(error.message || "播放失败");
-      } finally {
-        loadingSong = false;
-        playRandomBtn.disabled = false;
-        nextBtn.disabled = false;
-      }
-    }
-
-    async function checkLogin() {
-      checkLoginBtn.disabled = true;
-      try {
-        setStatus("正在检查后端网易云登录状态...");
-        const { resp, data } = await apiGet("/api/netease/profile");
-        if (!resp.ok) {
-          throw new Error(data.error || `登录状态检查失败：HTTP ${resp.status}`);
-        }
-        setStatus(`已登录：${data.nickname || "未知用户"}`);
-      } catch (error) {
-        setStatus(error.message || "登录状态检查失败");
-      } finally {
-        checkLoginBtn.disabled = false;
-      }
-    }
-
-    playRandomBtn.addEventListener("click", () => playRandomSong(false));
-    nextBtn.addEventListener("click", () => playRandomSong(false));
-    checkLoginBtn.addEventListener("click", checkLogin);
-
-    player.addEventListener("ended", () => {
-      playRandomSong(true);
-    });
-
-    window.addEventListener("load", () => {
-      setDefaultMap();
+    function scheduleCalendar() {
+      if (calendarTimer) clearTimeout(calendarTimer);
+      calendarTimer = 0;
+      if (document.hidden) return;
       renderCalendar();
-      setInterval(renderCalendar, 1000);
-      loadWeatherAndLocation();
-      playRandomSong(true);
+      calendarTimer = setTimeout(scheduleCalendar, 60050 - (Date.now() % 60000));
+    }
+
+    function buildMapSrc(lat, lon) {
+      const safeLat = Math.max(-85, Math.min(85, Number(lat)));
+      const safeLon = Math.max(-179.9999, Math.min(179.9999, Number(lon)));
+      const d = 0.03;
+      const left = safeLon - d;
+      const right = safeLon + d;
+      const top = safeLat + d;
+      const bottom = safeLat - d;
+      const bbox = encodeURIComponent(`${left},${bottom},${right},${top}`);
+      const marker = encodeURIComponent(`${safeLat},${safeLon}`);
+      return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${marker}`;
+    }
+
+    function hashString(input) {
+      let hash = 0;
+      for (let i = 0; i < input.length; i += 1) {
+        hash = ((hash << 5) - hash) + input.charCodeAt(i);
+        hash |= 0;
+      }
+      return Math.abs(hash);
+    }
+
+    function getDayCycleKey() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, "0");
+      const d = String(now.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+
+    function pickDailyCity(cycleKey) {
+      const cities = [
+        { city: "东京", country: "日本", lat: 35.6762, lon: 139.6503 },
+        { city: "首尔", country: "韩国", lat: 37.5665, lon: 126.9780 },
+        { city: "新加坡", country: "新加坡", lat: 1.3521, lon: 103.8198 },
+        { city: "曼谷", country: "泰国", lat: 13.7563, lon: 100.5018 },
+        { city: "迪拜", country: "阿联酋", lat: 25.2048, lon: 55.2708 },
+        { city: "伊斯坦布尔", country: "土耳其", lat: 41.0082, lon: 28.9784 },
+        { city: "巴黎", country: "法国", lat: 48.8566, lon: 2.3522 },
+        { city: "伦敦", country: "英国", lat: 51.5072, lon: -0.1276 },
+        { city: "罗马", country: "意大利", lat: 41.9028, lon: 12.4964 },
+        { city: "柏林", country: "德国", lat: 52.5200, lon: 13.4050 },
+        { city: "马德里", country: "西班牙", lat: 40.4168, lon: -3.7038 },
+        { city: "阿姆斯特丹", country: "荷兰", lat: 52.3676, lon: 4.9041 },
+        { city: "纽约", country: "美国", lat: 40.7128, lon: -74.0060 },
+        { city: "洛杉矶", country: "美国", lat: 34.0522, lon: -118.2437 },
+        { city: "旧金山", country: "美国", lat: 37.7749, lon: -122.4194 },
+        { city: "温哥华", country: "加拿大", lat: 49.2827, lon: -123.1207 },
+        { city: "墨西哥城", country: "墨西哥", lat: 19.4326, lon: -99.1332 },
+        { city: "里约热内卢", country: "巴西", lat: -22.9068, lon: -43.1729 },
+        { city: "布宜诺斯艾利斯", country: "阿根廷", lat: -34.6037, lon: -58.3816 },
+        { city: "开罗", country: "埃及", lat: 30.0444, lon: 31.2357 },
+        { city: "内罗毕", country: "肯尼亚", lat: -1.2921, lon: 36.8219 },
+        { city: "开普敦", country: "南非", lat: -33.9249, lon: 18.4241 },
+        { city: "悉尼", country: "澳大利亚", lat: -33.8688, lon: 151.2093 },
+        { city: "墨尔本", country: "澳大利亚", lat: -37.8136, lon: 144.9631 },
+        { city: "奥克兰", country: "新西兰", lat: -36.8509, lon: 174.7645 },
+      ];
+      const index = hashString(cycleKey + "-wf-daily-city") % cities.length;
+      return cities[index];
+    }
+
+    async function apiPost(path, body) {
+      let lastError = null;
+      for (const base of API_CANDIDATES) {
+        try {
+          const resp = await fetch(base + path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body || {}),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            const error = new Error(data.error || `HTTP ${resp.status}`);
+            error.responseReceived = true;
+            throw error;
+          }
+          return data;
+        } catch (err) {
+          if (err.responseReceived) throw err;
+          lastError = err;
+        }
+      }
+      throw lastError || new Error("后端连接失败");
+    }
+
+    function readCachedCityIntro(cycleKey, city, country) {
+      try {
+        const cached = JSON.parse(window.localStorage.getItem(CITY_CACHE_KEY) || "null");
+        if (
+          cached?.cycleKey === cycleKey &&
+          cached?.city === city &&
+          cached?.country === country &&
+          typeof cached?.intro === "string" &&
+          cached.intro.trim()
+        ) {
+          return cached.intro.trim();
+        }
+      } catch {
+        // Cache access is optional.
+      }
+      return "";
+    }
+
+    function cacheCityIntro(cycleKey, city, country, intro) {
+      try {
+        window.localStorage.setItem(CITY_CACHE_KEY, JSON.stringify({
+          cycleKey,
+          city,
+          country,
+          intro,
+        }));
+      } catch {
+        // The page still works when storage is unavailable.
+      }
+    }
+
+    async function loadCityIntro(cycleKey, city, country) {
+      const cached = readCachedCityIntro(cycleKey, city, country);
+      if (cached) return cached;
+      try {
+        const data = await apiPost("/api/city-intro", { city, country, model: "deepseek-chat" });
+        const text = String(data?.intro || "").trim();
+        const intro = text || `${city}是一座值得慢慢探索的城市。`;
+        cacheCityIntro(cycleKey, city, country, intro);
+        return intro;
+      } catch {
+        return `${city}是一座在历史与现代交汇中持续生长的城市，从街区纹理到饮食文化都带着鲜明的地方气质。你可以在地标建筑之外，沿着本地人的生活动线步行，感受它在晨昏与四季中的不同表情。`;
+      }
+    }
+
+    async function loadDailyCityPanel() {
+      const cycleKey = getDayCycleKey();
+      const city = pickDailyCity(cycleKey);
+      cityNameEl.textContent = `${city.city} · ${city.country}`;
+      currentCityLabel = `${city.city} · ${city.country}`;
+      mapTitleEl.textContent = `今日城市地图：${city.city}`;
+      const loadMap = () => {
+        if (!mapFrameEl.hasAttribute("src")) {
+          mapFrameEl.src = buildMapSrc(city.lat, city.lon);
+        }
+      };
+      if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(loadMap, { timeout: 1200 });
+      } else {
+        window.setTimeout(loadMap, 350);
+      }
+
+      cityIntroEl.textContent = "正在生成城市介绍...";
+      const intro = await loadCityIntro(cycleKey, city.city, city.country);
+      currentCityIntro = intro;
+      cityIntroEl.textContent = intro;
+    }
+
+    function openIntroModal() {
+      introModalTitleEl.textContent = currentCityLabel;
+      introModalTextEl.textContent = currentCityIntro || cityIntroEl.textContent || "";
+      introModalEl.classList.add("open");
+      introModalEl.setAttribute("aria-hidden", "false");
+    }
+
+    function closeIntroModal() {
+      introModalEl.classList.remove("open");
+      introModalEl.setAttribute("aria-hidden", "true");
+    }
+
+    cityMoreBtnEl.addEventListener("click", openIntroModal);
+    introCloseBtnEl.addEventListener("click", closeIntroModal);
+    introModalEl.addEventListener("click", (event) => {
+      if (event.target === introModalEl) closeIntroModal();
     });
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeIntroModal();
+    });
+
+    scheduleCalendar();
+    loadDailyCityPanel();
+    document.addEventListener("visibilitychange", scheduleCalendar);
   </script>
+  <script src="./site-flow.js?v=20260819-flow1" defer></script>
+  <script src="./site-assistant.js?v=20260730-perf2" defer></script>
 </body>
 </html>

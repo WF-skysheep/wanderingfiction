@@ -1,0 +1,2010 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WF · PACA</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230f766e' d='M5 7h22v20H5z'/%3E%3Cpath fill='%23fff' d='M9 12h14v3H9zm0 6h9v3H9z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./site-assistant.css?v=20260730-collab1">
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --panel: rgba(255, 255, 255, 0.84);
+      --panel-strong: rgba(255, 255, 255, 0.96);
+      --border: #e1e6ed;
+      --border-strong: #cfd8e3;
+      --text: #111827;
+      --muted: #667085;
+      --primary: #0f766e;
+      --primary-hover: #115e59;
+      --primary-soft: rgba(15, 118, 110, 0.1);
+      --action: #2563a8;
+      --action-soft: rgba(37, 99, 168, 0.1);
+      --check: #9f3a55;
+      --check-soft: rgba(159, 58, 85, 0.09);
+      --award: #9a6700;
+      --award-soft: rgba(154, 103, 0, 0.1);
+      --danger: #b42318;
+      --danger-soft: rgba(180, 35, 24, 0.08);
+      --shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
+    }
+
+    * {
+      box-sizing: border-box;
+      letter-spacing: 0;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: 14px 14px 32px;
+      color: var(--text);
+      background: var(--bg);
+      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      position: relative;
+      z-index: 0;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      background-image:
+        linear-gradient(rgba(246, 248, 251, 0.62), rgba(246, 248, 251, 0.62)),
+        url("./school-of-athens-bg.jpg");
+      background-size: cover;
+      background-position: center;
+      transform: scale(1.02);
+    }
+
+    @media (max-width: 600px) {
+      body::before {
+        background-image:
+          linear-gradient(rgba(246, 248, 251, 0.62), rgba(246, 248, 251, 0.62)),
+          url("./school-of-athens-bg-mobile.jpg");
+      }
+    }
+
+    button,
+    input,
+    textarea {
+      font: inherit;
+    }
+
+    button,
+    .btn {
+      min-height: 36px;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: #fff;
+      background: var(--primary);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.2;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .16s ease, box-shadow .2s ease, background-color .2s ease;
+    }
+
+    button:hover,
+    .btn:hover {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 16px rgba(15, 118, 110, 0.18);
+    }
+
+    button:disabled {
+      opacity: .46;
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    button.ghost,
+    .btn.ghost {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border);
+    }
+
+    button.soft {
+      color: var(--primary);
+      background: var(--primary-soft);
+      border: 1px solid rgba(15, 118, 110, 0.2);
+    }
+
+    button.danger {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border: 1px solid rgba(180, 35, 24, 0.2);
+    }
+
+    input,
+    textarea {
+      width: 100%;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 9px 10px;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.96);
+      font-size: 13px;
+      line-height: 1.45;
+      transition: border-color .2s ease, box-shadow .2s ease;
+    }
+
+    textarea {
+      min-height: 106px;
+      resize: vertical;
+    }
+
+    input:focus,
+    textarea:focus {
+      outline: none;
+      border-color: rgba(15, 118, 110, 0.58);
+      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.11);
+    }
+
+    label {
+      display: grid;
+      gap: 6px;
+      color: #344054;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .wrap {
+      width: min(1400px, 100%);
+      margin: 0 auto;
+      display: grid;
+      gap: 12px;
+      animation: pageIn .6s ease-out both;
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--panel);
+      backdrop-filter: blur(10px);
+      box-shadow: var(--shadow);
+    }
+
+    .topbar {
+      padding: 12px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      animation: cardUp .52s ease-out both;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 24px;
+      line-height: 1.25;
+    }
+
+    .eyebrow {
+      margin: 0 0 5px;
+      color: var(--primary);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .muted {
+      margin: 5px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .auth-gate {
+      padding: 28px 18px;
+      text-align: center;
+      animation: cardUp .55s .06s ease-out both;
+    }
+
+    .auth-gate h2 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .auth-gate .btn {
+      margin-top: 16px;
+    }
+
+    .datebar {
+      padding: 11px 12px;
+      display: grid;
+      grid-template-columns: minmax(280px, .72fr) minmax(480px, 1.28fr);
+      gap: 14px;
+      align-items: center;
+      animation: cardUp .55s .06s ease-out both;
+    }
+
+    .date-controls {
+      display: grid;
+      grid-template-columns: auto minmax(150px, 1fr) auto auto;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .date-controls button {
+      min-width: 42px;
+    }
+
+    .date-title {
+      margin-top: 7px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .date-title strong {
+      font-size: 15px;
+    }
+
+    .badge {
+      display: inline-flex;
+      min-height: 24px;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 3px 7px;
+      color: #475467;
+      background: rgba(255, 255, 255, 0.72);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .badge.future {
+      color: var(--action);
+      border-color: rgba(37, 99, 168, 0.22);
+      background: var(--action-soft);
+    }
+
+    .stage-track {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+    }
+
+    .stage-step {
+      min-width: 0;
+      min-height: 52px;
+      padding: 7px;
+      display: grid;
+      gap: 2px;
+      justify-items: start;
+      color: #475467;
+      background: rgba(255, 255, 255, 0.64);
+      border: 1px solid var(--border);
+      box-shadow: none;
+    }
+
+    .stage-step:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: none;
+    }
+
+    .stage-step.active {
+      color: var(--primary);
+      border-color: rgba(15, 118, 110, 0.28);
+      background: var(--primary-soft);
+    }
+
+    .stage-step.complete {
+      color: #fff;
+      border-color: var(--primary);
+      background: var(--primary);
+    }
+
+    .stage-step strong,
+    .stage-step span {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .stage-step strong {
+      font-size: 12px;
+    }
+
+    .stage-step span {
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .workspace {
+      min-height: 680px;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .archive,
+    .editor {
+      animation: cardUp .55s ease-out both;
+    }
+
+    .archive {
+      min-width: 0;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      animation-delay: .1s;
+    }
+
+    .archive-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .archive-head h2 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .archive-list {
+      min-height: 160px;
+      display: grid;
+      align-content: start;
+      gap: 5px;
+      overflow: auto;
+    }
+
+    .archive-row {
+      width: 100%;
+      min-height: 58px;
+      padding: 9px;
+      display: grid;
+      justify-items: stretch;
+      align-content: center;
+      gap: 4px;
+      color: var(--text);
+      background: transparent;
+      border: 1px solid transparent;
+      text-align: left;
+      box-shadow: none;
+    }
+
+    .archive-row:hover,
+    .archive-row.active {
+      color: var(--text);
+      background: var(--primary-soft);
+      border-color: rgba(15, 118, 110, 0.22);
+      box-shadow: none;
+    }
+
+    .archive-row strong {
+      font-size: 13px;
+    }
+
+    .archive-row span {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .editor {
+      min-width: 0;
+      padding: 12px;
+      animation-delay: .15s;
+    }
+
+    .editor-inner {
+      display: grid;
+      gap: 12px;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .stat {
+      min-width: 0;
+      border-left: 3px solid var(--border-strong);
+      padding: 4px 8px;
+    }
+
+    .stat:nth-child(1) {
+      border-color: var(--primary);
+    }
+
+    .stat:nth-child(2) {
+      border-color: var(--action);
+    }
+
+    .stat:nth-child(3) {
+      border-color: var(--check);
+    }
+
+    .stat:nth-child(4) {
+      border-color: var(--award);
+    }
+
+    .stat strong {
+      display: block;
+      overflow-wrap: anywhere;
+      font-size: 18px;
+      line-height: 1.25;
+    }
+
+    .stat span {
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 3px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab {
+      min-width: max-content;
+      color: #475467;
+      background: transparent;
+      border: 1px solid transparent;
+      box-shadow: none;
+    }
+
+    .tab:hover {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.7);
+      box-shadow: none;
+    }
+
+    .tab.active {
+      color: var(--primary);
+      background: var(--primary-soft);
+      border-color: rgba(15, 118, 110, 0.2);
+    }
+
+    .tab[data-stage="action"].active {
+      color: var(--action);
+      background: var(--action-soft);
+      border-color: rgba(37, 99, 168, 0.2);
+    }
+
+    .tab[data-stage="check"].active {
+      color: var(--check);
+      background: var(--check-soft);
+      border-color: rgba(159, 58, 85, 0.2);
+    }
+
+    .tab[data-stage="award"].active {
+      color: var(--award);
+      background: var(--award-soft);
+      border-color: rgba(154, 103, 0, 0.22);
+    }
+
+    .tab-panel {
+      min-height: 520px;
+    }
+
+    .section-head {
+      margin-bottom: 10px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .section-head h2,
+    .section-head h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    .section-head p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .score-meter {
+      margin-bottom: 10px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .meter-track {
+      height: 9px;
+      overflow: hidden;
+      border-radius: 5px;
+      background: #e8edf3;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0;
+      border-radius: inherit;
+      background: var(--primary);
+      transition: width .25s ease;
+    }
+
+    .score-meter strong {
+      min-width: 54px;
+      text-align: right;
+      font-size: 12px;
+    }
+
+    .content-split {
+      min-height: 450px;
+      display: grid;
+      grid-template-columns: minmax(280px, .78fr) minmax(360px, 1.22fr);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.5);
+    }
+
+    .task-list {
+      min-width: 0;
+      border-right: 1px solid var(--border);
+      overflow: auto;
+    }
+
+    .list-head {
+      padding: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(248, 250, 252, 0.82);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .task-row {
+      width: 100%;
+      min-height: 74px;
+      padding: 10px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      color: var(--text);
+      background: transparent;
+      border: 0;
+      border-bottom: 1px solid var(--border);
+      border-radius: 0;
+      text-align: left;
+      box-shadow: none;
+    }
+
+    .task-row:hover,
+    .task-row.active {
+      color: var(--text);
+      background: var(--primary-soft);
+      box-shadow: none;
+      transform: none;
+    }
+
+    .task-copy {
+      min-width: 0;
+    }
+
+    .task-copy strong,
+    .task-copy span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .task-copy strong {
+      font-size: 13px;
+    }
+
+    .task-copy span {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
+    .score-chip {
+      min-width: 42px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 7px;
+      color: var(--primary);
+      background: rgba(255, 255, 255, 0.8);
+      font-size: 11px;
+      font-weight: 800;
+      text-align: center;
+    }
+
+    .task-form,
+    .check-form {
+      padding: 12px;
+      display: grid;
+      align-content: start;
+      gap: 11px;
+    }
+
+    .task-form h3,
+    .check-form h3 {
+      margin: 0;
+      font-size: 15px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 11px;
+    }
+
+    .wide {
+      grid-column: 1 / -1;
+    }
+
+    .form-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .empty {
+      min-height: 150px;
+      display: grid;
+      place-items: center;
+      align-content: center;
+      gap: 8px;
+      padding: 18px;
+      color: var(--muted);
+      text-align: center;
+      font-size: 12px;
+    }
+
+    .timer-strip {
+      margin-bottom: 12px;
+      border-left: 4px solid var(--action);
+      padding: 8px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--action-soft);
+    }
+
+    .timer-strip strong {
+      display: block;
+      font-size: 14px;
+    }
+
+    .timer-strip span {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .timer-clock {
+      min-width: 116px;
+      color: var(--action);
+      font-size: 26px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      text-align: right;
+    }
+
+    .action-list {
+      display: grid;
+      gap: 7px;
+    }
+
+    .action-row {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 130px 160px;
+      gap: 10px;
+      align-items: center;
+      background: rgba(255, 255, 255, 0.58);
+    }
+
+    .action-row.active {
+      border-color: rgba(37, 99, 168, 0.34);
+      background: var(--action-soft);
+    }
+
+    .action-meta strong {
+      display: block;
+      overflow-wrap: anywhere;
+      font-size: 13px;
+    }
+
+    .action-meta span {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .action-time {
+      color: var(--action);
+      font-size: 15px;
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      text-align: center;
+    }
+
+    .score-control {
+      display: grid;
+      grid-template-columns: minmax(64px, 1fr) auto;
+      gap: 6px;
+    }
+
+    .score-control button {
+      min-width: 56px;
+    }
+
+    .check-status {
+      color: var(--check);
+    }
+
+    .future-notice {
+      margin-bottom: 10px;
+      border: 1px solid rgba(37, 99, 168, 0.2);
+      border-radius: 8px;
+      padding: 9px 10px;
+      color: #344054;
+      background: var(--action-soft);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .award-progress {
+      margin-bottom: 12px;
+      display: grid;
+      gap: 7px;
+    }
+
+    .award-scale {
+      height: 12px;
+      overflow: hidden;
+      border-radius: 6px;
+      background:
+        linear-gradient(to right,
+          #e8edf3 0 59%,
+          rgba(154, 103, 0, .18) 59% 79%,
+          rgba(15, 118, 110, .18) 79% 99%,
+          rgba(159, 58, 85, .18) 99% 100%);
+    }
+
+    .award-fill {
+      width: 0;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--award);
+      transition: width .25s ease;
+    }
+
+    .award-labels {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .award-list {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .award-row {
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      background: rgba(255, 255, 255, 0.58);
+    }
+
+    .award-row.unlocked {
+      border-color: rgba(154, 103, 0, 0.3);
+      background: var(--award-soft);
+    }
+
+    .award-row.claimed {
+      border-color: rgba(15, 118, 110, 0.3);
+      background: var(--primary-soft);
+    }
+
+    .award-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .award-head strong {
+      color: var(--award);
+      font-size: 16px;
+    }
+
+    .award-state {
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .award-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .report {
+      margin-top: 16px;
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+    }
+
+    .readiness {
+      margin: 10px 0;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .ready-chip {
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 5px 7px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.64);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .ready-chip.complete {
+      color: var(--primary);
+      border-color: rgba(15, 118, 110, 0.25);
+      background: var(--primary-soft);
+    }
+
+    .report-output {
+      min-height: 180px;
+      border: 1px dashed var(--border-strong);
+      border-radius: 8px;
+      padding: 12px;
+      color: #344054;
+      background: rgba(248, 250, 252, 0.7);
+      font-size: 13px;
+      line-height: 1.75;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 50;
+      max-width: min(380px, calc(100vw - 32px));
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: #fff;
+      background: #102a43;
+      box-shadow: 0 16px 38px rgba(15, 23, 42, 0.28);
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .toast.err {
+      background: #7a271a;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @keyframes pageIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes cardUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 980px) {
+      .datebar {
+        grid-template-columns: 1fr;
+      }
+
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+
+      .archive {
+        max-height: 300px;
+      }
+
+      .archive-list {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .content-split {
+        grid-template-columns: 1fr;
+      }
+
+      .task-list {
+        max-height: 280px;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .action-row {
+        grid-template-columns: minmax(0, 1fr) 120px 160px;
+      }
+    }
+
+    @media (max-width: 700px) {
+      body {
+        padding: 10px 10px 26px;
+      }
+
+      .topbar,
+      .datebar,
+      .editor {
+        padding: 10px;
+      }
+
+      .brand h1 {
+        font-size: 21px;
+      }
+
+      .topbar .actions {
+        width: 100%;
+      }
+
+      .topbar .actions > * {
+        flex: 1 1 auto;
+      }
+
+      .date-controls {
+        grid-template-columns: auto minmax(0, 1fr) auto;
+      }
+
+      .date-controls #todayBtn {
+        grid-column: 1 / -1;
+      }
+
+      .stage-track {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .archive {
+        max-height: none;
+      }
+
+      .archive-list {
+        min-height: 0;
+        max-height: 220px;
+        grid-template-columns: 1fr;
+      }
+
+      .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        overflow: visible;
+      }
+
+      .tab {
+        width: 100%;
+        min-width: 0;
+      }
+
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .wide {
+        grid-column: auto;
+      }
+
+      .content-split {
+        min-height: 0;
+      }
+
+      .action-row {
+        grid-template-columns: 1fr;
+      }
+
+      .action-time {
+        text-align: left;
+      }
+
+      .timer-strip {
+        align-items: flex-start;
+      }
+
+      .timer-clock {
+        min-width: 98px;
+        font-size: 22px;
+      }
+
+      .award-list {
+        grid-template-columns: 1fr;
+      }
+
+      .tab-panel {
+        min-height: 440px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="./site-ui.css?v=20260730-perf2">
+  <link rel="stylesheet" href="./site-flow.css?v=20260819-flow1">
+</head>
+<body data-wf-page="paca">
+  <main class="wrap">
+    <header class="topbar panel">
+      <div class="brand">
+        <p class="eyebrow">模块五</p>
+        <h1>PACA</h1>
+        <p id="whoami" class="muted">正在检查登录状态...</p>
+      </div>
+      <div class="actions">
+        <a class="btn ghost" href="index.html">返回主页</a>
+        <a class="btn ghost" href="wf.html">流浪小说</a>
+        <a class="btn ghost" href="worldbook.html">流浪世界书</a>
+      </div>
+    </header>
+
+    <section id="authGate" class="auth-gate panel hidden">
+      <h2>登录后使用 PACA</h2>
+      <p class="muted">WF 账号全站通用。</p>
+      <a class="btn" href="wf.html">前往登录</a>
+    </section>
+
+    <section id="pacaApp" class="hidden">
+      <section class="datebar panel">
+        <div>
+          <div class="date-controls">
+            <button id="prevDayBtn" class="ghost" type="button" aria-label="前一天" title="前一天">前一天</button>
+            <input id="dateInput" type="date" aria-label="PACA 日期">
+            <button id="nextDayBtn" class="ghost" type="button" aria-label="后一天" title="后一天">后一天</button>
+            <button id="todayBtn" class="soft" type="button">今天</button>
+          </div>
+          <div class="date-title">
+            <strong id="dateTitle">今日档案</strong>
+            <span id="dateBadge" class="badge">今天</span>
+          </div>
+        </div>
+        <div id="stageTrack" class="stage-track" aria-label="PACA 完成进度">
+          <button class="stage-step active" type="button" data-stage-step="plan">
+            <strong>Plan</strong>
+            <span>计划</span>
+          </button>
+          <button class="stage-step" type="button" data-stage-step="action">
+            <strong>Action</strong>
+            <span>行动</span>
+          </button>
+          <button class="stage-step" type="button" data-stage-step="check">
+            <strong>Check</strong>
+            <span>检查</span>
+          </button>
+          <button class="stage-step" type="button" data-stage-step="award">
+            <strong>Award</strong>
+            <span>奖励</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <aside class="archive panel">
+          <div class="archive-head">
+            <h2>日期档案</h2>
+            <button id="archiveTodayBtn" class="soft" type="button">回到今天</button>
+          </div>
+          <input id="monthInput" type="month" aria-label="档案月份">
+          <div id="archiveList" class="archive-list"></div>
+        </aside>
+
+        <section class="editor panel">
+          <div class="editor-inner">
+            <div class="stats" aria-label="当日统计">
+              <div class="stat">
+                <strong id="plannedStat">0 / 100</strong>
+                <span>计划分值</span>
+              </div>
+              <div class="stat">
+                <strong id="actualStat">0</strong>
+                <span>实际得分</span>
+              </div>
+              <div class="stat">
+                <strong id="timeStat">00:00:00</strong>
+                <span>行动用时</span>
+              </div>
+              <div class="stat">
+                <strong id="reportStat">未生成</strong>
+                <span>每日报告</span>
+              </div>
+            </div>
+
+            <nav class="tabs" role="tablist" aria-label="PACA 四环节">
+              <button class="tab active" type="button" role="tab" data-stage="plan">Plan · 计划</button>
+              <button class="tab" type="button" role="tab" data-stage="action">Action · 行动</button>
+              <button class="tab" type="button" role="tab" data-stage="check">Check · 检查</button>
+              <button class="tab" type="button" role="tab" data-stage="award">Award · 奖励</button>
+            </nav>
+
+            <section id="panel-plan" class="tab-panel">
+              <div class="section-head">
+                <div>
+                  <h2>Plan · 计划</h2>
+                  <p>为任务分配分值，当日计划总分为 100 分。</p>
+                </div>
+                <button id="newTaskBtn" type="button">新建任务</button>
+              </div>
+              <div class="score-meter">
+                <div class="meter-track"><div id="planMeterFill" class="meter-fill"></div></div>
+                <strong id="planMeterText">0 / 100</strong>
+              </div>
+              <div class="content-split">
+                <div class="task-list">
+                  <div class="list-head">
+                    <span>当日任务</span>
+                    <span id="taskCountLabel">0 项</span>
+                  </div>
+                  <div id="planTaskList"></div>
+                </div>
+                <form id="taskForm" class="task-form">
+                  <h3 id="taskFormTitle">新建任务</h3>
+                  <div class="form-grid">
+                    <label class="wide">
+                      任务名称
+                      <input id="taskTitle" maxlength="120" placeholder="今天要完成什么" required>
+                    </label>
+                    <label>
+                      计划分值
+                      <input id="taskScore" type="number" min="1" max="100" step="1" required>
+                    </label>
+                    <label>
+                      排序
+                      <input id="taskOrder" type="number" min="-10000" max="10000" step="1" value="0">
+                    </label>
+                    <label class="wide">
+                      任务说明
+                      <textarea id="taskDescription" maxlength="2000" placeholder="完成标准、范围或注意事项"></textarea>
+                    </label>
+                  </div>
+                  <div class="form-actions">
+                    <button id="deleteTaskBtn" class="danger hidden" type="button">删除</button>
+                    <button id="cancelTaskBtn" class="ghost hidden" type="button">取消编辑</button>
+                    <button id="saveTaskBtn" type="submit">保存任务</button>
+                  </div>
+                </form>
+              </div>
+            </section>
+
+            <section id="panel-action" class="tab-panel hidden">
+              <div class="section-head">
+                <div>
+                  <h2>Action · 行动</h2>
+                  <p>选择一项任务计时，结束后按完成质量自主评分。</p>
+                </div>
+              </div>
+              <div id="actionFutureNotice" class="future-notice hidden">未来日期仅可规划任务，到了当天才能开始计时和评分。</div>
+              <div class="timer-strip">
+                <div>
+                  <strong id="activeTaskTitle">当前没有计时任务</strong>
+                  <span id="activeTaskHint">选择一项任务开始行动</span>
+                </div>
+                <div id="activeTimerClock" class="timer-clock">00:00:00</div>
+              </div>
+              <div id="actionTaskList" class="action-list"></div>
+            </section>
+
+            <section id="panel-check" class="tab-panel hidden">
+              <div class="section-head">
+                <div>
+                  <h2>Check · 检查</h2>
+                  <p>逐项评估完成情况，记录问题并形成下一次改进动作。</p>
+                </div>
+              </div>
+              <div id="checkFutureNotice" class="future-notice hidden">未来日期不能填写完成复盘。</div>
+              <div class="content-split">
+                <div class="task-list">
+                  <div class="list-head">
+                    <span>任务复盘</span>
+                    <span id="checkCountLabel">0 / 0</span>
+                  </div>
+                  <div id="checkTaskList"></div>
+                </div>
+                <form id="checkForm" class="check-form">
+                  <h3 id="checkFormTitle">选择一项任务</h3>
+                  <label>
+                    完成评估
+                    <textarea id="checkEvaluation" maxlength="4000" placeholder="完成了什么，质量如何"></textarea>
+                  </label>
+                  <label>
+                    问题反思
+                    <textarea id="checkReflection" maxlength="4000" placeholder="遇到什么问题，原因是什么"></textarea>
+                  </label>
+                  <label>
+                    改进计划
+                    <textarea id="checkImprovement" maxlength="4000" placeholder="下次采取什么具体行动"></textarea>
+                  </label>
+                  <div class="form-actions">
+                    <button id="saveCheckBtn" type="submit">保存复盘</button>
+                  </div>
+                </form>
+              </div>
+            </section>
+
+            <section id="panel-award" class="tab-panel hidden">
+              <div class="section-head">
+                <div>
+                  <h2>Award · 奖励</h2>
+                  <p>提前设置三个奖励档位，实际总分达到门槛后即可解锁。</p>
+                </div>
+                <button id="saveAwardsBtn" type="button">保存奖励</button>
+              </div>
+              <div class="award-progress">
+                <div class="award-scale"><div id="awardFill" class="award-fill"></div></div>
+                <div class="award-labels">
+                  <span>0</span>
+                  <span>60</span>
+                  <span>80</span>
+                  <span>100</span>
+                </div>
+              </div>
+              <div id="awardList" class="award-list"></div>
+
+              <section class="report">
+                <div class="section-head">
+                  <div>
+                    <h3>DeepSeek 每日报告</h3>
+                    <p id="reportGeneratedLabel">完成四个环节后生成并保存当日报告。</p>
+                  </div>
+                  <button id="generateReportBtn" type="button">生成报告</button>
+                </div>
+                <div id="readinessList" class="readiness"></div>
+                <div id="reportOutput" class="report-output">尚未生成报告。</div>
+              </section>
+            </section>
+          </div>
+        </section>
+      </section>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const LOCAL_API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+      ? "http://127.0.0.1:8788"
+      : "";
+    const DOMAIN_API_BASE = LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz";
+    function safeStorageGet(key) {
+      try { return window.localStorage.getItem(key) || ""; } catch { return ""; }
+    }
+
+    const API_CANDIDATES = Array.from(new Set([
+      window.API_BASE_URL,
+      window.WF_API_BASE,
+      safeStorageGet("API_BASE_URL"),
+      safeStorageGet("WF_API_BASE"),
+      LOCAL_API_BASE,
+      DOMAIN_API_BASE,
+      LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz",
+    ].filter(Boolean).map((value) => String(value).replace(/\/$/, ""))));
+
+    const STAGES = ["plan", "action", "check", "award"];
+    const STAGE_LABELS = {
+      plan: "Plan",
+      action: "Action",
+      check: "Check",
+      award: "Award",
+    };
+    const shanghaiDateFormatter = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const dateLabelFormatter = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      weekday: "short",
+    });
+
+    const state = {
+      user: null,
+      selectedDate: shanghaiDate(),
+      archiveMonth: shanghaiDate().slice(0, 7),
+      archiveDays: [],
+      day: null,
+      stage: "plan",
+      selectedTaskId: "",
+      selectedCheckTaskId: "",
+    };
+
+    const el = (id) => document.getElementById(id);
+    let toastTimer = null;
+    let liveTimer = null;
+
+    function shanghaiDate(date = new Date()) {
+      return shanghaiDateFormatter.format(date);
+    }
+
+    function addDays(dateKey, amount) {
+      const date = new Date(`${dateKey}T12:00:00+08:00`);
+      date.setUTCDate(date.getUTCDate() + amount);
+      return shanghaiDate(date);
+    }
+
+    function formatDateLabel(dateKey) {
+      return dateLabelFormatter.format(new Date(`${dateKey}T12:00:00+08:00`));
+    }
+
+    function formatDuration(seconds) {
+      const value = Math.max(0, Math.floor(Number(seconds || 0)));
+      const hours = String(Math.floor(value / 3600)).padStart(2, "0");
+      const minutes = String(Math.floor((value % 3600) / 60)).padStart(2, "0");
+      const secs = String(value % 60).padStart(2, "0");
+      return `${hours}:${minutes}:${secs}`;
+    }
+
+    function liveTaskSeconds(task) {
+      const base = Number(task?.elapsedSeconds || 0);
+      if (!task?.activeStartedAt) return base;
+      const running = Math.max(0, Math.floor((Date.now() - Date.parse(task.activeStartedAt)) / 1000));
+      return base + running;
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll("\"", "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+
+    function toast(message, isError = false) {
+      const node = el("toast");
+      node.textContent = message || "";
+      node.classList.toggle("err", isError);
+      node.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => node.classList.remove("show"), 2600);
+    }
+
+    function setBusy(button, busy, busyText = "处理中...") {
+      if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
+      button.disabled = busy;
+      button.textContent = busy ? busyText : button.dataset.idleText;
+    }
+
+    async function api(path, options = {}) {
+      let lastError = null;
+      for (const base of API_CANDIDATES) {
+        try {
+          const response = await fetch(base + "/wf/api" + path, {
+            method: options.method || "GET",
+            credentials: "include",
+            headers: options.body ? { "Content-Type": "application/json" } : undefined,
+            body: options.body ? JSON.stringify(options.body) : undefined,
+          });
+          const type = response.headers.get("content-type") || "";
+          const data = type.includes("application/json") ? await response.json() : await response.text();
+          if (!response.ok) {
+            const error = new Error((data && data.error) || `HTTP ${response.status}`);
+            error.responseReceived = true;
+            throw error;
+          }
+          return data;
+        } catch (error) {
+          if (error.responseReceived) throw error;
+          lastError = error;
+        }
+      }
+      throw lastError || new Error("后端连接失败");
+    }
+
+    function stageComplete(stage) {
+      return Boolean(state.day?.readiness?.[stage]);
+    }
+
+    function setStage(stage) {
+      state.stage = STAGES.includes(stage) ? stage : "plan";
+      document.querySelectorAll("[data-stage]").forEach((button) => {
+        const active = button.dataset.stage === state.stage;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      document.querySelectorAll("[data-stage-step]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.stageStep === state.stage);
+      });
+      STAGES.forEach((name) => {
+        el(`panel-${name}`).classList.toggle("hidden", name !== state.stage);
+      });
+    }
+
+    function renderDateHeader() {
+      const today = shanghaiDate();
+      el("dateInput").value = state.selectedDate;
+      el("dateTitle").textContent = formatDateLabel(state.selectedDate);
+      const badge = el("dateBadge");
+      badge.classList.toggle("future", state.selectedDate > today);
+      badge.textContent = state.selectedDate === today
+        ? "今天"
+        : state.selectedDate > today
+          ? "未来计划"
+          : "历史档案";
+    }
+
+    function renderStages() {
+      document.querySelectorAll("[data-stage-step]").forEach((button) => {
+        const stage = button.dataset.stageStep;
+        button.classList.toggle("complete", stageComplete(stage));
+        const status = button.querySelector("span");
+        status.textContent = stageComplete(stage) ? "已完成" : {
+          plan: "计划",
+          action: "行动",
+          check: "检查",
+          award: "奖励",
+        }[stage];
+      });
+    }
+
+    function renderStats() {
+      const totals = state.day?.totals || {};
+      const active = state.day?.tasks?.find((task) => task.activeSessionId);
+      const totalSeconds = Number(totals.elapsedSeconds || 0) +
+        (active ? Math.max(0, Math.floor((Date.now() - Date.parse(active.activeStartedAt)) / 1000)) : 0);
+      el("plannedStat").textContent = `${totals.plannedScore || 0} / 100`;
+      el("actualStat").textContent = String(totals.actualScore || 0);
+      el("timeStat").textContent = formatDuration(totalSeconds);
+      el("reportStat").textContent = state.day?.reportGeneratedAt ? "已生成" : "未生成";
+    }
+
+    function renderArchive() {
+      const list = el("archiveList");
+      if (!state.archiveDays.length) {
+        list.innerHTML = '<div class="empty">这个月还没有 PACA 档案。</div>';
+        return;
+      }
+      list.innerHTML = state.archiveDays.map((item) => `
+        <button class="archive-row ${item.date === state.selectedDate ? "active" : ""}" type="button" data-archive-date="${item.date}">
+          <strong>${escapeHtml(formatDateLabel(item.date))}</strong>
+          <span>${item.totals.actualScore} 分 · ${item.totals.taskCount} 项${item.reportGeneratedAt ? " · 已生成报告" : ""}</span>
+        </button>
+      `).join("");
+      list.querySelectorAll("[data-archive-date]").forEach((button) => {
+        button.addEventListener("click", () => selectDate(button.dataset.archiveDate));
+      });
+    }
+
+    function selectedPlanTask() {
+      return state.day?.tasks?.find((task) => task.id === state.selectedTaskId) || null;
+    }
+
+    function clearTaskForm() {
+      state.selectedTaskId = "";
+      const remaining = Math.max(0, 100 - Number(state.day?.totals?.plannedScore || 0));
+      el("taskFormTitle").textContent = "新建任务";
+      el("taskTitle").value = "";
+      el("taskDescription").value = "";
+      el("taskScore").value = remaining ? String(Math.min(remaining, 20)) : "";
+      el("taskOrder").value = String(state.day?.tasks?.length || 0);
+      el("deleteTaskBtn").classList.add("hidden");
+      el("cancelTaskBtn").classList.add("hidden");
+      renderPlanList();
+    }
+
+    function editTask(taskId) {
+      const task = state.day?.tasks?.find((item) => item.id === taskId);
+      if (!task) return;
+      state.selectedTaskId = task.id;
+      el("taskFormTitle").textContent = "编辑任务";
+      el("taskTitle").value = task.title;
+      el("taskDescription").value = task.description;
+      el("taskScore").value = String(task.plannedScore);
+      el("taskOrder").value = String(task.sortOrder || 0);
+      el("deleteTaskBtn").classList.remove("hidden");
+      el("cancelTaskBtn").classList.remove("hidden");
+      renderPlanList();
+      el("taskTitle").focus();
+    }
+
+    function renderPlanList() {
+      const tasks = state.day?.tasks || [];
+      const list = el("planTaskList");
+      el("taskCountLabel").textContent = `${tasks.length} 项`;
+      if (!tasks.length) {
+        list.innerHTML = '<div class="empty">还没有任务，从右侧建立第一项计划。</div>';
+        return;
+      }
+      list.innerHTML = tasks.map((task) => `
+        <button class="task-row ${task.id === state.selectedTaskId ? "active" : ""}" type="button" data-plan-task="${task.id}">
+          <span class="task-copy">
+            <strong>${escapeHtml(task.title)}</strong>
+            <span>${escapeHtml(task.description || "暂无说明")}</span>
+          </span>
+          <span class="score-chip">${task.plannedScore} 分</span>
+        </button>
+      `).join("");
+      list.querySelectorAll("[data-plan-task]").forEach((button) => {
+        button.addEventListener("click", () => editTask(button.dataset.planTask));
+      });
+    }
+
+    function renderPlan() {
+      const planned = Number(state.day?.totals?.plannedScore || 0);
+      el("planMeterFill").style.width = `${Math.min(100, planned)}%`;
+      el("planMeterText").textContent = `${planned} / 100`;
+      el("newTaskBtn").disabled = planned >= 100;
+      renderPlanList();
+      if (!state.selectedTaskId && !el("taskTitle").value) clearTaskForm();
+    }
+
+    function renderAction() {
+      const tasks = state.day?.tasks || [];
+      const future = Boolean(state.day?.isFuture);
+      el("actionFutureNotice").classList.toggle("hidden", !future);
+      const active = tasks.find((task) => task.activeSessionId) || null;
+      el("activeTaskTitle").textContent = active ? active.title : "当前没有计时任务";
+      el("activeTaskHint").textContent = active ? "正在记录行动时间" : "选择一项任务开始行动";
+      el("activeTimerClock").textContent = active ? formatDuration(liveTaskSeconds(active)) : "00:00:00";
+      const list = el("actionTaskList");
+      if (!tasks.length) {
+        list.innerHTML = '<div class="empty">请先在 Plan 中建立任务。</div>';
+        return;
+      }
+      const today = shanghaiDate();
+      list.innerHTML = tasks.map((task) => {
+        const isActive = Boolean(task.activeSessionId);
+        const canStart = state.selectedDate === today && !state.day.activeTimer;
+        const scoreValue = task.actualScore === null ? "" : task.actualScore;
+        return `
+          <div class="action-row ${isActive ? "active" : ""}">
+            <div class="action-meta">
+              <strong>${escapeHtml(task.title)}</strong>
+              <span>计划 ${task.plannedScore} 分 · ${task.actualScore === null ? "尚未评分" : `已得 ${task.actualScore} 分`} · ${task.actionSessionCount ? `计时 ${task.actionSessionCount} 次` : "尚未计时"}</span>
+              <button class="${isActive ? "danger" : "soft"}" type="button" data-timer-task="${task.id}" data-timer-action="${isActive ? "stop" : "start"}" ${isActive || canStart ? "" : "disabled"}>
+                ${isActive ? "结束计时" : "开始计时"}
+              </button>
+            </div>
+            <div class="action-time" data-task-clock="${task.id}">${formatDuration(liveTaskSeconds(task))}</div>
+            <div class="score-control">
+              <input type="number" min="0" max="${task.plannedScore}" step="1" value="${scoreValue}" aria-label="${escapeHtml(task.title)} 完成得分" data-score-input="${task.id}" ${future ? "disabled" : ""}>
+              <button type="button" data-score-save="${task.id}" ${future || isActive ? "disabled" : ""}>评分</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+      list.querySelectorAll("[data-timer-task]").forEach((button) => {
+        button.addEventListener("click", () => toggleTimer(button.dataset.timerTask, button.dataset.timerAction));
+      });
+      list.querySelectorAll("[data-score-save]").forEach((button) => {
+        button.addEventListener("click", () => saveScore(button.dataset.scoreSave));
+      });
+    }
+
+    function selectedCheckTask() {
+      return state.day?.tasks?.find((task) => task.id === state.selectedCheckTaskId) || null;
+    }
+
+    function selectCheckTask(taskId) {
+      state.selectedCheckTaskId = taskId;
+      renderCheck();
+    }
+
+    function renderCheck() {
+      const tasks = state.day?.tasks || [];
+      const future = Boolean(state.day?.isFuture);
+      el("checkFutureNotice").classList.toggle("hidden", !future);
+      if (tasks.length && !tasks.some((task) => task.id === state.selectedCheckTaskId)) {
+        state.selectedCheckTaskId = tasks[0].id;
+      }
+      const selected = selectedCheckTask();
+      const list = el("checkTaskList");
+      const checked = Number(state.day?.totals?.checkedTaskCount || 0);
+      el("checkCountLabel").textContent = `${checked} / ${tasks.length}`;
+      if (!tasks.length) {
+        list.innerHTML = '<div class="empty">请先在 Plan 中建立任务。</div>';
+      } else {
+        list.innerHTML = tasks.map((task) => {
+          const complete = task.evaluation && task.reflection && task.improvement;
+          return `
+            <button class="task-row ${task.id === state.selectedCheckTaskId ? "active" : ""}" type="button" data-check-task="${task.id}">
+              <span class="task-copy">
+                <strong>${escapeHtml(task.title)}</strong>
+                <span>${task.actualScore === null ? "尚未评分" : `得分 ${task.actualScore} / ${task.plannedScore}`}</span>
+              </span>
+              <span class="score-chip ${complete ? "check-status" : ""}">${complete ? "已复盘" : "待复盘"}</span>
+            </button>
+          `;
+        }).join("");
+        list.querySelectorAll("[data-check-task]").forEach((button) => {
+          button.addEventListener("click", () => selectCheckTask(button.dataset.checkTask));
+        });
+      }
+      el("checkFormTitle").textContent = selected ? selected.title : "选择一项任务";
+      el("checkEvaluation").value = selected?.evaluation || "";
+      el("checkReflection").value = selected?.reflection || "";
+      el("checkImprovement").value = selected?.improvement || "";
+      ["checkEvaluation", "checkReflection", "checkImprovement", "saveCheckBtn"].forEach((id) => {
+        el(id).disabled = !selected || future;
+      });
+    }
+
+    function renderAwards() {
+      const awards = state.day?.awards || [];
+      const actual = Number(state.day?.totals?.actualScore || 0);
+      el("awardFill").style.width = `${Math.min(100, actual)}%`;
+      const list = el("awardList");
+      list.innerHTML = awards.map((award) => {
+        const stateText = award.claimedAt ? "已领取" : award.unlocked ? "已解锁" : "未解锁";
+        return `
+          <section class="award-row ${award.unlocked ? "unlocked" : ""} ${award.claimedAt ? "claimed" : ""}">
+            <div class="award-head">
+              <strong>${award.threshold} 分</strong>
+              <span class="award-state">${stateText}</span>
+            </div>
+            <label>
+              奖励内容
+              <input maxlength="500" data-award-input="${award.threshold}" placeholder="达到 ${award.threshold} 分后的奖励">
+            </label>
+            <div class="award-actions">
+              <button class="soft" type="button" data-award-claim="${award.threshold}" ${award.unlocked && award.description && !award.claimedAt && !state.day.isFuture ? "" : "disabled"}>
+                ${award.claimedAt ? "已领取" : "领取奖励"}
+              </button>
+            </div>
+          </section>
+        `;
+      }).join("");
+      for (const award of awards) {
+        const input = list.querySelector(`[data-award-input="${award.threshold}"]`);
+        if (input) input.value = award.description;
+      }
+      list.querySelectorAll("[data-award-claim]").forEach((button) => {
+        button.addEventListener("click", () => claimAward(button.dataset.awardClaim));
+      });
+
+      const readiness = state.day?.readiness || {};
+      el("readinessList").innerHTML = STAGES.map((stage) => `
+        <span class="ready-chip ${readiness[stage] ? "complete" : ""}">${STAGE_LABELS[stage]} · ${readiness[stage] ? "完成" : "未完成"}</span>
+      `).join("");
+      el("generateReportBtn").disabled = !state.day?.canGenerateReport;
+      el("reportOutput").textContent = state.day?.report || "尚未生成报告。";
+      el("reportGeneratedLabel").textContent = state.day?.reportGeneratedAt
+        ? `报告生成于 ${state.day.reportGeneratedAt}`
+        : "完成四个环节后生成并保存当日报告。";
+    }
+
+    function renderAll() {
+      renderDateHeader();
+      renderStages();
+      renderStats();
+      renderPlan();
+      renderAction();
+      renderCheck();
+      renderAwards();
+      setStage(state.stage);
+      syncLiveTimer();
+    }
+
+    async function loadArchive(month = state.archiveMonth) {
+      state.archiveMonth = month;
+      el("monthInput").value = month;
+      const data = await api(`/paca/archive?month=${encodeURIComponent(month)}`);
+      state.archiveDays = Array.isArray(data.days) ? data.days : [];
+      renderArchive();
+    }
+
+    async function loadDay(date = state.selectedDate) {
+      state.selectedDate = date;
+      const data = await api(`/paca/days/${date}`);
+      state.day = data.day;
+      if (!state.day.tasks.some((task) => task.id === state.selectedTaskId)) state.selectedTaskId = "";
+      if (!state.day.tasks.some((task) => task.id === state.selectedCheckTaskId)) {
+        state.selectedCheckTaskId = state.day.tasks[0]?.id || "";
+      }
+      const month = date.slice(0, 7);
+      renderAll();
+      await loadArchive(month);
+    }
+
+    async function selectDate(date) {
+      try {
+        await loadDay(date);
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    async function saveTask(event) {
+      event.preventDefault();
+      const task = selectedPlanTask();
+      const body = {
+        title: el("taskTitle").value.trim(),
+        description: el("taskDescription").value.trim(),
+        plannedScore: Number(el("taskScore").value),
+        sortOrder: Number(el("taskOrder").value || 0),
+      };
+      const button = el("saveTaskBtn");
+      setBusy(button, true, "保存中...");
+      try {
+        const path = task
+          ? `/paca/days/${state.selectedDate}/tasks/${task.id}`
+          : `/paca/days/${state.selectedDate}/tasks`;
+        await api(path, { method: "POST", body });
+        state.selectedTaskId = "";
+        await loadDay(state.selectedDate);
+        clearTaskForm();
+        toast(task ? "任务已更新" : "任务已创建");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function deleteTask() {
+      const task = selectedPlanTask();
+      if (!task || !window.confirm(`确定删除“${task.title}”吗？其计时记录也会删除。`)) return;
+      const button = el("deleteTaskBtn");
+      setBusy(button, true, "删除中...");
+      try {
+        await api(`/paca/days/${state.selectedDate}/tasks/${task.id}`, { method: "DELETE" });
+        state.selectedTaskId = "";
+        await loadDay(state.selectedDate);
+        clearTaskForm();
+        toast("任务已删除");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function toggleTimer(taskId, action) {
+      const button = el("actionTaskList").querySelector(`[data-timer-task="${taskId}"]`);
+      setBusy(button, true, action === "stop" ? "结束中..." : "启动中...");
+      try {
+        await api(`/paca/days/${state.selectedDate}/tasks/${taskId}/timer/${action}`, { method: "POST" });
+        await loadDay(state.selectedDate);
+        toast(action === "stop" ? "计时已结束" : "计时已开始");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function saveScore(taskId) {
+      const input = el("actionTaskList").querySelector(`[data-score-input="${taskId}"]`);
+      const button = el("actionTaskList").querySelector(`[data-score-save="${taskId}"]`);
+      const actualScore = input.value === "" ? null : Number(input.value);
+      setBusy(button, true, "保存中...");
+      try {
+        await api(`/paca/days/${state.selectedDate}/tasks/${taskId}/score`, {
+          method: "POST",
+          body: { actualScore },
+        });
+        await loadDay(state.selectedDate);
+        toast(actualScore === null ? "任务评分已清除" : "任务评分已保存");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function saveCheck(event) {
+      event.preventDefault();
+      const task = selectedCheckTask();
+      if (!task) return;
+      const button = el("saveCheckBtn");
+      setBusy(button, true, "保存中...");
+      try {
+        await api(`/paca/days/${state.selectedDate}/tasks/${task.id}/check`, {
+          method: "POST",
+          body: {
+            evaluation: el("checkEvaluation").value.trim(),
+            reflection: el("checkReflection").value.trim(),
+            improvement: el("checkImprovement").value.trim(),
+          },
+        });
+        await loadDay(state.selectedDate);
+        toast("任务复盘已保存");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function saveAwards() {
+      const button = el("saveAwardsBtn");
+      setBusy(button, true, "保存中...");
+      try {
+        const values = {};
+        for (const threshold of [60, 80, 100]) {
+          values[`reward${threshold}`] = el("awardList").querySelector(`[data-award-input="${threshold}"]`).value.trim();
+        }
+        await api(`/paca/days/${state.selectedDate}/awards`, { method: "POST", body: values });
+        await loadDay(state.selectedDate);
+        toast("奖励设置已保存");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    async function claimAward(threshold) {
+      try {
+        await api(`/paca/days/${state.selectedDate}/awards/${threshold}/claim`, { method: "POST" });
+        await loadDay(state.selectedDate);
+        toast(`${threshold} 分奖励已领取`);
+      } catch (error) {
+        toast(error.message, true);
+      }
+    }
+
+    async function generateReport() {
+      const button = el("generateReportBtn");
+      setBusy(button, true, "生成中...");
+      el("reportOutput").textContent = "DeepSeek 正在整理今天的 PACA 档案...";
+      try {
+        await api(`/paca/days/${state.selectedDate}/report`, { method: "POST" });
+        await loadDay(state.selectedDate);
+        setStage("award");
+        toast("每日报告已生成");
+      } catch (error) {
+        el("reportOutput").textContent = state.day?.report || "报告生成失败。";
+        toast(error.message, true);
+      } finally {
+        setBusy(button, false);
+      }
+    }
+
+    function updateLiveTimer() {
+      const active = state.day?.tasks?.find((task) => task.activeSessionId);
+      if (!active) return;
+      const taskTime = formatDuration(liveTaskSeconds(active));
+      if (el("activeTimerClock").textContent !== taskTime) {
+        el("activeTimerClock").textContent = taskTime;
+      }
+      const node = document.querySelector(`[data-task-clock="${active.id}"]`);
+      if (node && node.textContent !== taskTime) node.textContent = taskTime;
+
+      const totals = state.day?.totals || {};
+      const running = Math.max(0, Math.floor((Date.now() - Date.parse(active.activeStartedAt)) / 1000));
+      const totalTime = formatDuration(Number(totals.elapsedSeconds || 0) + running);
+      if (el("timeStat").textContent !== totalTime) el("timeStat").textContent = totalTime;
+    }
+
+    function syncLiveTimer() {
+      const shouldRun = !document.hidden &&
+        Boolean(state.day?.tasks?.some((task) => task.activeSessionId));
+      if (!shouldRun) {
+        if (liveTimer) clearInterval(liveTimer);
+        liveTimer = null;
+        return;
+      }
+      updateLiveTimer();
+      if (!liveTimer) liveTimer = setInterval(updateLiveTimer, 1000);
+    }
+
+    async function bootstrap() {
+      try {
+        const me = await api("/auth/me");
+        if (!me.loggedIn) {
+          el("whoami").textContent = "当前未登录";
+          el("authGate").classList.remove("hidden");
+          el("pacaApp").classList.add("hidden");
+          return;
+        }
+        state.user = me.user;
+        el("whoami").textContent = `当前用户：${me.user.username}`;
+        el("authGate").classList.add("hidden");
+        el("pacaApp").classList.remove("hidden");
+        await loadDay(state.selectedDate);
+      } catch (error) {
+        el("whoami").textContent = "连接失败";
+        el("authGate").classList.remove("hidden");
+        toast(error.message, true);
+      }
+    }
+
+    document.querySelectorAll("[data-stage]").forEach((button) => {
+      button.addEventListener("click", () => setStage(button.dataset.stage));
+    });
+    document.querySelectorAll("[data-stage-step]").forEach((button) => {
+      button.addEventListener("click", () => setStage(button.dataset.stageStep));
+    });
+    el("prevDayBtn").addEventListener("click", () => selectDate(addDays(state.selectedDate, -1)));
+    el("nextDayBtn").addEventListener("click", () => selectDate(addDays(state.selectedDate, 1)));
+    el("todayBtn").addEventListener("click", () => selectDate(shanghaiDate()));
+    el("archiveTodayBtn").addEventListener("click", () => selectDate(shanghaiDate()));
+    el("dateInput").addEventListener("change", () => {
+      if (el("dateInput").value) selectDate(el("dateInput").value);
+    });
+    el("monthInput").addEventListener("change", () => {
+      if (el("monthInput").value) loadArchive(el("monthInput").value).catch((error) => toast(error.message, true));
+    });
+    el("newTaskBtn").addEventListener("click", () => {
+      clearTaskForm();
+      el("taskTitle").focus();
+    });
+    el("taskForm").addEventListener("submit", saveTask);
+    el("deleteTaskBtn").addEventListener("click", deleteTask);
+    el("cancelTaskBtn").addEventListener("click", clearTaskForm);
+    el("checkForm").addEventListener("submit", saveCheck);
+    el("saveAwardsBtn").addEventListener("click", saveAwards);
+    el("generateReportBtn").addEventListener("click", generateReport);
+
+    document.addEventListener("visibilitychange", syncLiveTimer);
+    bootstrap();
+  </script>
+  <script src="./site-flow.js?v=20260819-flow1" defer></script>
+  <script src="./site-assistant.js?v=20260730-perf2" defer></script>
+</body>
+</html>
