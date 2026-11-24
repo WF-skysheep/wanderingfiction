@@ -1,0 +1,425 @@
+:root {
+  --home-paper: #faf7ef;
+  --home-surface: #fffdf7;
+  --home-border: #ded7c9;
+  --home-text: #26332c;
+  --home-muted: #58645b;
+  --home-accent: #285441;
+  --home-background: radial-gradient(ellipse at 78% 5%, #e9eee4 0, transparent 42%), #f2ede2;
+  --home-serif: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+}
+
+.entry-notices {
+  width: min(30rem, calc(100% - 2rem));
+  max-height: 80vh;
+  box-sizing: border-box;
+  padding: 1.3rem;
+  border: 1px solid var(--home-border);
+  border-radius: 12px;
+  color: var(--home-text);
+  background: var(--home-paper);
+}
+.entry-notices::backdrop { background: rgba(24, 40, 31, .55); }
+.entry-notices h2 { font-family: var(--home-serif); margin: 0 0 1rem; }
+.entry-notices-list { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; }
+.entry-notices-list p { white-space: pre-wrap; }
+.entry-notices-actions { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }
+.entry-notices-actions button { background: var(--home-accent); color: white; border: 0; cursor: pointer; }
+.entry-notices-actions [data-later] { background: var(--home-surface); color: var(--home-accent); border: 1px solid var(--home-border); }
+
+.home-header {
+  width: min(1320px, 100%);
+  margin-inline: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 28px;
+  padding: 12px clamp(14px, 2.4vw, 30px);
+  border: 1px solid var(--home-border);
+  border-radius: 12px;
+  background: var(--home-surface);
+}
+
+.home-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--home-text);
+  text-decoration: none;
+}
+
+.home-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  background: #253e34;
+  color: #f9f3e0;
+  font: 700 17px Georgia, serif;
+}
+
+.home-brand strong {
+  display: block;
+  font: 800 21px/1.15 var(--home-serif);
+}
+
+.home-brand small {
+  display: block;
+  margin-top: 3px;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.home-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px clamp(12px, 2.6vw, 38px);
+}
+
+.home-nav a,
+.home-return {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--home-accent);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.home-return {
+  padding: 0 12px;
+  border: 1px solid var(--home-border);
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.home-nav a:hover { text-decoration: underline; }
+
+.home-return:hover { background: #edf1e8; }
+
+.home-header a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.home-nav a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+
+body.writing-page {
+  --brand: var(--home-accent);
+  --brand-2: #1b4031;
+  --card: var(--home-surface);
+  --wf-ui-panel: var(--home-paper);
+  --wf-ui-border: var(--home-border);
+  --wf-ui-border-strong: var(--writing-field-border);
+  --wf-ui-primary: var(--home-accent);
+  --wf-ui-primary-hover: var(--brand-2);
+  --writing-accent-hover: var(--brand-2);
+  --writing-accent-soft: #edf2e8;
+  --writing-field-border: #cec6b6;
+  --writing-banner-art: url("./school-of-athens-bg.jpg");
+  --wf-ui-text: var(--home-text);
+  --wf-ui-muted: var(--home-muted);
+  --wf-ui-focus: rgba(40, 84, 65, .25);
+  --wf-text: var(--home-text);
+  --wf-muted: var(--home-muted);
+  --wf-border: var(--home-border);
+  --wf-primary: var(--home-accent);
+  --wf-primary-hover: var(--writing-accent-hover);
+  --text: var(--home-text);
+  --ink: var(--home-text);
+  --muted: var(--home-muted);
+  --line: var(--home-border);
+  --border: var(--home-border);
+  --border-strong: var(--writing-field-border);
+  --panel: var(--home-paper);
+  --panel-strong: var(--home-surface);
+  --primary: var(--home-accent);
+  --primary-hover: var(--writing-accent-hover);
+  --primary-soft: var(--writing-accent-soft);
+  margin: 0;
+  padding: 20px clamp(14px, 4vw, 54px) 70px;
+  background: var(--home-background);
+}
+
+body.writing-page .wrap {
+  width: min(1320px, 100%);
+  max-width: none;
+  margin: clamp(14px, 2vw, 24px) auto 0;
+}
+
+.writing-page :is(.wrap, .modal-mask) :is(h1, h2, h3),
+.writing-page .public-reader :is(h2, h3) {
+  font-family: var(--home-serif);
+}
+
+body.writing-page :where(.panel, .card, .sub-card, .project, .modal, .workspace-item) {
+  border-color: var(--home-border);
+  border-radius: 12px;
+  background: var(--home-paper);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+body.writing-page :where(.sub-card, .project, .workspace-item, .public-reader) {
+  background: var(--home-surface);
+}
+
+.writing-page .writing-page-banner {
+  min-height: 154px;
+  align-items: center;
+  padding: clamp(18px, 3.2vw, 40px);
+  border: none;
+  color: #fff9ec;
+  background:
+    linear-gradient(90deg, #1b342b 28%, rgba(27, 52, 43, .93) 42%, rgba(27, 52, 43, .24) 100%),
+    var(--writing-banner-art) right 47% / 68% auto no-repeat,
+    #1b342b;
+}
+
+.writing-page .writing-page-banner h1 {
+  margin: 0;
+  color: inherit;
+  font-size: clamp(30px, 4vw, 55px);
+  font-weight: 800;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+
+.writing-page .writing-page-banner :is(.desc, .muted) {
+  max-width: 58ch;
+  color: #f1eee2;
+  line-height: 1.55;
+}
+
+.writing-page .writing-page-banner .hero-top {
+  display: grid;
+  justify-content: start;
+  gap: 14px;
+}
+
+.writing-page :is(button, .btn):is(.ghost, .soft) {
+  border-color: var(--home-border);
+  color: var(--home-accent);
+  background: var(--home-surface);
+}
+
+.writing-page :is(button, .btn):is(.ghost, .soft):hover {
+  background: var(--writing-accent-soft);
+  box-shadow: none;
+}
+
+.writing-page :is(.wrap, .modal-mask) :is(input, select, textarea) {
+  border-color: var(--writing-field-border);
+  color: var(--home-text);
+  background: var(--home-surface);
+}
+
+.writing-page :is(.wrap, .modal-mask) :is(input, select, textarea):focus {
+  border-color: var(--home-accent);
+  box-shadow: 0 0 0 3px var(--wf-ui-focus);
+}
+
+.writing-page :where(.wrap, .modal-mask) :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--home-accent);
+  outline-offset: 2px;
+}
+
+.writing-page .writing-page-banner :is(button, a):focus-visible {
+  outline-color: #fff3d5;
+}
+
+.writing-page .auth > .card,
+.writing-page :is(.auth-gate, .public-library) {
+  padding: clamp(16px, 2.4vw, 28px);
+  border-top: 3px solid var(--home-accent);
+}
+
+.writing-page .public-library {
+  border-top-color: #825730;
+}
+
+.writing-page .auth-gate { text-align: start; }
+
+.writing-page .workspace-item {
+  border-top-color: var(--home-accent);
+  border-radius: 7px;
+}
+
+.writing-page :is(.project-brief, .book-row, .archive-row, .entry-row, .task-row):hover,
+.writing-page :is(.project-brief, .book-row, .archive-row, .entry-row, .task-row).active {
+  border-color: #a9baa7;
+  color: var(--home-text);
+  background: var(--writing-accent-soft);
+  box-shadow: none;
+}
+
+.writing-page :is(.creator-card, .community-recruitment-card, .discussion-item, .review-item, .project-task-card, .project-feedback-item, .outline-node) {
+  background-color: var(--home-surface);
+  border-color: var(--home-border);
+  border-radius: 10px;
+}
+
+.writing-page :is(.collaboration-tab, .tab):not(.active) { color: var(--home-muted); }
+.writing-page .collaboration-tab.active {
+  color: var(--home-accent);
+  background: var(--writing-accent-soft);
+}
+
+.writing-page .collaboration-tab.active,
+.writing-page .tab.active {
+  border-color: var(--home-border);
+}
+
+.writing-page .composer-invite {
+  border-radius: 6px;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+
+.writing-page :is(.reader-paper, .reader-bar) { background: var(--home-paper); }
+.writing-page .reader-bar { border-color: var(--home-border); }
+.writing-page .reader-progress { background: var(--home-accent); }
+
+.writing-page .reader-paper :is(h1, .composer-title, .composer-opening, #aiOpeningText) {
+  font-family: var(--home-serif);
+}
+
+.writing-page #pacaApp {
+  display: grid;
+  gap: 12px;
+}
+
+.writing-page[data-wf-page="paca"] {
+  --action: #3f5864;
+  --action-soft: #e9eff0;
+  --check: #825730;
+  --check-soft: #f3e9dc;
+  --award: #785927;
+  --award-soft: #f4ead4;
+}
+
+.writing-menu summary,
+.line-menu summary,
+.project-feedback > summary,
+.focus-editor-notes > summary {
+  width: fit-content;
+  padding: 6px 0;
+  color: var(--home-accent);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.writing-page-banner .writing-menu summary { color: #fff9ec; }
+.writing-menu[open] > .btn-row,
+.writing-menu[open] > .row { margin-top: 5px; }
+.project-reading-actions { margin: 6px 0 16px; }
+.project-feedback[open] > summary { margin-bottom: 10px; }
+
+.continuation-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  color: var(--home-text);
+  background: var(--home-paper);
+}
+
+body:has(.continuation-dialog[open]) { overflow: hidden; }
+
+.focus-editor {
+  width: min(740px, 100%);
+  margin: 0 auto;
+  padding: 20px clamp(14px, 4vw, 30px) 56px;
+}
+
+.focus-editor-head,
+.focus-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.focus-editor-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--home-border);
+}
+
+.focus-editor-head h2 {
+  min-width: 0;
+  margin: 0;
+  font: 800 clamp(19px, 4vw, 30px)/1.28 var(--home-serif);
+  overflow-wrap: anywhere;
+}
+
+.focus-editor-head button,
+.focus-editor-actions button { flex: 0 0 auto; }
+
+.writing-page .focus-editor .js-content {
+  display: block;
+  min-height: max(225px, calc(100dvh - 240px));
+  margin: 12px 0;
+  padding: 12px 4px;
+  resize: vertical;
+  border: none;
+  color: var(--home-text);
+  background: transparent;
+  font: 400 clamp(16px, 1.6vw, 19px)/1.95 var(--home-serif);
+}
+
+.writing-page .focus-editor .js-content:focus { box-shadow: none; }
+
+.focus-editor-actions {
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--home-border);
+}
+
+.focus-editor-actions .word-count { margin: 0; }
+.focus-editor-notes { margin-top: 8px; }
+.focus-editor-notes[open] > summary { margin-bottom: 8px; }
+.focus-editor-actions .continuation-buttons { flex-wrap: nowrap; }
+.continuation-dialog .js-writing-toast { max-width: calc(100% - 32px); }
+
+@media (max-width: 660px) {
+  .home-header {
+    gap: 8px 12px;
+    padding: 10px 12px 4px;
+  }
+
+  .home-nav {
+    order: 1;
+    justify-content: space-between;
+    flex-basis: 100%;
+    border-top: 1px solid var(--home-border);
+    padding-inline: 3px;
+  }
+
+  body.writing-page {
+    --writing-banner-art: url("./school-of-athens-bg-mobile.jpg");
+    padding-top: 12px;
+  }
+
+  .writing-page .writing-page-banner {
+    min-height: 128px;
+    background-size: cover, cover, auto;
+    background-position: center, 65% center, center;
+  }
+}

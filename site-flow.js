@@ -5,12 +5,9 @@
   window.__WF_SITE_FLOW__ = true;
 
   const steps = [
-    { id: 'library', phase: '参考', label: '图书馆', href: 'library.html' },
     { id: 'worldbook', phase: '设定', label: '世界书', href: 'worldbook.html' },
-    { id: 'tavern', phase: '试演', label: 'AI 酒馆', href: 'tavern-login.html' },
     { id: 'novel', phase: '创作', label: '流浪小说', href: 'wf.html' },
     { id: 'paca', phase: '行动', label: 'PACA', href: 'paca.html' },
-    { id: 'keeper', phase: '整理', label: '扶正器', href: 'keeper.html' },
   ];
 
   const page = document.body?.dataset?.wfPage || '';
@@ -118,8 +115,8 @@
     });
     if (focus) {
       focus.textContent = focusProject
-        ? `当前关联：${focusProject.worldbookCount} 本世界书 · ${focusProject.openTaskCount} 项待办 · ${focusProject.pacaTaskCount} 项已排入今日 PACA`
-        : '先从图书馆找一份参考，或直接创建第一本世界书。';
+        ? `当前关联：${focusProject.worldbookCount} 本世界书`
+        : '创建第一本世界书，或开始一个新故事。';
     }
   }
 

@@ -5,88 +5,65 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WF · 流浪小说</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230f766e' d='M6 6h14a6 6 0 0 1 6 6v14H12a6 6 0 0 1-6-6z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./site-assistant.css?v=20260820-clean1787158152962">
   <style>
     :root {
-      --bg: #f2f5f9;
-      --card: rgba(255, 255, 255, 0.78);
-      --ink: #0f172a;
-      --muted: #64748b;
-      --line: rgba(226, 232, 240, 0.75);
-      --brand: #0f766e;
-      --brand-2: #115e59;
-      --danger: #ef4444;
+      --bg: #f4efe7;
+      --card: #fffcf7;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --line: #e5ddd2;
+      --brand: #7c2d12;
+      --brand-2: #9a3412;
+      --danger: #b91c1c;
       --ok: #166534;
-      --wf-primary: #0f766e;
-      --wf-text: #0f172a;
-      --wf-muted: #64748b;
-      --wf-border: rgba(226, 232, 240, 0.75);
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+      font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
       color: var(--ink);
-      background-color: var(--bg);
+      background: radial-gradient(circle at 12% 10%, #fff6ea 0%, #f2eadf 45%, #ebdfd0 100%);
       min-height: 100vh;
       padding: 16px 16px 108px;
     }
     .wrap {
       max-width: 1240px;
       margin: 0 auto;
-      animation: wfPageIn .5s cubic-bezier(0.16, 1, 0.3, 1) both;
+      animation: wfPageIn .65s ease-out both;
     }
     .hero {
-      background: rgba(255, 255, 255, 0.75);
-      border: 1px solid rgba(255, 255, 255, 0.8);
-      border-radius: 20px;
-      padding: 18px 20px;
-      box-shadow: 0 12px 36px 0 rgba(15, 23, 42, 0.07), inset 0 1px 1px 0 rgba(255, 255, 255, 0.9);
-      -webkit-backdrop-filter: blur(28px) saturate(190%);
-      backdrop-filter: blur(28px) saturate(190%);
-      margin-bottom: 14px;
+      background: rgba(255, 251, 245, 0.9);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 10px 22px rgba(99, 79, 56, 0.12);
+      margin-bottom: 12px;
     }
     .hero-top {
       display: flex;
-      gap: 12px;
+      gap: 10px;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
     }
-    .title { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
-    .desc { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+    .title { margin: 0; font-size: 24px; letter-spacing: 1px; }
+    .desc { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
     .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
     button, .btn {
-      border: 1px solid rgba(255, 255, 255, 0.4);
-      border-radius: 12px;
-      padding: 8px 14px;
-      font-size: 13.5px;
-      font-weight: 600;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      padding: 8px 11px;
+      font-size: 13px;
+      font-weight: 700;
       cursor: pointer;
-      background: linear-gradient(180deg, #0f766e 0%, #0d645e 100%);
+      background: var(--brand);
       color: #fff;
       text-decoration: none;
-      box-shadow: 0 4px 14px rgba(15, 118, 110, 0.25), inset 0 1px 0.5px rgba(255, 255, 255, 0.4);
-      transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, background 180ms ease;
     }
-    button:hover, .btn:hover { background: linear-gradient(180deg, #115e59 0%, #0b514c 100%); transform: translateY(-1.5px); }
-    button.ghost, .btn.ghost {
-      background: rgba(255, 255, 255, 0.65);
-      color: var(--ink);
-      border-color: rgba(255, 255, 255, 0.8);
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04), inset 0 1px 1px rgba(255, 255, 255, 0.8);
-      -webkit-backdrop-filter: blur(16px);
-      backdrop-filter: blur(16px);
-    }
-    button.danger { background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%); box-shadow: 0 4px 14px rgba(220, 38, 38, 0.25); }
-    button.soft {
-      background: rgba(240, 249, 248, 0.8);
-      color: var(--brand);
-      border-color: rgba(15, 118, 110, 0.18);
-      box-shadow: 0 2px 8px rgba(15, 118, 110, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.8);
-      -webkit-backdrop-filter: blur(16px);
-      backdrop-filter: blur(16px);
-    }
+    button:hover, .btn:hover { background: var(--brand-2); }
+    button.ghost, .btn.ghost { background: #fff; color: var(--ink); border-color: var(--line); }
+    button.danger { background: var(--danger); }
+    button.soft { background: #f3ebe2; color: #5f3419; border-color: #dfcfbb; }
     button[disabled] { opacity: 0.45; cursor: not-allowed; }
     .badge {
       display: inline-block;
@@ -125,18 +102,10 @@
       border-top: 1px solid var(--wf-border, var(--line));
       border-bottom: 1px solid var(--wf-border, var(--line));
     }
-    .workspace-head {
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-    .workspace-head h2 {
-      margin: 0;
+    .creator-workspace h2 {
+      margin: 0 0 10px;
       font-size: 18px;
     }
-    .workspace-head p { margin: 3px 0 0; }
     .workspace-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -145,7 +114,6 @@
     .workspace-item {
       display: flex;
       min-width: 0;
-      min-height: 158px;
       flex-direction: column;
       align-items: flex-start;
       padding: 12px;
@@ -154,9 +122,6 @@
       border-radius: 8px;
       background: rgba(255, 255, 255, 0.88);
     }
-    .workspace-item[data-kind="task"] { border-top-color: #2563eb; }
-    .workspace-item[data-kind="paca"] { border-top-color: #b45309; }
-    .workspace-item[data-kind="message"] { border-top-color: #64748b; }
     .workspace-item h3 {
       max-width: 100%;
       margin: 0 0 5px;
@@ -172,33 +137,6 @@
     .workspace-item > button,
     .workspace-item > .btn {
       margin-top: auto;
-    }
-    .workspace-list {
-      width: 100%;
-      margin: 0 0 9px;
-      padding: 0;
-      list-style: none;
-    }
-    .workspace-list li {
-      display: flex;
-      min-width: 0;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 0;
-      border-top: 1px solid var(--wf-border, var(--line));
-    }
-    .workspace-list li:first-child { border-top: 0; }
-    .workspace-list span {
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .workspace-list button {
-      min-height: 32px;
-      flex: 0 0 auto;
-      padding: 6px 8px;
     }
     .workspace-preview {
       display: -webkit-box;
@@ -308,10 +246,22 @@
       border-color: #caa889;
       background: #fff6ec;
     }
-    .project-brief.active {
-      border-color: #115e59;
-      box-shadow: 0 0 0 2px rgba(154, 52, 18, 0.15) inset;
-      background: #fff3e4;
+    /* Touch browsers may keep :hover on the row above after selection. */
+    .writing-page #projectBriefList .project-brief {
+      color: var(--home-text);
+      background: var(--home-surface);
+      border-color: var(--home-border);
+      box-shadow: none;
+      transform: none;
+      transition: none;
+    }
+    .writing-page #projectBriefList .project-brief[aria-pressed="true"] {
+      background: var(--writing-accent-soft);
+      border-color: var(--home-accent);
+      box-shadow: inset 3px 0 var(--home-accent);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .writing-page #projectBriefList .project-brief:hover { border-color: var(--home-accent); }
     }
     .project-brief-name {
       margin: 0 0 4px;
@@ -337,11 +287,6 @@
     #projectDetail .project {
       min-height: 54vh;
     }
-    #projectDetail .js-content {
-      min-height: 220px;
-      font-size: 15px;
-      line-height: 1.7;
-    }
 
     .line {
       border-left: 2px solid #e8d8c4;
@@ -361,17 +306,6 @@
       margin-top: 18px;
       padding-top: 16px;
       border-top: 1px solid var(--line);
-    }
-    .project-feedback-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 10px;
-    }
-    .project-feedback-head h4 {
-      margin: 0;
-      font-size: 16px;
     }
     .project-feedback-compose {
       display: grid;
@@ -511,7 +445,7 @@
     .notification[data-kind="review"] { border-left-color: #0e7490; }
     .notification[data-kind="revision"] { border-left-color: #0369a1; }
     .notification[data-kind="continuation"] { border-left-color: #b45309; }
-    .notification[data-kind="project"] { border-left-color: #115e59; }
+    .notification[data-kind="project"] { border-left-color: #9a3412; }
     .notification[data-kind="feedback"] { border-left-color: #15803d; }
     .notification:last-child { margin-bottom: 0; }
     .notification-head {
@@ -920,7 +854,7 @@
       margin-left: 6px;
       padding: 3px 7px;
       border-radius: 999px;
-      color: #115e59;
+      color: #9a3412;
       background: #fff1e8;
       font-size: 12px;
       font-weight: 800;
@@ -1323,8 +1257,7 @@
       border-bottom: 1px solid var(--line);
     }
     .project-task-compose,
-    .project-task-edit,
-    .project-task-paca {
+    .project-task-edit {
       display: grid;
       gap: 9px;
     }
@@ -1394,8 +1327,7 @@
       font-size: 13px;
       font-weight: 800;
     }
-    .project-task-edit,
-    .project-task-paca {
+    .project-task-edit {
       margin-top: 9px;
     }
     .project-task-edit textarea { min-height: 86px; }
@@ -1538,49 +1470,6 @@
       z-index: 0;
     }
 
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      z-index: -2;
-      background-image:
-        linear-gradient(rgba(246, 248, 251, 0.54), rgba(246, 248, 251, 0.54)),
-        url("./school-of-athens-bg.jpg");
-      background-size: cover;
-      background-position: center;
-      background-repeat: no-repeat;
-      transform: scale(1.02);
-    }
-
-    body::after {
-      content: "";
-      position: fixed;
-      inset: -20% -10%;
-      z-index: -1;
-      pointer-events: none;
-      background:
-        radial-gradient(30% 28% at 18% 22%, rgba(30,64,175,.14), transparent 70%),
-        radial-gradient(28% 26% at 82% 18%, rgba(12,148,136,.11), transparent 72%),
-        radial-gradient(34% 30% at 52% 86%, rgba(180,83,9,.13), transparent 74%);
-    }
-
-    @media (max-width: 600px) {
-      body::before {
-        background-image:
-          linear-gradient(rgba(246, 248, 251, 0.54), rgba(246, 248, 251, 0.54)),
-          url("./school-of-athens-bg-mobile.jpg");
-      }
-
-      body::after { display: none; }
-
-      body[data-wf-page="novel"] h1.title {
-        max-width: 100%;
-        font-size: 24px;
-        line-height: 1.25;
-        overflow-wrap: anywhere;
-      }
-    }
-
     .hero,
     .card,
     .sub-card,
@@ -1693,13 +1582,6 @@
       font-weight: 700;
     }
 
-    #projectDetail .js-content {
-      font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
-      font-size: 16px;
-      line-height: 1.8;
-      min-height: 320px;
-      padding: 14px 15px;
-    }
 
     .handoff-note {
       margin-top: 12px;
@@ -2093,12 +1975,6 @@
     }
 
     @media (max-width: 640px) {
-      .workspace-head {
-        align-items: flex-start;
-        flex-direction: column;
-      }
-      .workspace-grid { grid-template-columns: 1fr; }
-      .workspace-item { min-height: 0; }
       .reader-paper { padding: 24px 16px 70px; }
       .reader-bar-title { font-size: 13px; }
     }
@@ -2117,27 +1993,40 @@
       *, *::before, *::after { animation: none !important; transition: none !important; }
     }
   </style>
-  <link rel="stylesheet" href="./site-ui.css?v=20260820-clean1787158152962">
-  <link rel="stylesheet" href="./site-flow.css?v=20260820-clean1787158152962">
+  <link rel="stylesheet" href="./site-ui.css?v=20260730-perf2">
+  <link rel="stylesheet" href="./site-writing.css?v=notices1">
+  <link rel="stylesheet" href="./site-assistant.css?v=paper3">
+  <script defer src="./site-assistant.js?v=visible1"></script>
+  <script defer src="./site-notices.js?v=entry1"></script>
 </head>
-<body data-wf-page="novel">
+<body data-wf-page="novel" class="writing-page">
+  <header class="home-header">
+    <a class="home-brand" href="./" aria-label="流浪地首页">
+      <span class="home-brand-mark" aria-hidden="true">WF</span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span>
+    </a>
+    <nav class="home-nav" aria-label="主导航">
+      <a href="wf.html" aria-current="page">流浪小说</a>
+      <a href="worldbook.html">流浪世界书</a>
+    </nav>
+    <a class="home-return" href="./">返回主页</a>
+  </header>
+
   <div class="wrap">
-    <section class="hero">
+    <section class="hero writing-page-banner">
       <div class="hero-top">
         <div>
-          <h1 class="title">源--WF（流浪小说）</h1>
-          <p class="desc">和大家接力写同一个故事：谁都可以续写，但每个故事同一时间只有一个人执笔，写完就把笔交给下一位。</p>
+          <h1 class="title">流浪小说</h1>
+          <p class="desc">写一个新开篇，或接续正在连载的故事。</p>
         </div>
-        <div class="btn-row">
-          <a class="btn ghost" href="index.html">← 返回主页</a>
-        </div>
-        <div class="btn-row hidden" id="mainNav">
-          <button class="soft" id="btnProjects">项目大厅</button>
-          <button class="soft" id="btnCommunity">创作者社区</button>
-          <button class="soft" id="btnMessages">消息中心<span class="dot" id="msgDot"></span></button>
-          <button class="soft hidden" id="btnAdmin">管理员台</button>
-          <button class="ghost" id="btnLogout">退出登录</button>
-        </div>
+        <section id="mainNav" class="writing-menu hidden">
+          <div class="btn-row">
+            <button class="soft" id="btnCommunity" type="button">创作者社区</button>
+            <button class="soft" id="btnMessages" type="button">消息中心<span id="msgDot" class="dot" aria-hidden="true"></span></button>
+            <button class="soft hidden" id="btnAdmin" type="button">管理员台</button>
+            <button class="ghost" id="btnLogout" type="button">退出登录</button>
+          </div>
+        </section>
       </div>
       <p class="muted" id="whoami">正在检查登录状态...</p>
     </section>
@@ -2153,7 +2042,7 @@
       </div>
       <div class="card">
         <h2>注册</h2>
-        <p class="muted">注册后即可创作，账号在图书馆等页面也通用；密码会加密保存，请放心。</p>
+        <p class="muted">注册后即可开始写作。</p>
         <div class="row">
           <input id="regUser" placeholder="用户名" />
           <input id="regPass" type="password" placeholder="密码（至少 6 位）" />
@@ -2163,22 +2052,14 @@
     </section>
 
     <section id="appArea" class="grid hidden">
-      <section id="creatorWorkspace" class="creator-workspace" aria-labelledby="creatorWorkspaceTitle">
-        <div class="workspace-head">
-          <div>
-            <h2 id="creatorWorkspaceTitle">创作工作台</h2>
-            <p class="meta" id="creatorWorkspaceMeta">正在整理今天的创作事项...</p>
-          </div>
-          <button id="refreshCreatorWorkspace" class="ghost" type="button">刷新</button>
-        </div>
-        <div id="creatorWorkspaceContent">
-          <p class="muted">正在读取草稿、任务与计划...</p>
-        </div>
+      <section id="creatorWorkspace" class="creator-workspace hidden" aria-labelledby="creatorWorkspaceTitle">
+        <h2 id="creatorWorkspaceTitle">继续写作</h2>
+        <div id="creatorWorkspaceContent" class="workspace-grid"></div>
       </section>
 
       <div class="card" id="projectsPanel">
         <h2>项目大厅</h2>
-        <button id="openComposerBtn" class="composer-invite" type="button">✨ 写下一个新开头</button>
+        <button id="openComposerBtn" class="composer-invite" type="button">写新开篇</button>
         <div id="projectBriefList" class="project-brief-list"></div>
       </div>
 
@@ -2447,18 +2328,19 @@
   <div class="reader-mask" id="composerMask" aria-hidden="true">
     <div class="reader-shell" id="composerShell">
       <div class="reader-bar">
-        <p class="reader-bar-title">✨ 写下一个新开头</p>
+        <p class="reader-bar-title">新开篇</p>
         <div class="reader-tools">
           <button id="composerClose" type="button">稍后再写 ✕</button>
         </div>
       </div>
       <div class="reader-paper">
-        <p class="reader-meta">一个好开头，决定这场接力能走多远。写完点「创建」，故事就开始流浪了。草稿会自动同步到账号，离线时保存在本机。</p>
-
-        <select id="openingMode" class="create-mode-select">
-          <option value="manual">亲手写标题与开头</option>
-          <option value="ai">让 AI 根据要求起头</option>
-        </select>
+        <section id="openingOptions" class="focus-editor-notes">
+          <strong class="action-heading">开篇方式</strong>
+          <select id="openingMode" class="create-mode-select" aria-label="开篇方式">
+            <option value="manual">手写</option>
+            <option value="ai">AI 辅助</option>
+          </select>
+        </section>
 
         <div id="manualCreatePanel" class="create-panel" style="margin-top:12px;">
           <input id="newProjectName" class="composer-title" placeholder="给故事起个名字…" />
@@ -2532,6 +2414,7 @@
       selectedTargetUserId: null,
       activeApiBase: API_CANDIDATES[0] || '',
       projectDetailRequest: 0,
+      focusWriteAfterRender: null,
       workspace: null,
       workspaceRequest: 0,
       messages: [],
@@ -2539,7 +2422,7 @@
 
     const el = (id) => document.getElementById(id);
     const toast = (text, isErr = false) => {
-      const node = el('toast');
+      const node = document.querySelector('.continuation-dialog[open] .js-writing-toast') || el('toast');
       node.textContent = text;
       node.style.background = isErr ? '#7f1d1d' : '#1f2937';
       node.classList.add('show');
@@ -2582,15 +2465,6 @@
       return String(v || '').replace('T', ' ').slice(0, 19);
     }
 
-    function beijingToday() {
-      return new Intl.DateTimeFormat('sv-SE', {
-        timeZone: 'Asia/Shanghai',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date());
-    }
-
     function authVisible(loggedIn) {
       el('authArea').classList.toggle('hidden', loggedIn);
       el('appArea').classList.toggle('hidden', !loggedIn);
@@ -2608,7 +2482,7 @@
 
         state.user = me.user;
         authVisible(true);
-        el('whoami').textContent = '当前用户：' + state.user.username + '（' + state.user.role + '）';
+        el('whoami').textContent = state.user.username;
         el('btnAdmin').classList.toggle('hidden', state.user.role !== 'admin');
         el('adminPanel').classList.toggle('hidden', state.user.role !== 'admin');
 
@@ -2629,6 +2503,11 @@
       }
     }
 
+    window.addEventListener('wf-notices-read', () => {
+      refreshUnreadDot().catch(() => {});
+      refreshCreatorWorkspace().catch(() => {});
+    });
+
     async function refreshUnreadDot() {
       if (!state.user) return;
       const r = await api('/messages/unread-count');
@@ -2638,104 +2517,22 @@
     function renderCreatorWorkspace() {
       const workspace = state.workspace;
       const root = el('creatorWorkspaceContent');
-      if (!workspace) {
-        root.innerHTML = '<p class="muted">暂时无法读取创作工作台，请稍后刷新。</p>';
-        return;
-      }
-      const activeWriting = Array.isArray(workspace.activeWriting) ? workspace.activeWriting : [];
-      const assignedTasks = Array.isArray(workspace.assignedTasks) ? workspace.assignedTasks : [];
-      const opening = workspace.openingDraft;
-      const paca = workspace.todayPaca || {};
-      const totals = paca.totals || {};
-      const pacaTasks = Array.isArray(paca.tasks) ? paca.tasks : [];
-      const unreadMessages = Array.isArray(workspace.unreadMessages)
-        ? workspace.unreadMessages
-        : [];
-      const writingItems = activeWriting.length
-        ? activeWriting.map((item) => `
-            <article class="workspace-item" data-kind="writing">
-              <h3>继续《${escapeHtml(item.projectName)}》</h3>
-              <p class="meta">${Number(item.continuationCount || 0)} 段 · 约 ${Number(item.characterCount || 0)} 字</p>
-              <p class="workspace-preview">${escapeHtml(item.draftPreview || '续写权在你手中，可以直接开始下一段。')}</p>
-              <button type="button" data-workspace-writing="${escapeHtml(item.projectId)}">
-                ${item.draftCharacterCount ? '恢复续写草稿' : '继续续写'}
-              </button>
-            </article>
-          `).join('')
-        : `
-          <article class="workspace-item" data-kind="writing">
-            <h3>继续创作</h3>
-            <p class="meta">当前没有由你执笔的故事</p>
-            <p>从项目大厅选择一部连载中的小说，获取续写权后即可跨设备保存草稿。</p>
-            <button class="ghost" type="button" data-workspace-projects>浏览项目</button>
-          </article>
-        `;
-      const openingItem = opening
-        ? `
-          <article class="workspace-item" data-kind="writing">
-            <h3>${escapeHtml(opening.title || '未命名开篇')}</h3>
-            <p class="meta">${opening.openingMode === 'ai' ? 'AI 生成模式' : '手写模式'} · ${Number(opening.characterCount || 0)} 字</p>
-            <p class="workspace-preview">${escapeHtml(opening.preview || '标题已保存，继续写下故事开头。')}</p>
-            <button type="button" data-workspace-opening>继续开篇</button>
-          </article>
-        `
-        : `
-          <article class="workspace-item" data-kind="writing">
-            <h3>新的故事</h3>
-            <p class="meta">开篇草稿会同步到账号</p>
-            <p>从手写或 AI 生成开始，完成后发布到项目大厅邀请其他创作者接力。</p>
-            <button class="ghost" type="button" data-workspace-opening>写新开头</button>
-          </article>
-        `;
-      const taskRows = assignedTasks.slice(0, 3).map((task) => `
-        <li>
-          <span title="${escapeHtml(task.title)}">${escapeHtml(task.title)}</span>
-          <button class="ghost" type="button" data-workspace-task="${escapeHtml(task.projectId)}">打开</button>
-        </li>
-      `).join('');
-      const tasksItem = `
-        <article class="workspace-item" data-kind="task">
-          <h3>协作任务</h3>
-          <p class="meta">${Number(workspace.assignedTaskCount || 0)} 项待推进</p>
-          ${taskRows
-            ? `<ul class="workspace-list">${taskRows}</ul>`
-            : '<p>当前没有分配给你的创作任务。</p>'}
-          <button class="ghost" type="button" data-workspace-collaboration>查看协作中心</button>
+      const activeWriting = workspace?.activeWriting || [];
+      const opening = workspace?.openingDraft;
+      el('creatorWorkspace').classList.toggle('hidden', !activeWriting.length && !opening);
+      root.innerHTML = activeWriting.map((item) => `
+        <article class="workspace-item">
+          <h3>继续《${escapeHtml(item.projectName)}》</h3>
+          ${item.draftPreview ? `<p class="workspace-preview">${escapeHtml(item.draftPreview)}</p>` : ''}
+          <button type="button" data-workspace-writing="${escapeHtml(item.projectId)}">继续续写</button>
         </article>
-      `;
-      const activeTimer = paca.activeTimer;
-      const pacaItem = `
-        <article class="workspace-item" data-kind="paca">
-          <h3>今日 PACA</h3>
-          <p class="meta">${Number(totals.actualScore || 0)} / ${Number(totals.plannedScore || 0)} 分 · ${Number(totals.taskCount || 0)} 项任务</p>
-          <p>${activeTimer
-            ? `正在进行：${escapeHtml(activeTimer.taskTitle)}`
-            : pacaTasks.length
-              ? `已评分 ${Number(totals.scoredTaskCount || 0)} 项，继续完成今天的计划。`
-              : '还没有安排今天的创作计划。'}</p>
-          <a class="btn ghost" href="paca.html?date=${encodeURIComponent(workspace.date)}">打开 PACA</a>
+      `).join('') + (opening ? `
+        <article class="workspace-item">
+          <h3>${escapeHtml(opening.title || '未命名开篇')}</h3>
+          ${opening.preview ? `<p class="workspace-preview">${escapeHtml(opening.preview)}</p>` : ''}
+          <button type="button" data-workspace-opening>继续开篇</button>
         </article>
-      `;
-      const messageRows = unreadMessages.slice(0, 2).map((message) => `
-        <li>
-          <span title="${escapeHtml(message.content)}">${escapeHtml(message.title || message.kindLabel || '创作通知')}</span>
-          <button class="ghost" type="button" data-workspace-message="${escapeHtml(message.id)}">查看</button>
-        </li>
-      `).join('');
-      const messageItem = `
-        <article class="workspace-item" data-kind="message">
-          <h3>创作通知</h3>
-          <p class="meta">${Number(workspace.unreadCount || 0)} 条未读</p>
-          ${messageRows
-            ? `<ul class="workspace-list">${messageRows}</ul>`
-            : '<p>当前没有未读通知。</p>'}
-          <button class="ghost" type="button" data-workspace-messages>打开消息中心</button>
-        </article>
-      `;
-      root.innerHTML = `<div class="workspace-grid">${writingItems}${openingItem}${tasksItem}${pacaItem}${messageItem}</div>`;
-      el('creatorWorkspaceMeta').textContent =
-        workspace.date + ' · ' + activeWriting.length + ' 部正在执笔 · ' +
-        Number(workspace.assignedTaskCount || 0) + ' 项协作任务';
+      ` : '');
       bindCreatorWorkspaceActions(root);
     }
 
@@ -2747,16 +2544,15 @@
         if (requestId !== state.workspaceRequest) return;
         state.workspace = data.workspace || null;
         renderCreatorWorkspace();
-      } catch (error) {
+      } catch {
         if (requestId !== state.workspaceRequest) return;
-        el('creatorWorkspaceContent').innerHTML =
-          `<p class="muted">${escapeHtml(error.message)}，请稍后刷新。</p>`;
+        el('creatorWorkspace').classList.add('hidden');
       }
     }
 
     function refreshCreatorWorkspaceSoon() {
       if (!state.user) return;
-      refreshCreatorWorkspace().catch(() => {});
+      refreshCreatorWorkspace();
     }
 
     function bindCreatorWorkspaceActions(root) {
@@ -2768,7 +2564,6 @@
           renderProjectBriefList();
           try {
             await loadProjectDetail(projectId);
-            el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
           } catch (error) {
             toast(error.message, true);
           }
@@ -2777,28 +2572,7 @@
       root.querySelectorAll('[data-workspace-opening]').forEach((button) => {
         button.onclick = openComposer;
       });
-      root.querySelectorAll('[data-workspace-task]').forEach((button) => {
-        button.onclick = () => openCollaboration(button.dataset.workspaceTask, 'tasks');
-      });
-      const projects = root.querySelector('[data-workspace-projects]');
-      if (projects) projects.onclick = () => {
-        el('projectsPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      };
-      const collaboration = root.querySelector('[data-workspace-collaboration]');
-      if (collaboration) collaboration.onclick = () => openCommunity('collaboration');
-      const messages = root.querySelector('[data-workspace-messages]');
-      if (messages) messages.onclick = () => {
-        openMessageCenter(true).catch((error) => toast(error.message, true));
-      };
-      root.querySelectorAll('[data-workspace-message]').forEach((button) => {
-        button.onclick = () => {
-          const message = (state.workspace?.unreadMessages || []).find(
-            (item) => item.id === button.dataset.workspaceMessage
-          );
-          if (!message) return;
-          openNotificationTarget(message).catch((error) => toast(error.message, true));
-        };
-      });
+
     }
 
     async function refreshProjects() {
@@ -2858,7 +2632,7 @@
           parts.push(p.currentWriterName ? '✍️ ' + p.currentWriterName : '虚位以待');
         }
         return `
-          <button class="project-brief ${active ? 'active' : ''}" data-project-brief-id="${p.id}">
+          <button class="project-brief ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-project-brief-id="${p.id}">
             <p class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</p>
             <p class="project-brief-meta">${escapeHtml(parts.join(' · '))}</p>
           </button>
@@ -3136,9 +2910,9 @@
 
       let penBanner = '';
       if (canWrite) {
-        penBanner = '<p class="pen-banner">✍️ 你正在执笔——写完提交后，笔就交给下一位。</p>';
+        penBanner = '<p class="pen-banner">你正在执笔。</p>';
       } else if (p.status === 'in_progress' && p.currentWriterId) {
-        penBanner = `<p class="pen-banner occupied">✒️ ${escapeHtml(p.currentWriterName || '有人')} 正在执笔，稍后再来接力。</p>`;
+        penBanner = `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔。</p>`;
       }
 
       return `
@@ -3155,14 +2929,19 @@
         </p>
         ${penBanner}
 
-        <div class="row" style="margin:4px 0 10px;">
-          <button class="soft js-reader">📖 沉浸阅读</button>
-          <button class="ghost js-collaboration">协作室</button>
-          ${isCreator
-            ? ''
-            : `<button class="${p.isSubscribed ? 'ghost' : 'soft'} js-project-subscription" type="button">
-                ${p.isSubscribed ? '已追更 · 取消' : '追更这部小说'}
-              </button>`}
+        <div class="row project-reading-actions">
+          ${canWrite ? '<button class="js-focus-write" type="button">继续写作</button>' : ''}
+          ${canClaim ? '<button class="js-claim" type="button">接力续写</button>' : ''}
+          <button class="ghost js-reader" type="button">沉浸阅读</button>
+          <section class="writing-menu">
+            <div class="row">
+              <button class="ghost js-collaboration" type="button">协作室</button>
+              ${!isCreator ? `<button class="ghost js-project-subscription" type="button">${p.isSubscribed ? '取消追更' : '追更作品'}</button>` : ''}
+              ${canComplete ? '<button class="ghost js-complete" type="button">完成项目</button>' : ''}
+              ${canDeleteProject ? '<button class="danger js-del-project" type="button">删除项目</button>' : ''}
+              ${isAdmin && p.status === 'completed' ? '<button class="soft js-reopen" type="button">重新开放</button>' : ''}
+            </div>
+          </section>
         </div>
 
         <div>
@@ -3184,7 +2963,8 @@
                   ? `<span class="line-outline">大纲 · ${escapeHtml(line.outlineNode.title)}</span>`
                   : ''}
                 ${renderContinuationHandoff(line.handoff)}
-                <div class="line-actions">
+                <section class="line-menu">
+                  <div class="line-actions">
                   <button
                     class="ghost js-review-line"
                     type="button"
@@ -3207,17 +2987,15 @@
                   ${canDeleteLine
                     ? `<button class="ghost js-del-line" type="button" data-line-id="${escapeHtml(line.id)}">删除这条续写</button>`
                     : ''}
-                </div>
+                  </div>
+                </section>
               </div>
             `;
           }).join('')}
         </div>
 
-        <section class="project-feedback" aria-labelledby="projectFeedbackTitle">
-          <div class="project-feedback-head">
-            <h4 id="projectFeedbackTitle">作品回响</h4>
-            <span class="meta">具体、友善、围绕作品</span>
-          </div>
+        <section class="project-feedback">
+          <strong class="action-heading">作品回响</strong>
           <form class="project-feedback-compose js-feedback-compose">
             <label>
               回响类型
@@ -3243,70 +3021,56 @@
           </div>
         </section>
 
-        <div class="row" style="margin-top:10px;">
-          ${p.status === 'in_progress' ? `
-            <button class="js-claim" ${canClaim ? '' : 'disabled'}>
-              ${holdByMe ? '续写权由你持有' : '获取续写权'}
-            </button>
-            <button class="ghost js-complete" ${canComplete ? '' : 'disabled'}>完成项目</button>
-          ` : ''}
-          <button class="danger js-del-project" ${canDeleteProject ? '' : 'disabled'}>删除项目</button>
-          ${isAdmin && p.status === 'completed' ? '<button class="soft js-reopen">重新开放</button>' : ''}
-        </div>
-
-        ${p.status === 'in_progress' ? `
-        <div style="margin-top:8px;">
-          ${canWrite ? `
-            <details class="writing-context js-writing-context" open>
-              <summary>创作上下文</summary>
-              <div class="js-writing-context-body">
-                <p class="muted">正在整理创作方向、交接、任务、评审与世界书...</p>
+        ${canWrite ? `
+        <dialog class="continuation-dialog" aria-labelledby="continuationTitle">
+          <div class="focus-editor">
+            <header class="focus-editor-head">
+              <h2 id="continuationTitle">${escapeHtml(p.name)}</h2>
+              <button class="ghost js-close-write" type="button">返回作品</button>
+            </header>
+            <textarea class="js-content" aria-label="续写正文" placeholder="接着上一段写下去…" autofocus></textarea>
+            <div class="focus-editor-actions">
+              <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span></p>
+              <div class="row continuation-buttons">
+                <button class="js-submit" type="button">提交续写</button>
+                <button class="ghost js-release-write" type="button">只移交续写权</button>
               </div>
-            </details>
-          ` : ''}
-          <textarea class="js-content" placeholder="接着上一段写下去…（也可留空，仅移交续写权）" ${canWrite ? '' : 'disabled'}></textarea>
-          <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span></p>
-          ${canWrite ? `
-            <section class="writing-outline-link">
-              <h4>回填共同大纲</h4>
-              <span class="meta">选择本段正在推进的剧情节点，提交后会在正文与大纲之间建立关联。</span>
-              <div class="writing-outline-controls">
-                <select class="js-outline-node" aria-label="本段对应的大纲节点">
-                  <option value="">正在读取共同大纲...</option>
-                </select>
-                <label class="writing-outline-complete">
-                  <input class="js-outline-complete" type="checkbox" disabled />
-                  本段完成这个节点
-                </label>
-              </div>
-            </section>
-            <section class="handoff-editor">
-              <div class="handoff-editor-head">
-                <div>
-                  <h4>交给下一棒</h4>
-                  <span class="meta">交接单会随本段公开保存，AI 整理后仍可修改。</span>
+            </div>
+            <section class="focus-editor-notes">
+              <strong class="action-heading">写作参考与交接</strong>
+              <section class="writing-context js-writing-context">
+                <strong class="action-heading">创作上下文</strong>
+                <div class="js-writing-context-body">
+                  <p class="muted">正在读取创作上下文…</p>
                 </div>
-                <button class="ghost js-ai-handoff" type="button">AI 整理交接</button>
-              </div>
-              <div class="handoff-fields">
-                <label>
-                  本段推进
-                  <textarea class="js-handoff-progress" maxlength="800" placeholder="本段实际推进了什么"></textarea>
-                </label>
-                <label>
-                  未解线索
-                  <textarea class="js-handoff-threads" maxlength="800" placeholder="仍待解释的线索、冲突或约束"></textarea>
-                </label>
-                <label>
-                  下一棒建议
-                  <textarea class="js-handoff-suggestion" maxlength="800" placeholder="下一位作者可从哪里接起"></textarea>
-                </label>
-              </div>
+              </section>
+              <section class="writing-outline-link">
+                <h4>关联共同大纲</h4>
+                <div class="writing-outline-controls">
+                  <select class="js-outline-node" aria-label="本段对应的大纲节点">
+                    <option value="">正在读取共同大纲…</option>
+                  </select>
+                  <label class="writing-outline-complete">
+                    <input class="js-outline-complete" type="checkbox" disabled />
+                    本段完成这个节点
+                  </label>
+                </div>
+              </section>
+              <section class="handoff-editor">
+                <div class="handoff-editor-head">
+                  <h4>交给下一棒</h4>
+                  <button class="ghost js-ai-handoff" type="button">AI 整理交接</button>
+                </div>
+                <div class="handoff-fields">
+                  <label>本段推进<textarea class="js-handoff-progress" maxlength="800"></textarea></label>
+                  <label>未解线索<textarea class="js-handoff-threads" maxlength="800"></textarea></label>
+                  <label>下一棒建议<textarea class="js-handoff-suggestion" maxlength="800"></textarea></label>
+                </div>
+              </section>
             </section>
-          ` : ''}
-          <button class="js-submit" ${canWrite ? '' : 'disabled'}>提交续写 + 移交续写权</button>
-          ${canWrite ? '<span class="meta" style="margin-left:8px;">提示：Ctrl/⌘ + Enter 快捷提交，草稿会自动同步到账号</span>' : ''}
-        </div>
+          </div>
+          <div class="toast js-writing-toast" role="status"></div>
+        </dialog>
         ` : ''}
       </article>`;
     }
@@ -3329,6 +3093,7 @@
     function bindProjectActions(pid) {
       const card = document.querySelector('#projectDetail .project[data-id="' + pid + '"]');
       if (!card) return;
+      const writingDialog = card.querySelector('.continuation-dialog');
 
         card.querySelectorAll('.js-creator-profile').forEach((button) => {
           button.onclick = () => openCommunityCreator(button.dataset.creatorId);
@@ -3595,10 +3360,10 @@
             writingContextBody.innerHTML = renderWritingContext(context);
             populateWritingOutline(context.outline);
             writingContextBody.querySelectorAll('[data-writing-context-tab]').forEach((button) => {
-              button.onclick = () => openCollaboration(
-                pid,
-                button.dataset.writingContextTab
-              );
+              button.onclick = () => {
+                writingDialog?.close();
+                openCollaboration(pid, button.dataset.writingContextTab);
+              };
             });
           }).catch((error) => {
             populateWritingOutline([]);
@@ -3618,12 +3383,16 @@
 
         const claimBtn = card.querySelector('.js-claim');
         if (claimBtn) claimBtn.onclick = async () => {
+          setButtonBusy(claimBtn, true, '正在接笔…');
           try {
             await api('/projects/' + pid + '/claim', { method: 'POST' });
-            toast('已获取续写权，开始书写吧');
-            state.focusWriteAfterRender = pid;
+            if (state.selectedProjectId === pid) state.focusWriteAfterRender = pid;
             await refreshProjectsAndWorkspace();
-          } catch (e) { toast(e.message, true); }
+          } catch (e) {
+            toast(e.message, true);
+          } finally {
+            setButtonBusy(claimBtn, false);
+          }
         };
 
         // —— 书写区：正文与交接单统一保存、恢复和提交 ——
@@ -3646,6 +3415,7 @@
         let cloudDraftQueued = false;
         let draftEdited = false;
         let draftSubmitted = false;
+        let draftRestoration;
 
         function draftEpoch(draft) {
           const direct = Number(draft?.updatedAtEpochMs || 0);
@@ -3875,8 +3645,7 @@
           });
           [...handoffInputs, contentEl].forEach((input) => {
             input.addEventListener('blur', () => {
-              persistContinuationDraft();
-              syncContinuationDraft();
+              if (draftEdited && !draftSubmitted) syncContinuationDraft();
             });
           });
           handoffInputs.forEach((input) => {
@@ -3892,13 +3661,13 @@
             outlineCompleteEl.addEventListener('change', markContinuationDraftChanged);
           }
           contentEl.addEventListener('keydown', (ev) => {
-            if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+            if (!ev.isComposing && (ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
               ev.preventDefault();
               const sb = card.querySelector('.js-submit');
               if (sb && !sb.disabled) sb.click();
             }
           });
-          restoreContinuationDraft();
+          draftRestoration = restoreContinuationDraft();
         }
         refreshWordCount();
 
@@ -3931,14 +3700,32 @@
           }
         };
 
-        if (state.focusWriteAfterRender === pid && contentEl && !contentEl.disabled) {
-          state.focusWriteAfterRender = null;
-          contentEl.focus();
-          contentEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (writingDialog) {
+          const openWriting = () => {
+            writingDialog.showModal();
+            contentEl.focus();
+          };
+          card.querySelector('.js-focus-write').onclick = openWriting;
+          card.querySelector('.js-close-write').onclick = () => {
+            if (!draftSubmitted) writingDialog.close();
+          };
+          writingDialog.addEventListener('cancel', (event) => {
+            if (draftSubmitted) event.preventDefault();
+          });
+          writingDialog.addEventListener('close', () => {
+            if (draftEdited && !draftSubmitted) syncContinuationDraft();
+          });
+          if (state.focusWriteAfterRender === pid) {
+            state.focusWriteAfterRender = null;
+            openWriting();
+          }
         }
 
         const submitBtn = card.querySelector('.js-submit');
-        if (submitBtn) submitBtn.onclick = async () => {
+        const releaseBtn = card.querySelector('.js-release-write');
+        async function submitContinuation(releaseOnly = false) {
+          if (releaseOnly) await draftRestoration;
+          if (draftSubmitted) return;
           const draft = currentContinuationDraft();
           const {
             content,
@@ -3951,15 +3738,18 @@
             toast('续写内容超过 12000 字上限，请精简后再提交', true);
             return;
           }
-          if (!content.trim() && hasContinuationHandoff(handoff)) {
-            toast('交接单需要随正文提交；仅释放续写权时请先清空交接单', true);
+          if (!releaseOnly && !content.trim()) {
+            toast('请先写下续写正文', true);
+            contentEl.focus();
             return;
           }
-          if (!content.trim() && outlineNodeId) {
-            toast('大纲节点需要随正文提交；仅释放续写权时请取消大纲关联', true);
+          if (releaseOnly && hasContinuationDraft(draft)) {
+            toast('请先清空正文、交接和大纲关联，再移交续写权', true);
             return;
           }
-          setButtonBusy(submitBtn, true, '提交中…');
+          setButtonBusy(submitBtn, true, '正在提交…');
+          releaseBtn.disabled = true;
+          contentEl.readOnly = true;
           try {
             draftSubmitted = true;
             if (localDraftTimer) clearTimeout(localDraftTimer);
@@ -3978,16 +3768,23 @@
             try {
               await api('/projects/' + pid + '/draft', { method: 'DELETE' });
             } catch { /* 正式提交已经成功，清理请求失败不阻断流程 */ }
-            toast(content.trim() ? '提交成功，续写权已移交' : '已移交续写权');
-            await refreshProjectsAndWorkspace();
+            writingDialog.close();
+            toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
+            refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
           } catch (e) {
             draftSubmitted = false;
             scheduleContinuationDraft();
             toast(e.message, true);
           } finally {
-            setButtonBusy(submitBtn, false);
+            if (!draftSubmitted) {
+              setButtonBusy(submitBtn, false);
+              releaseBtn.disabled = false;
+              contentEl.readOnly = false;
+            }
           }
-        };
+        }
+        if (submitBtn) submitBtn.onclick = () => submitContinuation();
+        if (releaseBtn) releaseBtn.onclick = () => submitContinuation(true);
 
         const completeBtn = card.querySelector('.js-complete');
         if (completeBtn) completeBtn.onclick = async () => {
@@ -4332,6 +4129,10 @@
       state.selectedProjectId = projectId;
       renderProjectBriefList();
       await loadProjectDetail(projectId);
+      if (message.kind === 'feedback') {
+        const feedback = document.querySelector('#projectDetail .project-feedback');
+        if (feedback) { feedback.scrollIntoView({ block: 'start' }); return; }
+      }
       el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
@@ -5489,18 +5290,18 @@
         : '';
 
       return `
-        <details class="shared-worldbook" ${index === 0 ? 'open' : ''}>
-          <summary>
+        <section class="shared-worldbook">
+          <strong class="action-heading">
             ${escapeHtml(book.title)}
             <span class="meta"> · ${escapeHtml(book.ownerName)} · ${entries.length} 条设定${book.canEdit ? ' · 你的世界书' : ''}</span>
-          </summary>
+          </strong>
           <div class="worldbook-content">
             ${overview ? `<div class="worldbook-overview">${overview}</div>` : ''}
             <h3>设定条目</h3>
             ${entryHtml}
             ${relationHtml}
           </div>
-        </details>
+        </section>
       `;
     }
 
@@ -5533,24 +5334,10 @@
             ? `<button class="js-project-task-status" type="button" data-task-id="${escapeHtml(task.id)}" data-status="done">标记完成</button>`
             : `<button class="js-project-task-status" type="button" data-task-id="${escapeHtml(task.id)}" data-status="in_progress">开始</button>`
         : '';
-      const paca = task.pacaLink
-        ? `<p class="project-task-meta">已加入 ${escapeHtml(task.pacaLink.date)} 的 PACA</p>`
-        : task.canAddToPaca
-          ? `
-            <details class="project-task-details">
-              <summary>加入个人 PACA</summary>
-              <div class="project-task-paca" data-task-id="${escapeHtml(task.id)}">
-                <input class="js-project-task-paca-date" type="date" value="${beijingToday()}" aria-label="PACA 日期" />
-                <input class="js-project-task-paca-score" type="number" min="1" max="100" value="20" aria-label="计划分值" />
-                <button class="js-project-task-paca-save" type="button">加入 PACA</button>
-              </div>
-            </details>
-          `
-          : '';
       const edit = task.canEditDetails
         ? `
-          <details class="project-task-details">
-            <summary>编辑任务</summary>
+          <section class="project-task-details">
+            <strong class="action-heading">编辑任务</strong>
             <div class="project-task-edit" data-task-id="${escapeHtml(task.id)}">
               <input class="js-project-task-title" maxlength="120" value="${escapeHtml(task.title)}" aria-label="任务名称" />
               <textarea class="js-project-task-description" maxlength="2000" aria-label="任务说明">${escapeHtml(task.description || '')}</textarea>
@@ -5560,7 +5347,7 @@
                 : ''}
               <button class="js-project-task-save" type="button">保存任务</button>
             </div>
-          </details>
+          </section>
         `
         : '';
       return `
@@ -5581,7 +5368,6 @@
               ? `<button class="danger js-project-task-delete" type="button" data-task-id="${escapeHtml(task.id)}">删除</button>`
               : ''}
           </div>
-          ${paca}
           ${edit}
         </article>
       `;
@@ -5657,7 +5443,7 @@
 
       root.querySelectorAll('.js-project-task-delete').forEach((button) => {
         button.onclick = async () => {
-          if (!confirm('确认删除这个创作任务？个人 PACA 中已经产生的记录会保留。')) return;
+          if (!confirm('确认删除这个创作任务？')) return;
           setButtonBusy(button, true, '删除中...');
           try {
             await api(
@@ -5675,30 +5461,7 @@
         };
       });
 
-      root.querySelectorAll('.js-project-task-paca-save').forEach((button) => {
-        button.onclick = async () => {
-          const form = button.closest('.project-task-paca');
-          const date = form.querySelector('.js-project-task-paca-date').value;
-          const plannedScore = Number(form.querySelector('.js-project-task-paca-score').value);
-          if (!date || !Number.isInteger(plannedScore) || plannedScore < 1 || plannedScore > 100) {
-            return toast('请选择日期并填写 1 到 100 的计划分值', true);
-          }
-          setButtonBusy(button, true, '加入中...');
-          try {
-            await api(
-              '/projects/' + encodeURIComponent(collaborationProjectId) +
-              '/collaboration/tasks/' + encodeURIComponent(form.dataset.taskId) + '/paca',
-              { method: 'POST', body: { date, plannedScore } }
-            );
-            invalidateCommunityCollaboration();
-            toast('任务已加入个人 PACA');
-            await loadCollaboration(collaborationProjectId);
-          } catch (error) {
-            setButtonBusy(button, false);
-            toast(error.message, true);
-          }
-        };
-      });
+
     }
 
     function renderCollaborationTasks() {
@@ -5884,8 +5647,8 @@
                       </div>
                       ${node.canEdit
                         ? `
-                          <details class="outline-node-editor">
-                            <summary>编辑节点</summary>
+                          <section class="outline-node-editor">
+                            <strong class="action-heading">编辑节点</strong>
                             <div class="outline-node-editor-fields">
                               <input class="js-outline-title" maxlength="120" value="${escapeHtml(node.title)}" aria-label="剧情节点标题" />
                               <select class="js-outline-status" aria-label="剧情节点状态">
@@ -5898,7 +5661,7 @@
                               <select class="js-outline-discussion-select" aria-label="关联已采纳结论">${outlineDiscussionOptions(node.linkedDiscussion?.id || '')}</select>
                               <button class="js-outline-save outline-editor-wide" type="button">保存节点</button>
                             </div>
-                          </details>
+                          </section>
                         `
                         : ''}
                     `
@@ -7311,6 +7074,7 @@
         });
         toast('登录成功');
         await bootstrap();
+        window.dispatchEvent(new Event('wf-signed-in'));
       } catch (e) { toast(e.message, true); }
     };
 
@@ -7388,13 +7152,6 @@
 
     syncCreateMode();
 
-    el('btnProjects').onclick = () => {
-      document.getElementById('projectsPanel').scrollIntoView({ behavior: 'smooth' });
-    };
-
-    el('refreshCreatorWorkspace').onclick = () => {
-      refreshCreatorWorkspace().catch((error) => toast(error.message, true));
-    };
 
     el('btnAdmin').onclick = () => {
       document.getElementById('adminPanel').scrollIntoView({ behavior: 'smooth' });
@@ -7440,7 +7197,5 @@
 
     bootstrap();
   </script>
-  <script src="./site-flow.js?v=20260820-clean1787158152962" defer></script>
-  <script src="./site-assistant.js?v=20260820-clean1787158152962" defer></script>
 </body>
 </html>

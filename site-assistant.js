@@ -115,7 +115,7 @@
   sendButton.setAttribute('aria-label', '发送问题');
   composer.append(input, sendButton);
 
-  const launcher = element('button', 'wfai-launcher', 'AI');
+  const launcher = element('button', 'wfai-launcher', 'AI 助手');
   launcher.type = 'button';
   launcher.title = '打开 WF AI 助手';
   launcher.setAttribute('aria-label', '打开 WF AI 助手');

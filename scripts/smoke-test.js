@@ -58,16 +58,19 @@ async function main() {
   assert.ok(!newKnowledge.text.includes('已删除功能的系统元数据'));
 
   const siteRoot = path.resolve(__dirname, '..');
-  for (const fileName of ['index.html', 'wf.html', 'library.html', 'worldbook.html', 'paca.html', 'keeper.html', 'tavern-login.html']) {
+  const mainPages = ['index.html', 'wf.html', 'worldbook.html', 'paca.html'];
+  for (const fileName of mainPages) {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
-    assert.ok(html.includes('site-assistant.css'), `${fileName} 缺少助手样式`);
-    assert.ok(html.includes('site-assistant.js'), `${fileName} 缺少助手脚本`);
+    assert.ok(html.includes('site-assistant.css') && html.includes('site-assistant.js'), `${fileName} 缺少 AI 助手`);
+    assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
     assert.ok(html.includes('site-ui.css'), `${fileName} 缺少统一界面样式`);
-    assert.ok(html.includes('site-flow.css'), `${fileName} 缺少六功能路径样式`);
-    assert.ok(html.includes('site-flow.js'), `${fileName} 缺少六功能路径脚本`);
+    assert.ok(html.includes('site-writing.css'), `${fileName} 缺少创作主题样式`);
+    assert.doesNotMatch(html, /site-(?:flow|theme|art)\.(?:css|js)/, `${fileName} 加载了后续版本的界面资源`);
+    assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:library\.html|keeper\.html|tavern-login\.html|www\.wanderingfiction\.xyz)/, `${fileName} 包含已下线功能的入口`);
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
-    assert.ok(html.includes('school-of-athens-bg-mobile.jpg'), `${fileName} 缺少手机端轻量背景`);
   }
+  const writingTheme = fs.readFileSync(path.join(siteRoot, 'site-writing.css'), 'utf8');
+  assert.ok(writingTheme.includes('school-of-athens-bg-mobile.jpg'), '创作主题缺少手机端轻量背景');
   assert.ok(fs.statSync(path.join(siteRoot, 'site-ui.css')).size < 8 * 1024);
   const mobileBackgroundPath = path.join(siteRoot, 'school-of-athens-bg-mobile.jpg');
   assert.ok(fs.statSync(mobileBackgroundPath).size < 150 * 1024);
@@ -293,8 +296,7 @@ async function main() {
   for (const columnName of ['kind', 'title', 'project_id', 'action', 'target_id']) {
     assert.ok(messageColumns.has(columnName), `消息表缺少 ${columnName}`);
   }
-  const keeperColumns = db.prepare('PRAGMA table_info(keeper_items)').all().map((column) => column.name);
-  assert.ok(!keeperColumns.some((name) => /photo|image/i.test(name)));
+
   let assistantCallCount = 0;
 
   const app = createApp({
@@ -345,11 +347,29 @@ async function main() {
 
   const { server, baseUrl } = await listen(app);
   try {
-    let result = await request(baseUrl, '/wf/api/health');
+    let result = await request(baseUrl, '/wf/api/health', {
+      headers: { Origin: 'http://127.0.0.1' },
+    });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.ok, true);
+    assert.equal(result.response.headers.get('access-control-allow-origin'), 'http://127.0.0.1');
+    const hostileOrigin = await request(baseUrl, '/wf/api/health', {
+      headers: { Origin: 'https://attacker.example' },
+    });
+    assert.equal(hostileOrigin.response.status, 200);
+    assert.equal(hostileOrigin.response.headers.get('access-control-allow-origin'), null);
+    assert.equal(hostileOrigin.response.headers.get('access-control-allow-credentials'), null);
+    const allowedPreflight = await request(baseUrl, '/wf/api/health', {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://127.0.0.1' },
+    });
+    assert.equal(allowedPreflight.response.status, 204);
+    const deniedPreflight = await request(baseUrl, '/wf/api/health', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://attacker.example' },
+    });
+    assert.equal(deniedPreflight.response.status, 403);
     assert.equal(result.data.paca, true);
-    assert.equal(result.data.keeper, true);
     assert.equal(result.data.assistant, true);
     assert.equal(result.data.writingDrafts, true);
     assert.equal(result.data.collaborationRooms, true);
@@ -399,9 +419,8 @@ async function main() {
     result = await request(baseUrl, '/wf/api/assistant/status');
     assert.equal(result.response.status, 200);
     assert.equal(result.data.provider, 'test');
-    assert.ok(result.data.pageCount >= 7);
-    assert.ok(result.data.pages.includes('paca.html'));
-    assert.ok(result.data.pages.includes('keeper.html'));
+    assert.equal(result.data.pageCount, mainPages.length);
+    assert.deepEqual([...result.data.pages].sort(), [...mainPages].sort());
     assert.ok(result.data.knowledgeVersion);
 
     result = await request(baseUrl, '/wf/api/assistant/chat', {
@@ -463,6 +482,19 @@ async function main() {
     assert.ok(cookie && cookie.includes('wf_sid='));
     const adminUserId = result.data.user.id;
 
+    // SQLite fixtures use the same Beijing wall-clock strings as message writes.
+    const seedNotice = db.prepare(`INSERT INTO messages (id, user_id, content, is_read, created_at, read_at)
+      VALUES (?, ?, 'retention test', ?, datetime('now', '+8 hours', '-40 days'),
+              CASE WHEN ? THEN datetime('now', '+8 hours', '-30 days', ?) END)`);
+    seedNotice.run('retention-expired', adminUserId, 1, 1, '-1 hour');
+    seedNotice.run('retention-recent', adminUserId, 1, 1, '+1 hour');
+    seedNotice.run('retention-unread', adminUserId, 0, 0, '-1 hour');
+    const me = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: cookie } });
+    assert.equal(me.data.loggedIn, true);
+    assert.deepEqual(db.prepare("SELECT id FROM messages WHERE id LIKE 'retention-%' ORDER BY id").pluck().all(),
+      ['retention-recent', 'retention-unread']);
+    db.prepare("DELETE FROM messages WHERE id LIKE 'retention-%'").run();
+
     result = await request(baseUrl, '/wf/api/community/profile', {
       method: 'POST',
       headers: { Cookie: cookie },
@@ -520,10 +552,10 @@ async function main() {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.flow.steps.length, 6);
+    assert.equal(result.data.flow.steps.length, 3);
     assert.deepEqual(
       result.data.flow.steps.map((step) => step.id),
-      ['library', 'worldbook', 'tavern', 'novel', 'paca', 'keeper']
+      ['worldbook', 'novel', 'paca']
     );
     assert.equal(result.data.flow.next, 'worldbook');
 
@@ -795,9 +827,19 @@ async function main() {
     );
     assert.equal(result.response.status, 409);
 
-    result = await request(baseUrl, '/wf/api/library/books');
-    assert.equal(result.response.status, 200);
-    assert.ok(Array.isArray(result.data.books));
+    for (const [method, retiredPath] of [
+      ['GET', '/wf/api/library/books'], ['POST', '/wf/api/library/books'],
+      ['GET', '/wf/api/keeper'], ['POST', '/wf/api/keeper/items'],
+      ['GET', '/wf/api/keeper/export'], ['POST', '/wf/api/keeper/import'],
+      ['GET', '/wf/api/auth/st-auth'],
+    ]) {
+      // Use an authenticated admin and check the status without assuming a JSON body.
+      const retired = await fetch(baseUrl + retiredPath, { method, headers: { Cookie: cookie }, redirect: 'manual' });
+      assert.equal(retired.status, 404, `${method} ${retiredPath} must be retired`);
+    }
+    for (const retiredPage of ['library.html', 'keeper.html', 'tavern-login.html']) {
+      assert.ok(!fs.existsSync(path.join(siteRoot, retiredPage)), `${retiredPage} must be removed`);
+    }
 
     result = await request(baseUrl, '/wf/api/worldbooks', {
       method: 'POST',
@@ -860,6 +902,39 @@ async function main() {
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.worldbook.linkedProjectId, projectId);
+    assert.equal(result.data.worldbook.isPublic, false);
+    assert.equal(result.data.entries.length, 2);
+    assert.equal(result.data.relations.length, 1);
+
+    const publicWorldbooksPath = '/wf/api/public/worldbooks';
+    const publicWorldbookPath = `${publicWorldbooksPath}/${worldbookId}`;
+    const publicationPath = `/wf/api/worldbooks/${worldbookId}/publication`;
+    result = await request(baseUrl, publicWorldbooksPath);
+    assert.deepEqual(result.data.worldbooks, []);
+    result = await request(baseUrl, publicWorldbookPath);
+    assert.equal(result.response.status, 404);
+    result = await request(baseUrl, publicationPath, { method: 'POST', body: { isPublic: true } });
+    assert.equal(result.response.status, 401);
+    result = await request(baseUrl, publicationPath, {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: { isPublic: 'true' },
+    });
+    assert.equal(result.response.status, 400);
+    result = await request(baseUrl, publicationPath, {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: { isPublic: true },
+    });
+    assert.equal(result.data.isPublic, true);
+    result = await request(baseUrl, `${publicWorldbooksPath}?q=${encodeURIComponent('雾港')}`);
+    assert.deepEqual(result.data.worldbooks.map((book) => book.id), [worldbookId]);
+    result = await request(baseUrl, `${publicWorldbooksPath}?q=missing`);
+    assert.deepEqual(result.data.worldbooks, []);
+    result = await request(baseUrl, publicWorldbookPath);
+    assert.equal(result.response.headers.get('cache-control'), 'no-store');
+    assert.equal(result.data.worldbook.title, '雾港世界书');
+    assert.equal(result.data.worldbook.linkedProjectId, undefined);
     assert.equal(result.data.entries.length, 2);
     assert.equal(result.data.relations.length, 1);
 
@@ -1055,143 +1130,6 @@ async function main() {
     assert.equal(result.response.status, 200);
     assert.equal(result.data.days.length, 1);
     assert.ok(result.data.days[0].reportGeneratedAt);
-
-    result = await request(baseUrl, '/wf/api/keeper', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.items.length, 0);
-    assert.equal(result.data.categories.length, 0);
-
-    result = await request(baseUrl, '/wf/api/keeper/categories', {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { name: '数码' },
-    });
-    assert.equal(result.response.status, 200);
-    const keeperCategoryId = result.data.id;
-    assert.ok(keeperCategoryId);
-
-    result = await request(baseUrl, '/wf/api/keeper/items', {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        name: '旧充电器',
-        description: '留作出差备用',
-        storedAt: `${pacaDate}T09:30`,
-        categoryId: keeperCategoryId,
-        location: 'items',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const keeperItemId = result.data.id;
-    assert.ok(keeperItemId);
-    assert.equal(result.data.summary.items, 1);
-
-    result = await request(baseUrl, '/wf/api/keeper/items', {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        name: '客厅工具箱',
-        description: '常用维修工具',
-        storedAt: `${pacaDate}T10:15`,
-        categoryId: keeperCategoryId,
-        location: 'home',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const keeperHomeItemId = result.data.id;
-    assert.equal(result.data.summary.home, 1);
-
-    result = await request(baseUrl, `/wf/api/keeper/categories/${keeperCategoryId}`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { name: '数码与工具' },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.categories[0].name, '数码与工具');
-
-    result = await request(baseUrl, `/wf/api/keeper/items/${keeperItemId}/transfer`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { location: 'home' },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.summary.items, 0);
-    assert.equal(result.data.summary.home, 2);
-
-    result = await request(baseUrl, `/wf/api/keeper/items/${keeperItemId}/optimize`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { reason: '已交给回收站处理' },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.summary.history, 1);
-    assert.equal(result.data.summary.home, 1);
-    assert.equal(result.data.items.find((item) => item.id === keeperItemId).optimizedReason, '已交给回收站处理');
-
-    result = await request(baseUrl, `/wf/api/keeper/items/${keeperItemId}/restore`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.summary.history, 0);
-    assert.equal(result.data.summary.home, 2);
-
-    result = await request(baseUrl, `/wf/api/keeper/items/${keeperItemId}`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        name: '备用充电器',
-        description: '恢复后重新整理',
-        categoryId: '',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.items.find((item) => item.id === keeperItemId).categoryId, '');
-
-    result = await request(baseUrl, '/wf/api/keeper/export', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const keeperBackup = result.data;
-    assert.equal(keeperBackup.format, 'wf-minimal-keeper');
-    assert.equal(keeperBackup.items.length, 2);
-    assert.ok(!/photo|image/i.test(JSON.stringify(keeperBackup)));
-
-    result = await request(baseUrl, '/wf/api/keeper/import', {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        data: {
-          categories: [],
-          items: [{
-            name: '带图记录',
-            storedAt: `${pacaDate}T11:00`,
-            photoPath: '/tmp/example.jpg',
-          }],
-        },
-      },
-    });
-    assert.equal(result.response.status, 400);
-
-    result = await request(baseUrl, `/wf/api/keeper/items/${keeperHomeItemId}`, {
-      method: 'DELETE',
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.items.length, 1);
-
-    result = await request(baseUrl, '/wf/api/keeper/import', {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { data: keeperBackup },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.items.length, 2);
-    assert.equal(result.data.categories.length, 1);
-    assert.ok(result.data.monthly.length >= 1);
-    const restoredKeeperItemId = result.data.items[0].id;
 
     result = await request(baseUrl, '/wf/api/auth/register', {
       method: 'POST',
@@ -2439,24 +2377,30 @@ async function main() {
         message.title === '追更作品已经完结'
     ));
 
-    result = await request(baseUrl, '/wf/api/keeper', {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.items.length, 0);
-    assert.equal(result.data.categories.length, 0);
-
-    result = await request(baseUrl, `/wf/api/keeper/items/${restoredKeeperItemId}/optimize`, {
-      method: 'POST',
-      headers: { Cookie: readerCookie },
-      body: { reason: '不应成功' },
-    });
-    assert.equal(result.response.status, 404);
 
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}`, {
       headers: { Cookie: readerCookie },
     });
     assert.equal(result.response.status, 404);
+
+    result = await request(baseUrl, publicationPath, {
+      method: 'POST',
+      headers: { Cookie: readerCookie },
+      body: { isPublic: false },
+    });
+    assert.equal(result.response.status, 404);
+    result = await request(baseUrl, publicWorldbookPath);
+    assert.equal(result.response.status, 200);
+    result = await request(baseUrl, publicationPath, {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: { isPublic: false },
+    });
+    assert.equal(result.data.isPublic, false);
+    result = await request(baseUrl, publicWorldbookPath);
+    assert.equal(result.response.status, 404);
+    result = await request(baseUrl, publicWorldbooksPath);
+    assert.deepEqual(result.data.worldbooks, []);
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
       headers: { Cookie: readerCookie },

@@ -561,6 +561,10 @@ public final class PacaScreen implements AppScreen {
         form.setPadding(Ui.dp(activity, 20), 0, Ui.dp(activity, 20), 0);
         EditText title = WorldbookScreen.addInput(form, "任务名称", "明确、可执行的任务", false);
         EditText description = WorldbookScreen.addInput(form, "任务说明", "完成标准或补充信息", true);
+        if (Ui.isCompact(activity)) {
+            description.setMinLines(1);
+            description.setMaxLines(2);
+        }
         EditText score = Ui.numberInput(activity, "1 到 100");
         form.addView(Ui.label(activity, "计划分值"));
         form.addView(score);
@@ -621,6 +625,7 @@ public final class PacaScreen implements AppScreen {
         }));
         dialog.show();
     }
+
 
     private void showScoreDialog(JSONObject task) {
         EditText score = Ui.numberInput(activity, "0 到 " + task.optInt("plannedScore"));

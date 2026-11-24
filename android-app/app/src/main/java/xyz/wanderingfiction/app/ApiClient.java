@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
-import android.webkit.CookieManager;
 
 import org.json.JSONObject;
 
@@ -48,7 +47,7 @@ public final class ApiClient {
     public ApiClient(Context context) {
         preferences = context.getSharedPreferences("wf_session", Context.MODE_PRIVATE);
         userAgent = buildUserAgent(context);
-        syncWebCookie();
+
     }
 
     public String getSessionCookie() {
@@ -61,26 +60,6 @@ public final class ApiClient {
 
     public void clearSession() {
         preferences.edit().remove(SESSION_KEY).apply();
-        CookieManager manager = CookieManager.getInstance();
-        manager.setCookie("https://wanderingfiction.xyz", "wf_sid=; Max-Age=0; Path=/");
-        manager.setCookie(
-            "https://wanderingfiction.xyz",
-            "wf_sid=; Max-Age=0; Domain=.wanderingfiction.xyz; Path=/; Secure"
-        );
-        manager.setCookie("https://www.wanderingfiction.xyz", "wf_sid=; Max-Age=0; Path=/");
-        manager.flush();
-    }
-
-    public void syncWebCookie() {
-        String cookie = getSessionCookie();
-        if (cookie.isEmpty()) return;
-        CookieManager manager = CookieManager.getInstance();
-        manager.setAcceptCookie(true);
-        String value = cookie + "; Domain=.wanderingfiction.xyz; Path=/; Secure; SameSite=Lax";
-        manager.setCookie("https://wanderingfiction.xyz", value);
-        manager.setCookie("https://www.wanderingfiction.xyz", value);
-        manager.setCookie(API_ORIGIN, value);
-        manager.flush();
     }
 
     public void get(String path, JsonCallback callback) {
@@ -245,7 +224,7 @@ public final class ApiClient {
         }
         if (!activeCookie.isEmpty()) {
             preferences.edit().putString(SESSION_KEY, activeCookie).apply();
-            syncWebCookie();
+
         } else if (sessionCleared) {
             clearSession();
         }

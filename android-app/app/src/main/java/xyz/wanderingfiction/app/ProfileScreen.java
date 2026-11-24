@@ -40,7 +40,7 @@ public final class ProfileScreen implements AppScreen {
         if (!activity.isLoggedIn()) {
             LinearLayout panel = Ui.panel(activity);
             panel.addView(Ui.heading(activity, "登录后同步全部数据", 21));
-            TextView detail = Ui.text(activity, "流浪小说、世界书、PACA 与极简扶正器使用同一账号。", 14, Ui.MUTED);
+            TextView detail = Ui.text(activity, "流浪小说、世界书与 PACA使用同一账号。", 14, Ui.MUTED);
             detail.setPadding(0, Ui.dp(activity, 9), 0, Ui.dp(activity, 18));
             panel.addView(detail);
             Button login = Ui.button(activity, "登录或注册", true);
@@ -89,7 +89,6 @@ public final class ProfileScreen implements AppScreen {
 
         page.addView(Ui.sectionTitle(activity, "快捷入口"));
         LinearLayout shortcuts = Ui.panel(activity);
-        addShortcut(shortcuts, "AI 角色酒馆", "继续角色对话", activity::openTavern);
         shortcuts.addView(Ui.divider(activity));
         addShortcut(shortcuts, "全局 AI 助手", "询问网站功能和操作", () -> AssistantDialog.show(activity));
         page.addView(shortcuts);
@@ -162,7 +161,7 @@ public final class ProfileScreen implements AppScreen {
                 panel.removeAllViews();
                 JSONArray messages = data.optJSONArray("messages");
                 if (messages == null || messages.length() == 0) {
-                    panel.addView(Ui.empty(activity, "暂无通知", "协作与项目动态会显示在这里"));
+                    panel.addView(Ui.empty(activity, "暂无通知", "账号动态会显示在这里"));
                     return;
                 }
                 for (int i = 0; i < messages.length(); i++) {

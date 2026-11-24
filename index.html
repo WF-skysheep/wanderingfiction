@@ -5,870 +5,169 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WF · 主页</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230f766e' d='M5 16 16 5l11 11-11 11z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./site-assistant.css?v=20260820-clean1787158152962">
+  <link rel="stylesheet" href="./site-ui.css?v=20260730-perf2">
+  <link rel="stylesheet" href="./site-writing.css?v=notices1">
   <style>
-    :root {
-      --bg: #f6f8fb;
-      --card: #ffffff;
-      --border: #e5e7eb;
-      --text: #111827;
-      --muted: #6b7280;
-      --primary: #0f766e;
-      --primary-hover: #115e59;
-      --glow-a: rgba(30, 64, 175, 0.14);
-      --glow-b: rgba(12, 148, 136, 0.12);
-      --glow-c: rgba(180, 83, 9, 0.14);
-    }
-
     * { box-sizing: border-box; }
 
-    body {
+    body[data-wf-page="home"] {
       margin: 0;
       min-height: 100vh;
-      background-color: var(--bg);
-      font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-      color: var(--text);
-      padding: 14px 14px 116px;
+      padding: 20px clamp(14px, 4vw, 54px) 70px;
+      color: var(--home-text);
+      background: var(--home-background);
+    }
+
+    .home-main {
+      width: min(1320px, 100%);
+      margin-inline: auto;
+    }
+
+    .home-button:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 3px;
+    }
+
+    .home-main {
+      display: grid;
+      gap: clamp(16px, 2.2vw, 28px);
+      margin-top: clamp(14px, 2vw, 24px);
+    }
+
+    .writing-banner {
+      isolation: isolate;
       position: relative;
-      z-index: 0;
-    }
-
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      z-index: -1;
-      background-image:
-        linear-gradient(rgba(246, 248, 251, 0.5), rgba(246, 248, 251, 0.5)),
-        url("./school-of-athens-bg.jpg");
-      background-size: cover;
-      background-position: center center;
-      background-repeat: no-repeat;
-      transform: scale(1.02);
-    }
-
-    body::after {
-      content: "";
-      position: fixed;
-      inset: -25% -10%;
-      z-index: -1;
-      pointer-events: none;
-      background:
-        radial-gradient(32% 30% at 14% 22%, var(--glow-a), transparent 68%),
-        radial-gradient(30% 32% at 82% 16%, var(--glow-b), transparent 72%),
-        radial-gradient(36% 28% at 48% 88%, var(--glow-c), transparent 74%);
-    }
-
-    .container {
-      max-width: 1260px;
-      margin: 0 auto;
-      display: grid;
-      gap: 12px;
-      animation: wfPageIn .75s ease-out both;
-    }
-
-    .top-strip {
-      background: rgba(255, 255, 255, 0.72);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px;
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 10px;
-      box-shadow: 0 12px 26px rgba(15, 23, 42, 0.11);
-      backdrop-filter: blur(10px);
-      animation: wfCardUp .72s ease-out both;
-    }
-
-    @media (min-width: 980px) {
-      .top-strip {
-        grid-template-columns: 1fr 1.2fr 1.1fr;
-        align-items: stretch;
-      }
-    }
-
-    .strip-col {
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px;
-      background: rgba(252, 253, 255, 0.8);
-      min-height: 132px;
-      transition: transform .26s ease, box-shadow .26s ease, background-color .26s ease;
-      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
-      animation: wfCardUp .66s ease-out both;
-    }
-
-    .strip-col:nth-child(1) { animation-delay: .08s; }
-    .strip-col:nth-child(2) { animation-delay: .16s; }
-    .strip-col:nth-child(3) { animation-delay: .24s; }
-
-    .strip-col:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 14px 28px rgba(15, 23, 42, 0.14);
-      background: rgba(255, 255, 255, 0.9);
-    }
-
-    .calendar-col {
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 12px;
-      overflow: hidden;
-    }
-
-    .welcome-row {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-    }
-
-    .wf-welcome {
-      margin: 0;
-      max-width: 100%;
-      font-family: "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
-      font-size: clamp(20px, 2.4vw, 28px);
-      font-weight: 800;
-      letter-spacing: 1px;
-      line-height: 1.1;
-      white-space: nowrap;
+      min-height: clamp(380px, 63vh, 570px);
       overflow: hidden;
-      text-overflow: ellipsis;
-      background: linear-gradient(90deg, #0f766e 0%, #0ea5e9 50%, #115e59 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      text-shadow: 0 2px 14px rgba(124, 45, 18, 0.2);
+      padding: clamp(24px, 5vw, 70px);
+      border-radius: 12px;
+      color: #fff9ec;
+      background: #1b342b;
     }
 
-    .android-download {
-      min-height: 36px;
-      padding: 7px 11px;
-      border: 1px solid #b8d7cf;
-      border-radius: 8px;
-      background: #e8f4f0;
-      color: #0f766e;
-      font-size: 12px;
-      font-weight: 800;
-      line-height: 1.2;
-      text-decoration: none;
-      white-space: nowrap;
-      transition: background-color .18s ease, border-color .18s ease;
-    }
-
-    .android-download:hover {
-      border-color: #7eb9aa;
-      background: #dcefe9;
-    }
-
-    .strip-title {
-      margin: 0 0 8px;
-      font-size: 13px;
-      color: var(--muted);
-      font-weight: 700;
-    }
-
-    .big {
-      margin: 0;
-      font-size: 23px;
-      font-weight: 800;
-      line-height: 1.3;
-    }
-
-    .calendar-bottom {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 10px;
-    }
-
-    .clock {
-      font-size: 34px;
-      font-weight: 800;
-      letter-spacing: 1px;
-      color: #1f2937;
-      line-height: 1;
-    }
-
-    .clock-sub {
-      margin: 6px 0 0;
-      font-size: 12px;
-      color: var(--muted);
-      line-height: 1.35;
-    }
-
-    .vintage-calendar {
-      width: 132px;
-      border: 1px solid #d1d5db;
-      border-radius: 10px;
-      background: #fff;
-      box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.05);
-      overflow: hidden;
-      text-align: center;
-    }
-
-    .vintage-calendar .head {
-      background: #0f766e;
-      color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 5px 6px;
-      letter-spacing: 0.6px;
-    }
-
-    .vintage-calendar .day {
-      font-size: 42px;
-      font-weight: 800;
-      line-height: 1;
-      padding-top: 10px;
-      color: #111827;
-    }
-
-    .vintage-calendar .week {
-      font-size: 12px;
-      color: #475569;
-      padding: 6px 4px 10px;
-      font-weight: 700;
-    }
-
-    .small {
-      margin: 6px 0 0;
-      font-size: 12px;
-      color: var(--muted);
-      line-height: 1.45;
-    }
-
-    .city-name {
-      margin: 6px 0 0;
-      font-size: 20px;
-      font-weight: 800;
-      line-height: 1.3;
-      color: #0f172a;
-    }
-
-    .city-intro {
-      margin: 8px 0 0;
-      font-size: 13px;
-      line-height: 1.6;
-      color: #334155;
-      max-height: 104px;
-      overflow: hidden;
-      position: relative;
-    }
-
-    .city-intro::after {
-      content: "";
+    .writing-banner::before,
+    .writing-banner::after {
       position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      height: 32px;
-      pointer-events: none;
-      background: linear-gradient(rgba(252, 253, 255, 0), rgba(252, 253, 255, 0.96));
+      content: "";
+      z-index: -1;
     }
 
-    .city-more {
-      margin-top: 8px;
-      align-self: flex-start;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      min-height: 36px;
-      padding: 7px 11px;
-      background: rgba(255, 255, 255, 0.9);
-      color: #0f766e;
-      font-size: 12px;
-      font-weight: 800;
-      cursor: pointer;
-      transition: background-color .2s ease, transform .18s ease;
+    .writing-banner::before {
+      inset: 0 0 0 29%;
+      background: url("./school-of-athens-bg.jpg") center 44% / cover no-repeat;
     }
 
-    .city-more:hover {
-      background: #fff;
-      transform: translateY(-1px);
-    }
-
-    .intro-modal {
-      position: fixed;
+    .writing-banner::after {
       inset: 0;
-      z-index: 20;
-      display: none;
+      background: linear-gradient(90deg, #1b342b 27%, rgba(27, 52, 43, .92) 40%, rgba(27, 52, 43, .12) 83%);
+    }
+
+    .banner-copy {
+      max-width: min(640px, 100%);
+    }
+
+    .writing-banner h1 {
+      margin: 0;
+      font: 800 clamp(24px, 10px + 6.2vw, 68px)/1.1 var(--home-serif);
+      letter-spacing: .02em;
+      overflow-wrap: anywhere;
+    }
+
+    .writing-banner p {
+      max-width: 25em;
+      margin: 18px 0 0;
+      color: #f1eee2;
+      font-size: clamp(15px, 1.5vw, 18px);
+      line-height: 1.7;
+    }
+
+    .banner-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+    }
+
+    .banner-actions { margin-top: 24px; }
+
+    .home-button {
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: 18px;
-      background: rgba(15, 23, 42, 0.42);
-      backdrop-filter: blur(8px);
-    }
-
-    .intro-modal.open {
-      display: flex;
-    }
-
-    .intro-dialog {
-      width: min(680px, 100%);
-      max-height: min(76vh, 620px);
-      overflow: auto;
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.96);
-      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
-      padding: 16px;
-    }
-
-    .intro-dialog-head {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 10px;
-    }
-
-    .intro-dialog h2 {
-      margin: 0;
-      font-size: 22px;
-      line-height: 1.25;
-      font-family: "SF Pro Display", "SF Pro Text", "PingFang SC", sans-serif;
-    }
-
-    .intro-dialog p {
-      margin: 0;
-      color: #334155;
-      line-height: 1.75;
-      font-size: 15px;
-    }
-
-    .intro-close {
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      width: 32px;
-      height: 32px;
-      background: #fff;
-      color: #111827;
-      cursor: pointer;
-      font-size: 18px;
-      line-height: 1;
-    }
-
-    .map-col {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      overflow: hidden;
-    }
-
-    .small.tight {
-      margin: 0;
-    }
-
-    .map-box {
-      width: 100%;
-      height: 100%;
-      min-height: 172px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      background: #f8fafc;
-      flex: 1;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.65);
-    }
-
-    .map-box iframe {
-      width: 100%;
-      height: 100%;
-      border: 0;
-      transition: transform .55s ease;
-    }
-
-    .map-col:hover .map-box iframe {
-      transform: scale(1.018);
-    }
-
-    .module-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 12px;
-    }
-
-    @media (min-width: 760px) {
-      .module-grid { grid-template-columns: repeat(2, 1fr); }
-    }
-
-    @media (min-width: 1080px) {
-      .module-grid { grid-template-columns: repeat(3, 1fr); }
-    }
-
-    .tile {
-      min-height: 180px;
-      background: rgba(255, 255, 255, 0.76);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px;
-      box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 10px;
-      position: relative;
-      overflow: hidden;
-      transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease, background-color .25s ease;
-      animation: wfCardUp .62s ease-out both;
-    }
-
-    .tile::after {
-      content: none;
-    }
-
-    .tile:hover {
-      transform: translateY(-5px);
-      box-shadow: 0 18px 34px rgba(15, 23, 42, 0.14);
-      border-color: rgba(30, 64, 175, 0.28);
-      background: rgba(255, 255, 255, 0.9);
-    }
-
-    .tile:nth-child(1) { animation-delay: .30s; }
-    .tile:nth-child(2) { animation-delay: .36s; }
-    .tile:nth-child(3) { animation-delay: .42s; }
-    .tile:nth-child(4) { animation-delay: .48s; }
-    .tile:nth-child(5) { animation-delay: .54s; }
-    .tile:nth-child(6) { animation-delay: .60s; }
-    .tile-heading,
-    .tile h2,
-    .tile p,
-    .tile .btn {
-      position: relative;
-      z-index: 1;
-    }
-
-    .tile-heading {
-      display: grid;
-      gap: 5px;
-    }
-
-    .module-kicker {
-      color: #0f766e;
-      font-size: 11px;
-      font-weight: 800;
-      line-height: 1.2;
-    }
-
-    .tile h2 {
-      margin: 0;
-      font-size: 18px;
-    }
-
-    .tile p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 13px;
-      line-height: 1.45;
-    }
-
-    .tile .btn {
-      align-self: flex-start;
-      text-decoration: none;
-      border: 0;
-      border-radius: 10px;
-      padding: 8px 12px;
-      font-size: 13px;
+      gap: 7px;
+      min-height: 44px;
+      padding: 9px 13px;
+      border: 1px solid var(--home-border);
+      border-radius: 6px;
+      color: var(--home-accent);
+      background: var(--home-surface);
+      font-family: inherit;
+      font-size: 14px;
       font-weight: 700;
-      color: #fff;
-      background: var(--primary);
+      line-height: 1.3;
+      text-decoration: none;
       cursor: pointer;
-      transition: transform .18s ease, box-shadow .2s ease, background-color .2s ease;
     }
 
-    .tile .btn:hover {
-      background: var(--primary-hover);
-      transform: translateY(-1px);
-      box-shadow: 0 10px 18px rgba(15, 118, 110, 0.22);
+    .banner-primary {
+      border-color: #fff3d5;
+      color: #244234;
+      background: #fff3d5;
     }
 
-    @keyframes wfPageIn {
-      from { opacity: 0; transform: translateY(8px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
+    .banner-primary:hover { background: #fff9ea; }
 
-    @keyframes wfCardUp {
-      from { opacity: 0; transform: translateY(14px) scale(.99); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
+    @media (max-width: 660px) {
+      body[data-wf-page="home"] { padding-top: 12px; }
 
-    @media (max-width: 600px) {
-      body::before {
-        background-image:
-          linear-gradient(rgba(246, 248, 251, 0.5), rgba(246, 248, 251, 0.5)),
-          url("./school-of-athens-bg-mobile.jpg");
+      .writing-banner { min-height: 350px; }
+      .banner-copy { width: 100%; container-type: inline-size; }
+      .writing-banner h1 {
+        font-size: min(9vw, 48px);
+        font-size: min(11cqi, 48px);
+        letter-spacing: 0;
+        white-space: nowrap;
       }
 
-      body::after {
-        display: none;
+      .writing-banner::before {
+        inset: 0;
+        background-image: url("./school-of-athens-bg-mobile.jpg");
+        background-position: 68% center;
       }
-    }
 
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; }
+      .writing-banner::after {
+        background: linear-gradient(90deg, rgba(27, 52, 43, .98), rgba(27, 52, 43, .72) 70%, rgba(27, 52, 43, .42));
+      }
     }
   </style>
-  <link rel="stylesheet" href="./site-ui.css?v=20260820-clean1787158152962">
-  <link rel="stylesheet" href="./site-flow.css?v=20260820-clean1787158152962">
+  <link rel="stylesheet" href="./site-assistant.css?v=paper3">
+  <script defer src="./site-assistant.js?v=visible1"></script>
+  <script defer src="./site-notices.js?v=entry1"></script>
 </head>
 <body data-wf-page="home">
-  <main class="container">
-    <section class="top-strip">
-      <article class="strip-col calendar-col">
-        <div class="welcome-row">
-          <p class="wf-welcome">欢迎来到WF</p>
-          <a
-            class="android-download"
-            href="./downloads/WanderingFiction-latest.apk"
-            download
-            aria-label="下载流浪地 Android 最新版"
-          >↓ Android 下载</a>
-        </div>
-        <div class="calendar-bottom">
-          <div>
-            <p id="clockText" class="clock">--:--</p>
-            <p id="calendarSub" class="clock-sub">--</p>
-          </div>
-          <div class="vintage-calendar">
-            <div id="calendarHead" class="head">----</div>
-            <div id="calendarDay" class="day">--</div>
-            <div id="calendarWeek" class="week">---</div>
-          </div>
-        </div>
-      </article>
+  <header class="home-header">
+    <a class="home-brand" href="./" aria-label="流浪地首页">
+      <span class="home-brand-mark" aria-hidden="true">WF</span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span>
+    </a>
+    <nav class="home-nav" aria-label="主导航">
+      <a href="wf.html">流浪小说</a>
+      <a href="worldbook.html">流浪世界书</a>
+    </nav>
+  </header>
 
-      <article class="strip-col">
-        <p class="strip-title">流浪地</p>
-        <p id="cityName" class="city-name">加载中...</p>
-        <p id="cityIntro" class="city-intro">正在生成城市介绍...</p>
-        <button id="cityMoreBtn" class="city-more" type="button">展开全文</button>
-      </article>
-
-      <article class="strip-col map-col">
-        <p id="mapTitle" class="small tight">今日城市地图</p>
-        <div class="map-box">
-          <iframe id="mapFrame" title="今日城市地图" loading="lazy"></iframe>
+  <main class="home-main">
+    <section class="writing-banner" aria-labelledby="writingTitle">
+      <div class="banner-copy">
+        <h1 id="writingTitle">WanderingFiction</h1>
+        <p>写一个新开篇，或接力续写已有的故事。</p>
+        <div class="banner-actions">
+          <a class="home-button banner-primary" href="wf.html">进入写作 <span aria-hidden="true">→</span></a>
         </div>
-      </article>
-    </section>
-
-    <section class="module-grid" aria-label="核心功能">
-      <article class="tile">
-        <div class="tile-heading">
-          <span class="module-kicker">模块一</span>
-          <h2>流浪小说</h2>
-        </div>
-        <p>发现创作者、组建创作团队并接力写同一个故事；招募协作、共享设定与云草稿让网页和应用随时接着写。</p>
-        <a class="btn" href="wf.html">开始创作</a>
-      </article>
-      <article class="tile">
-        <div class="tile-heading">
-          <span class="module-kicker">模块二</span>
-          <h2>WF 图书馆</h2>
-        </div>
-        <p>不登录也能逛书目，登录后即可把喜欢的书下载带走，慢慢读。</p>
-        <a class="btn" href="library.html">进入图书馆</a>
-      </article>
-      <article class="tile">
-        <div class="tile-heading">
-          <span class="module-kicker">模块三</span>
-          <h2>AI 角色酒馆</h2>
-        </div>
-        <p>创建属于你的角色和世界观，和 TA 展开一段可以一直聊下去的故事。用 WF 账号登录，每个人都有自己的独立空间。</p>
-        <a class="btn" href="https://www.wanderingfiction.xyz" target="_blank" rel="noopener">进入酒馆</a>
-      </article>
-      <article class="tile">
-        <div class="tile-heading">
-          <span class="module-kicker">模块四</span>
-          <h2>流浪世界书</h2>
-        </div>
-        <p>整理世界前提、人物、地点、阵营和时间线，并将设定连接到流浪小说与 AI 角色酒馆。</p>
-        <a class="btn" href="worldbook.html">开始构建</a>
-      </article>
-      <article class="tile">
-        <div class="tile-heading">
-          <span class="module-kicker">模块五</span>
-          <h2>PACA</h2>
-        </div>
-        <p>用 Plan、Action、Check、Award 完成每日行动闭环，记录时间与得分，并生成 AI 每日报告。</p>
-        <a class="btn" href="paca.html">开始规划</a>
-      </article>
-      <article class="tile">
-        <div class="tile-heading">
-          <span class="module-kicker">模块六</span>
-          <h2>极简扶正器</h2>
-        </div>
-        <p>整理物品与分类，在物品和家之间移动，并把已经用完、卖出或舍弃的记录放入极简历史。</p>
-        <a class="btn" href="keeper.html">开始整理</a>
-      </article>
-    </section>
-  </main>
-
-  <div id="introModal" class="intro-modal" aria-hidden="true">
-    <section class="intro-dialog" role="dialog" aria-modal="true" aria-labelledby="introModalTitle">
-      <div class="intro-dialog-head">
-        <h2 id="introModalTitle">城市介绍</h2>
-        <button id="introCloseBtn" class="intro-close" type="button" aria-label="关闭">×</button>
       </div>
-      <p id="introModalText"></p>
     </section>
-  </div>
 
-  <script>
-    const LOCAL_API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname) ? "http://127.0.0.1:8788" : "";
-    const DOMAIN_API_BASE = LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz";
-    function safeStorageGet(key) {
-      try {
-        return window.localStorage.getItem(key) || "";
-      } catch {
-        return "";
-      }
-    }
-
-    const API_CANDIDATES = Array.from(new Set([
-      window.API_BASE_URL,
-      window.WF_API_BASE,
-      safeStorageGet("API_BASE_URL"),
-      safeStorageGet("WF_API_BASE"),
-      LOCAL_API_BASE,
-      DOMAIN_API_BASE,
-      LOCAL_API_BASE ? "" : "https://api.wanderingfiction.xyz"
-    ].filter(Boolean).map((x) => String(x).replace(/\/$/, ""))));
-
-    const clockTextEl = document.getElementById("clockText");
-    const calendarSubEl = document.getElementById("calendarSub");
-    const calendarHeadEl = document.getElementById("calendarHead");
-    const calendarDayEl = document.getElementById("calendarDay");
-    const calendarWeekEl = document.getElementById("calendarWeek");
-    const cityNameEl = document.getElementById("cityName");
-    const cityIntroEl = document.getElementById("cityIntro");
-    const cityMoreBtnEl = document.getElementById("cityMoreBtn");
-    const introModalEl = document.getElementById("introModal");
-    const introModalTitleEl = document.getElementById("introModalTitle");
-    const introModalTextEl = document.getElementById("introModalText");
-    const introCloseBtnEl = document.getElementById("introCloseBtn");
-    const mapFrameEl = document.getElementById("mapFrame");
-    const mapTitleEl = document.getElementById("mapTitle");
-    let currentCityLabel = "城市介绍";
-    let currentCityIntro = "";
-    let calendarTimer = 0;
-    let renderedDateKey = "";
-    const CITY_CACHE_KEY = "wf_daily_city_intro_v1";
-    const timeFormatter = new Intl.DateTimeFormat("zh-CN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-    const monthDayFormatter = new Intl.DateTimeFormat("zh-CN", {
-      month: "long",
-      day: "numeric",
-    });
-    const weekFormatter = new Intl.DateTimeFormat("zh-CN", { weekday: "long" });
-    const yearFormatter = new Intl.DateTimeFormat("zh-CN", { year: "numeric" });
-
-    function renderCalendar() {
-      const now = new Date();
-      const timeText = timeFormatter.format(now);
-      if (clockTextEl.textContent !== timeText) clockTextEl.textContent = timeText;
-
-      const dateKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
-      if (dateKey === renderedDateKey) return;
-      renderedDateKey = dateKey;
-      const yearText = yearFormatter.format(now);
-      calendarSubEl.textContent = `${yearText} · ${monthDayFormatter.format(now)}`;
-      calendarHeadEl.textContent = yearText;
-      calendarDayEl.textContent = String(now.getDate()).padStart(2, "0");
-      calendarWeekEl.textContent = weekFormatter.format(now);
-    }
-
-    function scheduleCalendar() {
-      if (calendarTimer) clearTimeout(calendarTimer);
-      calendarTimer = 0;
-      if (document.hidden) return;
-      renderCalendar();
-      calendarTimer = setTimeout(scheduleCalendar, 60050 - (Date.now() % 60000));
-    }
-
-    function buildMapSrc(lat, lon) {
-      const safeLat = Math.max(-85, Math.min(85, Number(lat)));
-      const safeLon = Math.max(-179.9999, Math.min(179.9999, Number(lon)));
-      const d = 0.03;
-      const left = safeLon - d;
-      const right = safeLon + d;
-      const top = safeLat + d;
-      const bottom = safeLat - d;
-      const bbox = encodeURIComponent(`${left},${bottom},${right},${top}`);
-      const marker = encodeURIComponent(`${safeLat},${safeLon}`);
-      return `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${marker}`;
-    }
-
-    function hashString(input) {
-      let hash = 0;
-      for (let i = 0; i < input.length; i += 1) {
-        hash = ((hash << 5) - hash) + input.charCodeAt(i);
-        hash |= 0;
-      }
-      return Math.abs(hash);
-    }
-
-    function getDayCycleKey() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, "0");
-      const d = String(now.getDate()).padStart(2, "0");
-      return `${y}-${m}-${d}`;
-    }
-
-    function pickDailyCity(cycleKey) {
-      const cities = [
-        { city: "东京", country: "日本", lat: 35.6762, lon: 139.6503 },
-        { city: "首尔", country: "韩国", lat: 37.5665, lon: 126.9780 },
-        { city: "新加坡", country: "新加坡", lat: 1.3521, lon: 103.8198 },
-        { city: "曼谷", country: "泰国", lat: 13.7563, lon: 100.5018 },
-        { city: "迪拜", country: "阿联酋", lat: 25.2048, lon: 55.2708 },
-        { city: "伊斯坦布尔", country: "土耳其", lat: 41.0082, lon: 28.9784 },
-        { city: "巴黎", country: "法国", lat: 48.8566, lon: 2.3522 },
-        { city: "伦敦", country: "英国", lat: 51.5072, lon: -0.1276 },
-        { city: "罗马", country: "意大利", lat: 41.9028, lon: 12.4964 },
-        { city: "柏林", country: "德国", lat: 52.5200, lon: 13.4050 },
-        { city: "马德里", country: "西班牙", lat: 40.4168, lon: -3.7038 },
-        { city: "阿姆斯特丹", country: "荷兰", lat: 52.3676, lon: 4.9041 },
-        { city: "纽约", country: "美国", lat: 40.7128, lon: -74.0060 },
-        { city: "洛杉矶", country: "美国", lat: 34.0522, lon: -118.2437 },
-        { city: "旧金山", country: "美国", lat: 37.7749, lon: -122.4194 },
-        { city: "温哥华", country: "加拿大", lat: 49.2827, lon: -123.1207 },
-        { city: "墨西哥城", country: "墨西哥", lat: 19.4326, lon: -99.1332 },
-        { city: "里约热内卢", country: "巴西", lat: -22.9068, lon: -43.1729 },
-        { city: "布宜诺斯艾利斯", country: "阿根廷", lat: -34.6037, lon: -58.3816 },
-        { city: "开罗", country: "埃及", lat: 30.0444, lon: 31.2357 },
-        { city: "内罗毕", country: "肯尼亚", lat: -1.2921, lon: 36.8219 },
-        { city: "开普敦", country: "南非", lat: -33.9249, lon: 18.4241 },
-        { city: "悉尼", country: "澳大利亚", lat: -33.8688, lon: 151.2093 },
-        { city: "墨尔本", country: "澳大利亚", lat: -37.8136, lon: 144.9631 },
-        { city: "奥克兰", country: "新西兰", lat: -36.8509, lon: 174.7645 },
-      ];
-      const index = hashString(cycleKey + "-wf-daily-city") % cities.length;
-      return cities[index];
-    }
-
-    async function apiPost(path, body) {
-      let lastError = null;
-      for (const base of API_CANDIDATES) {
-        try {
-          const resp = await fetch(base + path, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body || {}),
-          });
-          const data = await resp.json().catch(() => ({}));
-          if (!resp.ok) {
-            const error = new Error(data.error || `HTTP ${resp.status}`);
-            error.responseReceived = true;
-            throw error;
-          }
-          return data;
-        } catch (err) {
-          if (err.responseReceived) throw err;
-          lastError = err;
-        }
-      }
-      throw lastError || new Error("后端连接失败");
-    }
-
-    function readCachedCityIntro(cycleKey, city, country) {
-      try {
-        const cached = JSON.parse(window.localStorage.getItem(CITY_CACHE_KEY) || "null");
-        if (
-          cached?.cycleKey === cycleKey &&
-          cached?.city === city &&
-          cached?.country === country &&
-          typeof cached?.intro === "string" &&
-          cached.intro.trim()
-        ) {
-          return cached.intro.trim();
-        }
-      } catch {
-        // Cache access is optional.
-      }
-      return "";
-    }
-
-    function cacheCityIntro(cycleKey, city, country, intro) {
-      try {
-        window.localStorage.setItem(CITY_CACHE_KEY, JSON.stringify({
-          cycleKey,
-          city,
-          country,
-          intro,
-        }));
-      } catch {
-        // The page still works when storage is unavailable.
-      }
-    }
-
-    async function loadCityIntro(cycleKey, city, country) {
-      const cached = readCachedCityIntro(cycleKey, city, country);
-      if (cached) return cached;
-      try {
-        const data = await apiPost("/api/city-intro", { city, country, model: "deepseek-chat" });
-        const text = String(data?.intro || "").trim();
-        const intro = text || `${city}是一座值得慢慢探索的城市。`;
-        cacheCityIntro(cycleKey, city, country, intro);
-        return intro;
-      } catch {
-        return `${city}是一座在历史与现代交汇中持续生长的城市，从街区纹理到饮食文化都带着鲜明的地方气质。你可以在地标建筑之外，沿着本地人的生活动线步行，感受它在晨昏与四季中的不同表情。`;
-      }
-    }
-
-    async function loadDailyCityPanel() {
-      const cycleKey = getDayCycleKey();
-      const city = pickDailyCity(cycleKey);
-      cityNameEl.textContent = `${city.city} · ${city.country}`;
-      currentCityLabel = `${city.city} · ${city.country}`;
-      mapTitleEl.textContent = `今日城市地图：${city.city}`;
-      const loadMap = () => {
-        if (!mapFrameEl.hasAttribute("src")) {
-          mapFrameEl.src = buildMapSrc(city.lat, city.lon);
-        }
-      };
-      if ("requestIdleCallback" in window) {
-        window.requestIdleCallback(loadMap, { timeout: 1200 });
-      } else {
-        window.setTimeout(loadMap, 350);
-      }
-
-      cityIntroEl.textContent = "正在生成城市介绍...";
-      const intro = await loadCityIntro(cycleKey, city.city, city.country);
-      currentCityIntro = intro;
-      cityIntroEl.textContent = intro;
-    }
-
-    function openIntroModal() {
-      introModalTitleEl.textContent = currentCityLabel;
-      introModalTextEl.textContent = currentCityIntro || cityIntroEl.textContent || "";
-      introModalEl.classList.add("open");
-      introModalEl.setAttribute("aria-hidden", "false");
-    }
-
-    function closeIntroModal() {
-      introModalEl.classList.remove("open");
-      introModalEl.setAttribute("aria-hidden", "true");
-    }
-
-    cityMoreBtnEl.addEventListener("click", openIntroModal);
-    introCloseBtnEl.addEventListener("click", closeIntroModal);
-    introModalEl.addEventListener("click", (event) => {
-      if (event.target === introModalEl) closeIntroModal();
-    });
-    window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeIntroModal();
-    });
-
-    scheduleCalendar();
-    loadDailyCityPanel();
-    document.addEventListener("visibilitychange", scheduleCalendar);
-  </script>
-  <script src="./site-flow.js?v=20260820-clean1787158152962" defer></script>
-  <script src="./site-assistant.js?v=20260820-clean1787158152962" defer></script>
+  </main>
 </body>
 </html>

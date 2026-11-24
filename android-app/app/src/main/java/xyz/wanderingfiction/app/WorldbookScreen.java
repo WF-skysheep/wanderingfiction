@@ -418,7 +418,7 @@ public final class WorldbookScreen implements AppScreen {
 
             LinearLayout actions = Ui.row(activity);
             actions.setPadding(0, Ui.dp(activity, 14), 0, 0);
-            Button export = Ui.button(activity, "导出酒馆 JSON", true);
+            Button export = Ui.button(activity, "导出世界书 JSON", true);
             export.setOnClickListener(view -> exportWorldbook(export));
             actions.addView(export);
             Button delete = Ui.dangerButton(activity, "删除世界书");
@@ -775,7 +775,7 @@ public final class WorldbookScreen implements AppScreen {
             ));
             EditText title = WorldbookScreen.addInput(form, "标题", "设定标题", false);
             EditText content = WorldbookScreen.addInput(form, "内容", "完整描述这条设定", true);
-            EditText keywords = WorldbookScreen.addInput(form, "关键词", "用逗号分隔，便于酒馆触发", false);
+            EditText keywords = WorldbookScreen.addInput(form, "关键词", "用逗号分隔触发关键词", false);
 
             JSONObject source = current == null ? draft : current;
             if (source != null) {
@@ -983,11 +983,11 @@ public final class WorldbookScreen implements AppScreen {
         }
 
         private void exportWorldbook(Button button) {
-            Ui.setBusy(button, true, "导出酒馆 JSON");
+            Ui.setBusy(button, true, "导出世界书 JSON");
             activity.api().download("/worldbooks/" + id + "/export", new ApiClient.BinaryCallback() {
                 @Override
                 public void onSuccess(byte[] data, String contentType, String fileName) {
-                    Ui.setBusy(button, false, "导出酒馆 JSON");
+                    Ui.setBusy(button, false, "导出世界书 JSON");
                     String name = fileName.isEmpty()
                         ? ScreenTools.safeFileName(worldbook.optString("title"), "世界书") + "-世界书.json"
                         : fileName;
@@ -996,7 +996,7 @@ public final class WorldbookScreen implements AppScreen {
 
                 @Override
                 public void onError(String message, int status) {
-                    Ui.setBusy(button, false, "导出酒馆 JSON");
+                    Ui.setBusy(button, false, "导出世界书 JSON");
                     Ui.toast(activity, message);
                 }
             });

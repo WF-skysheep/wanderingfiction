@@ -30,7 +30,7 @@ public final class AssistantDialog {
         LinearLayout header = Ui.row(activity);
         LinearLayout headerText = Ui.column(activity);
         headerText.addView(Ui.heading(activity, "流浪地 AI 助手", 20));
-        TextView subtitle = Ui.text(activity, "熟悉当前六个模块与全部操作", 12, Ui.MUTED);
+        TextView subtitle = Ui.text(activity, "可协助当前页面的操作", 12, Ui.MUTED);
         subtitle.setPadding(0, Ui.dp(activity, 4), 0, 0);
         headerText.addView(subtitle);
         header.addView(headerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));

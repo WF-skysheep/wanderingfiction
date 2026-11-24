@@ -1159,6 +1159,11 @@ public final class NovelScreen implements AppScreen {
                 new CollaborationScreen(activity, projectId, project.optString("name"))
             ));
             header.addView(tools);
+            Button feedback = Ui.button(activity, "读者反馈", false);
+            feedback.setOnClickListener(view -> activity.navigate(new ReaderFeedbackScreen(
+                activity, projectId, project.optString("name"), complete
+            )));
+            header.addView(feedback);
             String viewerId = activity.user() == null
                 ? ""
                 : activity.user().optString("id");

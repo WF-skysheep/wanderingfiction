@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WF · 流浪世界书</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230f766e' d='M6 5h9a5 5 0 0 1 5 5v17h-9a5 5 0 0 1-5-5z'/%3E%3Cpath fill='%23115e59' d='M19 7h7v20h-7z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./site-assistant.css?v=20260820-clean1787158152962">
+  <link rel="stylesheet" href="./site-assistant.css?v=paper3">
   <style>
     :root {
       --bg: #f6f8fb;
@@ -34,41 +34,6 @@
       font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
       position: relative;
       z-index: 0;
-    }
-
-    body::before {
-      content: "";
-      position: fixed;
-      inset: 0;
-      z-index: -2;
-      background-image:
-        linear-gradient(rgba(246, 248, 251, 0.56), rgba(246, 248, 251, 0.56)),
-        url("./school-of-athens-bg.jpg");
-      background-size: cover;
-      background-position: center;
-      transform: scale(1.02);
-    }
-
-    body::after {
-      content: "";
-      position: fixed;
-      inset: -20% -10%;
-      z-index: -1;
-      pointer-events: none;
-      background:
-        radial-gradient(30% 28% at 16% 22%, rgba(30, 64, 175, 0.13), transparent 70%),
-        radial-gradient(28% 28% at 84% 18%, rgba(12, 148, 136, 0.11), transparent 72%),
-        radial-gradient(34% 30% at 50% 88%, rgba(180, 83, 9, 0.12), transparent 74%);
-    }
-
-    @media (max-width: 600px) {
-      body::before {
-        background-image:
-          linear-gradient(rgba(246, 248, 251, 0.56), rgba(246, 248, 251, 0.56)),
-          url("./school-of-athens-bg-mobile.jpg");
-      }
-
-      body::after { display: none; }
     }
 
     button,
@@ -198,13 +163,6 @@
       line-height: 1.25;
     }
 
-    .eyebrow {
-      margin: 0 0 5px;
-      color: var(--primary);
-      font-size: 11px;
-      font-weight: 800;
-    }
-
     .muted {
       margin: 5px 0 0;
       color: var(--muted);
@@ -232,6 +190,53 @@
 
     .auth-gate .btn {
       margin-top: 16px;
+    }
+
+    .public-library {
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .public-library h2,
+    .public-reader h2,
+    .public-reader h3 {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .public-search {
+      display: flex;
+      gap: 8px;
+      width: min(100%, 390px);
+    }
+
+    .public-search input { min-width: 0; }
+    .public-search button { flex-shrink: 0; }
+
+    .public-books {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+      gap: 8px;
+    }
+
+    .public-reader {
+      width: min(720px, calc(100% - 24px));
+      max-height: 85vh;
+      padding: 16px;
+      color: var(--text);
+      background: var(--panel-strong);
+    }
+
+    .public-reader::backdrop { background: rgba(15, 23, 42, .48); }
+
+    .public-reader section { margin-top: 18px; }
+
+    .public-reader .read-text {
+      margin: 6px 0 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
 
     .shell {
@@ -812,26 +817,52 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="./site-ui.css?v=20260820-clean1787158152962">
-  <link rel="stylesheet" href="./site-flow.css?v=20260820-clean1787158152962">
+  <link rel="stylesheet" href="./site-ui.css?v=20260730-perf2">
+  <link rel="stylesheet" href="./site-writing.css?v=notices1">
+  <script defer src="./site-notices.js?v=entry1"></script>
 </head>
-<body data-wf-page="worldbook">
+<body data-wf-page="worldbook" class="writing-page">
+  <header class="home-header">
+    <a class="home-brand" href="./" aria-label="流浪地首页">
+      <span class="home-brand-mark" aria-hidden="true">WF</span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span>
+    </a>
+    <nav class="home-nav" aria-label="主导航">
+      <a href="wf.html">流浪小说</a>
+      <a href="worldbook.html" aria-current="page">流浪世界书</a>
+    </nav>
+    <a class="home-return" href="./">返回主页</a>
+  </header>
+
   <main class="wrap">
-    <header class="topbar panel">
+    <header class="topbar panel writing-page-banner">
       <div class="brand">
-        <p class="eyebrow">模块四</p>
         <h1>流浪世界书</h1>
         <p id="whoami" class="muted">正在检查登录状态...</p>
       </div>
       <div class="actions">
-        <a class="btn ghost" href="index.html">返回主页</a>
-        <a class="btn ghost" href="wf.html">流浪小说</a>
-        <a class="btn ghost" href="https://www.wanderingfiction.xyz" target="_blank" rel="noopener">角色酒馆</a>
+        <a class="btn ghost" href="#publicLibrary">公开世界书</a>
       </div>
     </header>
 
+    <section id="publicLibrary" class="public-library panel" aria-labelledby="publicLibraryTitle">
+      <div class="rail-head actions">
+        <h2 id="publicLibraryTitle">公开世界书</h2>
+        <form id="publicSearchForm" class="public-search" role="search" aria-label="搜索公开世界书">
+          <input id="publicSearch" type="search" maxlength="80" aria-label="搜索书名、题材或作者" placeholder="搜索书名、题材或作者">
+          <button type="submit">搜索</button>
+        </form>
+      </div>
+      <p id="publicStatus" class="muted" role="status">正在加载公开世界书…</p>
+      <div id="publicBooks" class="public-books"></div>
+      <div id="publicPages" class="actions hidden" aria-label="公开世界书分页">
+        <button id="publicPrevious" class="ghost" type="button">上一页</button>
+        <button id="publicNext" class="ghost" type="button">下一页</button>
+      </div>
+    </section>
+
     <section id="authGate" class="auth-gate panel hidden">
-      <h2>登录后使用世界书</h2>
+      <h2>登录后管理我的世界书</h2>
       <p class="muted">WF 账号全站通用。</p>
       <a class="btn" href="wf.html">前往登录</a>
     </section>
@@ -864,7 +895,7 @@
               </div>
             </div>
             <div class="actions">
-              <button id="exportBtn" class="soft" type="button">导出酒馆 JSON</button>
+              <button id="exportBtn" class="soft" type="button">导出设定 JSON</button>
               <button id="deleteWorldbookBtn" class="danger" type="button">删除世界书</button>
             </div>
           </div>
@@ -908,6 +939,8 @@
               </label>
             </div>
             <div class="section-actions">
+              <span id="publicationStatus" class="stat">未公开</span>
+              <button id="publicationBtn" class="ghost" type="button">公开世界书</button>
               <button id="saveOverviewBtn" type="button">保存总览</button>
             </div>
           </section>
@@ -1037,6 +1070,17 @@
     </section>
   </main>
 
+  <dialog id="publicReader" class="public-reader panel" aria-labelledby="publicReaderTitle">
+    <div class="detail-head">
+      <div>
+        <h2 id="publicReaderTitle">公开世界书</h2>
+        <p id="publicReaderMeta" class="muted"></p>
+      </div>
+      <form method="dialog"><button class="ghost" type="submit" autofocus>关闭</button></form>
+    </div>
+    <div id="publicReaderContent" aria-live="polite"></div>
+  </dialog>
+
   <div id="createMask" class="modal-mask" aria-hidden="true">
     <section class="modal" role="dialog" aria-modal="true" aria-labelledby="createTitle">
       <div class="modal-head">
@@ -1116,6 +1160,10 @@
       selectedRelationId: "",
       aiDraft: null,
       overviewDirty: false,
+      publicPage: 1,
+      publicQuery: "",
+      publicListRequest: 0,
+      publicReaderRequest: 0,
     };
 
     const el = (id) => document.getElementById(id);
@@ -1151,7 +1199,7 @@
         try {
           const response = await fetch(base + "/wf/api" + path, {
             method: options.method || "GET",
-            credentials: "include",
+            credentials: options.credentials || "include",
             headers: options.body
               ? { "Content-Type": "application/json", ...(options.headers || {}) }
               : options.headers,
@@ -1172,6 +1220,75 @@
         }
       }
       throw lastError || new Error("后端连接失败");
+    }
+
+    async function loadPublicWorldbooks(page = state.publicPage) {
+      const request = ++state.publicListRequest;
+      const query = state.publicQuery;
+      const status = el("publicStatus");
+      const books = el("publicBooks");
+      const pages = el("publicPages");
+      status.textContent = "正在加载公开世界书…";
+      books.replaceChildren();
+      pages.classList.add("hidden");
+      try {
+        const params = new URLSearchParams({ q: query, page });
+        const data = await api(`/public/worldbooks?${params}`, { credentials: "omit" });
+        if (request !== state.publicListRequest) return;
+        state.publicPage = page;
+        status.textContent = data.worldbooks.length
+          ? `第 ${page} 页`
+          : (query ? "没有找到匹配的公开世界书。" : "暂时还没有作者公开世界书。");
+        books.innerHTML = data.worldbooks.map((book) => `
+          <button class="book-row" type="button" data-public-book="${escapeHtml(book.id)}">
+            <strong>${escapeHtml(book.title)}</strong>
+            <span>${[book.authorName, book.genre, book.tone].filter(Boolean).map(escapeHtml).join(" · ")}</span>
+          </button>
+        `).join("");
+        pages.classList.toggle("hidden", page === 1 && !data.hasMore);
+        el("publicPrevious").disabled = page === 1;
+        el("publicNext").disabled = !data.hasMore;
+      } catch (error) {
+        if (request === state.publicListRequest) status.textContent = `加载失败，点击搜索可重试。${error.message}`;
+      }
+    }
+
+    async function openPublicWorldbook(id) {
+      const request = ++state.publicReaderRequest;
+      const dialog = el("publicReader");
+      const content = el("publicReaderContent");
+      el("publicReaderTitle").textContent = "公开世界书";
+      el("publicReaderMeta").textContent = "";
+      content.textContent = "正在加载世界书…";
+      dialog.showModal();
+      try {
+        const { worldbook, entries, relations } = await api(`/public/worldbooks/${encodeURIComponent(id)}`, { credentials: "omit" });
+        if (!dialog.open || request !== state.publicReaderRequest) return;
+        el("publicReaderTitle").textContent = worldbook.title;
+        el("publicReaderMeta").textContent = [worldbook.authorName, worldbook.genre, worldbook.tone].filter(Boolean).join(" · ");
+        const overview = [["世界前提", worldbook.premise], ["核心冲突", worldbook.coreConflict], ["世界规则", worldbook.worldRules]];
+        content.innerHTML = `
+          ${overview.filter(([, text]) => text).map(([title, text]) => `
+            <section><h3>${title}</h3><p class="read-text">${escapeHtml(text)}</p></section>
+          `).join("")}
+          <section><h3>设定条目</h3>
+            ${entries.map((entry) => `
+              <section><strong class="action-heading">${CATEGORY_LABELS[entry.category] || "设定"} · ${escapeHtml(entry.title)}</strong>
+                <p class="read-text">${escapeHtml(entry.content)}</p>
+                ${entry.keywords.length ? `<p class="muted">${entry.keywords.map(escapeHtml).join(" · ")}</p>` : ""}
+              </section>
+            `).join("") || '<p class="muted">暂无设定条目。</p>'}
+          </section>
+          <section><h3>关系</h3>
+            ${relations.map((relation) => `
+              <section><strong class="action-heading">${escapeHtml(relation.sourceTitle)} → ${escapeHtml(relation.targetTitle)} · ${escapeHtml(relation.label)}</strong>
+                <p class="read-text">${escapeHtml(relation.description || "暂无补充说明。")} </p>
+              </section>
+            `).join("") || '<p class="muted">暂无关系。</p>'}
+          </section>`;
+      } catch (error) {
+        if (dialog.open && request === state.publicReaderRequest) content.textContent = error.message;
+      }
     }
 
     function projectOptions(selectedId = "") {
@@ -1262,7 +1379,39 @@
       el("entryStat").textContent = `${state.detail.entries.length} 条设定`;
       el("relationStat").textContent = `${state.detail.relations.length} 条关系`;
       el("projectStat").textContent = book.linkedProjectName || "未关联小说";
+      renderPublication(book);
       state.overviewDirty = false;
+    }
+
+    function renderPublication(book) {
+      el("publicationStatus").textContent = book.isPublic ? "已公开" : "未公开";
+      el("publicationBtn").textContent = book.isPublic ? "撤回公开" : "公开世界书";
+    }
+
+    async function togglePublication() {
+      const book = state.detail?.worldbook;
+      if (!book || book.id !== state.selectedId) return;
+      const isPublic = !book.isPublic;
+      if (isPublic) {
+        if (state.overviewDirty) return toast("请先保存总览，再公开世界书。", true);
+        if (!window.confirm(`公开《${book.title}》？任何访客都可以查看作者账号名、总览、设定条目和关系。之后保存的修改也会对访客可见。`)) return;
+      }
+
+      const button = el("publicationBtn");
+      button.disabled = true;
+      try {
+        const result = await api(`/worldbooks/${encodeURIComponent(book.id)}/publication`, { method: "POST", body: { isPublic } });
+        if (state.detail?.worldbook.id === book.id) {
+          state.detail.worldbook.isPublic = result.isPublic;
+          renderPublication(state.detail.worldbook);
+        }
+        loadPublicWorldbooks(1);
+        toast(result.isPublic ? "世界书已公开" : "已撤回公开");
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        button.disabled = false;
+      }
     }
 
     async function loadWorldbookDetail(id) {
@@ -1306,6 +1455,7 @@
         });
         state.overviewDirty = false;
         await loadWorldbooks(state.selectedId);
+        loadPublicWorldbooks(1);
         toast("世界书总览已保存");
       } catch (error) {
         toast(error.message, true);
@@ -1612,7 +1762,7 @@
             anchor.click();
             anchor.remove();
             URL.revokeObjectURL(url);
-            toast("酒馆世界书已导出");
+            toast("世界书设定已导出");
             return;
           } catch (error) {
             lastError = error;
@@ -1675,6 +1825,7 @@
         state.selectedId = "";
         state.detail = null;
         await loadWorldbooks();
+        loadPublicWorldbooks(1);
         toast("世界书已删除");
       } catch (error) {
         toast(error.message, true);
@@ -1724,6 +1875,17 @@
     bindCount("bookRules", "rulesCount", 8000);
     bindCount("entryContent", "entryCount", 8000);
     el("worldbookSearch").addEventListener("input", renderWorldbookList);
+    el("publicSearchForm").addEventListener("submit", (event) => {
+      event.preventDefault();
+      state.publicQuery = el("publicSearch").value.trim();
+      loadPublicWorldbooks(1);
+    });
+    el("publicPrevious").addEventListener("click", () => loadPublicWorldbooks(state.publicPage - 1));
+    el("publicNext").addEventListener("click", () => loadPublicWorldbooks(state.publicPage + 1));
+    el("publicBooks").addEventListener("click", (event) => {
+      const card = event.target.closest("[data-public-book]");
+      if (card) openPublicWorldbook(card.dataset.publicBook);
+    });
     el("newWorldbookBtn").addEventListener("click", openCreateModal);
     el("emptyCreateBtn").addEventListener("click", openCreateModal);
     el("closeCreateBtn").addEventListener("click", closeCreateModal);
@@ -1733,6 +1895,7 @@
     });
     el("createForm").addEventListener("submit", createWorldbook);
     el("saveOverviewBtn").addEventListener("click", saveOverview);
+    el("publicationBtn").addEventListener("click", togglePublication);
     el("newEntryBtn").addEventListener("click", clearEntryForm);
     el("entryForm").addEventListener("submit", saveEntry);
     el("deleteEntryBtn").addEventListener("click", deleteEntry);
@@ -1755,10 +1918,10 @@
       event.preventDefault();
       event.returnValue = "";
     });
+    loadPublicWorldbooks();
     bootstrap();
     updateAiMode();
   </script>
-  <script src="./site-flow.js?v=20260820-clean1787158152962" defer></script>
-  <script src="./site-assistant.js?v=20260820-clean1787158152962" defer></script>
+  <script src="./site-assistant.js?v=visible1" defer></script>
 </body>
 </html>

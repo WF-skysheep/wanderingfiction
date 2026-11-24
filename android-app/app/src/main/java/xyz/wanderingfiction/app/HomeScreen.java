@@ -2,7 +2,6 @@ package xyz.wanderingfiction.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.view.Gravity;
@@ -10,8 +9,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
-import android.widget.GridLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -115,109 +112,9 @@ public final class HomeScreen implements AppScreen {
         page.addView(buildCityPanel());
 
         page.addView(Ui.sectionTitle(activity, "今日路径"));
-        page.addView(buildFlowSummary());
+        page.addView(FeaturesScreen.moduleGrid(activity, true));
 
         return Ui.scroll(activity, page);
-    }
-
-    private View buildFlowSummary() {
-        FrameLayout host = new FrameLayout(activity);
-        host.setMinimumHeight(Ui.dp(activity, 150));
-        host.addView(Ui.text(activity, "正在读取六个功能的关联进度...", 13, Ui.MUTED));
-        activity.api().get("/flow/summary", new ApiClient.JsonCallback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                JSONObject flow = data.optJSONObject("flow");
-                if (flow == null) {
-                    showFlowFailure(host);
-                    return;
-                }
-                host.removeAllViews();
-                host.addView(renderFlowSummary(flow));
-            }
-
-            @Override
-            public void onError(String message, int status) {
-                showFlowFailure(host);
-            }
-        });
-        return host;
-    }
-
-    private void showFlowFailure(FrameLayout host) {
-        host.removeAllViews();
-        LinearLayout panel = Ui.panel(activity);
-        panel.addView(Ui.text(activity, "登录后可看到你的关联进度。", 13, Ui.MUTED));
-        Button open = Ui.button(activity, "查看六个功能", false);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            Ui.dp(activity, 42)
-        );
-        params.topMargin = Ui.dp(activity, 10);
-        panel.addView(open, params);
-        open.setOnClickListener(view -> activity.showRoot(new FeaturesScreen(activity)));
-        host.addView(panel);
-    }
-
-    private View renderFlowSummary(JSONObject flow) {
-        LinearLayout panel = Ui.panel(activity);
-        panel.setBackground(Ui.background(
-            Color.rgb(250, 252, 251),
-            Color.rgb(204, 219, 211),
-            8,
-            activity
-        ));
-        panel.addView(Ui.heading(activity, "参考 → 设定 → 试演 → 创作 → 行动 → 整理", 16));
-        JSONObject focus = flow.optJSONObject("focusProject");
-        String focusText = focus == null
-            ? "先从图书馆找参考，或直接建立第一本世界书。"
-            : "当前作品：《" + focus.optString("name") + "》 · " +
-                focus.optInt("worldbookCount") + " 本世界书 · " +
-                focus.optInt("openTaskCount") + " 项待办";
-        TextView detail = Ui.text(activity, focusText, 12, Ui.MUTED);
-        detail.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 12));
-        panel.addView(detail);
-
-        GridLayout grid = new GridLayout(activity);
-        grid.setColumnCount(Ui.isCompact(activity) ? 1 : 2);
-        JSONArray steps = ScreenTools.array(flow, "steps");
-        for (int i = 0; i < steps.length(); i++) {
-            JSONObject step = steps.optJSONObject(i);
-            if (step == null) continue;
-            String id = step.optString("id");
-            LinearLayout item = Ui.row(activity);
-            item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(Ui.dp(activity, 9), Ui.dp(activity, 8), Ui.dp(activity, 9), Ui.dp(activity, 8));
-            item.setBackground(Ui.background(Ui.SURFACE, Ui.BORDER, 7, activity));
-            TextView number = Ui.badge(activity, String.format(Locale.CHINA, "%02d", i + 1), Ui.PRIMARY, Ui.SOFT_GREEN);
-            item.addView(number);
-            LinearLayout copy = Ui.column(activity);
-            copy.setPadding(Ui.dp(activity, 8), 0, 0, 0);
-            copy.addView(Ui.heading(activity, step.optString("label"), 13));
-            copy.addView(Ui.text(activity, step.optString("phase") + " · " + step.optString("detail"), 11, Ui.MUTED));
-            item.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-            item.setOnClickListener(view -> openFlowStep(id));
-            GridLayout.LayoutParams params = new GridLayout.LayoutParams();
-            params.width = 0;
-            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            params.setMargins(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3));
-            grid.addView(item, params);
-        }
-        panel.addView(grid);
-        return panel;
-    }
-
-    private void openFlowStep(String id) {
-        switch (id) {
-            case "library" -> activity.navigate(new LibraryScreen(activity));
-            case "worldbook" -> activity.requireLogin(() -> activity.navigate(new WorldbookScreen(activity)));
-            case "tavern" -> activity.openTavern();
-            case "novel" -> activity.requireLogin(() -> activity.navigate(new NovelScreen(activity)));
-            case "paca" -> activity.requireLogin(() -> activity.navigate(new PacaScreen(activity)));
-            case "keeper" -> activity.requireLogin(() -> activity.navigate(new KeeperScreen(activity)));
-            default -> activity.showRoot(new FeaturesScreen(activity));
-        }
     }
 
     private View buildCreatorWorkspace() {

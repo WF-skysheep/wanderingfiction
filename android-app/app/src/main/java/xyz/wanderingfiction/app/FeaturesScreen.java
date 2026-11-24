@@ -18,7 +18,7 @@ public final class FeaturesScreen implements AppScreen {
 
     @Override
     public String title() {
-        return "六个功能";
+        return "核心功能";
     }
 
     @Override
@@ -34,12 +34,12 @@ public final class FeaturesScreen implements AppScreen {
     @Override
     public View createView() {
         LinearLayout page = Ui.page(activity, 18, 28);
-        page.addView(Ui.heading(activity, "六个功能，一条路径", 23));
+        page.addView(Ui.heading(activity, "创作与行动", 23));
         TextView detail = Ui.text(
             activity,
             Ui.isCompact(activity)
-                ? "参考 → 设定 → 试演 → 创作 → 行动 → 整理"
-                : "图书馆参考 → 世界书设定 → AI 酒馆试演 → 流浪小说创作 → PACA 行动 → 扶正器整理。账号和数据与网站同步。",
+                ? "设定 → 创作 → 行动"
+                : "世界书设定、流浪小说创作与 PACA 行动，账号和数据与网站同步。",
             14,
             Ui.MUTED
         );
@@ -56,23 +56,15 @@ public final class FeaturesScreen implements AppScreen {
         grid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
         grid.setUseDefaultMargins(false);
 
-        addModule(grid, activity, narrow, compact, "01", "图书馆", "先找一份可用参考",
-            R.drawable.ic_library, Ui.SOFT_BLUE, Ui.BLUE,
-            () -> activity.navigate(new LibraryScreen(activity)));
-        addModule(grid, activity, narrow, compact, "02", "流浪世界书", "把人物、地点和规则连起来",
+        addModule(grid, activity, narrow, compact, "01", "流浪世界书", "把人物、地点和规则连起来",
             R.drawable.ic_world, Color.rgb(239, 235, 246), Color.rgb(103, 70, 138),
             () -> activity.requireLogin(() -> activity.navigate(new WorldbookScreen(activity))));
-        addModule(grid, activity, narrow, compact, "03", "AI 角色酒馆", "先和角色、设定聊一遍",
-            R.drawable.ic_chat, Ui.SOFT_GOLD, Ui.GOLD, activity::openTavern);
-        addModule(grid, activity, narrow, compact, "04", "流浪小说", "把设定变成可接力的故事",
+        addModule(grid, activity, narrow, compact, "02", "流浪小说", "把设定变成可接力的故事",
             R.drawable.ic_story, Ui.SOFT_GREEN, Ui.PRIMARY,
             () -> activity.requireLogin(() -> activity.navigate(new NovelScreen(activity))));
-        addModule(grid, activity, narrow, compact, "05", "PACA", "把创作任务变成今天的行动",
+        addModule(grid, activity, narrow, compact, "03", "PACA", "把创作任务变成今天的行动",
             R.drawable.ic_timer, Ui.SOFT_RED, Ui.RED,
             () -> activity.requireLogin(() -> activity.navigate(new PacaScreen(activity))));
-        addModule(grid, activity, narrow, compact, "06", "极简扶正器", "完成后把生活空间收拢",
-            R.drawable.ic_keeper, Color.rgb(238, 242, 232), Color.rgb(79, 108, 47),
-            () -> activity.requireLogin(() -> activity.navigate(new KeeperScreen(activity))));
         return grid;
     }
 

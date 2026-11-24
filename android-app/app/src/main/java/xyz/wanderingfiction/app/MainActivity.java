@@ -2,7 +2,6 @@ package xyz.wanderingfiction.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.ContentValues;
@@ -33,27 +32,18 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
 @SuppressWarnings("deprecation")
 public final class MainActivity extends Activity {
-    public interface FileConsumer {
-        void accept(Uri uri, String fileName, String mimeType, byte[] bytes);
-    }
-
-    private static final int FILE_REQUEST = 1201;
-
     private final List<AppScreen> history = new ArrayList<>();
     private final List<NavItem> navItems = new ArrayList<>();
     private ApiClient api;
@@ -64,7 +54,6 @@ public final class MainActivity extends Activity {
     private ImageButton backButton;
     private LinearLayout bottomBar;
     private AppScreen currentScreen;
-    private FileConsumer fileConsumer;
     private AppUpdateManager updateManager;
 
     private static final class NavItem {
@@ -296,7 +285,6 @@ public final class MainActivity extends Activity {
                 user = data.optJSONObject("user");
                 unreadCount = 0;
                 dialog.dismiss();
-                api.syncWebCookie();
                 Ui.toast(MainActivity.this, "已登录");
                 refreshCurrent();
                 if (afterLogin != null) afterLogin.run();
@@ -358,54 +346,6 @@ public final class MainActivity extends Activity {
         });
     }
 
-    public void enqueueAuthenticatedDownload(String path, String requestedName, String mimeType) {
-        try {
-            String name = sanitizeFileName(requestedName);
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(api.url(path)))
-                .setTitle(name)
-                .setDescription("流浪地正在下载文件")
-                .setMimeType(mimeType == null || mimeType.isBlank()
-                    ? "application/octet-stream"
-                    : mimeType)
-                .setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                );
-            String cookie = api.getSessionCookie();
-            if (!cookie.isEmpty()) request.addRequestHeader("Cookie", cookie);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                request.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS,
-                    "WanderingFiction/" + name
-                );
-            } else {
-                request.setDestinationInExternalFilesDir(
-                    this,
-                    Environment.DIRECTORY_DOWNLOADS,
-                    name
-                );
-            }
-            DownloadManager manager =
-                (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            manager.enqueue(request);
-            Ui.toast(this, "已交给系统下载");
-        } catch (Exception error) {
-            Ui.toast(this, "无法开始下载，请稍后重试");
-        }
-    }
-
-    public void openDocument(String mimeType, FileConsumer consumer) {
-        fileConsumer = consumer;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(mimeType == null || mimeType.isBlank() ? "*/*" : mimeType);
-        try {
-            startActivityForResult(intent, FILE_REQUEST);
-        } catch (ActivityNotFoundException error) {
-            fileConsumer = null;
-            Ui.toast(this, "当前设备没有可用的文件选择器");
-        }
-    }
-
     public void saveDownload(String requestedName, String mimeType, byte[] bytes) {
         try {
             String name = sanitizeFileName(requestedName);
@@ -443,12 +383,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    public void openTavern() {
-        requireLogin(() -> {
-            api.syncWebCookie();
-            startActivity(new Intent(this, TavernActivity.class));
-        });
-    }
+
 
     public void openExternal(Uri uri) {
         try {
@@ -710,48 +645,6 @@ public final class MainActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        if (requestCode == FILE_REQUEST) {
-            FileConsumer consumer = fileConsumer;
-            fileConsumer = null;
-            if (resultCode != RESULT_OK || data == null || data.getData() == null || consumer == null) return;
-            Uri uri = data.getData();
-            try {
-                ContentResolver resolver = getContentResolver();
-                String mimeType = resolver.getType(uri);
-                String fileName = queryFileName(resolver, uri);
-                byte[] bytes;
-                try (InputStream input = resolver.openInputStream(uri)) {
-                    if (input == null) throw new IllegalStateException("无法读取文件");
-                    try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                        byte[] buffer = new byte[16 * 1024];
-                        int read;
-                        while ((read = input.read(buffer)) != -1) output.write(buffer, 0, read);
-                        bytes = output.toByteArray();
-                    }
-                }
-                consumer.accept(uri, fileName, mimeType == null ? "" : mimeType, bytes);
-            } catch (Exception error) {
-                Ui.toast(this, "文件读取失败");
-            }
-            return;
-        }
-        super.onActivityResult(requestCode, resultCode, data);
-    }
-
-    private String queryFileName(ContentResolver resolver, Uri uri) {
-        try (android.database.Cursor cursor = resolver.query(uri, null, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                if (index >= 0) return cursor.getString(index);
-            }
-        } catch (Exception ignored) {
-        }
-        String segment = uri.getLastPathSegment();
-        return segment == null ? "document" : segment;
     }
 
     private String sanitizeFileName(String requested) {
