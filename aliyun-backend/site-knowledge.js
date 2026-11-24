@@ -9,23 +9,21 @@ const CORE_GUIDE = `
 WF 网站功能与操作指南
 
 通用规则
-- 网站目前包含主页、流浪小说、图书馆、流浪世界书、PACA、极简扶正器和 AI 角色酒馆入口。
+- 主站的创作入口是流浪小说和流浪世界书。PACA 可通过原有页面单独使用。
 - AI 助手用于讲解网站功能与操作步骤，不代替用户登录、保存、删除、发布、领取奖励或查看私有数据。
 - 涉及账号时，用户在流浪小说页面注册或登录；登录状态供主站各功能使用。
 - 不向用户索要密码、验证码、DeepSeek 密钥或其他敏感信息。
 - 页面功能发生变化时，应优先以“自动扫描的页面内容”为准；找不到明确依据时说明不确定，并引导用户查看当前页面的可见按钮。
 
 主页（index.html）
-- 主页上方显示日期时间、每日城市介绍和城市地图。
-- “查看完整介绍”可展开城市详情。
-- 功能模块按顺序为：模块一“流浪小说”、模块二“图书馆”、模块三“AI 角色酒馆”、模块四“流浪世界书”、模块五“PACA”、模块六“极简扶正器”。模块六是当前最后一个功能模块。
+- 点击“进入写作”打开流浪小说。顶部导航可前往流浪世界书。
 
 流浪小说（wf.html）
 - 用户先注册或登录，再进入项目大厅。
-- 登录后的“创作工作台”集中显示当前执笔、开篇草稿、分配给自己的协作任务、今日 PACA 和未读创作消息。可从工作台直接恢复续写、继续开篇、打开对应项目的任务页签、进入当天 PACA 或消息中心。
+- “继续写作”显示正在执笔的作品和已保存的开篇草稿。创作者社区和消息中心在“账户与协作”中。
 - 新建项目有两种模式：“手写标题与开头”由用户填写标题和开头；“AI 生成”由用户填写创作要求，AI 自动生成标题和开头，用户确认后创建。
 - 开篇和当前执笔者的续写草稿会自动同步到账号，可在网页端和安卓端恢复；网络不可用时先保存在本机，恢复联网后继续同步。
-- 当前执笔者打开续写编辑器后，可直接查看创作方向、共同大纲、上一棒交接、已采纳结论、相关待办、本人待处理评审和共享世界书，不必离开写作现场反复查找。
+- 点击“接力续写”或“继续写作”进入全屏续写。展开“写作参考与交接”可查看创作上下文、关联共同大纲、填写交接单或只移交续写权。
 - 创作团队可在协作室共同维护按顺序排列的剧情节点。节点分为待写、创作中和已落稿，可关联本项目的创作任务与已采纳讨论，并通过上移、下移调整叙事顺序。
 - 续写时可选择本段对应的大纲节点，并决定本段只是继续推进还是完成该节点；正式提交后，正文会回填到节点并公开显示关联。已有正文回填的节点不能删除，以保留创作语境。
 - 大纲选择和“本段完成节点”会随正文、交接单一起同步到账号草稿，可在网页端与安卓端继续。
@@ -52,7 +50,7 @@ WF 网站功能与操作指南
 - 每次修订都会保留修改前、修改后的完整正文、修改说明、编辑者、时间和关联评审。其他创作者可打开“版本记录”查看摘要，再按需查看前后全文。
 - 修订关联的待评审会自动标记为已解决，评审卡可反向打开关联修订；多设备同时编辑时，旧版本不会覆盖较新的修订。
 - 创作团队成员可创建项目任务；项目创建者或管理员可分配负责人，未分配任务可由团队成员认领。负责人可开始或完成任务，个人负责的待办会汇总到工作台和社区协作中心。
-- 负责人可把项目任务加入指定日期的个人 PACA，并设置计划分值；PACA 会保留小说和项目任务来源，方便从计划返回协作现场。
+- 安卓端可把负责的项目任务加入指定日期的个人 PACA。PACA 会保留小说和项目任务来源。
 - 项目创建者或管理员可在创作团队中开放招募，填写招募说明和最多 8 个角色；其他创作者可选择角色并提交加入申请。
 - 开放招募后，项目会自动进入社区“共创招募”列表；关闭招募或完成项目后自动从列表移除。
 - 项目创建者可从其他创作者的主页发出团队邀请。对方标记为“暂不合作”、项目已完成、团队已满或请求仍待处理时不能重复邀请。
@@ -72,44 +70,34 @@ WF 网站功能与操作指南
 - 项目创建者或管理员可按页面提供的权限完成项目；管理员还可管理用户、项目、消息、置顶状态、重新开放项目和释放异常占用的续写权。
 - 创作通知中心用于查看站内通知。不要声称助手可以替用户发送、读取、标记或处理通知。
 
-图书馆（library.html）
-- 所有人都可以浏览和搜索公开图书。
-- 登录后可以下载图书。
-- 管理员可以上传图书文件并填写书名、作者等资料。
-
 流浪世界书（worldbook.html）
 - 登录后可创建自己的世界书，填写类型、气质、世界前提、核心冲突和世界规则。
+- 打开“公开世界书”可搜索、只读浏览作者主动公开的总览、设定条目和关系，无需登录。作者可在自己世界书的“总览”中公开或撤回；公开不会改变作品协作室内已有的共享权限。
 - 世界书包含人物、地点、阵营、时间线和规则五类条目。
 - 用户可建立条目之间的关系，也可以关联自己创建的流浪小说项目。
 - 关联小说的世界书会在对应小说协作室内共享给其他创作者阅读，编辑权限仍归世界书所有者。
 - “AI 生成设定”根据现有世界书和要求补充条目；“一致性检查”查找人物动机、时间线、地点、阵营或规则方面的矛盾与缺口。
-- 可导出 SillyTavern World Info JSON，在酒馆中继续使用。
+- 点击“导出设定 JSON”可以下载自己的世界书设定。
 
 PACA（paca.html）
 - PACA 分为 Plan、Action、Check、Award 四个阶段，并按日期存档。日期选择器可提前规划未来日期，也可回顾历史日期。
 - Plan：为当天添加任务并设置计划分值；当天所有任务的计划总分必须恰好为 100 分。
+
 - Action：选择任务开始计时，结束后停止计时；每个任务至少要有一次完成的计时记录，再按实际完成情况自主评分。实际得分不能高于该任务计划分值。
 - Check：为每个任务填写完成评估、问题反思和改进计划。
 - Award：分别设置 60、80、100 分三档奖励。当天实际总分达到档位后可领取对应奖励。
 - 生成每日报告前，Plan、Action、Check、Award 四个阶段都必须完成，日期不能是未来日期，且不能有正在运行的计时器。
 - 修改任务、评分、复盘或奖励后，旧报告会失效，需要重新生成。
 
-极简扶正器（keeper.html）
-- 登录后可按账号保存自己的分类与物品记录。
-- “物品”和“家”是两个当前位置，当前物品可在两者之间相互移动。
-- 新建物品时保存名称、描述、存入时间、分类和位置；本模块不保存或导入任何物品图片。
-- 物品使用完、卖出、捐赠或舍弃后，打开详情并填写优化原因，可放入“极简历史”。
-- “极简历史”中的记录只能恢复到原来的“物品”或“家”，历史详情不提供删除操作。只有仍在“物品”或“家”中的当前记录可以直接删除，直接删除不会进入极简历史。
-- “月度统计”按月统计新增记录和进入极简历史的数量。
-- “数据备份”可导出或导入 JSON；备份只包含分类、文字、日期和状态。导入会覆盖当前账号的极简扶正器数据。
-
-AI 角色酒馆（tavern-login.html / www.wanderingfiction.xyz）
-- 先在流浪小说页面使用 WF 账号登录，再返回酒馆入口。
-- 如果是较早的登录状态，先在流浪小说页面重新登录一次，使登录状态在全站生效。
-- 世界书可导出为 SillyTavern World Info JSON，再在酒馆中导入使用。
 `.trim();
 
-let cachedKnowledge = null;
+const ANDROID_GUIDE = `
+安卓端功能
+- 功能页提供流浪小说、流浪世界书和 PACA。
+`.trim();
+
+const WITHDRAWN_PAGES = new Set(['library.html', 'keeper.html', 'tavern-login.html']);
+const cachedKnowledge = new Map();
 
 function decodeEntities(value) {
   const named = {
@@ -201,13 +189,14 @@ function listHtmlFiles(siteRoot) {
     .filter((entry) =>
       entry.isFile() &&
       !entry.name.startsWith('.') &&
+      !WITHDRAWN_PAGES.has(entry.name.toLowerCase()) &&
       entry.name.toLowerCase().endsWith('.html')
     )
     .map((entry) => entry.name)
     .sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
 
-function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..')) {
+function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..'), { android = false } = {}) {
   const root = path.resolve(siteRoot);
   const files = listHtmlFiles(root);
   const signatureParts = files.map((fileName) => {
@@ -216,9 +205,9 @@ function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..')) {
   });
   const signature = signatureParts.join('|');
 
-  if (cachedKnowledge && cachedKnowledge.root === root && cachedKnowledge.signature === signature) {
-    return cachedKnowledge.value;
-  }
+  const cached = cachedKnowledge.get(android);
+  if (cached && cached.root === root && cached.signature === signature) return cached.value;
+  const guide = android ? `${CORE_GUIDE}\n\n${ANDROID_GUIDE}` : CORE_GUIDE;
 
   const pages = files.map((fileName) => ({
     fileName,
@@ -226,11 +215,11 @@ function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..')) {
   }));
   const version = crypto
     .createHash('sha256')
-    .update(`${CORE_GUIDE}\n${signature}`)
+    .update(`${guide}\n${signature}`)
     .digest('hex')
     .slice(0, 16);
   const text = [
-    CORE_GUIDE,
+    guide,
     '自动扫描的当前页面内容',
     ...pages.map((page) => page.text),
   ].join('\n\n').slice(0, MAX_KNOWLEDGE_LENGTH);
@@ -241,7 +230,7 @@ function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..')) {
     pages: pages.map((page) => page.fileName),
     pageCount: pages.length,
   };
-  cachedKnowledge = { root, signature, value };
+  cachedKnowledge.set(android, { root, signature, value });
   return value;
 }
 

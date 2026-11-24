@@ -10,8 +10,10 @@ const { createAIProvider } = require('./ai-provider');
 const { createRateLimiter } = require('./rate-limit');
 
 const PORT = Number(process.env.PORT || process.env.ALIYUN_API_PORT || 8788);
+const HOST = process.env.HOST || '127.0.0.1';
+const IS_PROD = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
 const DB_PATH = process.env.WF_DB_PATH || path.join(process.cwd(), 'aliyun-backend', 'data', 'wf.db');
-const CORS_ORIGIN = process.env.CORS_ORIGIN || process.env.WF_CORS_ORIGIN || '*';
+const CORS_ORIGIN = process.env.CORS_ORIGIN || process.env.WF_CORS_ORIGIN || '';
 const MAX_CITY_NAME_LENGTH = 80;
 const CITY_INTRO_CACHE_VERSION = 'v2';
 const AI_REQUEST_TIMEOUT_MS = 30 * 1000;
@@ -22,6 +24,7 @@ const SHANGHAI_DATE_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
   day: '2-digit',
 });
 let cleanedCityCacheCycle = '';
+const cityIntroInFlight = new Map();
 
 function aiRequestSignal() {
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
@@ -36,33 +39,24 @@ function aiRequestSignal() {
 const db = openDatabase(DB_PATH);
 runMigrations(db);
 ensureCityIntroCacheTable(db);
+const readCityIntro = db.prepare('SELECT intro, model FROM city_intro_cache WHERE cycle_key = ? AND city = ? AND country = ?');
+const deleteOldCityIntros = db.prepare('DELETE FROM city_intro_cache WHERE cycle_key NOT GLOB ?');
+const saveCityIntro = db.prepare(
+  `INSERT INTO city_intro_cache (cycle_key, city, country, intro, model, created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?)
+   ON CONFLICT(cycle_key, city, country) DO UPDATE SET
+     intro = excluded.intro,
+     model = excluded.model,
+     updated_at = excluded.updated_at`
+);
 
 const app = createApp({
   db,
   aiProvider: createAIProvider(process.env),
-  corsOrigin: CORS_ORIGIN === '*' ? '' : CORS_ORIGIN,
+  corsOrigin: CORS_ORIGIN,
   siteRoot: process.env.WF_SITE_ROOT || path.resolve(__dirname, '..'),
 });
 
-app.use((req, res, next) => {
-  const reqOrigin = req.headers.origin || '';
-  const allowList = String(CORS_ORIGIN || '*').split(',').map((x) => x.trim()).filter(Boolean);
-
-  let allowOrigin = '*';
-  if (allowList.length && allowList[0] !== '*') {
-    allowOrigin = allowList.includes(reqOrigin) ? reqOrigin : allowList[0];
-  } else if (reqOrigin) {
-    allowOrigin = reqOrigin;
-  }
-
-  res.header('Access-Control-Allow-Origin', allowOrigin);
-  res.header('Access-Control-Allow-Credentials', 'true');
-  res.header('Access-Control-Allow-Headers', 'Content-Type');
-  res.header('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
-  res.header('Vary', 'Origin');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
-  next();
-});
 
 // 城市介绍无需登录却会消耗上游 API 额度，按 IP 限流防刷。
 const cityIntroLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: '请求过于频繁，请稍后再试' });
@@ -72,11 +66,8 @@ app.get('/health', (_req, res) => {
     ok: true,
     service: 'aliyun-backend',
     wf: true,
-    library: true,
     worldbooks: true,
     paca: true,
-    keeper: true,
-    tavern: true,
     assistant: true,
     collaborationTasks: true,
     creatorWorkspace: true,
@@ -101,10 +92,14 @@ app.post('/api/city-intro', cityIntroLimiter, async (req, res) => {
     if (city.length > MAX_CITY_NAME_LENGTH) return res.status(400).json({ error: `city must be ${MAX_CITY_NAME_LENGTH} characters or fewer` });
     if (country.length > MAX_CITY_NAME_LENGTH) return res.status(400).json({ error: `country must be ${MAX_CITY_NAME_LENGTH} characters or fewer` });
 
-    cleanupOldCityIntroCache(db, cycleKey);
-    const cached = db
-      .prepare('SELECT intro, model FROM city_intro_cache WHERE cycle_key = ? AND city = ? AND country = ?')
-      .get(cycleKey, city, country);
+    if (cleanedCityCacheCycle !== cycleKey) {
+      deleteOldCityIntros.run(`${cycleKey}:*`);
+      cleanedCityCacheCycle = cycleKey;
+    }
+
+    // Namespace stored rows by requested model, even when the result is a fallback.
+    const storageCycle = `${cycleKey}:${model}`;
+    const cached = readCityIntro.get(storageCycle, city, country);
     if (cached && cached.intro) {
       return res.json({
         intro: cached.intro,
@@ -114,68 +109,121 @@ app.post('/api/city-intro', cityIntroLimiter, async (req, res) => {
       });
     }
 
-    let intro = '';
-    let finalModel = model;
-    if (!process.env.DEEPSEEK_API_KEY) {
-      intro = buildCityIntroFallback(city, country);
-      finalModel = 'fallback';
-    } else {
-      const systemPrompt = [
-        '你是城市文化向导。',
-        '请用简体中文写一段约200字（180-230字）城市介绍。',
-        '内容应包含：地理位置、历史文化、城市气质、旅行亮点。',
-        '不要使用标题、列表、Markdown，不要加引号。',
-      ].join('\n');
-
-      const userPrompt = `城市：${city}${country ? `（${country}）` : ''}`;
-      const upstream = await fetch('https://api.deepseek.com/chat/completions', {
-        method: 'POST',
-        signal: aiRequestSignal(),
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          temperature: 0.7,
-        }),
-      });
-
-      const raw = await upstream.text();
-      if (!upstream.ok) {
-        return res.status(upstream.status).json({ error: `DeepSeek request failed: ${upstream.status}`, detail: raw });
-      }
-
-      const data = JSON.parse(raw);
-      const content = String(data?.choices?.[0]?.message?.content || '').trim();
-      intro = content ? normalizeCityIntro(content) : buildCityIntroFallback(city, country);
-      if (!content) finalModel = 'fallback';
+    const cacheKey = JSON.stringify([storageCycle, city, country]);
+    let pending = cityIntroInFlight.get(cacheKey);
+    if (!pending) {
+      pending = generateCityIntro({ city, country, cycleKey, storageCycle, model })
+        .finally(() => cityIntroInFlight.delete(cacheKey));
+      cityIntroInFlight.set(cacheKey, pending);
     }
 
-    const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO city_intro_cache (cycle_key, city, country, intro, model, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(cycle_key, city, country) DO UPDATE SET
-         intro = excluded.intro,
-         model = excluded.model,
-         updated_at = excluded.updated_at`
-    ).run(cycleKey, city, country, intro, finalModel, now, now);
-
-    return res.json({ intro, model: finalModel, cached: false, cycleKey });
+    const result = await pending;
+    if (result.error) return res.status(result.status).json(result.error);
+    return res.json({ ...result, cached: false, cycleKey });
   } catch (error) {
-    return res.status(500).json({ error: 'Internal server error', detail: String(error?.message || error) });
+    console.error('[city-intro] unexpected error:', error);
+    return res.status(500).json(
+      IS_PROD
+        ? { error: 'Internal server error' }
+        : { error: 'Internal server error', detail: String(error?.message || error) }
+    );
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`[ALIYUN BACKEND] running on http://0.0.0.0:${PORT}`);
+// 统一错误处理：拦截非法 JSON / 不支持的 Content-Encoding 等中间件错误，避免向客户端暴露堆栈。
+app.use((err, _req, res, _next) => {
+  if (!err) return res.status(500).json({ error: 'Internal server error' });
+  const status = Number(err.statusCode || err.status) || 500;
+  if (status >= 400 && status < 500) {
+    return res.status(status).json({ error: err.message || 'Bad request' });
+  }
+  console.error('[ALIYUN BACKEND] unhandled error:', err);
+  return res.status(500).json({ error: 'Internal server error' });
+});
+
+const server = app.listen(PORT, HOST, () => {
+  console.log(`[ALIYUN BACKEND] running on http://${HOST}:${PORT}`);
   console.log(`[ALIYUN BACKEND] db: ${DB_PATH}`);
 });
+
+let shuttingDown = false;
+function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[ALIYUN BACKEND] received ${signal}, shutting down...`);
+  const forceExitTimer = setTimeout(() => {
+    console.error('[ALIYUN BACKEND] forced exit after timeout');
+    process.exit(1);
+  }, 5000);
+  if (typeof forceExitTimer.unref === 'function') forceExitTimer.unref();
+
+  server.close(() => {
+    try {
+      db.pragma('wal_checkpoint(TRUNCATE)');
+    } catch (err) {
+      console.error('[ALIYUN BACKEND] wal_checkpoint failed:', err);
+    }
+    try {
+      db.close();
+    } catch (err) {
+      console.error('[ALIYUN BACKEND] db.close failed:', err);
+    }
+    process.exit(0);
+  });
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+
+async function generateCityIntro({ city, country, cycleKey, storageCycle, model }) {
+  let content = '';
+  if (process.env.DEEPSEEK_API_KEY) {
+    const systemPrompt = [
+      '你是城市文化向导。',
+      '请用简体中文写一段约200字（180-230字）城市介绍。',
+      '内容应包含：地理位置、历史文化、城市气质、旅行亮点。',
+      '不要使用标题、列表、Markdown，不要加引号。',
+    ].join('\n');
+    const userPrompt = `城市：${city}${country ? `（${country}）` : ''}`;
+    const upstream = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      signal: aiRequestSignal(),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.7,
+      }),
+    });
+    const raw = await upstream.text();
+    if (!upstream.ok) {
+      console.error(`[city-intro] DeepSeek request failed (${upstream.status}):`, raw.slice(0, 500));
+      return {
+        status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
+        error: IS_PROD
+          ? { error: '城市介绍服务暂时不可用，请稍后再试' }
+          : { error: `DeepSeek request failed: ${upstream.status}`, detail: raw },
+      };
+    }
+    const data = JSON.parse(raw);
+    content = String(data?.choices?.[0]?.message?.content || '').trim();
+  }
+
+  const intro = content ? normalizeCityIntro(content) : buildCityIntroFallback(city, country);
+  const finalModel = content ? model : 'fallback';
+  // Another request may have advanced the cache to the next day while this one was pending.
+  if (cleanedCityCacheCycle === cycleKey) {
+    const now = new Date().toISOString();
+    saveCityIntro.run(storageCycle, city, country, intro, finalModel, now, now);
+  }
+  return { intro, model: finalModel };
+}
 
 function normalizeModel(input) {
   const raw = typeof input === 'string' ? input.trim().toLowerCase() : '';
@@ -211,12 +259,6 @@ function ensureCityIntroCacheTable(dbConn) {
       UNIQUE(cycle_key, city, country)
     );
   `);
-}
-
-function cleanupOldCityIntroCache(dbConn, currentCycleKey) {
-  if (cleanedCityCacheCycle === currentCycleKey) return;
-  dbConn.prepare('DELETE FROM city_intro_cache WHERE cycle_key <> ?').run(currentCycleKey);
-  cleanedCityCacheCycle = currentCycleKey;
 }
 
 function getShanghaiDateKey() {

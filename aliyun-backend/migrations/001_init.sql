@@ -441,6 +441,13 @@ CREATE TABLE IF NOT EXISTS worldbooks (
 CREATE INDEX IF NOT EXISTS idx_worldbooks_owner_updated ON worldbooks(owner_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_worldbooks_linked_project ON worldbooks(linked_project_id);
 
+CREATE TABLE IF NOT EXISTS worldbook_publications (
+  worldbook_id TEXT PRIMARY KEY REFERENCES worldbooks(id) ON DELETE CASCADE,
+  published_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_worldbook_publications_published
+  ON worldbook_publications(published_at DESC, worldbook_id);
+
 CREATE TABLE IF NOT EXISTS worldbook_entries (
   id TEXT PRIMARY KEY,
   worldbook_id TEXT NOT NULL,

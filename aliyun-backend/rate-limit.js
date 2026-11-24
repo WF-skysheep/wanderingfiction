@@ -22,12 +22,13 @@ function createRateLimiter({
   max = 60,
   message = '请求过于频繁，请稍后再试',
   keyPrefix = '',
+  maxEntries = 10000,
 } = {}) {
   const hits = new Map();
   let lastSweep = 0;
 
-  function sweep(now) {
-    if (now - lastSweep < windowMs) return;
+  function sweep(now, force = false) {
+    if (!force && now - lastSweep < windowMs) return;
     lastSweep = now;
     for (const [k, entry] of hits) {
       if (entry.resetAt <= now) hits.delete(k);
@@ -41,6 +42,13 @@ function createRateLimiter({
     const key = keyPrefix + clientIp(req);
     let entry = hits.get(key);
     if (!entry || entry.resetAt <= now) {
+      if (!entry && hits.size >= maxEntries) {
+        sweep(now, true);
+        if (hits.size >= maxEntries) {
+          const oldestKey = hits.keys().next().value;
+          if (oldestKey !== undefined) hits.delete(oldestKey);
+        }
+      }
       entry = { count: 0, resetAt: now + windowMs };
       hits.set(key, entry);
     }

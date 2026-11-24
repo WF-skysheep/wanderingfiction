@@ -104,46 +104,22 @@ function pickMockPacaReport(input) {
 function pickMockSiteAssistant(input) {
   const question = String(input?.question || '').toLowerCase();
   const currentPath = String(input?.currentPath || '');
+  const android = Boolean(input?.android);
   const mentionsPaca = /paca|计划|计时|打分|评分|复盘|奖励|报告/.test(question);
-  const mentionsWorldbook = /世界书|世界观|人物|地点|阵营|时间线|一致性|sillytavern|json/.test(question);
-  const mentionsLibrary = /图书馆|图书|书籍|下载|上传/.test(question);
-  const mentionsTavern = /酒馆|角色聊天|silly|tavern/.test(question);
+  const mentionsWorldbook = /世界书|世界观|人物|地点|阵营|时间线|一致性|json/.test(question);
   const mentionsNovel = /流浪小说|小说|项目|开头|续写|执笔|阅读|作者|txt/.test(question);
-  const mentionsKeeper = /极简扶正器|扶正器|物品|家中物品|极简历史|优化原因|分类目录|数据备份/.test(question);
-
-  if (/模块[一二三四五六]|第[一二三四五六]个模块/.test(question)) {
-    return [
-      '主页当前模块顺序如下：',
-      '1. 模块一：流浪小说',
-      '2. 模块二：WF 图书馆',
-      '3. 模块三：AI 角色酒馆',
-      '4. 模块四：流浪世界书',
-      '5. 模块五：PACA',
-      '6. 模块六：极简扶正器',
-      '模块六是当前最后一个功能模块。',
-    ].join('\n');
+  if (/图书馆|酒馆|sillytavern|扶正器/.test(question)) {
+    return '此功能已下线。现有功能包括流浪小说、流浪世界书和 PACA。';
   }
 
-  if (mentionsKeeper || currentPath.includes('keeper')) {
-    if (/备份|导入|导出/.test(question)) {
-      return [
-        '进入“极简扶正器”的“数据备份”页面。',
-        '点击“导出 JSON”可下载当前账号的分类与物品记录；导入时选择 JSON 文件，再点击“导入 JSON”。',
-        '导入会覆盖当前账号已有数据。备份只包含分类、文字、日期和状态，不包含图片。',
-      ].join('\n');
-    }
-    if (/历史|优化|恢复/.test(question)) {
-      return [
-        '打开一件当前物品的详情，点击“优化”，填写已卖出、已用完或已舍弃等原因，即可放入极简历史。',
-        '极简历史中的记录只能在详情中点击“恢复”，回到它原来的“物品”或“家”，历史详情不提供删除操作。',
-        '只有仍在“物品”或“家”中的当前记录可以直接删除，直接删除不会进入极简历史。',
-      ].join('\n');
-    }
-    return [
-      '进入“极简扶正器”并使用 WF 账号登录。',
-      '可以创建分类和物品记录，并在“物品”与“家”之间移动当前物品。',
-      '物品不再保留时可填写原因放入极简历史；月度统计会汇总新增与优化数量。',
-    ].join('\n');
+  if (/作品回响|读者反馈|有帮助/.test(question)) {
+    return '登录后可在小说正文下方的“作品回响”留下反馈，或把他人的回响标记为“有帮助”。作品创建者或管理员可回应回响，或将它转为协作讨论或任务。';
+  }
+  if (/创作者社区|共创招募|追更|创作者名片/.test(question)) {
+    return '在流浪小说中打开“创作者社区”，可查找和关注创作者、查看共创招募和已追更作品，也可在“我的名片”编辑自己的介绍。';
+  }
+  if (/协作室|共同大纲|协作讨论|创作评审|创作任务/.test(question)) {
+    return '打开小说详情里的“协作室”，可查看创作方向、共同大纲和共享世界书，也可参与讨论、评审，或查看任务与团队。';
   }
 
   if (mentionsPaca || currentPath.includes('paca')) {
@@ -165,23 +141,10 @@ function pickMockSiteAssistant(input) {
 
   if (mentionsWorldbook || currentPath.includes('worldbook')) {
     return [
+      '在“公开世界书”可以直接浏览和搜索其他作者主动公开的设定。',
       '进入“流浪世界书”并登录后，新建世界书，先填写世界前提、核心冲突和规则。',
       '随后可分别添加人物、地点、阵营、时间线和规则条目，并建立条目关系。',
-      '需要补充灵感时使用“AI 生成设定”，需要排查矛盾时使用“一致性检查”。完成后可导出 SillyTavern World Info JSON。',
-    ].join('\n');
-  }
-
-  if (mentionsLibrary || currentPath.includes('library')) {
-    return [
-      '图书馆支持公开浏览和搜索。',
-      '登录 WF 账号后可以下载图书；上传入口只对管理员开放，需要填写图书资料并选择文件。',
-    ].join('\n');
-  }
-
-  if (mentionsTavern || currentPath.includes('tavern')) {
-    return [
-      '先前往“流浪小说”页面使用 WF 账号登录，再返回 AI 角色酒馆入口。',
-      '如果登录时间较早，请在流浪小说页面重新登录一次。世界书可先导出为 World Info JSON，再在 SillyTavern 中导入。',
+      '需要补充灵感时使用“AI 生成设定”，需要排查矛盾时使用“一致性检查”。完成后可导出设定 JSON。',
     ].join('\n');
   }
 
@@ -189,7 +152,7 @@ function pickMockSiteAssistant(input) {
     if (/交接|下一棒|写作上下文|创作上下文/.test(question)) {
       return [
         '领取小说续写权后，打开续写编辑器。',
-        '点击“查看创作上下文”，可集中查看创作方向、上一棒交接、已采纳结论、相关任务、本人待处理评审和共享世界书。',
+        '展开“写作参考与交接”，可集中查看创作方向、上一棒交接、已采纳结论、相关任务、本人待处理评审和共享世界书。',
         '写完正文后填写本段推进、未解线索和下一棒建议；也可点击“AI 整理交接”生成可修改草稿。',
         '确认正文与交接单后提交，交接会随本段公开保存并交给下一位作者。',
       ].join('\n');
@@ -209,7 +172,9 @@ function pickMockSiteAssistant(input) {
   }
 
   return [
-    'WF 当前提供六项主要功能：流浪小说、图书馆、AI 角色酒馆、流浪世界书、PACA 和极简扶正器。',
+    android
+      ? '安卓端提供流浪小说、流浪世界书和 PACA。'
+      : '网页版首页提供流浪小说和流浪世界书入口。PACA 可从原有页面打开。',
     '请告诉我你所在的页面，或直接描述想完成的操作，我会给出对应步骤。',
   ].join('\n');
 }
@@ -818,6 +783,7 @@ function createAIProvider(env) {
         question: String(input?.question || '').trim().slice(0, 1200),
         currentPath: String(input?.currentPath || '/').trim().slice(0, 240),
         currentTitle: String(input?.currentTitle || '').trim().slice(0, 160),
+        android: Boolean(input?.android),
         history: Array.isArray(input?.history)
           ? input.history.slice(-8).map((message) => ({
             role: message?.role === 'assistant' ? 'assistant' : 'user',

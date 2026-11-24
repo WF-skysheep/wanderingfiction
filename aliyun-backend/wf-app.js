@@ -2,11 +2,9 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
-const fs = require('fs');
 const path = require('path');
 const { createAIProvider } = require('./ai-provider');
 const { createRateLimiter } = require('./rate-limit');
-const { createStAuthHandler } = require('./st-bridge');
 const { getSiteKnowledge } = require('./site-knowledge');
 
 const SESSION_DAYS = 14;
@@ -49,10 +47,6 @@ const MAX_PROJECT_FEEDBACK_PER_PROJECT = 1000;
 const MAX_PROJECT_FEEDBACK_PER_USER = 30;
 const MAX_AI_REQUIREMENT_LENGTH = 800;
 const MAX_MESSAGE_LENGTH = 1200;
-const MAX_BOOK_TITLE_LENGTH = 160;
-const MAX_BOOK_AUTHOR_LENGTH = 120;
-const MAX_FILE_NAME_LENGTH = 180;
-const MAX_LIBRARY_FILE_BYTES = 35 * 1024 * 1024;
 const MAX_WORLDBOOK_TITLE_LENGTH = 80;
 const MAX_WORLDBOOK_SHORT_FIELD_LENGTH = 120;
 const MAX_WORLDBOOK_TEXT_LENGTH = 8000;
@@ -67,12 +61,6 @@ const MAX_PACA_TASK_DESCRIPTION_LENGTH = 2000;
 const MAX_PACA_CHECK_LENGTH = 4000;
 const MAX_PACA_REWARD_LENGTH = 500;
 const MAX_PACA_REPORT_LENGTH = 12000;
-const MAX_KEEPER_CATEGORIES = 200;
-const MAX_KEEPER_ITEMS = 2000;
-const MAX_KEEPER_CATEGORY_NAME_LENGTH = 60;
-const MAX_KEEPER_ITEM_NAME_LENGTH = 120;
-const MAX_KEEPER_DESCRIPTION_LENGTH = 4000;
-const MAX_KEEPER_REASON_LENGTH = 1000;
 const MAX_SITE_ASSISTANT_QUESTION_LENGTH = 1200;
 const MAX_SITE_ASSISTANT_MESSAGE_LENGTH = 1200;
 const MAX_SITE_ASSISTANT_HISTORY_LENGTH = 8;
@@ -205,6 +193,9 @@ const WORLD_CATEGORY_LABELS = {
   timeline: '时间线',
   rule: '规则',
 };
+const CONTINUATION_REVISION_STATS = `
+  (SELECT COUNT(*) FROM continuation_revisions rv WHERE rv.continuation_id = c.id) AS revision_count,
+  (SELECT MAX(rv.created_at) FROM continuation_revisions rv WHERE rv.continuation_id = c.id) AS revised_at`;
 const BEIJING_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -256,21 +247,6 @@ function isValidMonthKey(value) {
 function parseInteger(value) {
   const number = Number(value);
   return Number.isInteger(number) ? number : null;
-}
-
-function normalizeKeeperLocation(value) {
-  return String(value || '').trim() === 'home' ? 'home' : 'items';
-}
-
-function normalizeKeeperDateTime(value) {
-  const text = String(value || '').trim().replace('T', ' ');
-  const match = text.match(/^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/);
-  if (!match || !isValidDateKey(match[1])) return '';
-  const hour = Number(match[2]);
-  const minute = Number(match[3]);
-  const second = Number(match[4] || 0);
-  if (hour > 23 || minute > 59 || second > 59) return '';
-  return `${match[1]} ${match[2]}:${match[3]}:${String(second).padStart(2, '0')}`;
 }
 
 function formatBeijingTime(date) {
@@ -333,20 +309,11 @@ function mapContinuationHandoff(row) {
   });
 }
 
-function isValidBase64(value) {
-  const normalized = String(value || '').replace(/\s+/g, '');
-  if (!normalized || normalized.length % 4 !== 0) return false;
-  return /^[A-Za-z0-9+/]+={0,2}$/.test(normalized);
-}
-
 function cleanMessageData(db, force = false) {
   const now = Date.now();
   if (!force && now - lastMessageCleanupAt < MESSAGE_CLEANUP_INTERVAL_MS) return;
   lastMessageCleanupAt = now;
-  const threshold = new Date(now - MESSAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 19)
-    .replace('T', ' ');
+  const threshold = formatBeijingTime(now - MESSAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   db.prepare('DELETE FROM messages WHERE is_read = 1 AND read_at IS NOT NULL AND read_at < ?').run(threshold);
 }
 
@@ -360,17 +327,6 @@ function cleanExpiredSessions(db, force = false) {
 function visibleName(row) {
   if (!row) return '已删除用户';
   return row.username || row.author_name || row.creator_name || row.writer_name || '已删除用户';
-}
-
-function sanitizeFileName(name) {
-  const base = String(name || 'book').replace(/[\\/:*?"<>|]+/g, '_').trim();
-  return base || 'book';
-}
-
-function extractExt(fileName) {
-  const idx = fileName.lastIndexOf('.');
-  if (idx < 0 || idx === fileName.length - 1) return '';
-  return fileName.slice(idx + 1).replace(/[^a-zA-Z0-9]+/g, '').toLowerCase();
 }
 
 function parseKeywords(value) {
@@ -461,32 +417,7 @@ function mapWorldEntry(row) {
   };
 }
 
-function mapKeeperCategory(row) {
-  return {
-    id: row.id,
-    name: row.name,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function mapKeeperItem(row) {
-  return {
-    id: row.id,
-    categoryId: row.category_id || '',
-    categoryName: row.category_name || '',
-    name: row.name,
-    description: row.description || '',
-    storedAt: row.stored_at,
-    location: normalizeKeeperLocation(row.location),
-    optimizedAt: row.optimized_at || '',
-    optimizedReason: row.optimized_reason || '',
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
-function buildSillyTavernEntry(uid, { keys, comment, content, constant = false }) {
+function buildWorldInfoEntry(uid, { keys, comment, content, constant = false }) {
   return {
     uid,
     key: keys,
@@ -534,10 +465,9 @@ function buildSillyTavernEntry(uid, { keys, comment, content, constant = false }
 function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
   if (!db) throw new Error('db is required');
   const app = express();
+  app.disable('x-powered-by');
   const provider = aiProvider || createAIProvider(process.env);
   const resolvedSiteRoot = path.resolve(siteRoot || process.env.WF_SITE_ROOT || path.join(__dirname, '..'));
-  const libraryDir = path.resolve(process.env.WF_LIBRARY_DIR || path.join(process.cwd(), 'aliyun-backend', 'data', 'library'));
-  fs.mkdirSync(libraryDir, { recursive: true });
 
   // 限流：认证接口防暴力破解；AI 生成接口防刷（会消耗上游 API 额度）。
   const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40, message: '登录尝试过于频繁，请稍后再试' });
@@ -550,28 +480,13 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
   });
   const assistantResponseCache = new Map();
   const assistantInFlight = new Map();
-  const keeperStatements = {
-    ownedCategory: db.prepare(
-      'SELECT id, owner_id, name, created_at, updated_at FROM keeper_categories WHERE id = ? AND owner_id = ?'
-    ),
-    ownedItem: db.prepare(
-      'SELECT * FROM keeper_items WHERE id = ? AND owner_id = ?'
-    ),
-    categories: db.prepare(
-      `SELECT id, name, created_at, updated_at
-       FROM keeper_categories
-       WHERE owner_id = ?
-       ORDER BY created_at ASC`
-    ),
-    items: db.prepare(
-      `SELECT i.*, c.name AS category_name
-       FROM keeper_items i
-       LEFT JOIN keeper_categories c ON c.id = i.category_id AND c.owner_id = i.owner_id
-       WHERE i.owner_id = ?
-       ORDER BY i.stored_at DESC, i.created_at DESC`
-    ),
-  };
-
+  const sessionById = db.prepare(
+    `SELECT s.id, s.user_id, s.expires_at, u.username, u.role
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.id = ?`
+  );
+  const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ?');
   function assistantCacheKey(knowledgeVersion, currentPath, question) {
     const normalizedQuestion = String(question || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('zh-CN');
     return `${provider.name}\n${knowledgeVersion}\n${currentPath}\n${normalizedQuestion}`;
@@ -601,15 +516,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     });
   }
 
-  // 仅图书上传（base64，最大约 46MB）需要大请求体；其余接口收紧到 1MB 以缩小 DoS 面。
-  const largeJson = express.json({ limit: '50mb' });
-  const normalJson = express.json({ limit: '1mb' });
-  app.use((req, res, next) => {
-    if (req.method === 'POST' && req.path === '/wf/api/library/books') {
-      return largeJson(req, res, next);
-    }
-    return normalJson(req, res, next);
-  });
+  app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
   app.use((_req, res, next) => {
     res.header('X-Content-Type-Options', 'nosniff');
@@ -619,52 +526,34 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
   const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
   const cookieSameSite = String(process.env.WF_COOKIE_SAMESITE || (isProd ? 'none' : 'lax')).toLowerCase();
   const cookieSecure = String(process.env.WF_COOKIE_SECURE || (isProd ? 'true' : 'false')).toLowerCase() !== 'false';
-  // 配置为 .wanderingfiction.xyz 时，登录态在所有子域共享（流浪小说 / 图书馆 / AI 酒馆单点登录）
   const cookieDomain = String(process.env.WF_COOKIE_DOMAIN || '').trim() || undefined;
 
+  const corsOrigins = new Set(String(corsOrigin || '').split(',').map(value => value.trim())
+    .filter(value => /^https?:\/\//.test(value)));
   app.use((req, res, next) => {
-    const reqOrigin = String(req.headers.origin || '').trim();
-    const allowList = String(corsOrigin || '')
-      .split(',')
-      .map((x) => x.trim())
-      .filter(Boolean);
-    let allowOrigin = '';
-    if (!allowList.length) {
-      allowOrigin = reqOrigin || '*';
-    } else if (reqOrigin && allowList.includes(reqOrigin)) {
-      allowOrigin = reqOrigin;
-    } else {
-      allowOrigin = allowList[0];
-    }
-    if (allowOrigin) {
-      res.header('Access-Control-Allow-Origin', allowOrigin);
+    const origin = req.get('Origin');
+    const allowed = corsOrigins.has(origin);
+    res.vary('Origin');
+    if (allowed) {
+      res.header('Access-Control-Allow-Origin', origin);
       res.header('Access-Control-Allow-Credentials', 'true');
       res.header('Access-Control-Allow-Headers', 'Content-Type');
       res.header('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
-      res.header('Vary', 'Origin');
     }
-    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    if (req.method === 'OPTIONS') return res.status(allowed ? 204 : 403).end();
     next();
   });
 
-  async function attachUser(req, _res, next) {
+  function attachUser(req, _res, next) {
     cleanExpiredSessions(db);
     const sessionId = req.cookies.wf_sid;
     req.user = null;
     if (!sessionId) return next();
 
-    const session = db
-      .prepare(
-        `SELECT s.id, s.user_id, s.expires_at, u.username, u.role
-         FROM sessions s
-         JOIN users u ON u.id = s.user_id
-         WHERE s.id = ?`
-      )
-      .get(sessionId);
-
+    const session = sessionById.get(sessionId);
     if (!session) return next();
     if (session.expires_at < nowIso()) {
-      db.prepare('DELETE FROM sessions WHERE id = ?').run(session.id);
+      deleteSession.run(session.id);
       return next();
     }
 
@@ -2027,9 +1916,11 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     return db
       .prepare(
         `SELECT w.id, w.owner_id, w.title, w.genre, w.tone, w.premise, w.core_conflict, w.world_rules,
-                w.linked_project_id, w.created_at, w.updated_at, p.name AS linked_project_name
+                w.linked_project_id, w.created_at, w.updated_at, p.name AS linked_project_name,
+                publication.worldbook_id IS NOT NULL AS is_public
          FROM worldbooks w
          LEFT JOIN projects p ON p.id = w.linked_project_id
+         LEFT JOIN worldbook_publications publication ON publication.worldbook_id = w.id
          WHERE w.id = ? AND w.owner_id = ?`
       )
       .get(worldbookId, userId);
@@ -2049,53 +1940,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
-  }
-
-  function getOwnedKeeperCategory(categoryId, userId) {
-    if (!categoryId) return null;
-    return keeperStatements.ownedCategory.get(categoryId, userId) || null;
-  }
-
-  function getOwnedKeeperItem(itemId, userId) {
-    return keeperStatements.ownedItem.get(itemId, userId) || null;
-  }
-
-  function buildKeeperSnapshot(userId) {
-    const categories = keeperStatements.categories
-      .all(userId)
-      .map(mapKeeperCategory);
-    const items = keeperStatements.items
-      .all(userId)
-      .map(mapKeeperItem);
-    const monthlyByMonth = new Map();
-    const summary = items.reduce((acc, item) => {
-      const createdMonth = String(item.createdAt || '').slice(0, 7);
-      if (createdMonth) {
-        const row = monthlyByMonth.get(createdMonth) || { month: createdMonth, addedCount: 0, optimizedCount: 0 };
-        row.addedCount += 1;
-        monthlyByMonth.set(createdMonth, row);
-      }
-      const optimizedMonth = String(item.optimizedAt || '').slice(0, 7);
-      if (optimizedMonth) {
-        const row = monthlyByMonth.get(optimizedMonth) || { month: optimizedMonth, addedCount: 0, optimizedCount: 0 };
-        row.optimizedCount += 1;
-        monthlyByMonth.set(optimizedMonth, row);
-      }
-      if (item.optimizedAt) acc.history += 1;
-      else if (item.location === 'home') acc.home += 1;
-      else acc.items += 1;
-      return acc;
-    }, { items: 0, home: 0, history: 0, categories: categories.length });
-    const monthly = Array.from(monthlyByMonth.values())
-      .sort((a, b) => b.month.localeCompare(a.month));
-    return { categories, items, monthly, summary };
-  }
-
-  function validateKeeperCategoryId(categoryId, userId) {
-    const normalized = String(categoryId || '').trim();
-    if (!normalized) return { id: null };
-    const category = getOwnedKeeperCategory(normalized, userId);
-    return category ? { id: category.id } : { error: '分类不存在' };
   }
 
   function getWorldbookEntries(worldbookId) {
@@ -2212,18 +2056,12 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     return db
       .prepare(
         `SELECT c.id, c.seq, c.author_id, c.content,
-                COALESCE(rv.revision_count, 0) AS revision_count,
-                rv.revised_at,
+                ${CONTINUATION_REVISION_STATS},
                 u.username AS author_username,
                 COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
          LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         LEFT JOIN (
-           SELECT continuation_id, COUNT(*) AS revision_count, MAX(created_at) AS revised_at
-           FROM continuation_revisions
-           GROUP BY continuation_id
-         ) rv ON rv.continuation_id = c.id
          WHERE c.project_id = ?
          ORDER BY c.seq ASC`
       )
@@ -3011,15 +2849,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
          WHERE owner_id = ?`
       )
       .get(user.id);
-    const keeper = db
-      .prepare(
-        `SELECT COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN optimized_at IS NULL THEN 1 ELSE 0 END), 0) AS pending
-         FROM keeper_items
-         WHERE owner_id = ?`
-      )
-      .get(user.id);
-    const library = db.prepare('SELECT COUNT(*) AS total FROM library_books').get();
     const projectStats = collaboration.memberships.slice(0, 20).map((project) => {
       const worldbookCount = db
         .prepare(
@@ -3067,28 +2896,14 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
           ? 'paca'
           : focusProject
             ? 'novel'
-            : 'keeper',
+            : 'paca',
       steps: [
-        {
-          id: 'library',
-          phase: '参考',
-          label: '图书馆',
-          detail: `${Number(library.total || 0)} 本可用参考`,
-          count: Number(library.total || 0),
-        },
         {
           id: 'worldbook',
           phase: '设定',
           label: '世界书',
           detail: `${Number(worldbooks.total || 0)} 本 · ${Number(worldbooks.linked || 0)} 本已关联`,
           count: Number(worldbooks.total || 0),
-        },
-        {
-          id: 'tavern',
-          phase: '试演',
-          label: 'AI 酒馆',
-          detail: '共用 WF 账号进入',
-          count: null,
         },
         {
           id: 'novel',
@@ -3103,13 +2918,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
           label: 'PACA',
           detail: `${pacaDay.totals.actualScore} / ${pacaDay.totals.plannedScore} 分 · ${pacaDay.totals.taskCount} 项`,
           count: pacaDay.totals.taskCount,
-        },
-        {
-          id: 'keeper',
-          phase: '整理',
-          label: '扶正器',
-          detail: `${Number(keeper.pending || 0)} 件待整理`,
-          count: Number(keeper.pending || 0),
         },
       ],
       focusProject,
@@ -3369,7 +3177,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       aiProvider: provider.name,
       worldbooks: true,
       paca: true,
-      keeper: true,
       assistant: true,
       writingDrafts: true,
       collaborationRooms: true,
@@ -3429,7 +3236,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         .trim()
         .slice(0, 240);
       const currentTitle = String(req.body?.page?.title || req.body?.currentTitle || '').trim().slice(0, 160);
-      const knowledge = getSiteKnowledge(resolvedSiteRoot);
+      const android = /(?:^|\s)WanderingFictionAndroid(?:\/|$)/.test(req.get('user-agent') || '');
+      const knowledge = getSiteKnowledge(resolvedSiteRoot, { android });
       const cacheKey = history.length
         ? ''
         : assistantCacheKey(knowledge.version, currentPath, question);
@@ -3443,6 +3251,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
             question,
             currentPath,
             currentTitle,
+            android,
             history,
             knowledge: knowledge.text,
             knowledgeVersion: knowledge.version,
@@ -3535,7 +3344,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
 
   app.post('/wf/api/auth/logout', requireAuth, (req, res) => {
     const sid = req.cookies.wf_sid;
-    if (sid) db.prepare('DELETE FROM sessions WHERE id = ?').run(sid);
+    if (sid) deleteSession.run(sid);
     // 同时清除全域与 host-only 两种形态的 cookie
     res.clearCookie('wf_sid', { httpOnly: true, sameSite: cookieSameSite, secure: cookieSecure });
     if (cookieDomain) {
@@ -3543,9 +3352,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     }
     res.json({ ok: true });
   });
-
-  // 供 nginx auth_request 调用：AI 角色酒馆（SillyTavern）使用 WF 账号登录
-  app.get('/wf/api/auth/st-auth', createStAuthHandler(db));
 
   app.get('/wf/api/auth/me', (req, res) => {
     if (!req.user) return res.json({ loggedIn: false });
@@ -4135,302 +3941,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     }
   );
 
-  app.get('/wf/api/keeper', requireAuth, (req, res) => {
-    res.json(buildKeeperSnapshot(req.user.id));
-  });
-
-  app.post('/wf/api/keeper/categories', requireAuth, (req, res) => {
-    const name = String(req.body?.name || '').trim();
-    if (!name) return fail(res, 400, '分类名称不能为空');
-    if (checkMaxLength(res, name, MAX_KEEPER_CATEGORY_NAME_LENGTH, '分类名称')) return;
-    const count = db
-      .prepare('SELECT COUNT(*) AS total FROM keeper_categories WHERE owner_id = ?')
-      .get(req.user.id).total;
-    if (Number(count) >= MAX_KEEPER_CATEGORIES) {
-      return fail(res, 409, `最多保存 ${MAX_KEEPER_CATEGORIES} 个分类`);
-    }
-    const duplicate = db
-      .prepare('SELECT id FROM keeper_categories WHERE owner_id = ? AND name = ?')
-      .get(req.user.id, name);
-    if (duplicate) return fail(res, 409, '已经有同名分类');
-    const id = uuidv4();
-    const t = nowIso();
-    db.prepare(
-      'INSERT INTO keeper_categories (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
-    ).run(id, req.user.id, name, t, t);
-    res.json({ ok: true, id, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.post('/wf/api/keeper/categories/:id', requireAuth, (req, res) => {
-    const category = getOwnedKeeperCategory(req.params.id, req.user.id);
-    if (!category) return fail(res, 404, '分类不存在');
-    const name = String(req.body?.name || '').trim();
-    if (!name) return fail(res, 400, '分类名称不能为空');
-    if (checkMaxLength(res, name, MAX_KEEPER_CATEGORY_NAME_LENGTH, '分类名称')) return;
-    const duplicate = db
-      .prepare('SELECT id FROM keeper_categories WHERE owner_id = ? AND name = ? AND id <> ?')
-      .get(req.user.id, name, category.id);
-    if (duplicate) return fail(res, 409, '已经有同名分类');
-    db.prepare(
-      'UPDATE keeper_categories SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ?'
-    ).run(name, nowIso(), category.id, req.user.id);
-    res.json({ ok: true, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.post('/wf/api/keeper/items', requireAuth, (req, res) => {
-    const name = String(req.body?.name || '').trim();
-    const description = String(req.body?.description || '').trim();
-    const location = normalizeKeeperLocation(req.body?.location);
-    const storedAt = req.body?.storedAt
-      ? normalizeKeeperDateTime(req.body.storedAt)
-      : nowIso();
-    const categoryResult = validateKeeperCategoryId(req.body?.categoryId, req.user.id);
-    if (!name) return fail(res, 400, '物品名称不能为空');
-    if (checkMaxLength(res, name, MAX_KEEPER_ITEM_NAME_LENGTH, '物品名称')) return;
-    if (checkMaxLength(res, description, MAX_KEEPER_DESCRIPTION_LENGTH, '物品描述')) return;
-    if (!storedAt) return fail(res, 400, '存入时间格式无效');
-    if (categoryResult.error) return fail(res, 400, categoryResult.error);
-    const count = db
-      .prepare('SELECT COUNT(*) AS total FROM keeper_items WHERE owner_id = ?')
-      .get(req.user.id).total;
-    if (Number(count) >= MAX_KEEPER_ITEMS) {
-      return fail(res, 409, `最多保存 ${MAX_KEEPER_ITEMS} 件物品`);
-    }
-    const id = uuidv4();
-    const t = nowIso();
-    db.prepare(
-      `INSERT INTO keeper_items
-       (id, owner_id, category_id, name, description, stored_at, location,
-        optimized_at, optimized_reason, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, '', ?, ?)`
-    ).run(id, req.user.id, categoryResult.id, name, description, storedAt, location, t, t);
-    res.json({ ok: true, id, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.post('/wf/api/keeper/items/:id', requireAuth, (req, res) => {
-    const item = getOwnedKeeperItem(req.params.id, req.user.id);
-    if (!item) return fail(res, 404, '物品不存在');
-    const name = req.body?.name === undefined ? item.name : String(req.body.name || '').trim();
-    const description = req.body?.description === undefined
-      ? item.description
-      : String(req.body.description || '').trim();
-    const location = req.body?.location === undefined
-      ? normalizeKeeperLocation(item.location)
-      : normalizeKeeperLocation(req.body.location);
-    const storedAt = req.body?.storedAt === undefined
-      ? item.stored_at
-      : normalizeKeeperDateTime(req.body.storedAt);
-    const categoryResult = req.body?.categoryId === undefined
-      ? { id: item.category_id || null }
-      : validateKeeperCategoryId(req.body.categoryId, req.user.id);
-    if (!name) return fail(res, 400, '物品名称不能为空');
-    if (checkMaxLength(res, name, MAX_KEEPER_ITEM_NAME_LENGTH, '物品名称')) return;
-    if (checkMaxLength(res, description, MAX_KEEPER_DESCRIPTION_LENGTH, '物品描述')) return;
-    if (!storedAt) return fail(res, 400, '存入时间格式无效');
-    if (categoryResult.error) return fail(res, 400, categoryResult.error);
-    db.prepare(
-      `UPDATE keeper_items
-       SET category_id = ?, name = ?, description = ?, stored_at = ?, location = ?, updated_at = ?
-       WHERE id = ? AND owner_id = ?`
-    ).run(
-      categoryResult.id,
-      name,
-      description,
-      storedAt,
-      location,
-      nowIso(),
-      item.id,
-      req.user.id
-    );
-    res.json({ ok: true, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.post('/wf/api/keeper/items/:id/optimize', requireAuth, (req, res) => {
-    const item = getOwnedKeeperItem(req.params.id, req.user.id);
-    if (!item) return fail(res, 404, '物品不存在');
-    const reason = String(req.body?.reason || '').trim();
-    if (!reason) return fail(res, 400, '请填写优化原因');
-    if (checkMaxLength(res, reason, MAX_KEEPER_REASON_LENGTH, '优化原因')) return;
-    if (!item.optimized_at) {
-      const t = nowIso();
-      db.prepare(
-        `UPDATE keeper_items
-         SET optimized_at = ?, optimized_reason = ?, updated_at = ?
-         WHERE id = ? AND owner_id = ?`
-      ).run(t, reason, t, item.id, req.user.id);
-    }
-    res.json({ ok: true, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.post('/wf/api/keeper/items/:id/restore', requireAuth, (req, res) => {
-    const item = getOwnedKeeperItem(req.params.id, req.user.id);
-    if (!item) return fail(res, 404, '物品不存在');
-    db.prepare(
-      `UPDATE keeper_items
-       SET optimized_at = NULL, optimized_reason = '', updated_at = ?
-       WHERE id = ? AND owner_id = ?`
-    ).run(nowIso(), item.id, req.user.id);
-    res.json({ ok: true, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.post('/wf/api/keeper/items/:id/transfer', requireAuth, (req, res) => {
-    const item = getOwnedKeeperItem(req.params.id, req.user.id);
-    if (!item) return fail(res, 404, '物品不存在');
-    if (item.optimized_at) return fail(res, 409, '历史物品需要先恢复才能移动');
-    const location = req.body?.location
-      ? normalizeKeeperLocation(req.body.location)
-      : (normalizeKeeperLocation(item.location) === 'home' ? 'items' : 'home');
-    db.prepare(
-      'UPDATE keeper_items SET location = ?, updated_at = ? WHERE id = ? AND owner_id = ?'
-    ).run(location, nowIso(), item.id, req.user.id);
-    res.json({ ok: true, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.delete('/wf/api/keeper/items/:id', requireAuth, (req, res) => {
-    const item = getOwnedKeeperItem(req.params.id, req.user.id);
-    if (!item) return fail(res, 404, '物品不存在');
-    db.prepare('DELETE FROM keeper_items WHERE id = ? AND owner_id = ?').run(item.id, req.user.id);
-    res.json({ ok: true, ...buildKeeperSnapshot(req.user.id) });
-  });
-
-  app.get('/wf/api/keeper/export', requireAuth, (req, res) => {
-    const snapshot = buildKeeperSnapshot(req.user.id);
-    const payload = {
-      format: 'wf-minimal-keeper',
-      version: 1,
-      exportedAt: nowIso(),
-      categories: snapshot.categories.map((category) => ({
-        id: category.id,
-        name: category.name,
-        createdAt: category.createdAt,
-      })),
-      items: snapshot.items.map((item) => ({
-        id: item.id,
-        categoryId: item.categoryId || null,
-        name: item.name,
-        description: item.description,
-        storedAt: item.storedAt,
-        location: item.location,
-        optimizedAt: item.optimizedAt || null,
-        optimizedReason: item.optimizedReason,
-        createdAt: item.createdAt,
-      })),
-    };
-    res.setHeader('Content-Disposition', `attachment; filename="minimal-keeper-${beijingDateKey()}.json"`);
-    res.json(payload);
-  });
-
-  app.post('/wf/api/keeper/import', requireAuth, (req, res) => {
-    const payload = req.body?.data || req.body;
-    const rawCategories = Array.isArray(payload?.categories) ? payload.categories : null;
-    const rawItems = Array.isArray(payload?.items) ? payload.items : null;
-    if (!rawCategories || !rawItems) return fail(res, 400, '备份文件格式无效');
-    if (rawCategories.length > MAX_KEEPER_CATEGORIES) {
-      return fail(res, 400, `备份中的分类不能超过 ${MAX_KEEPER_CATEGORIES} 个`);
-    }
-    if (rawItems.length > MAX_KEEPER_ITEMS) {
-      return fail(res, 400, `备份中的物品不能超过 ${MAX_KEEPER_ITEMS} 件`);
-    }
-    const imageKeys = new Set(['photo', 'photoPath', 'photoData', 'image', 'imageData', 'imageUrl']);
-    if (rawItems.some((item) =>
-      item && typeof item === 'object' && Object.keys(item).some((key) => imageKeys.has(key))
-    )) {
-      return fail(res, 400, '无图片版不能导入图片数据');
-    }
-
-    const categoryIdMap = new Map();
-    const categories = [];
-    for (let index = 0; index < rawCategories.length; index += 1) {
-      const source = rawCategories[index] || {};
-      const name = String(source.name || '').trim();
-      if (!name) return fail(res, 400, `第 ${index + 1} 个分类缺少名称`);
-      if (name.length > MAX_KEEPER_CATEGORY_NAME_LENGTH) {
-        return fail(res, 400, `分类名称不能超过 ${MAX_KEEPER_CATEGORY_NAME_LENGTH} 个字符`);
-      }
-      const oldId = String(source.id || `category-${index}`);
-      const id = uuidv4();
-      categoryIdMap.set(oldId, id);
-      categories.push({
-        id,
-        name,
-        createdAt: normalizeKeeperDateTime(source.createdAt) || nowIso(),
-      });
-    }
-
-    const items = [];
-    for (let index = 0; index < rawItems.length; index += 1) {
-      const source = rawItems[index] || {};
-      const name = String(source.name || '').trim();
-      const description = String(source.description || '').trim();
-      const optimizedReason = String(source.optimizedReason || '').trim();
-      const storedAt = normalizeKeeperDateTime(source.storedAt) || '';
-      const optimizedAt = source.optimizedAt ? normalizeKeeperDateTime(source.optimizedAt) : '';
-      const createdAt = normalizeKeeperDateTime(source.createdAt) || nowIso();
-      if (!name) return fail(res, 400, `第 ${index + 1} 件物品缺少名称`);
-      if (name.length > MAX_KEEPER_ITEM_NAME_LENGTH) {
-        return fail(res, 400, `物品名称不能超过 ${MAX_KEEPER_ITEM_NAME_LENGTH} 个字符`);
-      }
-      if (description.length > MAX_KEEPER_DESCRIPTION_LENGTH) {
-        return fail(res, 400, `物品描述不能超过 ${MAX_KEEPER_DESCRIPTION_LENGTH} 个字符`);
-      }
-      if (optimizedReason.length > MAX_KEEPER_REASON_LENGTH) {
-        return fail(res, 400, `优化原因不能超过 ${MAX_KEEPER_REASON_LENGTH} 个字符`);
-      }
-      if (!storedAt) return fail(res, 400, `第 ${index + 1} 件物品的存入时间无效`);
-      if (source.optimizedAt && !optimizedAt) {
-        return fail(res, 400, `第 ${index + 1} 件物品的优化时间无效`);
-      }
-      const oldCategoryId = source.categoryId === null || source.categoryId === undefined
-        ? ''
-        : String(source.categoryId);
-      items.push({
-        id: uuidv4(),
-        categoryId: categoryIdMap.get(oldCategoryId) || null,
-        name,
-        description,
-        storedAt,
-        location: normalizeKeeperLocation(source.location),
-        optimizedAt: optimizedAt || null,
-        optimizedReason: optimizedAt ? optimizedReason : '',
-        createdAt,
-      });
-    }
-
-    const importTx = db.transaction(() => {
-      db.prepare('DELETE FROM keeper_items WHERE owner_id = ?').run(req.user.id);
-      db.prepare('DELETE FROM keeper_categories WHERE owner_id = ?').run(req.user.id);
-      const categoryInsert = db.prepare(
-        'INSERT INTO keeper_categories (id, owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
-      );
-      for (const category of categories) {
-        categoryInsert.run(category.id, req.user.id, category.name, category.createdAt, nowIso());
-      }
-      const itemInsert = db.prepare(
-        `INSERT INTO keeper_items
-         (id, owner_id, category_id, name, description, stored_at, location,
-          optimized_at, optimized_reason, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const item of items) {
-        itemInsert.run(
-          item.id,
-          req.user.id,
-          item.categoryId,
-          item.name,
-          item.description,
-          item.storedAt,
-          item.location,
-          item.optimizedAt,
-          item.optimizedReason,
-          item.createdAt,
-          nowIso()
-        );
-      }
-    });
-    importTx();
-    res.json({ ok: true, ...buildKeeperSnapshot(req.user.id) });
-  });
-
   app.post('/wf/api/projects', requireAuth, async (req, res) => {
     let name = String(req.body?.name || '').trim();
     const openingMode = String(req.body?.openingMode || '').trim();
@@ -4599,11 +4109,86 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     res.json({ ok: true, id });
   });
 
+  app.get('/wf/api/public/worldbooks', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const pageSize = 18;
+    const page = Number(req.query.page ?? 1);
+    const offset = (page - 1) * pageSize;
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(offset)) {
+      return fail(res, 400, '页码无效');
+    }
+
+    const query = String(req.query.q || '').trim().slice(0, MAX_WORLDBOOK_TITLE_LENGTH);
+    const rows = db.prepare(
+      `SELECT w.id, w.title, w.genre, w.tone, u.username AS author_name
+       FROM worldbook_publications publication
+       JOIN worldbooks w ON w.id = publication.worldbook_id
+       JOIN users u ON u.id = w.owner_id
+       WHERE ? = '' OR instr(lower(w.title), lower(?)) > 0
+         OR instr(lower(w.genre), lower(?)) > 0 OR instr(lower(u.username), lower(?)) > 0
+       ORDER BY publication.published_at DESC, publication.worldbook_id
+       LIMIT ? OFFSET ?`
+    ).all(query, query, query, query, pageSize + 1, offset);
+    return res.json({
+      worldbooks: rows.slice(0, pageSize).map((row) => ({
+        id: row.id,
+        title: row.title,
+        genre: row.genre,
+        tone: row.tone,
+        authorName: row.author_name,
+      })),
+      hasMore: rows.length > pageSize,
+    });
+  });
+
+  app.get('/wf/api/public/worldbooks/:id', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const row = db.prepare(
+      `SELECT w.id, w.title, w.genre, w.tone, w.premise, w.core_conflict, w.world_rules,
+              u.username AS author_name
+       FROM worldbook_publications publication
+       JOIN worldbooks w ON w.id = publication.worldbook_id
+       JOIN users u ON u.id = w.owner_id
+       WHERE publication.worldbook_id = ?`
+    ).get(req.params.id);
+    if (!row) return fail(res, 404, '这本世界书当前未公开');
+    return res.json({
+      worldbook: {
+        id: row.id,
+        title: row.title,
+        genre: row.genre,
+        tone: row.tone,
+        authorName: row.author_name,
+        premise: row.premise,
+        coreConflict: row.core_conflict,
+        worldRules: row.world_rules,
+      },
+      entries: getWorldbookEntries(row.id),
+      relations: getWorldbookRelations(row.id),
+    });
+  });
+
+  app.post('/wf/api/worldbooks/:id/publication', requireAuth, (req, res) => {
+    const book = getOwnedWorldbook(req.params.id, req.user.id);
+    if (!book) return fail(res, 404, '世界书不存在');
+
+    const isPublic = req.body?.isPublic;
+    if (typeof isPublic !== 'boolean') return fail(res, 400, '请选择公开或撤回');
+    if (isPublic) {
+      db.prepare(
+        'INSERT INTO worldbook_publications (worldbook_id, published_at) VALUES (?, ?) ON CONFLICT(worldbook_id) DO NOTHING'
+      ).run(book.id, nowIso());
+    } else {
+      db.prepare('DELETE FROM worldbook_publications WHERE worldbook_id = ?').run(book.id);
+    }
+    return res.json({ ok: true, isPublic });
+  });
+
   app.get('/wf/api/worldbooks/:id', requireAuth, (req, res) => {
     const worldbook = getOwnedWorldbook(req.params.id, req.user.id);
     if (!worldbook) return fail(res, 404, '世界书不存在');
     res.json({
-      worldbook: mapWorldbook(worldbook),
+      worldbook: { ...mapWorldbook(worldbook), isPublic: Boolean(worldbook.is_public) },
       entries: getWorldbookEntries(worldbook.id),
       relations: getWorldbookRelations(worldbook.id),
     });
@@ -4843,7 +4428,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       worldbook.world_rules ? `世界规则：${worldbook.world_rules}` : '',
       worldbook.linked_project_name ? `关联小说：${worldbook.linked_project_name}` : '',
     ].filter(Boolean).join('\n');
-    exportEntries[0] = buildSillyTavernEntry(0, {
+    exportEntries[0] = buildWorldInfoEntry(0, {
       keys: [],
       comment: `${worldbook.title} · 世界总览`,
       content: overview,
@@ -4860,7 +4445,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         ...relationLines,
       ].filter(Boolean).join('\n');
       const uid = index + 1;
-      exportEntries[uid] = buildSillyTavernEntry(uid, {
+      exportEntries[uid] = buildWorldInfoEntry(uid, {
         keys: entry.keywords.length ? entry.keywords : [entry.title],
         comment: `${WORLD_CATEGORY_LABELS[entry.category] || '设定'} · ${entry.title}`,
         content,
@@ -5325,16 +4910,11 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
                 c.handoff_threads, c.handoff_suggestion, c.outline_node_id,
                 outline.title AS outline_node_title,
                 outline.status AS outline_node_status, c.seq, c.created_at,
-                COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
+                ${CONTINUATION_REVISION_STATS},
                 u.username AS author_name
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id
          LEFT JOIN project_outline_nodes outline ON outline.id = c.outline_node_id
-         LEFT JOIN (
-           SELECT continuation_id, COUNT(*) AS revision_count, MAX(created_at) AS revised_at
-           FROM continuation_revisions
-           GROUP BY continuation_id
-         ) rv ON rv.continuation_id = c.id
          WHERE c.project_id = ?
          ORDER BY c.seq ASC`
       )
@@ -7413,99 +6993,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
   app.get('/wf/api/admin/audit-logs', requireAdmin, (_req, res) => {
     const logs = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200').all();
     res.json({ logs });
-  });
-
-  app.get('/wf/api/library/books', (req, res) => {
-    const q = String(req.query?.q || '').trim().toLowerCase();
-    const sort = String(req.query?.sort || 'az').toLowerCase();
-    const orderBy = sort === 'za' ? 'UPPER(b.title) DESC' : 'UPPER(b.title) ASC';
-    const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    const rows = db
-      .prepare(
-        `SELECT b.id, b.title, b.author, b.file_name, b.storage_key, b.mime_type, b.file_ext, b.size_bytes, b.created_at, b.updated_at,
-                u.username AS uploader_name
-         FROM library_books b
-         LEFT JOIN users u ON u.id = b.uploaded_by
-         WHERE (? = '' OR LOWER(b.title) LIKE ? ESCAPE '\\' OR LOWER(b.author) LIKE ? ESCAPE '\\')
-         ORDER BY ${orderBy}, b.created_at DESC`
-      )
-      .all(q, like, like);
-
-    res.json({
-      books: rows.map((x) => ({
-        id: x.id,
-        title: x.title,
-        author: x.author,
-        fileName: x.file_name,
-        mimeType: x.mime_type,
-        fileExt: x.file_ext || '',
-        sizeBytes: x.size_bytes,
-        createdAt: x.created_at,
-        updatedAt: x.updated_at,
-        uploaderName: x.uploader_name || '管理员',
-        downloadUrl: `/wf/api/library/books/${x.id}/download`,
-        canDownload: Boolean(req.user),
-      })),
-    });
-  });
-
-  app.post('/wf/api/library/books', requireAdmin, (req, res) => {
-    const title = String(req.body?.title || '').trim();
-    const author = String(req.body?.author || '').trim();
-    const fileNameRaw = String(req.body?.fileName || '').trim();
-    const mimeType = String(req.body?.mimeType || 'application/octet-stream').trim();
-    const base64Data = String(req.body?.base64Data || '').trim();
-    if (!title) return fail(res, 400, '书名不能为空');
-    if (checkMaxLength(res, title, MAX_BOOK_TITLE_LENGTH, '书名')) return;
-    if (!author) return fail(res, 400, '作者不能为空');
-    if (checkMaxLength(res, author, MAX_BOOK_AUTHOR_LENGTH, '作者')) return;
-    if (!fileNameRaw) return fail(res, 400, '文件名不能为空');
-    if (checkMaxLength(res, fileNameRaw, MAX_FILE_NAME_LENGTH, '文件名')) return;
-    if (!base64Data) return fail(res, 400, '文件内容不能为空');
-    if (!isValidBase64(base64Data)) return fail(res, 400, '文件编码错误');
-
-    const fileName = sanitizeFileName(fileNameRaw);
-    const ext = extractExt(fileName);
-    const buffer = Buffer.from(base64Data, 'base64');
-
-    if (buffer.length === 0) return fail(res, 400, '文件内容为空');
-    if (buffer.length > MAX_LIBRARY_FILE_BYTES) return fail(res, 413, '单本图书最大 35MB');
-
-    const id = uuidv4();
-    const storageKey = `${id}${ext ? `.${ext}` : ''}`;
-    const absPath = path.join(libraryDir, storageKey);
-
-    try {
-      fs.writeFileSync(absPath, buffer);
-    } catch (error) {
-      return fail(res, 500, `写入文件失败: ${String(error?.message || error)}`);
-    }
-
-    db.prepare(
-      `INSERT INTO library_books
-       (id, title, author, file_name, storage_key, mime_type, file_ext, size_bytes, uploaded_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, title, author, fileName, storageKey, mimeType, ext || null, buffer.length, req.user.id, nowIso(), nowIso());
-
-    writeAudit(req.user.id, 'upload_library_book', 'library_book', id, {
-      title,
-      author,
-      fileName,
-      sizeBytes: buffer.length,
-      mimeType,
-    });
-
-    res.json({ ok: true, id });
-  });
-
-  app.get('/wf/api/library/books/:id/download', requireAuth, (req, res) => {
-    const book = db
-      .prepare('SELECT id, file_name, storage_key FROM library_books WHERE id = ?')
-      .get(req.params.id);
-    if (!book) return fail(res, 404, '图书不存在');
-    const absPath = path.join(libraryDir, book.storage_key);
-    if (!fs.existsSync(absPath)) return fail(res, 404, '图书文件不存在');
-    return res.download(absPath, book.file_name);
   });
 
   return app;
