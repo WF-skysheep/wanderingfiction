@@ -8,6 +8,7 @@ const { createApp } = require('./wf-app');
 const { openDatabase, runMigrations } = require('./db');
 const { createAIProvider } = require('./ai-provider');
 const { createRateLimiter } = require('./rate-limit');
+const { createTradeRouter } = require('./trade-app');
 
 const PORT = Number(process.env.PORT || process.env.ALIYUN_API_PORT || 8788);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -60,6 +61,8 @@ const app = createApp({
 
 // 城市介绍无需登录却会消耗上游 API 额度，按 IP 限流防刷。
 const cityIntroLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: '请求过于频繁，请稍后再试' });
+
+app.use('/trade/api', createTradeRouter({ db }));
 
 app.get('/health', (_req, res) => {
   res.json({

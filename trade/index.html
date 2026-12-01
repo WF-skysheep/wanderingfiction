@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#101c2c">
+  <title>A 股模拟盘 · WF</title>
+  <link rel="stylesheet" href="./trade.css?v=1">
+  <script type="module" src="./trade.js?v=1"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="identity"><span class="mark" aria-hidden="true">A</span><h1>A 股模拟盘</h1></div>
+      <div class="mode-switch" role="group" aria-label="交易模式">
+        <button type="button" data-mode="live" aria-pressed="true">实时模拟</button>
+        <button type="button" data-mode="replay" aria-pressed="false">历史回放</button>
+      </div>
+      <div class="market-status">
+        <span id="market-status"><i></i><span>行情连接中</span></span>
+        <time id="clock" aria-label="北京时间">--:--:--</time>
+        <button type="button" id="refresh" class="top-button" aria-label="刷新行情" title="刷新行情">⟳</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell workspace">
+    <section id="replay-bar" class="replay-bar" aria-label="回放控制" hidden>
+      <div class="replay-info"><strong>回放时间</strong><span id="replay-clock">选择交易日后开始</span></div>
+      <div class="replay-controls">
+        <label class="sr-only" for="replay-date">回放日期</label>
+        <select id="replay-date"><option value="">正在加载交易日</option></select>
+        <button id="replay-start" type="button">开始回放</button>
+        <label for="replay-step" class="sr-only">推进步长</label>
+        <select id="replay-step"><option value="1">1 分钟</option><option value="5" selected>5 分钟</option><option value="15">15 分钟</option><option value="60">60 分钟</option></select>
+        <button id="replay-advance" type="button" class="accent-button">推进</button>
+        <button id="replay-next" type="button">下一交易日</button>
+      </div>
+    </section>
+
+    <section class="index-strip" id="indexes" aria-label="A 股主要指数">
+      <button type="button" class="index-card" data-symbol="sh000001"><span>上证指数</span><strong>—</strong><span class="index-move">—</span></button>
+      <button type="button" class="index-card" data-symbol="sz399001"><span>深证成指</span><strong>—</strong><span class="index-move">—</span></button>
+      <button type="button" class="index-card" data-symbol="sz399006"><span>创业板指</span><strong>—</strong><span class="index-move">—</span></button>
+      <button type="button" class="index-card" data-symbol="sh000688"><span>科创50</span><strong>—</strong><span class="index-move">—</span></button>
+    </section>
+
+    <section class="account-strip panel" aria-label="模拟资产">
+      <div class="primary-metric"><span>总资产 <small>CNY</small></span><strong id="assets">—</strong></div>
+      <div><span>累计盈亏</span><strong id="returns">—</strong></div>
+      <div><span>可用资金</span><strong id="available">—</strong></div>
+      <div><span>持仓市值</span><strong id="market-value">—</strong></div>
+      <div><span>委托冻结</span><strong id="reserved">—</strong></div>
+    </section>
+
+    <div class="desk">
+      <section class="panel watch-panel" aria-labelledby="watch-title">
+        <div class="panel-title watch-title"><h2 id="watch-title">行情列表</h2><span>沪 · 深 · 京</span></div>
+        <form id="search-form" role="search" class="search-form">
+          <span class="search-icon" aria-hidden="true"></span>
+          <input type="search" id="search" placeholder="代码 / 简称 / 拼音" maxlength="30" aria-label="搜索 A 股股票" autocomplete="off">
+          <button type="submit">搜索</button>
+        </form>
+        <div class="tabs watch-tabs" role="group" aria-label="行情列表范围">
+          <button type="button" data-list="popular" aria-pressed="true">热门</button>
+          <button type="button" data-list="watch" aria-pressed="false">自选</button>
+          <button type="button" data-list="search" aria-pressed="false" id="search-tab" hidden>搜索结果</button>
+        </div>
+        <div class="watch-columns"><span>股票</span><button type="button" id="sort-price">现价</button><button type="button" id="sort-change">涨跌幅</button></div>
+        <div id="stocks" class="stocks" aria-label="行情列表"></div>
+      </section>
+
+      <section class="panel quote-panel" aria-labelledby="stock-name">
+        <div class="quote-heading">
+          <div>
+            <div class="quote-title"><h2 id="stock-name">—</h2><span class="symbol" id="stock-code">—</span><span id="board" class="board" hidden></span></div>
+            <div class="price-line"><strong id="last-price">—</strong><span id="price-change">—</span></div>
+          </div>
+          <div class="quote-actions"><button type="button" id="jump-search">找股票</button><button type="button" id="watch-toggle" aria-pressed="false" hidden>加自选</button></div>
+        </div>
+        <dl class="quote-stats">
+          <div><dt>今开</dt><dd id="open">—</dd></div>
+          <div><dt>最高</dt><dd id="high">—</dd></div>
+          <div><dt>最低</dt><dd id="low">—</dd></div>
+          <div><dt>昨收</dt><dd id="previous">—</dd></div>
+          <div><dt>成交额</dt><dd id="amount">—</dd></div>
+          <div><dt>换手率</dt><dd id="turnover">—</dd></div>
+        </dl>
+        <div class="chart-bar">
+          <div class="tabs" role="group" aria-label="行情图表周期">
+            <button type="button" data-range="minute" aria-pressed="true">分时</button>
+            <button type="button" data-range="day" aria-pressed="false">日 K</button>
+          </div>
+          <span id="chart-date">—</span>
+        </div>
+        <div class="plot" id="plot">
+          <canvas id="chart" tabindex="0" role="img" aria-label="分时价格与成交量"></canvas>
+          <div id="chart-message" class="chart-message">载入行情中…</div>
+          <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+        </div>
+        <div class="chart-foot"><span>行情来源 · 腾讯财经</span><span id="quote-time"></span></div>
+      </section>
+
+      <section class="panel order-panel" aria-labelledby="order-title">
+        <div class="panel-title"><h2 id="order-title">模拟交易</h2><button type="button" id="rules" class="quiet-button">交易规则</button></div>
+        <div id="trade-status" class="trade-status"></div>
+        <div class="side-switch" role="group" aria-label="买卖方向">
+          <button type="button" data-side="buy" aria-pressed="true">买入</button>
+          <button type="button" data-side="sell" aria-pressed="false">卖出</button>
+        </div>
+        <form id="order-form" class="order-form">
+          <label for="order-type">委托方式</label>
+          <select id="order-type"><option value="limit">限价委托</option><option value="instant">对手价即时委托</option></select>
+          <div class="field-pair">
+            <div><label for="price">委托价（元）</label>
+              <div class="input-with-button"><input id="price" type="text" maxlength="9" inputmode="decimal" autocomplete="off"><button type="button" id="use-price">现价</button></div>
+            </div>
+            <div><label for="qty">数量（股）</label><input id="qty" type="text" maxlength="6" inputmode="numeric" autocomplete="off" value="100"></div>
+          </div>
+          <div class="order-limits"><span id="price-range">涨跌停 —</span><span id="lot-rule">—</span></div>
+          <div class="size-buttons"><button type="button" data-size="0.25">1/4</button><button type="button" data-size="0.5">1/2</button><button type="button" data-size="1">全部</button></div>
+          <div class="estimate"><span id="est-label">预估买入总额</span><strong id="estimate">—</strong></div>
+          <div class="estimate fee"><span>预估费用</span><span id="fee">—</span></div>
+          <button type="submit" id="submit-order" class="trade-button" disabled>模拟买入</button>
+          <p id="form-message" class="form-message" role="status" hidden></p>
+        </form>
+        <div class="book">
+          <div class="book-title"><strong id="book-title">五档盘口</strong><span>价格 / 股</span></div>
+          <div id="depth" class="depth"></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="panel ledger-panel" aria-label="模拟账户记录">
+      <div class="ledger-head">
+        <div class="tabs" role="group" aria-label="账户记录">
+          <button type="button" data-ledger="positions" aria-pressed="true">持仓<span id="position-count"></span></button>
+          <button type="button" data-ledger="orders" aria-pressed="false">委托<span id="order-count"></span></button>
+          <button type="button" data-ledger="fills" aria-pressed="false">成交</button>
+        </div>
+        <span id="ledger-mode">实时模拟账户</span>
+      </div>
+      <div class="table-scroll" id="ledger"></div>
+    </section>
+
+    <footer><span>模拟资金 · 初始 ¥1,000,000</span><span>账户保存在此浏览器对应的模拟盘</span></footer>
+  </main>
+
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <div class="dialog-heading"><h2 id="confirm-title">确认模拟委托</h2><button value="cancel" aria-label="关闭确认">×</button></div>
+      <dl id="confirm-summary" class="confirm-summary"></dl>
+      <p id="confirm-note"></p>
+      <div class="dialog-actions"><button value="cancel">返回修改</button><button value="confirm" class="accent-button" id="confirm-submit">确认委托</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="rules-dialog">
+    <form method="dialog">
+      <div class="dialog-heading"><h2>模拟交易规则</h2><button value="close" aria-label="关闭规则">×</button></div>
+      <ul class="rules-list">
+        <li>实时模拟在北京时间 09:30–11:30、13:00–14:57 接受委托。限价按行情五档、价格和时间优先撮合，可部分成交。即时委托只吃对手一档，剩余自动撤销。</li>
+        <li>买入股份从下一交易日起可卖。未成交部分冻结现金或股份，撤单或收盘到期后解冻。主板和创业板买入按 100 股整手，科创板从 200 股起，北交所从 100 股起，后两者可按 1 股递增。</li>
+        <li>手续费按每笔委托累计成交金额计算。模拟佣金万分之 2.5、最低 5 元，过户费双向万分之 0.1，印花税卖出单向万分之 5。</li>
+        <li>历史回放采用行情源最近五个已收盘交易日内可用的分钟成交价。每个方向最多取该分钟成交量的 5% 模拟成交，指数用于看盘。回放日期随行情源滚动。</li>
+        <li>两种模式独立持有 100 万元虚拟资金。浏览器站点数据用于识别账户。模拟范围为连续竞价，集合竞价、盘后交易、分红送转和真实交易所队列不参与结算。</li>
+      </ul>
+      <div class="dialog-actions"><button value="close" class="accent-button">关闭</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
