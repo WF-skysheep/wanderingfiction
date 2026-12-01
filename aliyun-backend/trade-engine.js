@@ -136,10 +136,6 @@ function place(account, request, quote, stamp, live) {
   account.orders.push(order);
   match(account, quote, stamp);
   if (type === 'instant' && order.status === OPEN) order.status = 'cancelled';
-  if (account.orders.length > 500) {
-    const firstFinished = account.orders.findIndex(o => o.status !== OPEN);
-    if (firstFinished >= 0) account.orders.splice(firstFinished, 1);
-  }
 }
 
 function removeLots(account, symbol, quantity, date) {
@@ -178,8 +174,7 @@ function fill(account, order, price, qty, stamp) {
     account.cash += value - charge;
   }
   account.fills.push({ id: order.id, name: order.name, symbol: order.symbol,
-    side: order.side, price, qty, fee: charge, date: stamp.date, time: stamp.time });
-  if (account.fills.length > 800) account.fills.shift();
+    side: order.side, price, qty, fee: charge, date: stamp.date, time: stamp.time, seq: order.filled });
   if (order.filled === order.qty) order.status = 'filled';
 }
 

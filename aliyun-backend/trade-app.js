@@ -1,8 +1,10 @@
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const express = require('express');
 const { createRateLimiter } = require('./rate-limit');
 const engine = require('./trade-engine');
 const market = require('./trade-market');
+const { createJournal, runFor } = require('./trade-journal');
+const { createReports } = require('./trade-reports');
 
 const { OPEN, MARKET_INDEX, INDEXES, POPULAR, SYMBOL, TradeError } = engine;
 const ID = /^[a-f0-9]{32}$/;
@@ -45,7 +47,7 @@ function advanceMinute(hhmm) {
   return hhmm % 100 === 59 ? hhmm + 41 : hhmm + 1;
 }
 
-function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule = true } = {}) {
+function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule = true, loadNewsPage } = {}) {
   const router = express.Router();
   db.exec(`CREATE TABLE IF NOT EXISTS trade_sim_accounts (
     key TEXT NOT NULL,
@@ -57,6 +59,8 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
   );
   CREATE INDEX IF NOT EXISTS trade_sim_pending ON trade_sim_accounts (mode) WHERE pending = 1;`);
 
+  const journal = createJournal(db, feed);
+  const reports = createReports({ db, feed, journal, getTime, schedule, loadPage: loadNewsPage });
   const query = db.prepare('SELECT data, revision FROM trade_sim_accounts WHERE key = ? AND mode = ?');
   const activeAccounts = db.prepare("SELECT key, data FROM trade_sim_accounts WHERE mode = 'live' AND pending = 1");
   const save = db.prepare(`INSERT INTO trade_sim_accounts (key, mode, data, pending, revision) VALUES (?, ?, ?, ?, 1)
@@ -69,8 +73,15 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
 
   const change = db.transaction((key, mode, apply) => {
     const { account, revision } = load(key, mode);
+    const before = { run: runFor(mode, account), cursor: account.cursor,
+      pending: account.orders.filter(order => order.status === OPEN) };
     const result = apply(account);
     if (result === false) return { account, revision };
+    journal.capture(key, mode, account, before, getTime());
+    while (account.orders.length > 500) {
+      account.orders.splice(account.orders.findIndex(order => order.status !== OPEN), 1);
+    }
+    if (account.fills.length > 800) account.fills = account.fills.slice(-800);
     save.run(key, mode, JSON.stringify(account), Number(account.orders.some(o => o.status === OPEN)));
     return { account, revision: revision + 1 };
   });
@@ -155,6 +166,32 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     res.json({ dates: await feed.completedSessions() });
   }));
 
+  router.get('/briefs', handle((req, res) => {
+    const today = getTime().date;
+    const date = req.query.date || today;
+    if (typeof date !== 'string' || !DATE.test(date) || date > today) invalid('简报日期无效。');
+    res.json(reports.read(date));
+  }));
+
+  router.post('/journal', handle((req, res) => {
+    const key = accountKey(req.body);
+    const mode = accountMode(req.body.mode);
+    const offset = req.body.offset ?? 0;
+    if (!Number.isSafeInteger(offset) || offset < 0) invalid('日志分页无效。');
+    const rows = journal.days(key, mode, offset);
+    res.json({ days: rows.slice(0, 30), more: rows.length > 30 });
+  }));
+
+  router.post('/journal/day', handle((req, res) => {
+    const key = accountKey(req.body);
+    const mode = accountMode(req.body.mode);
+    const { run, date } = req.body;
+    if (typeof run !== 'string' || typeof date !== 'string' || !DATE.test(date)) invalid('日志日期无效。');
+    const item = journal.detail(key, mode, run, date);
+    if (!item) invalid('该日的操盘日志不存在。', 404);
+    res.json(item);
+  }));
+
   router.post('/state', handle((req, res) => {
     const key = accountKey(req.body);
     const mode = accountMode(req.body.mode);
@@ -229,7 +266,8 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     }
     const cursor = { date, hhmm: 930 };
     const result = change.immediate(key, 'replay', account => {
-      Object.assign(account, engine.newAccount(), { cursor });
+      journal.endReplay(key, account, getTime().now);
+      Object.assign(account, engine.newAccount(), { cursor, journalRun: randomUUID() });
       return true;
     });
     res.json(summary(result, cursor));
@@ -305,6 +343,7 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
       current.cursor = nextDay ? { date: nextDate, hhmm: 930 } : end;
       return true;
     });
+    if (schedule && (nextDay || result.account.cursor.hhmm >= 1500)) void reports.tick();
     res.json(summary(result, result.account.cursor));
   }));
 

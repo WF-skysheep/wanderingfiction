@@ -679,7 +679,7 @@ $('confirm-dialog').addEventListener('close', async () => {
 $('replay-start').addEventListener('click', () => {
   const date = $('replay-date').value;
   if (!date) return;
-  if (account().cursor && !window.confirm('重新开始会清空当前回放的持仓与委托记录。确定重新开始？')) return;
+  if (account().cursor && !window.confirm('重新开始会重置回放持仓和可用资金，旧记录会留在操盘日志。确定重新开始？')) return;
   void mutate('/replay/start', { date }, '已进入 ' + date + ' 的历史回放');
 });
 $('replay-advance').addEventListener('click', () => {
