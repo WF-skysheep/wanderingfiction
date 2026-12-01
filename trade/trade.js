@@ -18,7 +18,7 @@ store('key', key);
 const base = /(^|\.)wanderingfiction\.xyz$/.test(location.hostname)
   ? 'https://api.wanderingfiction.xyz/trade/api' : '/trade/api';
 const main = 'sh600036';
-const seed = 100_000_000;
+const seed = 1_000_000;
 const none = '—';
 const emptyAccount = { cash: seed, available: seed, positions: [], orders: [], fills: [], cursor: null, revision: 0 };
 const names = new Intl.NumberFormat('zh-CN');

@@ -1,4 +1,4 @@
-const INITIAL_CASH = 100_000_000;
+const INITIAL_CASH = 1_000_000;
 const OPEN = 'open';
 const MARKET_INDEX = 'sh000001';
 const INDEXES = [MARKET_INDEX, 'sz399001', 'sz399006', 'sh000688'];

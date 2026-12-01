@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#101c2c">
   <title>A 股模拟盘 · WF</title>
   <link rel="stylesheet" href="./trade.css?v=1">
-  <script type="module" src="./trade.js?v=1"></script>
+  <script type="module" src="./trade.js?v=2"></script>
 </head>
 <body>
   <header class="topbar">
@@ -144,7 +144,7 @@
       <div class="table-scroll" id="ledger"></div>
     </section>
 
-    <footer><span>模拟资金 · 初始 ¥1,000,000</span><span>账户保存在此浏览器对应的模拟盘</span></footer>
+    <footer><span>模拟资金 · 初始 ¥10,000</span><span>账户保存在此浏览器对应的模拟盘</span></footer>
   </main>
 
   <dialog id="confirm-dialog">
@@ -164,7 +164,7 @@
         <li>买入股份从下一交易日起可卖。未成交部分冻结现金或股份，撤单或收盘到期后解冻。主板和创业板买入按 100 股整手，科创板从 200 股起，北交所从 100 股起，后两者可按 1 股递增。</li>
         <li>手续费按每笔委托累计成交金额计算。模拟佣金万分之 2.5、最低 5 元，过户费双向万分之 0.1，印花税卖出单向万分之 5。</li>
         <li>历史回放采用行情源最近五个已收盘交易日内可用的分钟成交价。每个方向最多取该分钟成交量的 5% 模拟成交，指数用于看盘。回放日期随行情源滚动。</li>
-        <li>两种模式独立持有 100 万元虚拟资金。浏览器站点数据用于识别账户。模拟范围为连续竞价，集合竞价、盘后交易、分红送转和真实交易所队列不参与结算。</li>
+        <li>两种模式各有 1 万元初始虚拟资金。浏览器站点数据用于识别账户。模拟范围为连续竞价，集合竞价、盘后交易、分红送转和真实交易所队列不参与结算。</li>
       </ul>
       <div class="dialog-actions"><button value="close" class="accent-button">关闭</button></div>
     </form>
