@@ -1,8 +1,23 @@
 (() => {
-  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-  let stored = '';
-  try { stored = localStorage.getItem('WF_API_BASE') || localStorage.getItem('API_BASE_URL'); } catch {}
-  const base = (window.WF_API_BASE || window.API_BASE_URL || stored || (local ? 'http://127.0.0.1:8788' : 'https://api.wanderingfiction.xyz')).replace(/\/$/, '');
+  'use strict';
+
+  function safeStorageGet(key) {
+    try { return localStorage.getItem(key) || ''; } catch { return ''; }
+  }
+
+  const bases = window.WF_SITE_CONFIG?.getApiBases
+    ? window.WF_SITE_CONFIG.getApiBases()
+    : (() => {
+        const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+        return Array.from(new Set([
+          window.API_BASE_URL,
+          window.WF_API_BASE,
+          safeStorageGet('API_BASE_URL'),
+          safeStorageGet('WF_API_BASE'),
+          local ? 'http://127.0.0.1:8788' : 'https://api.wanderingfiction.xyz',
+        ].map((v) => String(v || '').trim().replace(/\/+$/, '')).filter(Boolean)));
+      })();
+
   const dialog = document.createElement('dialog');
   dialog.className = 'entry-notices';
   dialog.setAttribute('aria-labelledby', 'entry-notices-title');
@@ -12,11 +27,30 @@
   const read = dialog.querySelector('[data-read]');
   const status = dialog.querySelector('[role=status]');
   let generation = 0;
+
   async function api(path, method = 'GET') {
-    const response = await fetch(`${base}/wf/api/${path}`, { method, credentials: 'include', cache: 'no-store' });
-    if (!response.ok) throw new Error('请求失败');
-    return response.json();
+    let lastError = null;
+    for (const base of bases) {
+      try {
+        const response = await fetch(`${base}/wf/api/${path}`, {
+          method,
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (!response.ok) {
+          const error = new Error('请求失败');
+          error.isHttpError = true;
+          throw error;
+        }
+        return await response.json();
+      } catch (error) {
+        if (error.isHttpError) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError || new Error('请求失败');
   }
+
   async function check() {
     const id = ++generation;
     try {
@@ -39,6 +73,7 @@
       status.textContent = '';
     } catch { if (id === generation && dialog.open) status.textContent = '消息暂时无法加载，请稍后再看。'; }
   }
+
   dialog.querySelector('[data-later]').onclick = () => dialog.close();
   read.onclick = async () => {
     read.disabled = true;

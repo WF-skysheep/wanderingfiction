@@ -542,34 +542,3 @@ CREATE INDEX IF NOT EXISTS idx_paca_sessions_task_started
   ON paca_action_sessions(task_id, started_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_paca_sessions_one_active_task
   ON paca_action_sessions(task_id) WHERE ended_at IS NULL;
-
-CREATE TABLE IF NOT EXISTS keeper_categories (
-  id TEXT PRIMARY KEY,
-  owner_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
-);
-CREATE INDEX IF NOT EXISTS idx_keeper_categories_owner_created
-  ON keeper_categories(owner_id, created_at);
-
-CREATE TABLE IF NOT EXISTS keeper_items (
-  id TEXT PRIMARY KEY,
-  owner_id TEXT NOT NULL,
-  category_id TEXT,
-  name TEXT NOT NULL,
-  description TEXT NOT NULL DEFAULT '',
-  stored_at TEXT NOT NULL,
-  location TEXT NOT NULL DEFAULT 'items' CHECK (location IN ('items', 'home')),
-  optimized_at TEXT,
-  optimized_reason TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (category_id) REFERENCES keeper_categories(id) ON DELETE SET NULL
-);
-CREATE INDEX IF NOT EXISTS idx_keeper_items_owner_state
-  ON keeper_items(owner_id, optimized_at, location, stored_at DESC);
-CREATE INDEX IF NOT EXISTS idx_keeper_items_category
-  ON keeper_items(category_id, optimized_at, stored_at DESC);

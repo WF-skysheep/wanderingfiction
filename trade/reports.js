@@ -1,7 +1,7 @@
+import { requestTradeApi } from './config.js?v=1';
+
 const $ = (id) => document.getElementById(id);
 const all = (selector) => [...document.querySelectorAll(selector)];
-const base = /(^|\.)wanderingfiction\.xyz$/.test(location.hostname)
-  ? 'https://api.wanderingfiction.xyz/trade/api' : '/trade/api';
 const escape = (value) => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const liveStatus = { filled: '已成交', open: '待成交', expired: '已到期', cancelled: '已撤' };
@@ -35,12 +35,11 @@ let more = false;
 const identity = () => storage('key');
 
 async function api(path, data) {
-  const signal = AbortSignal.timeout(12_000);
-  const options = data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {};
-  const response = await fetch(base + path, { ...options, signal, cache: 'no-store' });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || '暂时无法读取数据，请稍后重试。');
-  return payload;
+  return requestTradeApi(path, {
+    payload: data,
+    timeoutMs: 12_000,
+    defaultError: '暂时无法读取数据，请稍后重试。',
+  });
 }
 
 function link(item) {

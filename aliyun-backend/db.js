@@ -3,7 +3,7 @@ const path = require('path');
 const Database = require('better-sqlite3');
 
 function openDatabase(dbPath) {
-  const absPath = path.resolve(dbPath || path.join(process.cwd(), 'wf-server', 'data', 'wf.db'));
+  const absPath = path.resolve(dbPath || path.join(process.cwd(), 'aliyun-backend', 'data', 'wf.db'));
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
   const db = new Database(absPath);
   db.pragma('foreign_keys = ON');
@@ -29,10 +29,8 @@ function runMigrations(db) {
   ensureProjectOutlineTables(db);
   ensureContinuationOutlineColumns(db);
   ensureWritingDraftOutlineColumns(db);
-  ensureLibraryTables(db);
   ensureWorldbookTables(db);
   ensurePacaTables(db);
-  ensureKeeperTables(db);
   ensureOperationalIndexes(db);
 }
 
@@ -504,28 +502,6 @@ function ensureProjectOutlineTables(db) {
   `);
 }
 
-function ensureLibraryTables(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS library_books (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      author TEXT NOT NULL,
-      file_name TEXT NOT NULL,
-      storage_key TEXT NOT NULL UNIQUE,
-      mime_type TEXT NOT NULL,
-      file_ext TEXT,
-      size_bytes INTEGER NOT NULL DEFAULT 0,
-      uploaded_by TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_library_books_title ON library_books(title);
-    CREATE INDEX IF NOT EXISTS idx_library_books_author ON library_books(author);
-    CREATE INDEX IF NOT EXISTS idx_library_books_created ON library_books(created_at DESC);
-  `);
-}
-
 function ensureWorldbookTables(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS worldbooks (
@@ -652,41 +628,6 @@ function ensurePacaTables(db) {
   `);
 }
 
-function ensureKeeperTables(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS keeper_categories (
-      id TEXT PRIMARY KEY,
-      owner_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_keeper_categories_owner_created
-      ON keeper_categories(owner_id, created_at);
-
-    CREATE TABLE IF NOT EXISTS keeper_items (
-      id TEXT PRIMARY KEY,
-      owner_id TEXT NOT NULL,
-      category_id TEXT,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      stored_at TEXT NOT NULL,
-      location TEXT NOT NULL DEFAULT 'items' CHECK (location IN ('items', 'home')),
-      optimized_at TEXT,
-      optimized_reason TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
-      FOREIGN KEY (category_id) REFERENCES keeper_categories(id) ON DELETE SET NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_keeper_items_owner_state
-      ON keeper_items(owner_id, optimized_at, location, stored_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_keeper_items_category
-      ON keeper_items(category_id, optimized_at, stored_at DESC);
-  `);
-}
-
 function ensureOperationalIndexes(db) {
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_projects_list_order
@@ -703,10 +644,6 @@ function ensureOperationalIndexes(db) {
       ON messages(user_id, is_read, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_messages_project_created
       ON messages(project_id, created_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_library_books_title_nocase
-      ON library_books(title COLLATE NOCASE);
-    CREATE INDEX IF NOT EXISTS idx_library_books_author_nocase
-      ON library_books(author COLLATE NOCASE);
   `);
 }
 

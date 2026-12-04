@@ -1,7 +1,17 @@
 node_modules/
 .env
+.env.*
+!.env.example
 .DS_Store
-wf-server/data/*.db
+
+# Backend runtime database and logs.
+aliyun-backend/.env
+aliyun-backend/.env.*
+!aliyun-backend/.env.example
+aliyun-backend/data/*.db
+aliyun-backend/data/*.db-shm
+aliyun-backend/data/*.db-wal
+aliyun-backend/logs/*.log
 
 # Android build output and private release signing material.
 android-app/.gradle/
@@ -14,4 +24,3 @@ android-app/signing/
 android-app/release/
 wf-deploy.tar.gz
 work/
-

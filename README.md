@@ -5,14 +5,18 @@
 ## 项目结构
 
 - `index.html`：主页
-- `wf.html`：流浪小说协作页面
-- `worldbook.html`：世界观、角色关系与时间线工作台
+- `wf.html` / `wf.css` / `wf.js`：流浪小说协作页面及独立样式、脚本
+- `worldbook.html` / `worldbook.css` / `worldbook.js`：世界观、角色关系与时间线工作台及独立样式、脚本
 - `paca.html`：每日计划、行动计时、复盘、奖励与 AI 报告
-- `site-ui.css`：全站共享的界面规格、移动端触控尺寸与低开销渲染规则
+- `trade/`：独立 A 股模拟盘与市场简报/操盘复盘终端
+- `site-config.js`：全站统一的 API 域名发现与容错回退配置
+- `site-ui.css` / `site-writing.css`：全站共享界面规格、移动端触控尺寸与写作页样式
 - `site-assistant.js` / `site-assistant.css`：全站统一的 AI 使用助手
+- `site-notices.js`：站内未读通知提示弹窗
 - `android-app/`：正式站点的 Android APK 封装工程
-- `aliyun-backend/`：Express + SQLite API 服务
+- `aliyun-backend/`：Express + SQLite API 服务（`wf-app.js` 领域服务 + `routes/` 模块化路由）
 - `aliyun-backend/deploy/`：PM2 与 Nginx 部署模板
+- `.agents/`：Agent 协作规则、变更交接索引与必用技能（`agent-change-log`）
 
 ## 后端快速启动
 
@@ -60,7 +64,7 @@ http://127.0.0.1:8788
 
 ## 全站 AI 助手
 
-流浪世界书和 PACA 页面可从右下角打开操作助手。助手无需登录即可提供功能说明和操作步骤，接口按 IP 限流。
+主页、流浪小说、流浪世界书和 PACA 页面均可从右下角打开操作助手。助手无需登录即可提供功能说明和操作步骤，接口按 IP 限流。
 
 
 后台会在每次问答前检查站点根目录中的 HTML 页面。页面文件的名称、大小或修改时间变化后，功能知识索引会自动重建，因此新增页面、按钮、表单和可见说明会随网站发布一起进入助手知识。关键业务流程同时维护在 `aliyun-backend/site-knowledge.js` 的核心指南中，复杂流程发生变化时应同步更新该指南。
@@ -112,7 +116,11 @@ Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`�
 
 最新版安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-latest.apk`
 
-V1.1.21 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.21.apk`
+V1.1.23 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.23.apk`
+
+V1.1.22 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.22.apk`
+
+V1.1.21 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.21.apk`
 
 V1.1.20 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.20.apk`
 

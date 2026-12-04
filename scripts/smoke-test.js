@@ -369,6 +369,18 @@ async function main() {
       headers: { Origin: 'https://attacker.example' },
     });
     assert.equal(deniedPreflight.response.status, 403);
+    const deniedCrossSiteWrite = await request(baseUrl, '/wf/api/assistant/chat', {
+      method: 'POST',
+      headers: { Origin: 'https://attacker.example' },
+      body: { question: '跨站伪造写请求测试' },
+    });
+    assert.equal(deniedCrossSiteWrite.response.status, 403);
+    const deniedNullOriginWrite = await request(baseUrl, '/wf/api/assistant/chat', {
+      method: 'POST',
+      headers: { Origin: 'null' },
+      body: { question: '沙箱空来源写请求测试' },
+    });
+    assert.equal(deniedNullOriginWrite.response.status, 403);
     assert.equal(result.data.paca, true);
     assert.equal(result.data.assistant, true);
     assert.equal(result.data.writingDrafts, true);
@@ -466,6 +478,28 @@ async function main() {
     });
     assert.equal(result.response.status, 400);
 
+    const overlongPassRegister = await request(baseUrl, '/wf/api/auth/register', {
+      method: 'POST',
+      body: { username: 'overlong_user', password: 'x'.repeat(129) },
+    });
+    assert.equal(overlongPassRegister.response.status, 400);
+
+    const raceRegistrations = await Promise.all([
+      request(baseUrl, '/wf/api/auth/register', {
+        method: 'POST',
+        body: { username: 'race_writer', password: 'password123' },
+      }),
+      request(baseUrl, '/wf/api/auth/register', {
+        method: 'POST',
+        body: { username: 'race_writer', password: 'password123' },
+      }),
+    ]);
+    assert.deepEqual(
+      raceRegistrations.map((item) => item.response.status).sort((a, b) => a - b),
+      [200, 409]
+    );
+    db.prepare("DELETE FROM users WHERE username = 'race_writer'").run();
+
     result = await request(baseUrl, '/wf/api/auth/register', {
       method: 'POST',
       body: { username: 'admin', password: '123456' },
@@ -480,6 +514,7 @@ async function main() {
     assert.equal(result.response.status, 200);
     const cookie = result.response.headers.get('set-cookie');
     assert.ok(cookie && cookie.includes('wf_sid='));
+    assert.match(cookie, /SameSite=Lax/i);
     const adminUserId = result.data.user.id;
 
     // SQLite fixtures use the same Beijing wall-clock strings as message writes.
@@ -621,6 +656,29 @@ async function main() {
       false
     );
     assert.ok(Buffer.byteLength(JSON.stringify(result.data)) < fullProjectsBytes);
+    assert.equal(result.data.hasMore, false);
+
+    const pagedSummaryPage1 = await request(baseUrl, '/wf/api/projects?summary=1&limit=1&page=1', {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(pagedSummaryPage1.response.status, 200);
+    assert.equal(pagedSummaryPage1.data.projects.length, 1);
+    assert.equal(pagedSummaryPage1.data.hasMore, true);
+    assert.equal(pagedSummaryPage1.data.page, 1);
+    assert.equal(pagedSummaryPage1.data.limit, 1);
+
+    const pagedSummaryPage2 = await request(baseUrl, '/wf/api/projects?summary=1&limit=1&page=2', {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(pagedSummaryPage2.response.status, 200);
+    assert.equal(pagedSummaryPage2.data.projects.length, 1);
+    assert.equal(pagedSummaryPage2.data.hasMore, false);
+    assert.notEqual(pagedSummaryPage2.data.projects[0].id, pagedSummaryPage1.data.projects[0].id);
+
+    const invalidProjectsLimit = await request(baseUrl, '/wf/api/projects?summary=1&limit=0', {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(invalidProjectsLimit.response.status, 400);
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}`, {
       headers: { Cookie: cookie },

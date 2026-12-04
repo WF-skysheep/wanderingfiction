@@ -1,4 +1,5 @@
 import { makeChart } from './chart.js?v=1';
+import { requestTradeApi } from './config.js?v=1';
 
 const $ = (id) => document.getElementById(id);
 const all = (selector) => [...document.querySelectorAll(selector)];
@@ -15,8 +16,6 @@ const randomHex = (size) => Array.from(crypto.getRandomValues(new Uint8Array(siz
 const key = load('key', '') || randomHex(32);
 store('key', key);
 
-const base = /(^|\.)wanderingfiction\.xyz$/.test(location.hostname)
-  ? 'https://api.wanderingfiction.xyz/trade/api' : '/trade/api';
 const main = 'sh600036';
 const seed = 1_000_000;
 const none = '—';
@@ -65,28 +64,11 @@ const account = () => accounts[mode];
 const currentQuote = () => market?.quotes[symbol];
 
 async function api(path, payload) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 16_000);
-  try {
-    const options = { signal: controller.signal, cache: 'no-store' };
-    if (payload) Object.assign(options, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...payload, key }),
-    });
-    const response = await fetch(base + path, options);
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(data.error || '模拟盘暂不可用，请稍后重试。');
-      error.status = response.status;
-      throw error;
-    }
-    return data;
-  } catch (error) {
-    if (error.status) throw error;
-    throw new Error('连接未完成，请检查网络后重试。');
-  } finally {
-    clearTimeout(timeout);
-  }
+  return requestTradeApi(path, {
+    payload: payload ? { ...payload, key } : undefined,
+    timeoutMs: 16_000,
+    defaultError: '模拟盘暂不可用，请稍后重试。',
+  });
 }
 
 function toast(message) {

@@ -11,8 +11,8 @@
     "aliyun:migrate": "node aliyun-backend/migrate.js",
     "aliyun:dev": "NODE_ENV=development node aliyun-backend/server.js",
     "aliyun:start": "NODE_ENV=production node aliyun-backend/server.js",
-    "check": "node --check aliyun-backend/server.js && node --check aliyun-backend/wf-app.js && node --check aliyun-backend/db.js && node --check aliyun-backend/ai-provider.js && node --check aliyun-backend/site-knowledge.js && node --check aliyun-backend/rate-limit.js && node --check site-assistant.js && node --check site-flow.js && node --check scripts/smoke-test.js",
-    "test": "node scripts/smoke-test.js && node scripts/test-city-cache.js"
+    "check": "node scripts/check-syntax.js",
+    "test": "node scripts/smoke-test.js && node scripts/test-city-cache.js && node scripts/test-trade.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

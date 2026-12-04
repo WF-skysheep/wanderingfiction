@@ -8,19 +8,18 @@
   const MAX_STORED_MESSAGES = 24;
   const MAX_HISTORY_MESSAGES = 8;
   const MAX_MESSAGE_LENGTH = 1200;
-  const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-  const configuredBases = [
-    window.API_BASE_URL,
-    window.WF_API_BASE,
-    safeStorageGet('API_BASE_URL'),
-    safeStorageGet('WF_API_BASE'),
-    isLocal ? 'http://127.0.0.1:8788' : 'https://api.wanderingfiction.xyz',
-  ];
-  const apiBases = Array.from(new Set(
-    configuredBases
-      .map((value) => String(value || '').trim().replace(/\/+$/, ''))
-      .filter(Boolean)
-  ));
+  const apiBases = window.WF_SITE_CONFIG?.getApiBases
+    ? window.WF_SITE_CONFIG.getApiBases()
+    : (() => {
+        const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+        return Array.from(new Set([
+          window.API_BASE_URL,
+          window.WF_API_BASE,
+          safeStorageGet('API_BASE_URL'),
+          safeStorageGet('WF_API_BASE'),
+          isLocal ? 'http://127.0.0.1:8788' : 'https://api.wanderingfiction.xyz',
+        ].map((value) => String(value || '').trim().replace(/\/+$/, '')).filter(Boolean)));
+      })();
 
   let conversation = null;
   let pending = false;
