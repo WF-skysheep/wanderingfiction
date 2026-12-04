@@ -221,12 +221,35 @@
       gap: 8px;
     }
 
+    .public-books .book-row {
+      min-width: 0;
+      text-decoration: none;
+    }
+
     .public-reader {
       width: min(720px, calc(100% - 24px));
       max-height: 85vh;
+      max-height: 85dvh;
       padding: 16px;
       color: var(--text);
       background: var(--panel-strong);
+    }
+
+    .public-reader[open] {
+      display: grid;
+      grid-template-rows: minmax(0, 1fr) auto;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    .public-reader-body {
+      overflow: auto;
+      overscroll-behavior: contain;
+      overflow-wrap: anywhere;
+    }
+
+    .public-reader form {
+      justify-self: end;
     }
 
     .public-reader::backdrop { background: rgba(15, 23, 42, .48); }
@@ -235,6 +258,7 @@
 
     .public-reader .read-text {
       margin: 6px 0 12px;
+      line-height: 1.75;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
@@ -847,7 +871,7 @@
 
     <section id="publicLibrary" class="public-library panel" aria-labelledby="publicLibraryTitle">
       <div class="rail-head actions">
-        <h2 id="publicLibraryTitle">公开世界书</h2>
+        <h2 id="publicLibraryTitle" tabindex="-1">公开世界书</h2>
         <form id="publicSearchForm" class="public-search" role="search" aria-label="搜索公开世界书">
           <input id="publicSearch" type="search" maxlength="80" aria-label="搜索书名、题材或作者" placeholder="搜索书名、题材或作者">
           <button type="submit">搜索</button>
@@ -1071,14 +1095,16 @@
   </main>
 
   <dialog id="publicReader" class="public-reader panel" aria-labelledby="publicReaderTitle">
-    <div class="detail-head">
-      <div>
-        <h2 id="publicReaderTitle">公开世界书</h2>
-        <p id="publicReaderMeta" class="muted"></p>
-      </div>
-      <form method="dialog"><button class="ghost" type="submit" autofocus>关闭</button></form>
+    <div class="public-reader-body" tabindex="0" role="region" aria-label="世界书正文">
+      <header class="detail-head">
+        <div>
+          <h2 id="publicReaderTitle">公开世界书</h2>
+          <p id="publicReaderMeta" class="muted"></p>
+        </div>
+      </header>
+      <div id="publicReaderContent" aria-live="polite"></div>
     </div>
-    <div id="publicReaderContent" aria-live="polite"></div>
+    <form method="dialog"><button class="ghost" type="submit" autofocus>关闭</button></form>
   </dialog>
 
   <div id="createMask" class="modal-mask" aria-hidden="true">
@@ -1222,6 +1248,14 @@
       throw lastError || new Error("后端连接失败");
     }
 
+    function publicBookUrl(id) {
+      const url = new URL(location.href);
+      if (id) url.searchParams.set("book", id);
+      else url.searchParams.delete("book");
+      url.hash = "publicLibrary";
+      return url;
+    }
+
     async function loadPublicWorldbooks(page = state.publicPage) {
       const request = ++state.publicListRequest;
       const query = state.publicQuery;
@@ -1240,10 +1274,10 @@
           ? `第 ${page} 页`
           : (query ? "没有找到匹配的公开世界书。" : "暂时还没有作者公开世界书。");
         books.innerHTML = data.worldbooks.map((book) => `
-          <button class="book-row" type="button" data-public-book="${escapeHtml(book.id)}">
+          <a class="book-row" href="${escapeHtml(publicBookUrl(book.id).href)}" data-public-book="${escapeHtml(book.id)}">
             <strong>${escapeHtml(book.title)}</strong>
             <span>${[book.authorName, book.genre, book.tone].filter(Boolean).map(escapeHtml).join(" · ")}</span>
-          </button>
+          </a>
         `).join("");
         pages.classList.toggle("hidden", page === 1 && !data.hasMore);
         el("publicPrevious").disabled = page === 1;
@@ -1253,14 +1287,30 @@
       }
     }
 
-    async function openPublicWorldbook(id) {
+    async function syncPublicReader() {
       const request = ++state.publicReaderRequest;
       const dialog = el("publicReader");
+      const id = new URLSearchParams(location.search).get("book");
+      if (!id) {
+        if (dialog.open) dialog.close();
+        const lastBook = dialog.dataset.book;
+        if (lastBook) {
+          delete dialog.dataset.book;
+          requestAnimationFrame(() => {
+            if (dialog.open) return;
+            const link = el("publicBooks").querySelector(`[data-public-book="${CSS.escape(lastBook)}"]`);
+            (link || el("publicLibraryTitle")).focus({ preventScroll: true });
+          });
+        }
+        return;
+      }
+      dialog.dataset.book = id;
       const content = el("publicReaderContent");
       el("publicReaderTitle").textContent = "公开世界书";
       el("publicReaderMeta").textContent = "";
       content.textContent = "正在加载世界书…";
-      dialog.showModal();
+      if (!dialog.open) dialog.showModal();
+      dialog.querySelector(".public-reader-body").scrollTop = 0;
       try {
         const { worldbook, entries, relations } = await api(`/public/worldbooks/${encodeURIComponent(id)}`, { credentials: "omit" });
         if (!dialog.open || request !== state.publicReaderRequest) return;
@@ -1883,9 +1933,26 @@
     el("publicPrevious").addEventListener("click", () => loadPublicWorldbooks(state.publicPage - 1));
     el("publicNext").addEventListener("click", () => loadPublicWorldbooks(state.publicPage + 1));
     el("publicBooks").addEventListener("click", (event) => {
-      const card = event.target.closest("[data-public-book]");
-      if (card) openPublicWorldbook(card.dataset.publicBook);
+      const link = event.target.closest("a[data-public-book]");
+      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      history.pushState({ ...history.state, publicBookFromList: true }, "", link.href);
+      syncPublicReader();
     });
+    window.addEventListener("popstate", syncPublicReader);
+    function closePublicReader(event) {
+      event.preventDefault();
+      const dialog = el("publicReader");
+      if (!dialog.open) return;
+      dialog.close();
+      if (history.state?.publicBookFromList) history.back();
+      else {
+        history.replaceState(history.state, "", publicBookUrl(""));
+        syncPublicReader();
+      }
+    }
+    el("publicReader").addEventListener("cancel", closePublicReader);
+    el("publicReader").querySelector("form").addEventListener("submit", closePublicReader);
     el("newWorldbookBtn").addEventListener("click", openCreateModal);
     el("emptyCreateBtn").addEventListener("click", openCreateModal);
     el("closeCreateBtn").addEventListener("click", closeCreateModal);
@@ -1919,6 +1986,7 @@
       event.returnValue = "";
     });
     loadPublicWorldbooks();
+    syncPublicReader();
     bootstrap();
     updateAiMode();
   </script>

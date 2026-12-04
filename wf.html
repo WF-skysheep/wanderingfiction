@@ -206,6 +206,18 @@
     @media (min-width: 760px) {
       .auth { grid-template-columns: 1fr 1fr; }
     }
+    .auth-status { width: 100%; margin: 0; color: #823e2a; font-size: 14px; }
+    .auth-status:empty { display: none; }
+    .project-detail-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #projectDetailPanel { scroll-margin-top: 10px; }
+    @media (min-width: 980px) {
+      #returnProjectList { display: none; }
+    }
 
     .project {
       border: 1px solid #e1d4c3;
@@ -1860,7 +1872,20 @@
       backdrop-filter: blur(6px);
     }
 
-    .reader-mask.show { display: block; }
+    dialog.reader-mask {
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      padding: 0;
+      margin: 0;
+      border: 0;
+      color: var(--home-text);
+    }
+    .reader-mask[open] { display: block; }
+    body:has(.reader-mask[open]) { overflow: hidden; }
+    #openingFields { border: 0; padding: 0; margin: 0; min-width: 0; }
+    #openingDraftTip { margin: 0; color: var(--home-muted); font-size: 13px; }
 
     .reader-shell {
       position: absolute;
@@ -2034,20 +2059,22 @@
     <section id="authArea" class="auth hidden">
       <div class="card">
         <h2>登录</h2>
-        <div class="row">
-          <input id="loginUser" placeholder="用户名" />
-          <input id="loginPass" type="password" placeholder="密码" />
-          <button id="doLogin">登录</button>
-        </div>
+        <form id="loginForm" class="row" method="post" aria-label="登录">
+          <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="用户名" placeholder="用户名" required />
+          <input id="loginPass" name="password" autocomplete="current-password" type="password" aria-label="密码" placeholder="密码" required />
+          <button id="doLogin" type="submit">登录</button>
+          <p id="loginStatus" class="auth-status" role="status"></p>
+        </form>
       </div>
       <div class="card">
         <h2>注册</h2>
         <p class="muted">注册后即可开始写作。</p>
-        <div class="row">
-          <input id="regUser" placeholder="用户名" />
-          <input id="regPass" type="password" placeholder="密码（至少 6 位）" />
-          <button id="doRegister">注册</button>
-        </div>
+        <form id="registerForm" class="row" method="post" aria-label="注册">
+          <input id="regUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="新用户名" placeholder="用户名（至少 2 个字符）" minlength="2" required />
+          <input id="regPass" name="password" autocomplete="new-password" type="password" aria-label="新密码，至少 6 位" placeholder="密码（至少 6 位）" minlength="6" required />
+          <button id="doRegister" type="submit">注册并进入写作</button>
+          <p id="registerStatus" class="auth-status" role="status"></p>
+        </form>
       </div>
     </section>
 
@@ -2087,9 +2114,12 @@
         </div>
 
         <div class="card" id="projectDetailPanel">
-          <h2>项目详情</h2>
+          <div class="project-detail-heading">
+            <h2 id="projectDetailTitle" tabindex="-1">项目详情</h2>
+            <button id="returnProjectList" type="button" class="ghost" hidden>返回作品列表</button>
+          </div>
           <div id="projectDetail">
-            <p class="muted">请先从左侧选择一个项目。</p>
+            <p class="muted">请先选择一个项目。</p>
           </div>
         </div>
       </div>
@@ -2325,44 +2355,48 @@
     </div>
   </div>
 
-  <div class="reader-mask" id="composerMask" aria-hidden="true">
+  <dialog class="reader-mask" id="composerMask" aria-labelledby="composerTitle">
     <div class="reader-shell" id="composerShell">
       <div class="reader-bar">
-        <p class="reader-bar-title">新开篇</p>
+        <p class="reader-bar-title" id="composerTitle">新开篇</p>
+        <p id="openingDraftTip" role="status"></p>
+        <button type="button" id="retryOpeningDraft" class="ghost" hidden>重试</button>
         <div class="reader-tools">
           <button id="composerClose" type="button">稍后再写 ✕</button>
         </div>
       </div>
       <div class="reader-paper">
-        <section id="openingOptions" class="focus-editor-notes">
-          <strong class="action-heading">开篇方式</strong>
-          <select id="openingMode" class="create-mode-select" aria-label="开篇方式">
-            <option value="manual">手写</option>
-            <option value="ai">AI 辅助</option>
-          </select>
-        </section>
+        <fieldset id="openingFields" aria-labelledby="composerTitle">
+          <section id="openingOptions" class="focus-editor-notes">
+            <strong class="action-heading">开篇方式</strong>
+            <select id="openingMode" class="create-mode-select" aria-label="开篇方式">
+              <option value="manual">手写</option>
+              <option value="ai">AI 辅助</option>
+            </select>
+          </section>
 
-        <div id="manualCreatePanel" class="create-panel" style="margin-top:12px;">
-          <input id="newProjectName" class="composer-title" placeholder="给故事起个名字…" />
-          <textarea id="openingText" class="composer-opening" placeholder="在这里写下开头。写一个让人忍不住想接下去的场景吧…"></textarea>
-          <p class="word-count" id="openingCount">0 / 12000 字</p>
-        </div>
+          <div id="manualCreatePanel" class="create-panel" style="margin-top:12px;">
+            <input id="newProjectName" class="composer-title" placeholder="给故事起个名字…" />
+            <textarea id="openingText" class="composer-opening" placeholder="在这里写下开头。写一个让人忍不住想接下去的场景吧…"></textarea>
+            <p class="word-count" id="openingCount">0 / 12000 字</p>
+          </div>
 
-        <div id="aiCreatePanel" class="create-panel hidden" style="margin-top:12px;">
-          <textarea id="aiRequirement" placeholder="写下你的要求：题材、气质、人物关系、城市、关键物件或开篇冲突"></textarea>
-          <button id="generateDraft" class="soft" type="button">生成标题与开头</button>
-          <p class="create-note">生成后可以随意修改，满意了再创建。</p>
-          <input id="aiProjectName" class="composer-title" placeholder="AI 生成的标题" />
-          <textarea id="aiOpeningText" placeholder="AI 生成的开头"></textarea>
-        </div>
+          <div id="aiCreatePanel" class="create-panel hidden" style="margin-top:12px;">
+            <textarea id="aiRequirement" placeholder="写下你的要求：题材、气质、人物关系、城市、关键物件或开篇冲突"></textarea>
+            <button id="generateDraft" class="soft" type="button">生成标题与开头</button>
+            <p class="create-note">生成后可以随意修改，满意了再创建。</p>
+            <input id="aiProjectName" class="composer-title" placeholder="AI 生成的标题" />
+            <textarea id="aiOpeningText" placeholder="AI 生成的开头"></textarea>
+          </div>
 
-        <p class="create-note" id="openingDraftTip">账号草稿会自动同步</p>
-        <button id="createProject" class="composer-cta">创建项目</button>
+          <button id="createProject" class="composer-cta">创建项目</button>
+        </fieldset>
       </div>
     </div>
-  </div>
+    <div class="toast" role="status"></div>
+  </dialog>
 
-  <div class="reader-mask" id="readerMask" aria-hidden="true">
+  <dialog class="reader-mask" id="readerMask" aria-labelledby="readerTitle">
     <div class="reader-progress" id="readerProgress"></div>
     <div class="reader-shell" id="readerShell">
       <div class="reader-bar">
@@ -2383,9 +2417,10 @@
         <p class="reader-end" id="readerEnd">—— 未完待续 ——</p>
       </div>
     </div>
-  </div>
+    <div class="toast" role="status"></div>
+  </dialog>
 
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast" role="status"></div>
 
   <script>
     const LOCAL_API_BASE = ['localhost', '127.0.0.1'].includes(window.location.hostname) ? 'http://127.0.0.1:8788' : '';
@@ -2422,7 +2457,7 @@
 
     const el = (id) => document.getElementById(id);
     const toast = (text, isErr = false) => {
-      const node = document.querySelector('.continuation-dialog[open] .js-writing-toast') || el('toast');
+      const node = document.querySelector('dialog[open] :is(.js-writing-toast, .toast)') || el('toast');
       node.textContent = text;
       node.style.background = isErr ? '#7f1d1d' : '#1f2937';
       node.classList.add('show');
@@ -2436,6 +2471,7 @@
         try {
           const resp = await fetch(endpoint, {
             method: options.method || 'GET',
+            signal: options.signal,
             credentials: 'include',
             headers: options.body
               ? { 'Content-Type': 'application/json', ...(options.headers || {}) }
@@ -2472,35 +2508,31 @@
     }
 
     async function bootstrap() {
+      let me;
       try {
-        const me = await api('/auth/me');
-        if (!me.loggedIn) {
-          authVisible(false);
-          el('whoami').textContent = '未登录';
-          return;
-        }
-
-        state.user = me.user;
-        authVisible(true);
-        el('whoami').textContent = state.user.username;
-        el('btnAdmin').classList.toggle('hidden', state.user.role !== 'admin');
-        el('adminPanel').classList.toggle('hidden', state.user.role !== 'admin');
-
-        await Promise.all([
-          refreshProjects(),
-          refreshUnreadDot(),
-          refreshCreatorWorkspace(),
-        ]);
-
-        if (state.user.role === 'admin') {
-          await refreshAdminData();
-        }
-
+        me = await api('/auth/me');
       } catch (err) {
         authVisible(false);
-        el('whoami').textContent = '未登录';
+        el('whoami').textContent = '暂时无法确认登录状态，请刷新重试';
         toast(err.message, true);
+        return;
       }
+      state.user = me.user || null;
+      authVisible(me.loggedIn);
+      el('whoami').textContent = me.loggedIn ? me.user.username : '未登录';
+      if (!me.loggedIn) return;
+
+      const admin = state.user.role === 'admin';
+      el('btnAdmin').classList.toggle('hidden', !admin);
+      el('adminPanel').classList.toggle('hidden', !admin);
+      await Promise.all([
+        refreshProjects().catch(() => {
+          el('projectBriefList').textContent = '作品列表暂时无法加载，请刷新重试。';
+        }),
+        refreshUnreadDot().catch(() => {}),
+        refreshCreatorWorkspace(),
+        admin && refreshAdminData().catch((error) => toast(error.message, true)),
+      ]);
     }
 
     window.addEventListener('wf-notices-read', () => {
@@ -2518,7 +2550,14 @@
       const workspace = state.workspace;
       const root = el('creatorWorkspaceContent');
       const activeWriting = workspace?.activeWriting || [];
-      const opening = workspace?.openingDraft;
+      let opening = workspace?.openingDraft;
+      const local = pendingOpeningDraft || readOpeningDraft(false);
+      if (local && local.needsSync !== false && (!opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))) {
+        opening = openingDraftHasContent(local) ? {
+          title: local.title || local.manualTitle || local.aiTitle,
+          preview: (local.content || local.manualContent || local.aiContent || '').slice(0, 90),
+        } : null;
+      }
       el('creatorWorkspace').classList.toggle('hidden', !activeWriting.length && !opening);
       root.innerHTML = activeWriting.map((item) => `
         <article class="workspace-item">
@@ -2546,7 +2585,7 @@
         renderCreatorWorkspace();
       } catch {
         if (requestId !== state.workspaceRequest) return;
-        el('creatorWorkspace').classList.add('hidden');
+        renderCreatorWorkspace();
       }
     }
 
@@ -2580,6 +2619,7 @@
       state.projects = data.projects || [];
       const list = el('projectBriefList');
       const detail = el('projectDetail');
+      el('returnProjectList').hidden = !state.projects.length;
       if (!state.projects.length) {
         list.innerHTML = '<p class="muted">暂无项目，创建一个开始接力吧。</p>';
         detail.innerHTML = '<p class="muted">暂无项目可查看详情。</p>';
@@ -2621,6 +2661,7 @@
 
     function renderProjectBriefList() {
       const list = el('projectBriefList');
+      const focusedId = document.activeElement?.dataset.projectBriefId;
       list.innerHTML = state.projects.map((p) => {
         const active = p.id === state.selectedProjectId;
         const st = projectStats(p);
@@ -2640,9 +2681,14 @@
       }).join('');
 
       list.querySelectorAll('[data-project-brief-id]').forEach((btn) => {
+        if (btn.dataset.projectBriefId === focusedId) btn.focus({ preventScroll: true });
         btn.onclick = () => {
           const projectId = btn.getAttribute('data-project-brief-id');
           if (!projectId) return;
+          if (!window.matchMedia('(min-width: 980px)').matches) {
+            el('projectDetailTitle').focus({ preventScroll: true });
+            el('projectDetailPanel').scrollIntoView({ block: 'start', behavior: 'instant' });
+          }
           if (projectId === state.selectedProjectId) {
             const selected = state.projects.find((project) => project.id === projectId);
             if (Array.isArray(selected?.continuations)) return;
@@ -2650,12 +2696,19 @@
           state.selectedProjectId = projectId;
           renderProjectBriefList();
           loadProjectDetail(projectId).catch((error) => {
+            if (state.selectedProjectId !== projectId) return;
             el('projectDetail').innerHTML = '<p class="muted">故事内容加载失败，请稍后重试。</p>';
             toast(error.message, true);
           });
         };
       });
     }
+
+    el('returnProjectList').onclick = () => {
+      const selected = el('projectBriefList').querySelector('[aria-pressed="true"]');
+      selected?.focus({ preventScroll: true });
+      selected?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    };
 
     function projectStats(p) {
       if (!Array.isArray(p.continuations)) {
@@ -3030,7 +3083,7 @@
             </header>
             <textarea class="js-content" aria-label="续写正文" placeholder="接着上一段写下去…" autofocus></textarea>
             <div class="focus-editor-actions">
-              <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span></p>
+              <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span> <button class="ghost js-retry-draft" type="button" hidden>重试读取</button></p>
               <div class="row continuation-buttons">
                 <button class="js-submit" type="button">提交续写</button>
                 <button class="ghost js-release-write" type="button">只移交续写权</button>
@@ -3090,7 +3143,11 @@
       bindProjectActions(selected.id);
     }
 
+    let retryVisibleContinuationDraft;
+    window.addEventListener('online', () => retryVisibleContinuationDraft?.());
+
     function bindProjectActions(pid) {
+      retryVisibleContinuationDraft = null;
       const card = document.querySelector('#projectDetail .project[data-id="' + pid + '"]');
       if (!card) return;
       const writingDialog = card.querySelector('.continuation-dialog');
@@ -3407,13 +3464,17 @@
         ].filter(Boolean);
         const wordCountEl = card.querySelector('.js-word-count');
         const draftTipEl = card.querySelector('.js-draft-tip');
-        const draftKey = 'wf_draft_' + state.user.id + '_' + pid;
+        const draftOwnerId = state.user.id;
+        const draftKey = 'wf_draft_' + draftOwnerId + '_' + pid;
         const legacyDraftKey = 'wf_draft_' + pid;
-        let localDraftTimer = null;
+        const retryDraftBtn = card.querySelector('.js-retry-draft');
+        let pendingDraft = null;
+        let localCopySaved = false;
+        let draftReady = false;
+        let accountReadFailed = false;
         let cloudDraftTimer = null;
         let cloudDraftPromise = null;
         let cloudDraftQueued = false;
-        let draftEdited = false;
         let draftSubmitted = false;
         let draftRestoration;
 
@@ -3436,6 +3497,7 @@
             completeOutlineNode: draft?.completeOutlineNode === true,
             updatedAt: draft?.updatedAt || '',
             updatedAtEpochMs: Number(draft?.updatedAtEpochMs || 0),
+            pendingSync: draft?.pendingSync === true,
           };
         }
 
@@ -3497,7 +3559,12 @@
             let raw = localStorage.getItem(draftKey);
             if (!raw) {
               raw = localStorage.getItem(legacyDraftKey);
-              if (raw) localStorage.removeItem(legacyDraftKey);
+              if (raw) {
+                try {
+                  localStorage.setItem(draftKey, raw);
+                  localStorage.removeItem(legacyDraftKey);
+                } catch { /* 迁移失败时保留原稿 */ }
+              }
             }
             if (!raw) return null;
             try {
@@ -3516,39 +3583,30 @@
           if (draftTipEl) draftTipEl.textContent = text;
         }
 
-        function persistContinuationDraft() {
-          if (!contentEl) return null;
-          if (localDraftTimer) clearTimeout(localDraftTimer);
-          localDraftTimer = null;
-          const record = currentContinuationDraft();
+        function storeContinuationDraft(record) {
           try {
-            if (hasContinuationDraft(record)) {
-              localStorage.setItem(draftKey, JSON.stringify(record));
-            } else {
-              localStorage.removeItem(draftKey);
-            }
-          } catch { /* 存储满时静默放弃 */ }
-          return record;
+            if (record) localStorage.setItem(draftKey, JSON.stringify(record));
+            else localStorage.removeItem(draftKey);
+            return true;
+          } catch {
+            return false;
+          }
         }
 
         function scheduleContinuationDraft() {
-          if (localDraftTimer) clearTimeout(localDraftTimer);
-          if (cloudDraftTimer) clearTimeout(cloudDraftTimer);
-          localDraftTimer = setTimeout(persistContinuationDraft, 350);
+          clearTimeout(cloudDraftTimer);
           cloudDraftTimer = setTimeout(syncContinuationDraft, 1200);
         }
 
         async function syncContinuationDraft() {
-          if (!contentEl || draftSubmitted) return;
-          if (cloudDraftTimer) clearTimeout(cloudDraftTimer);
-          cloudDraftTimer = null;
-          const draft = persistContinuationDraft();
+          clearTimeout(cloudDraftTimer);
+          if (!pendingDraft || draftSubmitted || accountReadFailed || state.user?.id !== draftOwnerId || !card.isConnected) return;
           if (cloudDraftPromise) {
             cloudDraftQueued = true;
             return cloudDraftPromise;
           }
 
-          const fingerprint = continuationDraftFingerprint(draft);
+          const draft = pendingDraft;
           setContinuationDraftTip('正在同步…');
           cloudDraftPromise = api('/projects/' + pid + '/draft', {
             method: 'POST',
@@ -3559,23 +3617,21 @@
               completeOutlineNode: draft.completeOutlineNode,
             },
           }).then((data) => {
-            if (
-              draftSubmitted ||
-              continuationDraftFingerprint(currentContinuationDraft()) !== fingerprint
-            ) return;
-            const cloudDraft = data.draft
-              ? normalizedContinuationDraft(data.draft)
-              : null;
-            try {
-              if (cloudDraft && hasContinuationDraft(cloudDraft)) {
-                localStorage.setItem(draftKey, JSON.stringify(cloudDraft));
-              } else {
-                localStorage.removeItem(draftKey);
-              }
-            } catch { /* 本机存储不可用不影响云端草稿 */ }
-            setContinuationDraftTip(cloudDraft ? '已同步到账号' : '账号草稿已清除');
+            if (draftSubmitted || pendingDraft !== draft || !card.isConnected || state.user?.id !== draftOwnerId) return;
+            pendingDraft = null;
+            retryDraftBtn.hidden = true;
+            const saved = readContinuationDraft();
+            if (!saved || draftEpoch(saved) < draftEpoch(draft) ||
+                continuationDraftFingerprint(saved) === continuationDraftFingerprint(draft)) {
+              storeContinuationDraft(data.draft ? normalizedContinuationDraft(data.draft) : null);
+            }
+            setContinuationDraftTip(data.draft ? '已同步到账号' : '账号草稿已清除');
           }).catch(() => {
-            if (!draftSubmitted) setContinuationDraftTip('已保存在本机，联网后再同步');
+            if (draftSubmitted || pendingDraft !== draft) return;
+            retryDraftBtn.hidden = false;
+            retryDraftBtn.textContent = '重试同步';
+            setContinuationDraftTip(localCopySaved
+              ? '已保存在本机，账号尚未同步' : '本机和账号均未保存，请保留此页并复制正文');
           }).finally(() => {
             cloudDraftPromise = null;
             if (cloudDraftQueued && !draftSubmitted) {
@@ -3586,41 +3642,59 @@
           return cloudDraftPromise;
         }
 
+        function enableContinuationEditing(ready) {
+          draftReady = ready;
+          contentEl.readOnly = !ready;
+          card.querySelector('.focus-editor-notes').inert = !ready;
+          card.querySelector('.js-submit').disabled = !ready;
+          card.querySelector('.js-release-write').disabled = !ready;
+        }
+
         async function restoreContinuationDraft() {
-          const localDraft = readContinuationDraft();
-          if (hasContinuationDraft(localDraft)) {
-            applyContinuationDraft(localDraft);
-            setContinuationDraftTip('已恢复本机草稿');
-          }
+          const saved = readContinuationDraft();
+          let localDraft = pendingDraft || saved;
+          if (!pendingDraft) localCopySaved = Boolean(saved);
+          clearTimeout(cloudDraftTimer);
+          if (localDraft) applyContinuationDraft(localDraft);
+          enableContinuationEditing(false);
+          retryDraftBtn.hidden = true;
+          retryDraftBtn.textContent = '重试读取';
+          setContinuationDraftTip('正在读取草稿…');
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 8000);
           try {
-            const data = await api('/projects/' + pid + '/draft');
-            if (draftEdited || draftSubmitted) return;
-            const cloudDraft = data.draft
-              ? normalizedContinuationDraft(data.draft)
-              : null;
-            if (hasContinuationDraft(cloudDraft) && (
-              !hasContinuationDraft(localDraft) ||
-              draftEpoch(cloudDraft) > draftEpoch(localDraft)
-            )) {
-              applyContinuationDraft(cloudDraft);
-              try {
-                localStorage.setItem(draftKey, JSON.stringify(cloudDraft));
-              } catch { /* 本机存储不可用不影响恢复 */ }
-              setContinuationDraftTip('已从账号恢复草稿');
-            } else if (hasContinuationDraft(localDraft) && (
-              !hasContinuationDraft(cloudDraft) ||
-              draftEpoch(localDraft) > draftEpoch(cloudDraft)
-            )) {
-              setContinuationDraftTip('本机草稿待同步');
+            const data = await api('/projects/' + pid + '/draft', { signal: controller.signal });
+            if (!card.isConnected || state.user?.id !== draftOwnerId) return;
+            accountReadFailed = false;
+            if (!pendingDraft || localCopySaved) localDraft = readContinuationDraft();
+            const cloudDraft = data.draft ? normalizedContinuationDraft(data.draft) : null;
+            const useLocal = localDraft && (
+              !cloudDraft || draftEpoch(localDraft) > draftEpoch(cloudDraft) ||
+              (localDraft.pendingSync && draftEpoch(localDraft) === draftEpoch(cloudDraft))
+            );
+            if (useLocal && continuationDraftFingerprint(localDraft) !== continuationDraftFingerprint(cloudDraft)) {
+              pendingDraft = localDraft;
+              applyContinuationDraft(localDraft);
               syncContinuationDraft();
-            } else if (
-              hasContinuationDraft(cloudDraft) ||
-              hasContinuationDraft(localDraft)
-            ) {
-              setContinuationDraftTip('草稿已同步');
+            } else {
+              pendingDraft = null;
+              applyContinuationDraft(cloudDraft);
+              storeContinuationDraft(cloudDraft);
+              setContinuationDraftTip(cloudDraft ? '已恢复账号草稿' : '草稿会自动保存');
             }
+            enableContinuationEditing(true);
           } catch {
-            if (hasContinuationDraft(localDraft)) setContinuationDraftTip('已恢复本机草稿');
+            accountReadFailed = true;
+            retryDraftBtn.hidden = false;
+            if (localDraft) {
+              enableContinuationEditing(true);
+              setContinuationDraftTip(localCopySaved ? '已恢复本机草稿，账号暂未连接' : '本机和账号均未保存，请保留此页并复制正文');
+              if (localDraft.pendingSync) pendingDraft = localDraft;
+            } else {
+              setContinuationDraftTip('暂时无法读取账号草稿');
+            }
+          } finally {
+            clearTimeout(timeout);
           }
         }
 
@@ -3633,8 +3707,11 @@
         }
 
         function markContinuationDraftChanged() {
-          draftEdited = true;
-          setContinuationDraftTip('已保存在本机');
+          if (!draftReady || draftSubmitted) return;
+          pendingDraft = currentContinuationDraft();
+          pendingDraft.pendingSync = true;
+          localCopySaved = storeContinuationDraft(pendingDraft);
+          setContinuationDraftTip(localCopySaved ? '已保存在本机' : '本机保存失败，等待账号同步');
           scheduleContinuationDraft();
         }
 
@@ -3645,7 +3722,7 @@
           });
           [...handoffInputs, contentEl].forEach((input) => {
             input.addEventListener('blur', () => {
-              if (draftEdited && !draftSubmitted) syncContinuationDraft();
+              if (pendingDraft && !draftSubmitted) syncContinuationDraft();
             });
           });
           handoffInputs.forEach((input) => {
@@ -3667,6 +3744,13 @@
               if (sb && !sb.disabled) sb.click();
             }
           });
+          const retry = () => {
+            if (!card.isConnected || state.user?.id !== draftOwnerId || draftSubmitted) return;
+            if (accountReadFailed && !retryDraftBtn.hidden) draftRestoration = restoreContinuationDraft();
+            else if (pendingDraft) syncContinuationDraft();
+          };
+          retryDraftBtn.onclick = retry;
+          retryVisibleContinuationDraft = retry;
           draftRestoration = restoreContinuationDraft();
         }
         refreshWordCount();
@@ -3691,7 +3775,6 @@
               handoffSuggestionEl.value = handoff.nextSuggestion || '';
             }
             markContinuationDraftChanged();
-            persistContinuationDraft();
             toast('交接单已整理，可继续修改');
           } catch (error) {
             toast(error.message, true);
@@ -3713,7 +3796,7 @@
             if (draftSubmitted) event.preventDefault();
           });
           writingDialog.addEventListener('close', () => {
-            if (draftEdited && !draftSubmitted) syncContinuationDraft();
+            if (pendingDraft && !draftSubmitted) syncContinuationDraft();
           });
           if (state.focusWriteAfterRender === pid) {
             state.focusWriteAfterRender = null;
@@ -3725,7 +3808,7 @@
         const releaseBtn = card.querySelector('.js-release-write');
         async function submitContinuation(releaseOnly = false) {
           if (releaseOnly) await draftRestoration;
-          if (draftSubmitted) return;
+          if (draftSubmitted || !draftReady) return;
           const draft = currentContinuationDraft();
           const {
             content,
@@ -3733,7 +3816,6 @@
             outlineNodeId,
             completeOutlineNode,
           } = draft;
-          persistContinuationDraft();
           if (content.length > 12000) {
             toast('续写内容超过 12000 字上限，请精简后再提交', true);
             return;
@@ -3743,18 +3825,23 @@
             contentEl.focus();
             return;
           }
+          if (releaseOnly && accountReadFailed) {
+            toast('请先重试读取账号草稿，再移交续写权', true);
+            return;
+          }
           if (releaseOnly && hasContinuationDraft(draft)) {
             toast('请先清空正文、交接和大纲关联，再移交续写权', true);
             return;
           }
           setButtonBusy(submitBtn, true, '正在提交…');
-          releaseBtn.disabled = true;
-          contentEl.readOnly = true;
+          enableContinuationEditing(false);
           try {
             draftSubmitted = true;
-            if (localDraftTimer) clearTimeout(localDraftTimer);
             if (cloudDraftTimer) clearTimeout(cloudDraftTimer);
             if (cloudDraftPromise) await cloudDraftPromise;
+            if (releaseOnly && pendingDraft) {
+              await api('/projects/' + pid + '/draft', { method: 'POST', body: { content: '' } });
+            }
             await api('/projects/' + pid + '/continue', {
               method: 'POST',
               body: {
@@ -3765,9 +3852,6 @@
               },
             });
             try { localStorage.removeItem(draftKey); } catch { /* 忽略 */ }
-            try {
-              await api('/projects/' + pid + '/draft', { method: 'DELETE' });
-            } catch { /* 正式提交已经成功，清理请求失败不阻断流程 */ }
             writingDialog.close();
             toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
             refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
@@ -3778,8 +3862,7 @@
           } finally {
             if (!draftSubmitted) {
               setButtonBusy(submitBtn, false);
-              releaseBtn.disabled = false;
-              contentEl.readOnly = false;
+              enableContinuationEditing(true);
             }
           }
         }
@@ -6687,31 +6770,29 @@
       el('readerExport').style.display = canExport ? '' : 'none';
       applyReaderFont();
       renderReaderBody();
-      el('readerMask').classList.add('show');
-      el('readerMask').setAttribute('aria-hidden', 'false');
+      el('readerMask').showModal();
       el('readerShell').scrollTop = 0;
       updateReaderProgress();
-      document.body.style.overflow = 'hidden';
     }
 
     function closeReader() {
       if (readerProgressFrame) cancelAnimationFrame(readerProgressFrame);
       readerProgressFrame = 0;
       readerProject = null;
-      el('readerMask').classList.remove('show');
-      el('readerMask').setAttribute('aria-hidden', 'true');
-      document.body.style.overflow = '';
+      el('readerMask').close();
     }
 
     el('readerClose').onclick = closeReader;
+    el('readerMask').addEventListener('cancel', (event) => {
+      event.preventDefault();
+      closeReader();
+    });
     el('readerShell').addEventListener('scroll', scheduleReaderProgress, { passive: true });
     window.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Escape') return;
       if (el('communityModal').classList.contains('show')) closeCommunity();
       else if (el('revisionModal').classList.contains('show')) closeRevision();
       else if (el('collaborationModal').classList.contains('show')) closeCollaboration();
-      else if (el('readerMask').classList.contains('show')) closeReader();
-      else if (el('composerMask').classList.contains('show')) closeComposer();
     });
     el('readerFontUp').onclick = () => {
       localStorage.setItem(READER_FONT_KEY, String(Math.min(READER_FONTS.length - 1, readerFontIndex() + 1)));
@@ -6750,11 +6831,11 @@
 
     // ===== 开篇创作 =====
     const LEGACY_OPENING_DRAFT_KEY = 'wf_opening_draft';
-    let openingDraftTimer = null;
+    let pendingOpeningDraft = null;
     let openingCloudTimer = null;
     let openingCloudPromise = null;
-    let openingCloudQueued = false;
-    let openingDraftEdited = false;
+    let openingRestoreController = null;
+    let openingAccountReadFailed = false;
     let openingDraftSubmitted = false;
     let openingLoadToken = 0;
 
@@ -6804,12 +6885,17 @@
       );
     }
 
-    function readOpeningDraft() {
+    function readOpeningDraft(migrateLegacy = true) {
       try {
         let raw = localStorage.getItem(openingDraftKey());
-        if (!raw) {
+        if (!raw && migrateLegacy) {
           raw = localStorage.getItem(LEGACY_OPENING_DRAFT_KEY);
-          if (raw) localStorage.removeItem(LEGACY_OPENING_DRAFT_KEY);
+          if (raw) {
+            try {
+              localStorage.setItem(openingDraftKey(), raw);
+              localStorage.removeItem(LEGACY_OPENING_DRAFT_KEY);
+            } catch { /* 存储不足时仍可从原位置恢复 */ }
+          }
         }
         if (!raw) return null;
         const parsed = JSON.parse(raw);
@@ -6858,149 +6944,154 @@
       el('openingDraftTip').textContent = text;
     }
 
-    function saveOpeningDraft() {
-      if (openingDraftTimer) clearTimeout(openingDraftTimer);
-      openingDraftTimer = null;
-      const draft = currentOpeningDraft();
+    function writeOpeningRecord(draft) {
       try {
-        if (openingDraftHasContent(draft)) localStorage.setItem(openingDraftKey(), JSON.stringify(draft));
+        if (draft) localStorage.setItem(openingDraftKey(), JSON.stringify(draft));
         else localStorage.removeItem(openingDraftKey());
-      } catch { /* 存储异常时静默放弃 */ }
-      return draft;
+        return true;
+      } catch { return false; }
     }
 
     function scheduleOpeningDraft() {
-      if (openingDraftTimer) clearTimeout(openingDraftTimer);
-      if (openingCloudTimer) clearTimeout(openingCloudTimer);
-      openingDraftTimer = setTimeout(saveOpeningDraft, 350);
+      pendingOpeningDraft = { ...currentOpeningDraft(), needsSync: true };
+      const stored = writeOpeningRecord(pendingOpeningDraft);
+      setOpeningDraftTip(stored ? '已保存在本机' : '本机存储不可用，等待账号同步');
+      clearTimeout(openingCloudTimer);
       openingCloudTimer = setTimeout(syncOpeningDraft, 1200);
     }
 
-    async function syncOpeningDraft() {
-      if (!state.user || openingDraftSubmitted) return;
-      if (openingCloudTimer) clearTimeout(openingCloudTimer);
-      openingCloudTimer = null;
-      const draft = saveOpeningDraft();
-      if (openingCloudPromise) {
-        openingCloudQueued = true;
-        return openingCloudPromise;
-      }
-
-      const signature = JSON.stringify([
-        draft.openingMode,
-        draft.title,
-        draft.content,
-        draft.aiRequirement,
-      ]);
-      setOpeningDraftTip('正在同步…');
-      openingCloudPromise = api('/writing-drafts/opening', {
-        method: 'POST',
-        body: {
-          openingMode: draft.openingMode,
-          title: draft.title,
-          content: draft.content,
-          aiRequirement: draft.aiRequirement,
-        },
-      }).then((data) => {
-        if (openingDraftSubmitted) return;
-        const current = currentOpeningDraft();
-        const currentSignature = JSON.stringify([
-          current.openingMode,
-          current.title,
-          current.content,
-          current.aiRequirement,
-        ]);
-        if (signature !== currentSignature) return;
-        if (data.draft) {
-          current.updatedAtEpochMs = data.draft.updatedAtEpochMs || Date.now();
-          try { localStorage.setItem(openingDraftKey(), JSON.stringify(current)); } catch { /* 忽略 */ }
-          setOpeningDraftTip('已同步到账号');
-        } else {
-          setOpeningDraftTip('账号草稿已清除');
+    function syncOpeningDraft() {
+      clearTimeout(openingCloudTimer);
+      if (openingCloudPromise || !pendingOpeningDraft || openingDraftSubmitted || openingAccountReadFailed || !state.user) return openingCloudPromise;
+      const ownerId = state.user.id;
+      openingCloudPromise = (async () => {
+        while (pendingOpeningDraft && !openingDraftSubmitted && state.user?.id === ownerId) {
+          const draft = pendingOpeningDraft;
+          pendingOpeningDraft = null;
+          setOpeningDraftTip('正在同步…');
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 12000);
+          try {
+            const { openingMode, title, content, aiRequirement } = draft;
+            const data = await api('/writing-drafts/opening', {
+              method: 'POST', body: { openingMode, title, content, aiRequirement },
+              signal: controller.signal,
+            });
+            if (pendingOpeningDraft || openingDraftSubmitted || state.user?.id !== ownerId) continue;
+            const saved = readOpeningDraft();
+            if (!saved || openingDraftEpoch(saved) <= openingDraftEpoch(draft)) {
+              draft.needsSync = false;
+              draft.updatedAtEpochMs = data.draft?.updatedAtEpochMs || draft.updatedAtEpochMs;
+              writeOpeningRecord(openingDraftHasContent(draft) ? draft : null);
+            }
+            setOpeningDraftTip(data.draft ? '已同步到账号' : '账号草稿已清除');
+            el('retryOpeningDraft').hidden = true;
+          } catch {
+            if (!pendingOpeningDraft) pendingOpeningDraft = draft;
+            const saved = readOpeningDraft(false);
+            const retained = openingDraftEpoch(saved) > openingDraftEpoch(pendingOpeningDraft) || writeOpeningRecord(pendingOpeningDraft);
+            setOpeningDraftTip(retained ? '已保存在本机，等待同步' : '草稿未保存，请保留此页');
+            el('retryOpeningDraft').textContent = '重试同步';
+            el('retryOpeningDraft').hidden = false;
+            return;
+          } finally {
+            clearTimeout(timeout);
+          }
         }
-      }).catch(() => {
-        if (!openingDraftSubmitted) setOpeningDraftTip('已保存在本机，联网后再同步');
-      }).finally(() => {
-        openingCloudPromise = null;
-        if (openingCloudQueued && !openingDraftSubmitted) {
-          openingCloudQueued = false;
-          syncOpeningDraft();
-        }
-      });
+      })().finally(() => { openingCloudPromise = null; });
       return openingCloudPromise;
     }
 
-    async function restoreOpeningCloudDraft(token, localDraft) {
-      try {
-        const data = await api('/writing-drafts/opening');
-        if (token !== openingLoadToken || openingDraftEdited || openingDraftSubmitted) return;
-        const cloudDraft = data.draft;
-        if (cloudDraft && (
-          !openingDraftHasContent(localDraft) || openingDraftEpoch(cloudDraft) > openingDraftEpoch(localDraft)
-        )) {
-          applyOpeningDraft(cloudDraft);
-          const restored = currentOpeningDraft();
-          restored.updatedAtEpochMs = cloudDraft.updatedAtEpochMs || Date.now();
-          try { localStorage.setItem(openingDraftKey(), JSON.stringify(restored)); } catch { /* 忽略 */ }
-          setOpeningDraftTip('已从账号恢复草稿');
-          toast('已恢复账号中的开篇草稿');
-        } else if (openingDraftHasContent(localDraft) && (
-          !cloudDraft || openingDraftEpoch(localDraft) > openingDraftEpoch(cloudDraft)
-        )) {
-          setOpeningDraftTip('本机草稿待同步');
-          syncOpeningDraft();
-        } else if (cloudDraft || openingDraftHasContent(localDraft)) {
-          setOpeningDraftTip('草稿已同步');
-        } else {
-          setOpeningDraftTip('账号草稿会自动同步');
-        }
-      } catch {
-        if (openingDraftHasContent(localDraft)) setOpeningDraftTip('已恢复本机草稿');
-        else setOpeningDraftTip('离线时草稿将保存在本机');
-      }
+    function openComposer() {
+      const dialog = el('composerMask');
+      if (dialog.open || !state.user) return;
+      openingDraftSubmitted = false;
+      dialog.showModal();
+      el('composerShell').scrollTop = 0;
+      restoreOpeningDraft();
     }
 
-    function openComposer() {
-      openingDraftEdited = false;
-      openingDraftSubmitted = false;
-      const localDraft = readOpeningDraft();
-      if (openingDraftHasContent(localDraft)) {
-        applyOpeningDraft(localDraft);
-        setOpeningDraftTip('已恢复本机草稿');
-      }
-      openingCountRefresh();
-      el('composerMask').classList.add('show');
-      el('composerMask').setAttribute('aria-hidden', 'false');
-      el('composerShell').scrollTop = 0;
-      document.body.style.overflow = 'hidden';
+    async function restoreOpeningDraft() {
       const token = ++openingLoadToken;
-      restoreOpeningCloudDraft(token, localDraft);
-      const mode = el('openingMode').value;
-      const titleInput = mode === 'ai' ? el('aiProjectName') : el('newProjectName');
-      const contentInput = mode === 'ai' ? el('aiOpeningText') : el('openingText');
-      (titleInput.value ? contentInput : titleInput).focus();
+      el('openingFields').disabled = true;
+      el('retryOpeningDraft').textContent = '重试读取';
+      el('retryOpeningDraft').hidden = true;
+      setOpeningDraftTip('正在恢复草稿…');
+      // 刚关闭的编辑器可能还在同步最后一次修改。
+      if (openingCloudPromise) await openingCloudPromise;
+      if (token !== openingLoadToken) return;
+      const localDraft = pendingOpeningDraft || readOpeningDraft();
+      applyOpeningDraft({ manualTitle: '' });
+      if (localDraft) applyOpeningDraft(localDraft);
+      const controller = new AbortController();
+      openingRestoreController = controller;
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const { draft: cloudDraft } = await api('/writing-drafts/opening', { signal: controller.signal });
+        if (token !== openingLoadToken) return;
+        openingAccountReadFailed = false;
+        const localTime = openingDraftEpoch(localDraft);
+        const cloudTime = openingDraftEpoch(cloudDraft);
+        if (cloudDraft && (!localDraft || cloudTime > localTime)) {
+          pendingOpeningDraft = null;
+          applyOpeningDraft(cloudDraft);
+          writeOpeningRecord({ ...currentOpeningDraft(), needsSync: false, updatedAtEpochMs: cloudTime });
+          setOpeningDraftTip('已恢复账号草稿');
+        } else if (localDraft && (localDraft.needsSync || (
+          localDraft.needsSync === undefined && (!cloudDraft || localTime > cloudTime)
+        ))) {
+          pendingOpeningDraft = localDraft;
+          syncOpeningDraft();
+        } else {
+          setOpeningDraftTip(localDraft ? '已恢复本机草稿' : '草稿会自动保存');
+        }
+      } catch {
+        if (token !== openingLoadToken) return;
+        openingAccountReadFailed = true;
+        el('retryOpeningDraft').hidden = false;
+        setOpeningDraftTip(localDraft ? '已恢复本机草稿，账号暂未连接' : '暂时无法读取账号草稿');
+      } finally {
+        clearTimeout(timeout);
+        if (openingRestoreController === controller) openingRestoreController = null;
+        if (token === openingLoadToken && (localDraft || !openingAccountReadFailed)) {
+          el('openingFields').disabled = false;
+          const ai = el('openingMode').value === 'ai';
+          const title = el(ai ? 'aiProjectName' : 'newProjectName');
+          (title.value ? el(ai ? 'aiOpeningText' : 'openingText') : title).focus({ preventScroll: true });
+        }
+      }
     }
 
     function closeComposer() {
-      saveOpeningDraft();
-      if (!openingDraftSubmitted) syncOpeningDraft();
-      openingLoadToken++;
-      el('composerMask').classList.remove('show');
-      el('composerMask').setAttribute('aria-hidden', 'true');
-      document.body.style.overflow = '';
+      ++openingLoadToken;
+      openingRestoreController?.abort();
+      el('composerMask').close();
+      if (!openingDraftSubmitted) {
+        renderCreatorWorkspace();
+        Promise.resolve(syncOpeningDraft()).then(refreshCreatorWorkspace);
+      }
     }
 
     el('openComposerBtn').onclick = openComposer;
+    el('retryOpeningDraft').onclick = () => {
+      if (openingAccountReadFailed) restoreOpeningDraft();
+      else syncOpeningDraft();
+    };
     el('composerClose').onclick = closeComposer;
+    el('composerMask').addEventListener('cancel', (event) => {
+      event.preventDefault();
+      if (!openingDraftSubmitted) closeComposer();
+    });
     ['newProjectName', 'openingText', 'aiRequirement', 'aiProjectName', 'aiOpeningText'].forEach((id) => {
       el(id).addEventListener('input', () => {
-        openingDraftEdited = true;
         if (id === 'openingText') openingCountRefresh();
-        setOpeningDraftTip('已保存在本机');
         scheduleOpeningDraft();
       });
     });
-    window.addEventListener('pagehide', saveOpeningDraft);
+    window.addEventListener('online', () => {
+      if (el('composerMask').open && openingAccountReadFailed) restoreOpeningDraft();
+      else syncOpeningDraft();
+    });
 
     function setButtonBusy(button, busy, text) {
       if (!button) return;
@@ -7020,6 +7111,7 @@
       const requirement = el('aiRequirement').value.trim();
       if (!requirement) throw new Error('请先填写 AI 创作要求');
 
+      const token = openingLoadToken;
       const btn = el('generateDraft');
       setButtonBusy(btn, true, '生成中...');
       try {
@@ -7027,11 +7119,10 @@
           method: 'POST',
           body: { requirement },
         });
+        if (token !== openingLoadToken) return;
         el('aiProjectName').value = draft.title || '';
         el('aiOpeningText').value = draft.opening || '';
-        openingDraftEdited = true;
-        setOpeningDraftTip('已保存在本机');
-        scheduleOpeningDraft();
+        if (!openingDraftSubmitted) scheduleOpeningDraft();
         toast('草稿已生成，可继续微调');
         return draft;
       } finally {
@@ -7040,10 +7131,8 @@
     }
 
     function clearCreateFields() {
-      if (openingDraftTimer) clearTimeout(openingDraftTimer);
-      if (openingCloudTimer) clearTimeout(openingCloudTimer);
-      openingDraftTimer = null;
-      openingCloudTimer = null;
+      clearTimeout(openingCloudTimer);
+      pendingOpeningDraft = null;
       el('newProjectName').value = '';
       el('openingText').value = '';
       el('aiRequirement').value = '';
@@ -7056,54 +7145,80 @@
       setOpeningDraftTip('账号草稿会自动同步');
     }
 
-    el('doRegister').onclick = async () => {
-      const username = el('regUser').value.trim();
-      const password = el('regPass').value;
+    async function submitAuth(event) {
+      event.preventDefault();
+      if (el('doLogin').disabled || el('doRegister').disabled) return;
+      const registering = event.currentTarget === el('registerForm');
+      const username = el(registering ? 'regUser' : 'loginUser').value.trim();
+      const password = el(registering ? 'regPass' : 'loginPass').value;
+      const submitButton = el(registering ? 'doRegister' : 'doLogin');
+      const otherButton = el(registering ? 'doLogin' : 'doRegister');
+      let accountCreated = false;
+      el('loginStatus').textContent = '';
+      el('registerStatus').textContent = '';
+      setButtonBusy(submitButton, true, registering ? '注册中…' : '登录中…');
+      otherButton.disabled = true;
       try {
-        await api('/auth/register', { method: 'POST', body: { username, password } });
-        toast('注册成功，请登录');
-        el('regPass').value = '';
-      } catch (e) { toast(e.message, true); }
-    };
-
-    el('doLogin').onclick = async () => {
-      try {
-        await api('/auth/login', {
-          method: 'POST',
-          body: { username: el('loginUser').value.trim(), password: el('loginPass').value },
-        });
-        toast('登录成功');
+        if (registering) {
+          await api('/auth/register', { method: 'POST', body: { username, password } });
+          accountCreated = true;
+          el('loginUser').value = username;
+          el('regPass').value = '';
+        }
+        await api('/auth/login', { method: 'POST', body: { username, password } });
+        el('loginPass').value = '';
         await bootstrap();
         window.dispatchEvent(new Event('wf-signed-in'));
-      } catch (e) { toast(e.message, true); }
-    };
+      } catch (error) {
+        if (accountCreated) {
+          el('loginStatus').textContent = '账号已创建，请登录。' + error.message;
+          el('loginPass').focus();
+        } else {
+          el(registering ? 'registerStatus' : 'loginStatus').textContent = error.message;
+        }
+      } finally {
+        setButtonBusy(submitButton, false);
+        otherButton.disabled = false;
+      }
+    }
+
+    el('registerForm').addEventListener('submit', submitAuth);
+    el('loginForm').addEventListener('submit', submitAuth);
 
     el('btnLogout').onclick = async () => {
+      const button = el('btnLogout');
+      button.disabled = true;
       try {
+        await syncOpeningDraft();
         await api('/auth/logout', { method: 'POST' });
-      } catch (_) {}
-      state.user = null;
-      authVisible(false);
-      el('whoami').textContent = '未登录';
-      toast('已退出登录');
+        location.reload();
+      } catch (error) {
+        button.disabled = false;
+        toast(error.message, true);
+      }
     };
 
     el('openingMode').addEventListener('change', () => {
       syncCreateMode();
-      openingDraftEdited = true;
-      setOpeningDraftTip('已保存在本机');
       scheduleOpeningDraft();
     });
 
     el('generateDraft').onclick = async () => {
+      el('createProject').disabled = true;
       try {
         await generateProjectDraft();
       } catch (e) { toast(e.message, true); }
+      finally { el('createProject').disabled = false; }
     };
 
     el('createProject').onclick = async () => {
       const btn = el('createProject');
       const mode = el('openingMode').value;
+      if (openingDraftSubmitted || el('openingFields').disabled) return;
+      openingDraftSubmitted = true;
+      el('openingFields').disabled = true;
+      el('composerClose').disabled = true;
+      setButtonBusy(btn, true, '创建中…');
       try {
         let body;
         if (mode === 'ai') {
@@ -7126,27 +7241,32 @@
           };
         }
 
-        setButtonBusy(btn, true, '创建中...');
-        openingDraftSubmitted = true;
-        if (openingDraftTimer) clearTimeout(openingDraftTimer);
-        if (openingCloudTimer) clearTimeout(openingCloudTimer);
+        clearTimeout(openingCloudTimer);
         if (openingCloudPromise) await openingCloudPromise;
-        await api('/projects', {
+        const result = await api('/projects', {
           method: 'POST',
           body,
         });
+        state.selectedProjectId = result.projectId;
         clearCreateFields();
         closeComposer();
         toast('故事创建成功，等人来接力吧');
-        await Promise.all([refreshProjects(), refreshCreatorWorkspace()]);
-        if (state.user.role === 'admin') await refreshAdminData();
       } catch (e) {
         openingDraftSubmitted = false;
-        scheduleOpeningDraft();
+        if (openingDraftHasContent(currentOpeningDraft()) || pendingOpeningDraft) scheduleOpeningDraft();
         toast(e.message, true);
+        return;
       } finally {
+        el('openingFields').disabled = false;
+        el('composerClose').disabled = false;
         setButtonBusy(btn, false);
         syncCreateMode();
+      }
+      try {
+        await refreshProjectsAndWorkspace();
+        if (state.user.role === 'admin') await refreshAdminData();
+      } catch {
+        toast('故事已创建，作品列表暂时未能刷新', true);
       }
     };
 
