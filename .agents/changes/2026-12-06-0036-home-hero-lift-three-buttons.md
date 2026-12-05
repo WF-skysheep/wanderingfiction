@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 00:36:20 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "c9683a8"
 summary: "首页主视觉文字块垂直居中，并将下方三栏功能卡片整合为主横幅内三个入口按钮（流浪小说 / 流浪世界书 / PACA）"
 files_changed:
@@ -33,8 +33,8 @@ files_changed:
 - **已执行检查**：
   - `git diff --check && npm run check && npm test`：全部通过（含 `smoke-test`、`test-writer-lock-timeout`、`test-writing-guide` 等）。
   - 视觉截图审查：已检查 `1440×900` 桌面端与 `390×844` 移动端首页截图，单屏呈现、无溢出与断行问题。
-- **Git 状态**：基准提交 `c9683a8`，变更提交 `ec55260` 已推送至 `origin/main`。
-- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，备份目录 `/home/tianyang/wf-home-tune.TFedW6`，PM2 `wanderingfiction-api` 已无中断 reload，`https://wanderingfiction.xyz/` SHA-256 `741a25cef15a94005959d97e24950edcf7a9681d11ed5872e080b154b96c69c3` 逐字节一致，线上实拍截图确认无误）。
+- **Git 状态**：基准提交 `c9683a8`，变更提交 `ec55260` / `00b4eac` 已推送至 `origin/main`。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，备份目录 `/home/tianyang/wf-home-center.mRF5ki`，`https://wanderingfiction.xyz/` SHA-256 `35badb6deaf8132e0d5b79447369633601c4be6855c0bbbc3e2543f0afe97748` 逐字节一致，线上实拍截图确认居中效果无误）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
