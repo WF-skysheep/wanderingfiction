@@ -1,4 +1,4 @@
-import { makeChart } from './chart.js?v=1';
+import { makeChart } from './chart.js?v=2';
 import { requestTradeApi } from './config.js?v=1';
 
 const $ = (id) => document.getElementById(id);

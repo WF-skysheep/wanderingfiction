@@ -1,33 +1,43 @@
 :root {
-  --wf-ui-bg: #f6f8fb;
-  --wf-ui-panel: rgba(255, 255, 255, 0.9);
-  --wf-ui-border: #e1e6ed;
-  --wf-ui-border-strong: #cfd8e3;
-  --wf-ui-text: #111827;
-  --wf-ui-muted: #667085;
-  --wf-ui-primary: #0f766e;
-  --wf-ui-primary-hover: #115e59;
-  --wf-ui-focus: rgba(15, 118, 110, 0.13);
-  --wf-ui-shadow: 0 10px 24px rgba(15, 23, 42, 0.1);
+  color-scheme: dark;
+  --wf-ui-bg: #090a0d;
+  --wf-ui-panel: #111318;
+  --wf-ui-surface: #171a21;
+  --wf-ui-border: rgba(240, 232, 218, 0.11);
+  --wf-ui-border-strong: rgba(240, 232, 218, 0.22);
+  --wf-ui-text: #f2ece1;
+  --wf-ui-muted: #9e9688;
+  --wf-ui-primary: #c94628;
+  --wf-ui-primary-hover: #dc5435;
+  --wf-ui-primary-ink: #f08060;
+  --wf-ui-gold: #cfa968;
+  --wf-ui-focus: rgba(217, 83, 52, 0.38);
+  --wf-ui-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
+}
+
+::selection {
+  background: rgba(201, 70, 40, 0.42);
+  color: #fff8f0;
 }
 
 body[data-wf-page] {
   color: var(--wf-ui-text);
   background-color: var(--wf-ui-bg);
-  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   letter-spacing: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body[data-wf-page]::before {
   background-image:
-    linear-gradient(rgba(246, 248, 251, 0.57), rgba(246, 248, 251, 0.57)),
+    linear-gradient(rgba(9, 10, 13, 0.86), rgba(9, 10, 13, 0.92)),
     url("./school-of-athens-bg.jpg");
   background-position: center;
   background-repeat: no-repeat;
   background-size: cover;
   transform: none;
 }
-
 
 body[data-wf-page]::after {
   display: none !important;
@@ -40,25 +50,26 @@ body[data-wf-page] :where(button, .btn, input, select, textarea) {
 
 body[data-wf-page] :where(button, .btn) {
   min-height: 36px;
-  border-radius: 8px;
-  padding: 8px 12px;
+  border-radius: 3px;
+  padding: 8px 13px;
   font-size: 13px;
   line-height: 1.2;
   transition:
-    transform 160ms ease,
+    transform 150ms cubic-bezier(0.2, 0, 0, 1),
     box-shadow 180ms ease,
-    background-color 180ms ease,
-    border-color 180ms ease;
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
 body[data-wf-page] :where(input, select, textarea) {
-  border-radius: 8px;
+  border-radius: 3px;
   border-color: var(--wf-ui-border-strong);
 }
 
 body[data-wf-page] :where(button, .btn, input, select, textarea):focus-visible {
-  outline: 3px solid var(--wf-ui-focus);
-  outline-offset: 1px;
+  outline: 2px solid var(--wf-ui-primary-ink);
+  outline-offset: 2px;
 }
 
 body[data-wf-page] :where(
@@ -77,9 +88,9 @@ body[data-wf-page] :where(
   .auth-gate,
   .modal
 ) {
-  border-radius: 8px;
+  border-radius: 4px;
   background-color: var(--wf-ui-panel);
-  box-shadow: var(--wf-ui-shadow);
+  box-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.05), var(--wf-ui-shadow);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -97,20 +108,22 @@ body[data-wf-page] :where(
   .auth-gate
 ) {
   animation-delay: 0s !important;
-  animation-duration: 380ms !important;
+  animation-duration: 320ms !important;
 }
 
 body[data-wf-page] :where(.brand h1, .hero h1, .top h1, h1.title) {
   margin-bottom: 6px;
-  font-family: "Times New Roman", "Noto Serif SC", serif;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
   font-size: 28px;
   line-height: 1.15;
 }
 
 body[data-wf-page] :where(.eyebrow, .kicker, .module-kicker) {
-  color: var(--wf-ui-primary);
-  font-size: 12px;
-  font-weight: 800;
+  color: var(--wf-ui-gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
 
 body[data-wf-page] :where(.muted, .desc, .meta) {
@@ -125,7 +138,7 @@ body[data-wf-page] :where(.icon-button, .wf-icon-button) {
 }
 
 body[data-wf-page] .tile .btn {
-  border-radius: 8px;
+  border-radius: 3px;
 }
 
 body[data-wf-page] .wfai-launcher {
@@ -134,8 +147,8 @@ body[data-wf-page] .wfai-launcher {
   height: 54px;
   min-height: 54px;
   padding: 0;
-  border-radius: 50%;
-  font-size: 15px;
+  border-radius: 3px;
+  font-size: 14px;
 }
 
 body[data-wf-page] .wfai-icon-button {
@@ -144,21 +157,20 @@ body[data-wf-page] .wfai-icon-button {
   height: 34px;
   min-height: 34px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: 3px;
   font-size: 20px;
 }
 
 body[data-wf-page] .wfai-input,
 body[data-wf-page] .wfai-send {
-  border-radius: 7px;
+  border-radius: 3px;
 }
 
 body[data-wf-page] .wfai-send {
   min-height: 42px;
   padding: 0;
-  font-size: 21px;
+  font-size: 20px;
 }
-
 
 body[data-wf-page] :where(
   .tile,
@@ -177,7 +189,7 @@ body[data-wf-page] :where(
 @media (max-width: 600px) {
   body[data-wf-page]::before {
     background-image:
-      linear-gradient(rgba(246, 248, 251, 0.6), rgba(246, 248, 251, 0.6)),
+      linear-gradient(rgba(9, 10, 13, 0.88), rgba(9, 10, 13, 0.94)),
       url("./school-of-athens-bg-mobile.jpg");
   }
 
