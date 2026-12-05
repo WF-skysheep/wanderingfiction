@@ -1,28 +1,19 @@
-const { v4: uuidv4 } = require('uuid');
 const {
   MAX_CREATOR_DISPLAY_NAME_LENGTH,
   MAX_CREATOR_BIO_LENGTH,
   MAX_CREATOR_SPECIALTIES,
   MAX_CREATOR_SPECIALTY_LENGTH,
-  MAX_PROJECT_FEEDBACK_LENGTH,
-  MAX_PROJECT_FEEDBACK_RESPONSE_LENGTH,
-  MAX_PROJECT_FEEDBACK_PER_PROJECT,
-  MAX_PROJECT_FEEDBACK_PER_USER,
   CREATOR_COLLABORATION_STATUSES,
-  PROJECT_FEEDBACK_CATEGORIES,
-  PROJECT_FEEDBACK_LABELS,
   nowIso,
   parseInteger,
   fail,
   checkMaxLength,
-  compactTextPreview,
   normalizeCreatorSpecialties,
 } = require('../wf-shared');
 
 function registerCommunityRoutes(app, ctx) {
   const {
     db,
-    communityWriteLimiter,
     requireAuth,
     getCreatorProfile,
     getCreatorProjects,
@@ -30,12 +21,7 @@ function registerCommunityRoutes(app, ctx) {
     listCreators,
     listRecruitments,
     listProjectSubscriptions,
-    getProjectFeedback,
-    getProjectFeedbackContext,
     getCollaborationCenter,
-    notifyUser,
-    notifyProjectParticipants,
-    writeAudit,
   } = ctx;
 
   app.get('/wf/api/community/profile', requireAuth, (req, res) => {
@@ -199,257 +185,16 @@ function registerCommunityRoutes(app, ctx) {
       .prepare('SELECT id FROM projects WHERE id = ?')
       .get(req.params.id);
     if (!project) return fail(res, 404, '项目不存在');
-    const feedback = getProjectFeedback(project.id, req.user);
-    const total = Number(
-      db.prepare(
-        'SELECT COUNT(*) AS count FROM project_feedback WHERE project_id = ?'
-      ).get(project.id).count || 0
-    );
-    return res.json({ feedback, total });
+    return res.json({ feedback: [], total: 0 });
   });
 
-  app.post(
-    '/wf/api/projects/:id/feedback',
-    communityWriteLimiter,
-    requireAuth,
-    (req, res) => {
-      const project = db
-        .prepare('SELECT id, name FROM projects WHERE id = ?')
-        .get(req.params.id);
-      if (!project) return fail(res, 404, '项目不存在');
-      const category = String(req.body?.category || '').trim();
-      const content = String(req.body?.content || '').trim();
-      if (!PROJECT_FEEDBACK_CATEGORIES.has(category)) {
-        return fail(res, 400, '请选择有效的回响类型');
-      }
-      if (!content) return fail(res, 400, '请写下具体回响');
-      if (checkMaxLength(res, content, MAX_PROJECT_FEEDBACK_LENGTH, '回响内容')) return;
-
-      const projectCount = Number(
-        db.prepare(
-          'SELECT COUNT(*) AS count FROM project_feedback WHERE project_id = ?'
-        ).get(project.id).count || 0
-      );
-      if (projectCount >= MAX_PROJECT_FEEDBACK_PER_PROJECT) {
-        return fail(res, 409, '这部作品的回响已达到上限');
-      }
-      const userCount = Number(
-        db.prepare(
-          `SELECT COUNT(*) AS count
-           FROM project_feedback
-           WHERE project_id = ? AND author_id = ?`
-        ).get(project.id, req.user.id).count || 0
-      );
-      if (userCount >= MAX_PROJECT_FEEDBACK_PER_USER) {
-        return fail(res, 409, `每位创作者最多可为同一作品留下 ${MAX_PROJECT_FEEDBACK_PER_USER} 条回响`);
-      }
-      const duplicate = db
-        .prepare(
-          `SELECT id FROM project_feedback
-           WHERE project_id = ? AND author_id = ? AND content = ?
-           LIMIT 1`
-        )
-        .get(project.id, req.user.id, content);
-      if (duplicate) return fail(res, 409, '相同的回响已经发布');
-
-      const feedbackId = uuidv4();
-      const createdAt = nowIso();
-      db.prepare(
-        `INSERT INTO project_feedback
-         (id, project_id, author_id, category, content, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        feedbackId,
-        project.id,
-        req.user.id,
-        category,
-        content,
-        createdAt,
-        createdAt
-      );
-      notifyProjectParticipants(
-        project.id,
-        req.user.id,
-        `${req.user.username} 为《${project.name}》留下了${PROJECT_FEEDBACK_LABELS[category]}：${compactTextPreview(content, 100)}`,
-        {
-          kind: 'feedback',
-          title: '作品收到新回响',
-          action: 'project',
-          targetId: feedbackId,
-        }
-      );
-      const feedback = getProjectFeedback(project.id, req.user)
-        .find((item) => item.id === feedbackId);
-      return res.json({ ok: true, feedback });
-    }
-  );
-
-  app.post(
-    '/wf/api/projects/:id/feedback/:feedbackId/response',
-    communityWriteLimiter,
-    requireAuth,
-    (req, res) => {
-      const feedback = getProjectFeedbackContext(
-        req.params.id,
-        req.params.feedbackId
-      );
-      if (!feedback) return fail(res, 404, '回响不存在');
-      const canManage = req.user.role === 'admin' ||
-        feedback.project_creator_id === req.user.id;
-      if (!canManage) return fail(res, 403, '只有作品创建者或管理员可以回应回响');
-      const response = String(req.body?.response || '').trim();
-      if (!response) return fail(res, 400, '回应内容不能为空');
-      if (checkMaxLength(
-        res,
-        response,
-        MAX_PROJECT_FEEDBACK_RESPONSE_LENGTH,
-        '回应内容'
-      )) return;
-      if (feedback.creator_response === response) {
-        const current = getProjectFeedback(feedback.project_id, req.user)
-          .find((item) => item.id === feedback.id);
-        return res.json({ ok: true, feedback: current });
-      }
-
-      const respondedAt = nowIso();
-      db.prepare(
-        `UPDATE project_feedback
-         SET creator_response = ?, responded_by = ?, responded_at = ?, updated_at = ?
-         WHERE id = ? AND project_id = ?`
-      ).run(
-        response,
-        req.user.id,
-        respondedAt,
-        respondedAt,
-        feedback.id,
-        feedback.project_id
-      );
-      if (feedback.author_id && feedback.author_id !== req.user.id) {
-        notifyUser(
-          feedback.author_id,
-          req.user.id,
-          `${req.user.username} 回应了你为《${feedback.project_name}》留下的回响：${compactTextPreview(response, 120)}`,
-          {
-            kind: 'feedback',
-            title: '作品创建者回应了你的回响',
-            projectId: feedback.project_id,
-            action: 'project',
-            targetId: feedback.id,
-          }
-        );
-      }
-      if (req.user.role === 'admin' && feedback.project_creator_id !== req.user.id) {
-        writeAudit(req.user.id, 'respond_project_feedback', 'project_feedback', feedback.id, {
-          projectId: feedback.project_id,
-        });
-      }
-      const updated = getProjectFeedback(feedback.project_id, req.user)
-        .find((item) => item.id === feedback.id);
-      return res.json({ ok: true, feedback: updated });
-    }
-  );
-
-  app.delete(
-    '/wf/api/projects/:id/feedback/:feedbackId',
-    requireAuth,
-    (req, res) => {
-      const feedback = db
-        .prepare(
-          `SELECT feedback.id, feedback.author_id, project.creator_id
-           FROM project_feedback feedback
-           JOIN projects project ON project.id = feedback.project_id
-           WHERE feedback.id = ? AND feedback.project_id = ?`
-        )
-        .get(req.params.feedbackId, req.params.id);
-      if (!feedback) return fail(res, 404, '回响不存在');
-      const canDelete = req.user.role === 'admin' ||
-        feedback.author_id === req.user.id ||
-        feedback.creator_id === req.user.id;
-      if (!canDelete) return fail(res, 403, '你没有权限删除这条回响');
-      db.prepare('DELETE FROM project_feedback WHERE id = ?').run(feedback.id);
-      if (req.user.role === 'admin' && feedback.author_id !== req.user.id) {
-        writeAudit(req.user.id, 'delete_project_feedback', 'project_feedback', feedback.id, {
-          projectId: req.params.id,
-        });
-      }
-      return res.json({ ok: true });
-    }
-  );
-
-  app.post(
-    '/wf/api/projects/:id/feedback/:feedbackId/helpful',
-    communityWriteLimiter,
-    requireAuth,
-    (req, res) => {
-      const feedback = db
-        .prepare(
-          `SELECT feedback.id, feedback.author_id, feedback.content,
-                  project.id AS project_id, project.name AS project_name
-           FROM project_feedback feedback
-           JOIN projects project ON project.id = feedback.project_id
-           WHERE feedback.id = ? AND feedback.project_id = ?`
-        )
-        .get(req.params.feedbackId, req.params.id);
-      if (!feedback) return fail(res, 404, '回响不存在');
-      if (!feedback.author_id) return fail(res, 409, '已删除用户的回响不能标记');
-      if (feedback.author_id === req.user.id) {
-        return fail(res, 400, '不能给自己的回响标记有帮助');
-      }
-      const result = db.prepare(
-        `INSERT OR IGNORE INTO project_feedback_supports
-         (feedback_id, user_id, created_at)
-         VALUES (?, ?, ?)`
-      ).run(feedback.id, req.user.id, nowIso());
-      const helpfulCount = Number(
-        db.prepare(
-          `SELECT COUNT(*) AS count
-           FROM project_feedback_supports
-           WHERE feedback_id = ?`
-        ).get(feedback.id).count || 0
-      );
-      if (result.changes) {
-        notifyUser(
-          feedback.author_id,
-          req.user.id,
-          `${req.user.username} 认为你为《${feedback.project_name}》留下的回响很有帮助：${compactTextPreview(feedback.content, 100)}`,
-          {
-            kind: 'feedback',
-            title: '你的回响帮助了其他创作者',
-            projectId: feedback.project_id,
-            action: 'project',
-            targetId: feedback.id,
-          }
-        );
-      }
-      return res.json({ ok: true, isHelpful: true, helpfulCount });
-    }
-  );
-
-  app.delete(
-    '/wf/api/projects/:id/feedback/:feedbackId/helpful',
-    requireAuth,
-    (req, res) => {
-      const feedback = db
-        .prepare(
-          `SELECT id FROM project_feedback
-           WHERE id = ? AND project_id = ?`
-        )
-        .get(req.params.feedbackId, req.params.id);
-      if (!feedback) return fail(res, 404, '回响不存在');
-      db.prepare(
-        `DELETE FROM project_feedback_supports
-         WHERE feedback_id = ? AND user_id = ?`
-      ).run(feedback.id, req.user.id);
-      const helpfulCount = Number(
-        db.prepare(
-          `SELECT COUNT(*) AS count
-           FROM project_feedback_supports
-           WHERE feedback_id = ?`
-        ).get(feedback.id).count || 0
-      );
-      return res.json({ ok: true, isHelpful: false, helpfulCount });
-    }
-  );
+  const retiredFeedback = (_req, res) =>
+    fail(res, 410, '作品回响已下线移除，请直接在对应段落下方使用段落评论');
+  app.post('/wf/api/projects/:id/feedback', requireAuth, retiredFeedback);
+  app.post('/wf/api/projects/:id/feedback/:feedbackId/response', requireAuth, retiredFeedback);
+  app.delete('/wf/api/projects/:id/feedback/:feedbackId', requireAuth, retiredFeedback);
+  app.post('/wf/api/projects/:id/feedback/:feedbackId/helpful', requireAuth, retiredFeedback);
+  app.delete('/wf/api/projects/:id/feedback/:feedbackId/helpful', requireAuth, retiredFeedback);
 }
 
 module.exports = { registerCommunityRoutes };

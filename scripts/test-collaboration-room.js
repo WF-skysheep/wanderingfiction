@@ -69,22 +69,17 @@ async function browserTest() {
   check(el('worldbookDrawerModal').classList.contains('show') && document.querySelectorAll('[data-wb-drawer-tab]').length === 4, '4-tab worldbook drawer opens from nameplate');
   closeWorldbookDrawer();
   check(document.querySelectorAll('[data-relay-tab]').length === 2, 'relay reference shows story + worldbook switcher when bound');
-  const box = document.createElement('div');
-  for (const linkedAction of [null,{type:'task',id:'old',label:'旧任务'}]) {
-    box.innerHTML = renderProjectFeedbackItems([{id:'f',content:'历史归档回响',canManage:true,canDelete:true,linkedAction}]);
-    check(box.textContent.includes('历史归档回响') && box.querySelector('.js-feedback-delete'), 'archived feedback remains readable and deletable');
-    check(!box.querySelector('.js-feedback-response-toggle,.js-feedback-helpful,.js-feedback-convert,.js-feedback-open-linked'), 'retired feedback interactive controls removed');
-  }
+  check(typeof renderProjectFeedbackItems === 'undefined', 'project feedback renderer completely removed');
   const communityTabs = [...document.querySelectorAll('[data-community-tab]')];
   check(communityTabs.map(b => b.dataset.communityTab).join() === 'discover,activity,profile', 'community streamlined to 3 tabs');
   check(normalizeCommunityTab('feed') === 'activity' && normalizeCommunityTab('subscriptions') === 'activity', 'legacy activity tabs map to activity');
   check(normalizeCommunityTab('recruitments') === 'discover' && normalizeCommunityTab('collaboration') === 'discover', 'retired recruitment tabs fall back to discover');
   const lockCard = renderProjectDetail({
     id:'lock-demo', name:'接力锁展示', status:'in_progress', creatorId:'reader', currentWriterId:'reader',
-    lockExpiresAt:'2026-12-06 18:30:00', writerLockTimeoutHours:24, continuations:[]
+    lockExpiresAt:'2026-12-06 18:30:00', writerLockTimeoutHours:24, feedbackCount:5, continuations:[]
   });
   check(lockCard.includes('12-06 18:30') && lockCard.includes('24 小时无编辑将自动释放'), 'lock countdown shown in pen banner');
-  check(!lockCard.includes('js-feedback-compose'), 'feedback compose form retired from project detail');
+  check(!lockCard.includes('js-feedback-compose') && !lockCard.includes('project-feedback') && !lockCard.includes('历史回响'), 'project feedback completely removed from project detail');
 }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-room-'));
 try {

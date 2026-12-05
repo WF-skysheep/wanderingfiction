@@ -1161,14 +1161,6 @@ public final class NovelScreen implements AppScreen {
                 new CollaborationScreen(activity, projectId, project.optString("name"))
             ));
             header.addView(tools);
-            int legacyFeedbackCount = project.optInt("feedbackCount");
-            if (legacyFeedbackCount > 0) {
-                Button feedback = Ui.button(activity, "历史回响 " + legacyFeedbackCount, false);
-                feedback.setOnClickListener(view -> activity.navigate(new ReaderFeedbackScreen(
-                    activity, projectId, project.optString("name"), complete
-                )));
-                header.addView(feedback);
-            }
             String viewerId = activity.user() == null
                 ? ""
                 : activity.user().optString("id");

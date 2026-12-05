@@ -33,6 +33,12 @@ function runMigrations(db) {
   ensureWorldbookTables(db);
   ensurePacaTables(db);
   ensureOperationalIndexes(db);
+  // Retired project feedback: purge historical rows and feedback notifications.
+  db.exec(`
+    DELETE FROM project_feedback_supports;
+    DELETE FROM project_feedback;
+    DELETE FROM messages WHERE kind = 'feedback';
+  `);
 }
 
 function ensureCreatorCommunityTables(db) {

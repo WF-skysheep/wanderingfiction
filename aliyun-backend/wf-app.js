@@ -286,8 +286,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       stats: {
         projects: Number(row.project_count || 0),
         contributions: Number(row.contribution_count || 0),
-        feedback: Number(row.feedback_count || 0),
-        helpfulFeedback: Number(row.feedback_helpful_count || 0),
+        feedback: 0,
+        helpfulFeedback: 0,
         followers: Number(row.follower_count || 0),
         following: Number(row.following_count || 0),
       },
@@ -311,10 +311,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                 ) AS is_following,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count,
                 (SELECT COUNT(*) FROM continuations c WHERE c.author_id = u.id) AS contribution_count,
-                (SELECT COUNT(*) FROM project_feedback f WHERE f.author_id = u.id) AS feedback_count,
-                (SELECT COUNT(*) FROM project_feedback_supports support
-                 JOIN project_feedback f ON f.id = support.feedback_id
-                 WHERE f.author_id = u.id) AS feedback_helpful_count,
                 (SELECT COUNT(*) FROM creator_follows cf WHERE cf.followed_id = u.id) AS follower_count,
                 (SELECT COUNT(*) FROM creator_follows cf WHERE cf.follower_id = u.id) AS following_count
          FROM users u
@@ -376,12 +372,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
            JOIN projects p ON p.id = c.project_id
            WHERE c.author_id IS NOT NULL
            UNION ALL
-           SELECT 'feedback', f.author_id, f.project_id, p.name,
-                  SUBSTR(f.content, 1, 180), f.category, f.created_at
-           FROM project_feedback f
-           JOIN projects p ON p.id = f.project_id
-           WHERE f.author_id IS NOT NULL
-           UNION ALL
            SELECT 'revision', rv.editor_id, rv.project_id, p.name,
                   SUBSTR(rv.note, 1, 180), '', rv.created_at
            FROM continuation_revisions rv
@@ -411,10 +401,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
         let verb = `开启了《${row.project_name}》`;
         if (row.type === 'continuation') verb = `续写了《${row.project_name}》`;
         if (row.type === 'revision') verb = `修订了《${row.project_name}》的正文`;
-        if (row.type === 'feedback') {
-          const label = PROJECT_FEEDBACK_LABELS[row.category] || '作品回响';
-          verb = `为《${row.project_name}》留下了${label}`;
-        }
         let summary = row.summary || '';
         if (row.type === 'recruitment') {
           verb = `为《${row.project_name}》开放了共创招募`;
@@ -454,10 +440,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                 ) AS is_following,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count,
                 (SELECT COUNT(*) FROM continuations c WHERE c.author_id = u.id) AS contribution_count,
-                (SELECT COUNT(*) FROM project_feedback f WHERE f.author_id = u.id) AS feedback_count,
-                (SELECT COUNT(*) FROM project_feedback_supports support
-                 JOIN project_feedback f ON f.id = support.feedback_id
-                 WHERE f.author_id = u.id) AS feedback_helpful_count,
                 (SELECT COUNT(*) FROM creator_follows cf WHERE cf.followed_id = u.id) AS follower_count,
                 (SELECT COUNT(*) FROM creator_follows cf WHERE cf.follower_id = u.id) AS following_count
          FROM users u
@@ -635,90 +617,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
         subscribedAt: row.subscribed_at,
         updatedAt: row.updated_at,
       }));
-  }
-
-  function getProjectFeedback(projectId, user, limit = 100) {
-    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 100));
-    return db
-      .prepare(
-        `SELECT feedback.id, feedback.project_id, feedback.author_id,
-                feedback.category, feedback.content, feedback.creator_response,
-                feedback.responded_by, feedback.responded_at,
-                feedback.created_at,
-                feedback.updated_at, project.creator_id AS project_creator_id,
-                author.username AS author_username,
-                COALESCE(NULLIF(TRIM(profile.display_name), ''), author.username)
-                  AS author_display_name,
-                responder.username AS responder_username,
-                COALESCE(NULLIF(TRIM(responder_profile.display_name), ''), responder.username)
-                  AS responder_display_name,
-                (SELECT COUNT(*) FROM project_feedback_supports support
-                 WHERE support.feedback_id = feedback.id) AS helpful_count,
-                EXISTS(
-                  SELECT 1 FROM project_feedback_supports support
-                  WHERE support.feedback_id = feedback.id AND support.user_id = ?
-                ) AS is_helpful
-         FROM project_feedback feedback
-         JOIN projects project ON project.id = feedback.project_id
-         LEFT JOIN users author
-           ON author.id = feedback.author_id AND author.deleted_at IS NULL
-         LEFT JOIN creator_profiles profile ON profile.user_id = author.id
-         LEFT JOIN users responder
-           ON responder.id = feedback.responded_by AND responder.deleted_at IS NULL
-         LEFT JOIN creator_profiles responder_profile
-           ON responder_profile.user_id = responder.id
-         WHERE feedback.project_id = ?
-         ORDER BY feedback.created_at DESC, feedback.id ASC
-         LIMIT ${safeLimit}`
-      )
-      .all(user.id, projectId)
-      .map((row) => ({
-        id: row.id,
-        projectId: row.project_id,
-        authorId: row.author_id || '',
-        authorName: row.author_display_name || row.author_username || '已删除用户',
-        category: PROJECT_FEEDBACK_CATEGORIES.has(row.category)
-          ? row.category
-          : 'highlight',
-        categoryLabel: PROJECT_FEEDBACK_LABELS[row.category] || '作品回响',
-        content: row.content,
-        creatorResponse: row.creator_response ? {
-          content: row.creator_response,
-          responderId: row.responded_by || '',
-          responderName: row.responder_display_name ||
-            row.responder_username ||
-            '已删除用户',
-          respondedAt: row.responded_at || '',
-        } : null,
-        helpfulCount: Number(row.helpful_count || 0),
-        isHelpful: Number(row.is_helpful) === 1,
-        canMarkHelpful: Boolean(row.author_id) && row.author_id !== user.id,
-        canDelete: user.role === 'admin' ||
-          row.author_id === user.id ||
-          row.project_creator_id === user.id,
-        canManage: user.role === 'admin' || row.project_creator_id === user.id,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }));
-  }
-
-  function getProjectFeedbackContext(projectId, feedbackId) {
-    return db
-      .prepare(
-        `SELECT feedback.*, project.name AS project_name,
-                project.status AS project_status,
-                project.creator_id AS project_creator_id,
-                author.username AS author_username,
-                COALESCE(NULLIF(TRIM(profile.display_name), ''), author.username)
-                  AS author_display_name
-         FROM project_feedback feedback
-         JOIN projects project ON project.id = feedback.project_id
-         LEFT JOIN users author
-           ON author.id = feedback.author_id AND author.deleted_at IS NULL
-         LEFT JOIN creator_profiles profile ON profile.user_id = author.id
-         WHERE feedback.id = ? AND feedback.project_id = ?`
-      )
-      .get(feedbackId, projectId);
   }
 
   function collaborationDisplayName(row, prefix) {
@@ -2185,8 +2083,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     listCreators,
     listRecruitments,
     listProjectSubscriptions,
-    getProjectFeedback,
-    getProjectFeedbackContext,
     collaborationDisplayName,
     mapCollaborationRequest,
     collaborationRequestSelect,

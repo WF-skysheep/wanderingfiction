@@ -187,8 +187,22 @@ async function main() {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    INSERT INTO users (id, username, password_hash, role, created_at)
+    VALUES ('u-1', 'legacy_user', 'hash', 'user', '2026-01-01T00:00:00.000Z');
+    INSERT INTO projects (id, name, status, creator_id, created_at, updated_at)
+    VALUES ('p-1', '旧作品', 'in_progress', 'u-1', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    INSERT INTO project_feedback (id, project_id, author_id, category, content, created_at, updated_at)
+    VALUES ('legacy-fb-1', 'p-1', 'u-1', 'highlight', '历史回响将被清空', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
   `);
   runMigrations(legacyFeedbackDb);
+  legacyFeedbackDb.prepare(
+    `INSERT INTO messages (id, user_id, from_admin_id, content, kind, title, project_id, action, target_id, created_at)
+     VALUES ('legacy-msg-fb', 'u-1', 'u-1', '将被清空', 'feedback', '作品收到新回响', 'p-1', 'project', 'legacy-fb-1', '2026-01-01T00:00:00.000Z')`
+  ).run();
+  runMigrations(legacyFeedbackDb);
+  assert.equal(legacyFeedbackDb.prepare('SELECT COUNT(*) AS count FROM project_feedback').get().count, 0);
+  assert.equal(legacyFeedbackDb.prepare('SELECT COUNT(*) AS count FROM project_feedback_supports').get().count, 0);
+  assert.equal(legacyFeedbackDb.prepare("SELECT COUNT(*) AS count FROM messages WHERE kind = 'feedback'").get().count, 0);
   const migratedFeedbackColumns = new Set(
     legacyFeedbackDb.prepare('PRAGMA table_info(project_feedback)').all()
       .map((column) => column.name)
@@ -386,9 +400,8 @@ async function main() {
     assert.equal(result.data.collaborationRecruitmentBoard, true);
     assert.equal(result.data.paragraphComments, true);
     assert.equal(result.data.continuationRevisions, true);
-    for (const retired of ['discussionConsensus','writingContext','continuationReviews','continuationHandoffs','collaborativeOutline']) assert.ok(!(retired in result.data));
+    for (const retired of ['discussionConsensus','writingContext','continuationReviews','continuationHandoffs','collaborativeOutline','projectFeedback']) assert.ok(!(retired in result.data));
     assert.equal(result.data.projectSubscriptions, true);
-    assert.equal(result.data.projectFeedback, true);
 
     result = await request(baseUrl, '/wf/api/creator/workspace');
     assert.equal(result.response.status, 401);
@@ -1453,210 +1466,40 @@ async function main() {
     assert.ok(observerCookie && observerCookie.includes('wf_sid='));
 
     result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
-      method: 'POST',
       headers: { Cookie: cookie },
-      body: {
-        category: 'invalid',
-        content: '不应发布的无效回响。',
-      },
-    });
-    assert.equal(result.response.status, 400);
-
-    const feedbackContent = '灯塔熄灭与第二个月亮形成了清晰的视觉钩子，我很想知道海面之下藏着什么。';
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        category: 'highlight',
-        content: feedbackContent,
-      },
     });
     assert.equal(result.response.status, 200);
-    const projectFeedbackId = result.data.feedback.id;
-    assert.equal(result.data.feedback.categoryLabel, '喜欢的亮点');
-    assert.equal(result.data.feedback.authorName, '主编');
-    assert.equal(result.data.feedback.canMarkHelpful, false);
-    assert.equal(result.data.feedback.canDelete, true);
-    assert.equal(result.data.feedback.canManage, true);
-    assert.equal(result.data.feedback.creatorResponse, null);
-    assert.ok(!('linkedAction' in result.data.feedback));
+    assert.equal(result.data.total, 0);
+    assert.deepEqual(result.data.feedback, []);
 
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/response`,
-      {
-        method: 'POST',
+    for (const retiredReq of [
+      { path: `/wf/api/projects/${readerProjectId}/feedback`, method: 'POST', body: { category: 'highlight', content: '已下线。' } },
+      { path: `/wf/api/projects/${readerProjectId}/feedback/old-fb/response`, method: 'POST', body: { response: '已下线。' } },
+      { path: `/wf/api/projects/${readerProjectId}/feedback/old-fb/helpful`, method: 'POST' },
+      { path: `/wf/api/projects/${readerProjectId}/feedback/old-fb/helpful`, method: 'DELETE' },
+      { path: `/wf/api/projects/${readerProjectId}/feedback/old-fb`, method: 'DELETE' },
+    ]) {
+      result = await request(baseUrl, retiredReq.path, {
+        method: retiredReq.method,
         headers: { Cookie: observerCookie },
-        body: { response: '旁观者不应能够代替创作者回应。' },
-      }
-    );
-    assert.equal(result.response.status, 403);
-
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        category: 'highlight',
-        content: feedbackContent,
-      },
-    });
-    assert.equal(result.response.status, 409);
-
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.total, 1);
-    assert.equal(result.data.feedback[0].id, projectFeedbackId);
-    assert.equal(result.data.feedback[0].helpfulCount, 0);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/helpful`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-      }
-    );
-    assert.equal(result.response.status, 400);
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    const projectFeedbackNotice = result.data.messages.find(
-      (message) => message.targetId === projectFeedbackId
-    );
-    assert.ok(projectFeedbackNotice);
-    assert.equal(projectFeedbackNotice.kind, 'feedback');
-    assert.equal(projectFeedbackNotice.action, 'project');
-    assert.equal(projectFeedbackNotice.title, '作品收到新回响');
-    assert.equal(projectFeedbackNotice.senderName, '主编');
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/helpful`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.isHelpful, true);
-    assert.equal(result.data.helpfulCount, 1);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/helpful`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.helpfulCount, 1);
-
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.feedback[0].isHelpful, true);
-    assert.equal(result.data.feedback[0].canDelete, true);
+        body: retiredReq.body,
+      });
+      assert.equal(result.response.status, 410);
+    }
 
     result = await request(baseUrl, `/wf/api/projects/${readerProjectId}`, {
       headers: { Cookie: readerCookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.project.feedbackCount, 1);
+    assert.equal(result.data.project.feedbackCount, 0);
 
     result = await request(baseUrl, `/wf/api/community/creators/${adminUserId}`, {
       headers: { Cookie: readerCookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.profile.stats.feedback, 1);
-    assert.equal(result.data.profile.stats.helpfulFeedback, 1);
-    assert.ok(result.data.activities.some(
-      (activity) =>
-        activity.type === 'feedback' &&
-        activity.projectId === readerProjectId &&
-        activity.summary.includes('第二个月亮')
-    ));
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const helpfulFeedbackNotice = result.data.messages.find(
-      (message) =>
-        message.targetId === projectFeedbackId &&
-        message.title === '你的回响帮助了其他创作者'
-    );
-    assert.ok(helpfulFeedbackNotice);
-    assert.equal(helpfulFeedbackNotice.kind, 'feedback');
-    assert.equal(helpfulFeedbackNotice.senderName, '夜航员');
-
-    const creatorResponse = '谢谢你的观察，下一段会沿着海面之下的线索继续推进。';
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/response`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { response: creatorResponse },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.feedback.creatorResponse.content, creatorResponse);
-    assert.equal(result.data.feedback.creatorResponse.responderName, '夜航员');
-    assert.equal(result.data.feedback.canManage, true);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/response`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { response: creatorResponse },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.feedback.creatorResponse.content, creatorResponse);
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const responseNotices = result.data.messages.filter(
-      (message) =>
-        message.targetId === projectFeedbackId &&
-        message.title === '作品创建者回应了你的回响'
-    );
-    assert.equal(responseNotices.length, 1);
-    assert.equal(responseNotices[0].action, 'project');
-    assert.equal(responseNotices[0].senderName, '夜航员');
-
-    for (const target of ['discussion','task']) {
-      const r = await fetch(`${baseUrl}/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/convert`, {method:'POST', headers:{Cookie:readerCookie, 'Content-Type':'application/json'}, body:JSON.stringify({target})});
-      assert.equal(r.status,404);
-    }
-    const taskFeedbackContent = '可以把下一段拆成一个明确任务：先揭示潮汐与月亮之间的时间差。';
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        category: 'suggestion',
-        content: taskFeedbackContent,
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const taskProjectFeedbackId = result.data.feedback.id;
-
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.total, 2);
-    assert.ok(result.data.feedback.every(f => !('linkedAction' in f)));
+    assert.equal(result.data.profile.stats.feedback, 0);
+    assert.equal(result.data.profile.stats.helpfulFeedback, 0);
+    assert.ok(!result.data.activities.some((activity) => activity.type === 'feedback'));
 
     result = await request(
       baseUrl,
@@ -2058,31 +1901,12 @@ async function main() {
     assert.equal(result.response.status, 200);
     assert.ok(!result.data.activities.some((activity) => activity.actorId === readerUserId));
 
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}`,
-      {
-        method: 'DELETE',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 200);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${taskProjectFeedbackId}`,
-      {
-        method: 'DELETE',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 200);
-
     result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.total, 0);
+    assert.deepEqual(result.data.feedback, []);
 
     // A long-lived paragraph can still be revised after 100 edits without losing its first version.
     const longHistoryIds = [];

@@ -60,7 +60,6 @@ function registerAuthAssistantRoutes(app, ctx) {
       paragraphComments: true,
       continuationRevisions: true,
       projectSubscriptions: true,
-      projectFeedback: true,
       writerLockTimeoutHours,
     });
   });

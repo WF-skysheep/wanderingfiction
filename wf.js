@@ -535,47 +535,6 @@ function relayReference(lines, worldbook = null) {
   </aside>`;
 }
 
-function renderProjectFeedbackItems(items) {
-  if (!Array.isArray(items) || !items.length) {
-    return '';
-  }
-  return items.map((item) => {
-    const author = item.authorId
-      ? `<button class="creator-link js-feedback-author" type="button" data-creator-id="${escapeHtml(item.authorId)}">${escapeHtml(item.authorName)}</button>`
-      : escapeHtml(item.authorName || '已删除用户');
-    const response = item.creatorResponse;
-    return `
-      <article class="project-feedback-item" data-feedback-id="${escapeHtml(item.id)}">
-        <div class="project-feedback-meta">
-          <span class="project-feedback-type" data-category="${escapeHtml(item.category)}">
-            ${escapeHtml(item.categoryLabel || '历史回响')}
-          </span>
-          <span>${author}</span>
-          <span>·</span>
-          <time>${fmtTime(item.createdAt)}</time>
-        </div>
-        <p class="project-feedback-content">${escapeHtml(item.content)}</p>
-        ${response ? `
-          <div class="project-feedback-response">
-            <div class="project-feedback-response-head">
-              <span>创作者回应</span>
-              <span>·</span>
-              <span>${escapeHtml(response.responderName)}</span>
-              ${response.respondedAt ? `<span>·</span><time>${fmtTime(response.respondedAt)}</time>` : ''}
-            </div>
-            <p>${escapeHtml(response.content)}</p>
-          </div>
-        ` : ''}
-        ${item.canDelete ? `
-          <div class="project-feedback-actions">
-            <button class="ghost js-feedback-delete" type="button">删除归档</button>
-          </div>
-        ` : ''}
-      </article>
-    `;
-  }).join('');
-}
-
 function formatLockDeadline(value) {
   const raw = String(value || '').trim();
   if (!raw) return '';
@@ -667,7 +626,6 @@ function renderProjectDetail(p) {
     : creatorName;
   const lockDeadline = formatLockDeadline(p.lockExpiresAt);
   const timeoutHours = Number(p.writerLockTimeoutHours || 24);
-  const legacyFeedbackCount = Number(p.feedbackCount || 0);
 
   let penBanner = '';
   if (canWrite) {
@@ -689,7 +647,7 @@ function renderProjectDetail(p) {
     <p class="meta">创建者：${creatorLabel} · ${fmtTime(p.createdAt)}</p>
     <p class="stats-line">
       共 ${st.segs} 段 · 约 ${st.chars} 字 · ${st.authors} 位作者参与 ·
-      ${Number(p.subscriberCount || 0)} 人追更${legacyFeedbackCount > 0 ? ` · <span class="js-feedback-count">${legacyFeedbackCount}</span> 条历史回响` : ''}
+      ${Number(p.subscriberCount || 0)} 人追更
     </p>
     ${renderWorldbookNameplate(p, isCreator)}
     ${penBanner}
@@ -745,16 +703,6 @@ function renderProjectDetail(p) {
         `;
       }).join('')}
     </div>
-
-    ${legacyFeedbackCount > 0 ? `
-    <section class="project-feedback">
-      <strong class="action-heading">历史作品回响（只读归档）</strong>
-      <p class="muted" style="margin:6px 0 10px;">作品回响已归档，如需针对故事发表反馈请直接使用每段下方的段落评论与回复。</p>
-      <div class="js-feedback-list" aria-live="polite">
-        <p class="muted">正在读取历史作品回响...</p>
-      </div>
-    </section>
-    ` : ''}
 
     ${canWrite ? `
     <dialog class="continuation-dialog" aria-labelledby="continuationTitle">
@@ -917,57 +865,6 @@ function bindProjectActions(pid) {
         }
       };
     }
-
-    const feedbackSection = card.querySelector('.project-feedback');
-    const feedbackList = card.querySelector('.js-feedback-list');
-    const feedbackCount = card.querySelector('.js-feedback-count');
-    async function loadProjectFeedback() {
-      if (!feedbackList) return;
-      feedbackList.innerHTML = '<p class="muted">正在读取历史作品回响...</p>';
-      try {
-        const data = await api(
-          '/projects/' + encodeURIComponent(pid) + '/feedback'
-        );
-        const items = Array.isArray(data.feedback) ? data.feedback : [];
-        const total = Number(data.total || items.length);
-        const project = state.projects.find((item) => item.id === pid);
-        if (project) project.feedbackCount = total;
-        if (feedbackCount) feedbackCount.textContent = String(total);
-        if (!items.length) {
-          feedbackSection?.remove();
-          return;
-        }
-        feedbackList.innerHTML = renderProjectFeedbackItems(items);
-        feedbackList.querySelectorAll('.js-feedback-author').forEach((button) => {
-          button.onclick = () => openCommunityCreator(button.dataset.creatorId);
-        });
-        feedbackList.querySelectorAll('.js-feedback-delete').forEach((button) => {
-          button.onclick = async () => {
-            const item = button.closest('[data-feedback-id]');
-            const feedbackId = item?.dataset.feedbackId || '';
-            if (!feedbackId || !confirm('确认删除这条历史作品回响？')) return;
-            setButtonBusy(button, true, '删除中...');
-            try {
-              await api(
-                '/projects/' + encodeURIComponent(pid) +
-                  '/feedback/' + encodeURIComponent(feedbackId),
-                { method: 'DELETE' }
-              );
-              communityLoaded.delete('activity');
-              await loadProjectFeedback();
-              toast('历史作品回响已删除');
-            } catch (error) {
-              setButtonBusy(button, false);
-              toast(error.message, true);
-            }
-          };
-        });
-      } catch (error) {
-        feedbackList.innerHTML =
-          `<p class="muted">${escapeHtml(error.message)}，请稍后重试。</p>`;
-      }
-    }
-    loadProjectFeedback();
 
     const reference = card.querySelector('.relay-reference');
     let scheduleRelayWbScan = null;
@@ -1990,10 +1887,6 @@ async function openNotificationTarget(message) {
   state.selectedProjectId = projectId;
   renderProjectBriefList();
   await loadProjectDetail(projectId);
-  if (message.kind === 'feedback') {
-    const feedback = document.querySelector('#projectDetail .project-feedback');
-    if (feedback) { feedback.scrollIntoView({ block: 'start' }); return; }
-  }
   el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 

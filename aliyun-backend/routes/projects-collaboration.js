@@ -71,7 +71,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       writerLockTimeoutHours,
       isSubscribed: Number(project.is_subscribed) === 1,
       subscriberCount: Number(project.subscriber_count || 0),
-      feedbackCount: Number(project.feedback_count || 0),
+      feedbackCount: 0,
       worldbookId: project.worldbook_id || '',
       worldbookTitle: project.worldbook_title || '',
       createdAt: project.created_at,
@@ -129,8 +129,6 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                   COALESCE(SUM(LENGTH(c.content)), 0) AS character_count,
                   (SELECT COUNT(*) FROM project_subscriptions ps
                    WHERE ps.project_id = p.id) AS subscriber_count,
-                  (SELECT COUNT(*) FROM project_feedback feedback
-                   WHERE feedback.project_id = p.id) AS feedback_count,
                   EXISTS(
                     SELECT 1 FROM project_subscriptions ps
                     WHERE ps.project_id = p.id AND ps.subscriber_id = ?
@@ -164,8 +162,6 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                  LIMIT 1) AS writer_draft_updated_at,
                 (SELECT COUNT(*) FROM project_subscriptions ps
                  WHERE ps.project_id = p.id) AS subscriber_count,
-                (SELECT COUNT(*) FROM project_feedback feedback
-                 WHERE feedback.project_id = p.id) AS feedback_count,
                 EXISTS(
                   SELECT 1 FROM project_subscriptions ps
                   WHERE ps.project_id = p.id AND ps.subscriber_id = ?
@@ -273,8 +269,6 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                  LIMIT 1) AS writer_draft_updated_at,
                 (SELECT COUNT(*) FROM project_subscriptions ps
                  WHERE ps.project_id = p.id) AS subscriber_count,
-                (SELECT COUNT(*) FROM project_feedback feedback
-                 WHERE feedback.project_id = p.id) AS feedback_count,
                 EXISTS(
                   SELECT 1 FROM project_subscriptions ps
                   WHERE ps.project_id = p.id AND ps.subscriber_id = ?
