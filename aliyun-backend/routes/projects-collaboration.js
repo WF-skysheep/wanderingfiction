@@ -33,6 +33,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     getContinuationRevisionContext,
     getProjectCollaboration,
     reviseContinuationTx,
+    releaseExpiredWriterLocks,
+    computeLockExpiresAt,
+    writerLockTimeoutHours,
   } = ctx;
 
   function mapContinuationRow(line) {
@@ -49,6 +52,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
   }
 
   function mapProjectPayload(project, continuations) {
+    const lockInfo = computeLockExpiresAt(project);
     const payload = {
       id: project.id,
       name: project.name,
@@ -59,6 +63,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       creatorName: project.creator_name || '已删除用户',
       currentWriterId: project.current_writer_id,
       currentWriterName: project.writer_name || null,
+      claimedAt: lockInfo.claimedAt,
+      lockExpiresAt: lockInfo.lockExpiresAt,
+      writerLockTimeoutHours,
       isSubscribed: Number(project.is_subscribed) === 1,
       subscriberCount: Number(project.subscriber_count || 0),
       feedbackCount: Number(project.feedback_count || 0),
@@ -76,6 +83,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
   }
 
   app.get('/wf/api/projects', requireAuth, (req, res) => {
+    releaseExpiredWriterLocks();
     const isSummary = req.query.summary === '1';
     const defaultLimit = isSummary ? 100 : 50;
     const rawLimit = req.query.limit === undefined ? defaultLimit : parseInteger(req.query.limit);
@@ -107,8 +115,11 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     if (isSummary) {
       const rows = db
         .prepare(
-          `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+          `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
                   cu.username AS creator_name, wu.username AS writer_name,
+                  (SELECT d.updated_at FROM writing_drafts d
+                   WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
+                   LIMIT 1) AS writer_draft_updated_at,
                   COUNT(c.id) AS continuation_count,
                   COALESCE(SUM(LENGTH(c.content)), 0) AS character_count,
                   (SELECT COUNT(*) FROM project_subscriptions ps
@@ -140,8 +151,11 @@ function registerProjectsCollaborationRoutes(app, ctx) {
 
     const rows = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
                 cu.username AS creator_name, wu.username AS writer_name,
+                (SELECT d.updated_at FROM writing_drafts d
+                 WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
+                 LIMIT 1) AS writer_draft_updated_at,
                 (SELECT COUNT(*) FROM project_subscriptions ps
                  WHERE ps.project_id = p.id) AS subscriber_count,
                 (SELECT COUNT(*) FROM project_feedback feedback
@@ -242,10 +256,14 @@ function registerProjectsCollaborationRoutes(app, ctx) {
   ORDER BY t.continuation_id, k.rootOrder, k.childOrder`);
 
   app.get('/wf/api/projects/:id', requireAuth, (req, res) => {
+    releaseExpiredWriterLocks(req.params.id);
     const project = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
                 cu.username AS creator_name, wu.username AS writer_name,
+                (SELECT d.updated_at FROM writing_drafts d
+                 WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
+                 LIMIT 1) AS writer_draft_updated_at,
                 (SELECT COUNT(*) FROM project_subscriptions ps
                  WHERE ps.project_id = p.id) AS subscriber_count,
                 (SELECT COUNT(*) FROM project_feedback feedback

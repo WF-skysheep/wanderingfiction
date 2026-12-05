@@ -152,6 +152,13 @@ function ensureProjectColumns(db) {
   if (!names.has('collaboration_brief')) {
     db.exec("ALTER TABLE projects ADD COLUMN collaboration_brief TEXT NOT NULL DEFAULT ''");
   }
+  if (!names.has('claimed_at')) {
+    db.exec('ALTER TABLE projects ADD COLUMN claimed_at TEXT');
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_projects_active_writer
+      ON projects(status, current_writer_id)
+  `);
 }
 
 function ensureContinuationHandoffColumns(db) {

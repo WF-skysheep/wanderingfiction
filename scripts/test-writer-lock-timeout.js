@@ -1,0 +1,142 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { openDatabase, runMigrations } = require('../aliyun-backend/db');
+const { createApp } = require('../aliyun-backend/wf-app');
+const { createAIProvider } = require('../aliyun-backend/ai-provider');
+const { formatBeijingTime } = require('../aliyun-backend/wf-shared');
+
+async function listen(app) {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(0, '127.0.0.1', () => {
+      resolve({ server, baseUrl: `http://127.0.0.1:${server.address().port}` });
+    });
+    server.on('error', reject);
+  });
+}
+
+async function req(baseUrl, urlPath, { method = 'GET', body, cookie } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (cookie) headers.Cookie = cookie;
+  const response = await fetch(`${baseUrl}${urlPath}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const setCookie = response.headers.get('set-cookie');
+  const nextCookie = setCookie ? setCookie.split(';')[0] : cookie;
+  const data = await response.json().catch(() => ({}));
+  return { response, data, cookie: nextCookie };
+}
+
+async function run() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-lock-timeout-'));
+  const dbPath = path.join(tmpDir, 'lock.db');
+  const db = openDatabase(dbPath);
+  runMigrations(db);
+  const app = createApp({
+    db,
+    aiProvider: createAIProvider({ WF_AI_PROVIDER: 'mock' }),
+    siteRoot: path.resolve(__dirname, '..'),
+    writerLockTimeoutMs: 2 * 60 * 60 * 1000, // 2 hours for deterministic testing
+  });
+  const { server, baseUrl } = await listen(app);
+
+  try {
+    // Verify PACA is publicly exposed in navigation across all 4 main web pages
+    const rootDir = path.resolve(__dirname, '..');
+    for (const file of ['index.html', 'wf.html', 'worldbook.html', 'paca.html']) {
+      const html = fs.readFileSync(path.join(rootDir, file), 'utf8');
+      assert.ok(html.includes('href="paca.html"'), `${file} must link PACA in navigation`);
+    }
+
+    // Register & login two writers
+    await req(baseUrl, '/wf/api/auth/register', { method: 'POST', body: { username: 'alice', password: 'password123' } });
+    const aliceLogin = await req(baseUrl, '/wf/api/auth/login', { method: 'POST', body: { username: 'alice', password: 'password123' } });
+    const aliceCookie = aliceLogin.cookie;
+    await req(baseUrl, '/wf/api/auth/register', { method: 'POST', body: { username: 'bob', password: 'password123' } });
+    const bobLogin = await req(baseUrl, '/wf/api/auth/login', { method: 'POST', body: { username: 'bob', password: 'password123' } });
+    const bobCookie = bobLogin.cookie;
+
+    // Alice creates a project and claims lock
+    const created = await req(baseUrl, '/wf/api/projects', {
+      method: 'POST',
+      cookie: aliceCookie,
+      body: { name: '超时防死锁测试作品', openingMode: 'manual', openingText: '开篇正文。' },
+    });
+    assert.equal(created.response.status, 200);
+    const projectId = created.data.projectId;
+
+    const claimed = await req(baseUrl, `/wf/api/projects/${projectId}/claim`, { method: 'POST', cookie: aliceCookie });
+    assert.equal(claimed.response.status, 200);
+
+    const detail1 = await req(baseUrl, `/wf/api/projects/${projectId}`, { cookie: aliceCookie });
+    assert.ok(detail1.data.project.claimedAt, 'claimedAt is exposed');
+    assert.ok(detail1.data.project.lockExpiresAt, 'lockExpiresAt is exposed');
+    assert.equal(detail1.data.project.writerLockTimeoutHours, 2);
+
+    // Bob cannot claim while lock is fresh
+    const bobBlocked = await req(baseUrl, `/wf/api/projects/${projectId}/claim`, { method: 'POST', cookie: bobCookie });
+    assert.equal(bobBlocked.response.status, 409);
+
+    // Alice saves a continuation draft; even if claimed_at is backdated >2h, fresh draft keeps lock alive
+    const draftSave = await req(baseUrl, `/wf/api/projects/${projectId}/draft`, {
+      method: 'POST',
+      cookie: aliceCookie,
+      body: { content: '未提交的珍贵草稿' },
+    });
+    assert.equal(draftSave.response.status, 200);
+
+    const threeHoursAgo = formatBeijingTime(new Date(Date.now() - 3 * 60 * 60 * 1000));
+    db.prepare('UPDATE projects SET claimed_at = ?, updated_at = ? WHERE id = ?').run(threeHoursAgo, threeHoursAgo, projectId);
+
+    const bobStillBlocked = await req(baseUrl, `/wf/api/projects/${projectId}/claim`, { method: 'POST', cookie: bobCookie });
+    assert.equal(bobStillBlocked.response.status, 409, 'fresh draft keeps writer lock alive');
+
+    // Once BOTH claimed_at and draft.updated_at exceed timeout, Bob can claim immediately
+    db.prepare("UPDATE writing_drafts SET updated_at = ? WHERE project_id = ? AND draft_type = 'continuation'").run(threeHoursAgo, projectId);
+
+    const bobClaimed = await req(baseUrl, `/wf/api/projects/${projectId}/claim`, { method: 'POST', cookie: bobCookie });
+    assert.equal(bobClaimed.response.status, 200, 'expired lock auto-releases on claim');
+
+    const detail2 = await req(baseUrl, `/wf/api/projects/${projectId}`, { cookie: bobCookie });
+    assert.equal(detail2.data.project.currentWriterName, 'bob');
+
+    // Alice's draft must still be preserved safely in her account
+    const aliceDraft = await req(baseUrl, `/wf/api/projects/${projectId}/draft`, { cookie: aliceCookie });
+    assert.equal(aliceDraft.data.draft?.content, '未提交的珍贵草稿', 'expired auto-release preserves draft');
+
+    // Alice receives an auto-release notification
+    const aliceMsgs = await req(baseUrl, '/wf/api/messages', { cookie: aliceCookie });
+    assert.ok(
+      aliceMsgs.data.messages.some((m) => String(m.title || '').includes('超时自动释放')),
+      'previous writer receives timeout notification'
+    );
+
+    // Verify Android v1.1.23 backward-compatible endpoints stay 200 OK
+    for (const ep of [
+      '/wf/api/flow/summary',
+      '/wf/api/community/recruitments',
+      '/wf/api/community/collaboration',
+      `/wf/api/projects/${projectId}/feedback`,
+    ]) {
+      const check = await req(baseUrl, ep, { cookie: aliceCookie });
+      assert.equal(check.response.status, 200, `Android-compatible endpoint ${ep} must stay 200`);
+    }
+
+    console.log('writer lock timeout & compatibility test passed');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

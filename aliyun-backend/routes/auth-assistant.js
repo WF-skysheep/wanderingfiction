@@ -39,6 +39,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     requireAuth,
     getCreatorWorkspace,
     getFlowSummary,
+    writerLockTimeoutHours,
   } = ctx;
 
   app.get('/wf/api/health', (_req, res) => {
@@ -60,6 +61,7 @@ function registerAuthAssistantRoutes(app, ctx) {
       continuationRevisions: true,
       projectSubscriptions: true,
       projectFeedback: true,
+      writerLockTimeoutHours,
     });
   });
 

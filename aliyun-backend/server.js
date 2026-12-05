@@ -72,16 +72,12 @@ app.get('/health', (_req, res) => {
     worldbooks: true,
     paca: true,
     assistant: true,
-    collaborationTasks: true,
     creatorWorkspace: true,
     creatorNotifications: true,
-    collaborationRecruitmentBoard: true,
-    writingContext: true,
-    continuationHandoffs: true,
-    collaborativeOutline: true,
+    paragraphComments: true,
+    continuationRevisions: true,
     projectSubscriptions: true,
-    projectFeedback: true,
-    feedbackWorkflow: true,
+    writerLockAutoRelease: true,
   });
 });
 

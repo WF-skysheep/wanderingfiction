@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 
 const SESSION_DAYS = 14;
+const WRITER_LOCK_TIMEOUT_HOURS = 24;
 const MESSAGE_RETENTION_DAYS = 30;
 const SESSION_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const MESSAGE_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
@@ -132,12 +133,23 @@ const BEIJING_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
 let lastSessionCleanupAt = 0;
 let lastMessageCleanupAt = 0;
 
+function resolveWriterLockTimeoutMs(rawHours) {
+  const parsed = Number(rawHours);
+  const hours = Number.isFinite(parsed) && parsed > 0 ? parsed : WRITER_LOCK_TIMEOUT_HOURS;
+  return Math.round(hours * 60 * 60 * 1000);
+}
+
 function nowIso() {
   return formatBeijingTime(new Date());
 }
 
 function beijingEpochMs(value) {
-  const timestamp = Date.parse(String(value || '').trim().replace(' ', 'T') + '+08:00');
+  const raw = String(value || '').trim();
+  if (!raw) return 0;
+  const iso = /[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)
+    ? raw.replace(' ', 'T')
+    : `${raw.replace(' ', 'T')}+08:00`;
+  const timestamp = Date.parse(iso);
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
@@ -368,6 +380,8 @@ function buildWorldInfoEntry(uid, { keys, comment, content, constant = false }) 
 
 module.exports = {
   SESSION_DAYS,
+  WRITER_LOCK_TIMEOUT_HOURS,
+  resolveWriterLockTimeoutMs,
   MESSAGE_RETENTION_DAYS,
   SESSION_CLEANUP_INTERVAL_MS,
   MESSAGE_CLEANUP_INTERVAL_MS,

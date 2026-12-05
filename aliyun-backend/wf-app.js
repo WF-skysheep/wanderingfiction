@@ -21,9 +21,12 @@ const {
   NOTIFICATION_ACTIONS,
   NOTIFICATION_ACTION_LABELS,
   WORLD_CATEGORY_LABELS,
+  WRITER_LOCK_TIMEOUT_HOURS,
+  resolveWriterLockTimeoutMs,
   nowIso,
   beijingEpochMs,
   beijingDateKey,
+  formatBeijingTime,
   fail,
   compactTextPreview,
   cleanExpiredSessions,
@@ -38,12 +41,20 @@ const { registerPacaRoutes } = require('./routes/paca');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 
-function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
+function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs } = {}) {
   if (!db) throw new Error('db is required');
   const app = express();
   app.disable('x-powered-by');
   const provider = aiProvider || createAIProvider(process.env);
   const resolvedSiteRoot = path.resolve(siteRoot || process.env.WF_SITE_ROOT || path.join(__dirname, '..'));
+  const resolvedWriterLockTimeoutMs =
+    Number.isFinite(Number(writerLockTimeoutMs)) && Number(writerLockTimeoutMs) > 0
+      ? Number(writerLockTimeoutMs)
+      : resolveWriterLockTimeoutMs(process.env.WF_WRITER_LOCK_TIMEOUT_HOURS);
+  const writerLockTimeoutHours = Math.max(
+    1,
+    Math.round((resolvedWriterLockTimeoutMs / (60 * 60 * 1000)) * 10) / 10
+  );
 
   // 限流：认证接口防暴力破解；AI 生成接口防刷（会消耗上游 API 额度）。
   const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40, message: '登录尝试过于频繁，请稍后再试' });
@@ -1424,12 +1435,93 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     };
   }
 
+  function computeLockExpiresAt(project, draftUpdatedAt = '') {
+    if (!project || project.status !== 'in_progress' || !project.current_writer_id) {
+      return { claimedAt: null, lockExpiresAt: null };
+    }
+    const claimedAt = project.claimed_at || project.updated_at || null;
+    const lastActiveMs = Math.max(
+      beijingEpochMs(claimedAt),
+      beijingEpochMs(draftUpdatedAt || project.writer_draft_updated_at)
+    );
+    return {
+      claimedAt,
+      lockExpiresAt: lastActiveMs > 0
+        ? formatBeijingTime(new Date(lastActiveMs + resolvedWriterLockTimeoutMs))
+        : null,
+    };
+  }
+
+  const releaseExpiredWriterLocks = db.transaction((projectId = '') => {
+    const nowMs = Date.now();
+    const candidates = projectId
+      ? db.prepare(
+        `SELECT p.id, p.name, p.current_writer_id, p.claimed_at, p.updated_at,
+                d.updated_at AS draft_updated_at
+         FROM projects p
+         LEFT JOIN writing_drafts d
+           ON d.owner_id = p.current_writer_id
+          AND d.draft_type = 'continuation'
+          AND d.project_id = p.id
+         WHERE p.id = ? AND p.status = 'in_progress' AND p.current_writer_id IS NOT NULL`
+      ).all(projectId)
+      : db.prepare(
+        `SELECT p.id, p.name, p.current_writer_id, p.claimed_at, p.updated_at,
+                d.updated_at AS draft_updated_at
+         FROM projects p
+         LEFT JOIN writing_drafts d
+           ON d.owner_id = p.current_writer_id
+          AND d.draft_type = 'continuation'
+          AND d.project_id = p.id
+         WHERE p.status = 'in_progress' AND p.current_writer_id IS NOT NULL`
+      ).all();
+
+    const released = [];
+    const nowText = nowIso();
+    for (const row of candidates) {
+      const lastActiveText = row.draft_updated_at && beijingEpochMs(row.draft_updated_at) > beijingEpochMs(row.claimed_at || row.updated_at)
+        ? row.draft_updated_at
+        : (row.claimed_at || row.updated_at);
+      const lastActiveMs = beijingEpochMs(lastActiveText);
+      if (!lastActiveMs || nowMs - lastActiveMs < resolvedWriterLockTimeoutMs) continue;
+
+      const updated = db.prepare(
+        `UPDATE projects
+         SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ?
+         WHERE id = ? AND current_writer_id = ? AND status = 'in_progress'`
+      ).run(nowText, row.id, row.current_writer_id);
+      if (!updated.changes) continue;
+
+      released.push({ projectId: row.id, userId: row.current_writer_id });
+      writeAudit(null, 'writer_lock_auto_released', 'project', row.id, {
+        releasedUserId: row.current_writer_id,
+        lastActiveAt: lastActiveText,
+        timeoutHours: writerLockTimeoutHours,
+      });
+      notifyUser(
+        row.current_writer_id,
+        null,
+        `《${row.name}》超过 ${writerLockTimeoutHours} 小时未继续编辑，续写权已自动释放给其他作者；你未提交的草稿仍保存在账号中。`,
+        {
+          kind: 'project',
+          title: '续写权已超时自动释放',
+          projectId: row.id,
+          action: 'project',
+        }
+      );
+    }
+    return released;
+  });
+
   function getCreatorWorkspace(user) {
+    releaseExpiredWriterLocks();
     const date = beijingDateKey();
     const openingDraft = getWritingDraft(user.id, 'opening');
     const activeWriting = db
       .prepare(
-        `SELECT p.id AS project_id, p.name AS project_name, p.updated_at AS project_updated_at,
+        `SELECT p.id AS project_id, p.name AS project_name, p.status AS status,
+                p.current_writer_id AS current_writer_id, p.claimed_at AS claimed_at,
+                p.updated_at AS project_updated_at,
                 d.content AS draft_content, d.updated_at AS draft_updated_at,
                 COUNT(c.id) AS continuation_count,
                 COALESCE(SUM(LENGTH(c.content)), 0) AS character_count
@@ -1444,17 +1536,30 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
          ORDER BY COALESCE(d.updated_at, p.updated_at) DESC`
       )
       .all(user.id, user.id)
-      .map((row) => ({
-        projectId: row.project_id,
-        projectName: row.project_name,
-        projectUpdatedAt: row.project_updated_at,
-        continuationCount: Number(row.continuation_count || 0),
-        characterCount: Number(row.character_count || 0),
-        draftCharacterCount: String(row.draft_content || '').length,
-        draftPreview: compactTextPreview(row.draft_content),
-        draftUpdatedAt: row.draft_updated_at || '',
-        draftUpdatedAtEpochMs: beijingEpochMs(row.draft_updated_at),
-      }));
+      .map((row) => {
+        const lockInfo = computeLockExpiresAt(
+          {
+            status: row.status,
+            current_writer_id: row.current_writer_id,
+            claimed_at: row.claimed_at,
+            updated_at: row.project_updated_at,
+          },
+          row.draft_updated_at
+        );
+        return {
+          projectId: row.project_id,
+          projectName: row.project_name,
+          projectUpdatedAt: row.project_updated_at,
+          claimedAt: lockInfo.claimedAt,
+          lockExpiresAt: lockInfo.lockExpiresAt,
+          continuationCount: Number(row.continuation_count || 0),
+          characterCount: Number(row.character_count || 0),
+          draftCharacterCount: String(row.draft_content || '').length,
+          draftPreview: compactTextPreview(row.draft_content),
+          draftUpdatedAt: row.draft_updated_at || '',
+          draftUpdatedAtEpochMs: beijingEpochMs(row.draft_updated_at),
+        };
+      });
     const pacaDay = buildPacaDayPayload(getOwnedPacaDay(date, user.id), date);
     const unreadCount = Number(
       db.prepare(
@@ -1612,6 +1717,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
   }
 
   const claimProjectTx = db.transaction((projectId, userId) => {
+    releaseExpiredWriterLocks(projectId);
     const project = db.prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?').get(projectId);
     if (!project) return { ok: false, code: 404, error: '项目不存在' };
     if (project.status === 'completed') return { ok: false, code: 409, error: '项目已完成，不可续写' };
@@ -1619,13 +1725,14 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       return { ok: false, code: 409, error: '当前已有其他用户持有续写权' };
     }
 
+    const t = nowIso();
     db.prepare(
       `UPDATE projects
-       SET current_writer_id = ?, lock_version = lock_version + 1, updated_at = ?
+       SET current_writer_id = ?, claimed_at = ?, lock_version = lock_version + 1, updated_at = ?
        WHERE id = ? AND (current_writer_id IS NULL OR current_writer_id = ?)`
-    ).run(userId, nowIso(), projectId, userId);
+    ).run(userId, t, t, projectId, userId);
 
-    return { ok: true };
+    return { ok: true, claimedAt: t };
   });
 
   const continueProjectTx = db.transaction((projectId, userId, content) => {
@@ -1651,7 +1758,9 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       deleteWritingDraft(userId, 'continuation', projectId);
     }
 
-    db.prepare('UPDATE projects SET current_writer_id = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ?').run(nowIso(), projectId);
+    db.prepare(
+      'UPDATE projects SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ?'
+    ).run(nowIso(), projectId);
     return {
       ok: true,
       added: Boolean(safe),
@@ -1799,6 +1908,9 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     claimProjectTx,
     continueProjectTx,
     reviseContinuationTx,
+    releaseExpiredWriterLocks,
+    computeLockExpiresAt,
+    writerLockTimeoutHours,
   };
 
   registerAuthAssistantRoutes(app, routeContext);

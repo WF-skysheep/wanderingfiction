@@ -149,37 +149,14 @@ public final class MainActivity extends Activity {
         if ("community".equals(action)) {
             navigate(new CreatorCommunityScreen(
                 this,
-                CreatorCommunityScreen.TAB_COLLABORATION
+                CreatorCommunityScreen.TAB_ACTIVITY
             ));
-        } else if ("tasks".equals(action) && !projectId.isEmpty()) {
-            navigate(new NovelScreen.CollaborationScreen(
+        } else if ("comments".equals(action) && !projectId.isEmpty() && !targetId.isEmpty()) {
+            navigate(new ParagraphCommentsScreen(
                 this,
                 projectId,
-                projectName,
-                NovelScreen.CollaborationScreen.TAB_TASKS
-            ));
-        } else if ("outline".equals(action) && !projectId.isEmpty()) {
-            navigate(new NovelScreen.CollaborationScreen(
-                this,
-                projectId,
-                projectName,
-                NovelScreen.CollaborationScreen.TAB_OUTLINE
-            ));
-        } else if ("discussions".equals(action) && !projectId.isEmpty()) {
-            navigate(new NovelScreen.CollaborationScreen(
-                this,
-                projectId,
-                projectName,
-                NovelScreen.CollaborationScreen.TAB_DISCUSSIONS,
-                "",
-                targetId
-            ));
-        } else if ("reviews".equals(action) && !projectId.isEmpty()) {
-            navigate(new NovelScreen.CollaborationScreen(
-                this,
-                projectId,
-                projectName,
-                NovelScreen.CollaborationScreen.TAB_REVIEWS
+                targetId,
+                projectName
             ));
         } else if (
             "revisions".equals(action) &&
@@ -192,7 +169,14 @@ public final class MainActivity extends Activity {
                 targetId,
                 projectName
             ));
-        } else if ("project".equals(action) && !projectId.isEmpty()) {
+        } else if (!projectId.isEmpty() && (
+            "project".equals(action) ||
+            "tasks".equals(action) ||
+            "outline".equals(action) ||
+            "discussions".equals(action) ||
+            "reviews".equals(action) ||
+            "comments".equals(action)
+        )) {
             navigate(new NovelScreen.NovelDetailScreen(this, projectId));
         } else {
             showRoot(new ProfileScreen(this));

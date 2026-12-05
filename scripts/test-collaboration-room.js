@@ -40,13 +40,20 @@ async function browserTest() {
   check(tabs[0].getAttribute('aria-selected') === 'true', 'obsolete tab falls back to worldbooks');
   const box = document.createElement('div');
   for (const linkedAction of [null,{type:'task',id:'old',label:'旧任务'}]) {
-    box.innerHTML = renderProjectFeedbackItems([{id:'f',content:'独立回响',canManage:true,canDelete:true,linkedAction}]);
-    check(box.textContent.includes('独立回响') && box.querySelector('.js-feedback-response-toggle') && box.querySelector('.js-feedback-delete'), 'independent feedback retained');
-    check(!box.querySelector('.js-feedback-convert,.js-feedback-open-linked'), 'no conversion or old linked feedback controls');
+    box.innerHTML = renderProjectFeedbackItems([{id:'f',content:'历史归档回响',canManage:true,canDelete:true,linkedAction}]);
+    check(box.textContent.includes('历史归档回响') && box.querySelector('.js-feedback-delete'), 'archived feedback remains readable and deletable');
+    check(!box.querySelector('.js-feedback-response-toggle,.js-feedback-helpful,.js-feedback-convert,.js-feedback-open-linked'), 'retired feedback interactive controls removed');
   }
-  communityCollaboration = {assignedTasks:[{title:'废弃任务'}],memberships:[{projectName:'保留团队',role:'成员'}]};
-  renderCommunityCollaboration();
-  check(!el('communityCollaboration').textContent.includes('废弃任务') && el('communityCollaboration').textContent.includes('保留团队'), 'community retains memberships only');
+  const communityTabs = [...document.querySelectorAll('[data-community-tab]')];
+  check(communityTabs.map(b => b.dataset.communityTab).join() === 'discover,activity,profile', 'community streamlined to 3 tabs');
+  check(normalizeCommunityTab('feed') === 'activity' && normalizeCommunityTab('subscriptions') === 'activity', 'legacy activity tabs map to activity');
+  check(normalizeCommunityTab('recruitments') === 'discover' && normalizeCommunityTab('collaboration') === 'discover', 'retired recruitment tabs fall back to discover');
+  const lockCard = renderProjectDetail({
+    id:'lock-demo', name:'接力锁展示', status:'in_progress', creatorId:'reader', currentWriterId:'reader',
+    lockExpiresAt:'2026-12-06 18:30:00', writerLockTimeoutHours:24, continuations:[]
+  });
+  check(lockCard.includes('12-06 18:30') && lockCard.includes('24 小时无编辑将自动释放'), 'lock countdown shown in pen banner');
+  check(!lockCard.includes('js-feedback-compose'), 'feedback compose form retired from project detail');
 }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-room-'));
 try {

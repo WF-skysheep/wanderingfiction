@@ -372,19 +372,18 @@ function relayReference(lines) {
 
 function renderProjectFeedbackItems(items) {
   if (!Array.isArray(items) || !items.length) {
-    return '<p class="muted">还没有作品回响。</p>';
+    return '';
   }
   return items.map((item) => {
     const author = item.authorId
       ? `<button class="creator-link js-feedback-author" type="button" data-creator-id="${escapeHtml(item.authorId)}">${escapeHtml(item.authorName)}</button>`
       : escapeHtml(item.authorName || '已删除用户');
-    const helpfulLabel = `有帮助${Number(item.helpfulCount || 0) ? ` ${Number(item.helpfulCount || 0)}` : ''}`;
     const response = item.creatorResponse;
     return `
       <article class="project-feedback-item" data-feedback-id="${escapeHtml(item.id)}">
         <div class="project-feedback-meta">
           <span class="project-feedback-type" data-category="${escapeHtml(item.category)}">
-            ${escapeHtml(item.categoryLabel)}
+            ${escapeHtml(item.categoryLabel || '历史回响')}
           </span>
           <span>${author}</span>
           <span>·</span>
@@ -402,39 +401,20 @@ function renderProjectFeedbackItems(items) {
             <p>${escapeHtml(response.content)}</p>
           </div>
         ` : ''}
-        <div class="project-feedback-actions">
-          ${item.canMarkHelpful
-            ? `<button class="${item.isHelpful ? 'soft' : 'ghost'} js-feedback-helpful" type="button">
-                ${item.isHelpful
-                  ? `已标记有帮助${Number(item.helpfulCount || 0) ? ` ${Number(item.helpfulCount || 0)}` : ''}`
-                  : helpfulLabel}
-              </button>`
-            : `<span class="meta">${helpfulLabel}</span>`}
-          ${item.canManage
-            ? `<button class="ghost js-feedback-response-toggle" type="button">
-                ${response ? '修改回应' : '回应'}
-              </button>`
-            : ''}
-          ${item.canDelete
-            ? '<button class="ghost js-feedback-delete" type="button">删除</button>'
-            : ''}
-        </div>
-        ${item.canManage ? `
-          <form class="project-feedback-response-form js-feedback-response-form hidden">
-            <label>
-              创作者回应
-              <textarea class="js-feedback-response-input" maxlength="600"
-                placeholder="回应这条回响">${escapeHtml(response?.content || '')}</textarea>
-            </label>
-            <div class="project-feedback-response-buttons">
-              <button class="js-feedback-response-save" type="submit">保存</button>
-              <button class="ghost js-feedback-response-cancel" type="button">取消</button>
-            </div>
-          </form>
+        ${item.canDelete ? `
+          <div class="project-feedback-actions">
+            <button class="ghost js-feedback-delete" type="button">删除归档</button>
+          </div>
         ` : ''}
       </article>
     `;
   }).join('');
+}
+
+function formatLockDeadline(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  return raw.length >= 16 ? raw.slice(5, 16) : raw;
 }
 
 function renderProjectDetail(p) {
@@ -450,12 +430,19 @@ function renderProjectDetail(p) {
   const creatorLabel = p.creatorId
     ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(p.creatorId)}">${creatorName}</button>`
     : creatorName;
+  const lockDeadline = formatLockDeadline(p.lockExpiresAt);
+  const timeoutHours = Number(p.writerLockTimeoutHours || 24);
+  const legacyFeedbackCount = Number(p.feedbackCount || 0);
 
   let penBanner = '';
   if (canWrite) {
-    penBanner = '<p class="pen-banner">你正在执笔。</p>';
+    penBanner = lockDeadline
+      ? `<p class="pen-banner">你正在执笔。若连续 ${timeoutHours} 小时无编辑将自动释放（当前保留至 ${escapeHtml(lockDeadline)}），草稿仍会保存在账号中。</p>`
+      : `<p class="pen-banner">你正在执笔。若连续 ${timeoutHours} 小时无编辑将自动释放，草稿会自动保存。</p>`;
   } else if (p.status === 'in_progress' && p.currentWriterId) {
-    penBanner = `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔。</p>`;
+    penBanner = lockDeadline
+      ? `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（若无更新最晚 ${escapeHtml(lockDeadline)} 自动释放）。</p>`
+      : `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（超时无编辑将自动释放）。</p>`;
   }
 
   return `
@@ -467,8 +454,7 @@ function renderProjectDetail(p) {
     <p class="meta">创建者：${creatorLabel} · ${fmtTime(p.createdAt)}</p>
     <p class="stats-line">
       共 ${st.segs} 段 · 约 ${st.chars} 字 · ${st.authors} 位作者参与 ·
-      ${Number(p.subscriberCount || 0)} 人追更 ·
-      <span class="js-feedback-count">${Number(p.feedbackCount || 0)}</span> 条回响
+      ${Number(p.subscriberCount || 0)} 人追更${legacyFeedbackCount > 0 ? ` · <span class="js-feedback-count">${legacyFeedbackCount}</span> 条历史回响` : ''}
     </p>
     ${penBanner}
 
@@ -524,32 +510,15 @@ function renderProjectDetail(p) {
       }).join('')}
     </div>
 
+    ${legacyFeedbackCount > 0 ? `
     <section class="project-feedback">
-      <strong class="action-heading">作品回响</strong>
-      <form class="project-feedback-compose js-feedback-compose">
-        <label>
-          回响类型
-          <select class="js-feedback-category" aria-label="回响类型">
-            <option value="highlight">喜欢的亮点</option>
-            <option value="question">想继续了解</option>
-            <option value="inspiration">联想到的灵感</option>
-            <option value="suggestion">建设性建议</option>
-          </select>
-        </label>
-        <label>
-          回响内容
-          <textarea
-            class="js-feedback-content"
-            maxlength="600"
-            placeholder="写下具体段落、人物或设定带给你的感受"
-          ></textarea>
-        </label>
-        <button class="js-feedback-submit" type="submit">留下回响</button>
-      </form>
+      <strong class="action-heading">历史作品回响（只读归档）</strong>
+      <p class="muted" style="margin:6px 0 10px;">作品回响已归档，如需针对故事发表反馈请直接使用每段下方的段落评论与回复。</p>
       <div class="js-feedback-list" aria-live="polite">
-        <p class="muted">正在读取作品回响...</p>
+        <p class="muted">正在读取历史作品回响...</p>
       </div>
     </section>
+    ` : ''}
 
     ${canWrite ? `
     <dialog class="continuation-dialog" aria-labelledby="continuationTitle">
@@ -632,8 +601,7 @@ function bindProjectActions(pid) {
             project.isSubscribed = Boolean(data.isSubscribed);
             project.subscriberCount = Number(data.subscriberCount || 0);
           }
-          communityLoaded.delete('subscriptions');
-          communityLoaded.delete('feed');
+          communityLoaded.delete('activity');
           renderProjectBriefList();
           renderSelectedProjectDetail();
           toast(subscribed ? '已取消追更' : '已追更，更新会进入动态和创作通知');
@@ -644,102 +612,34 @@ function bindProjectActions(pid) {
       };
     }
 
+    const feedbackSection = card.querySelector('.project-feedback');
     const feedbackList = card.querySelector('.js-feedback-list');
     const feedbackCount = card.querySelector('.js-feedback-count');
-    const feedbackForm = card.querySelector('.js-feedback-compose');
-    const feedbackCategory = card.querySelector('.js-feedback-category');
-    const feedbackContent = card.querySelector('.js-feedback-content');
-    const feedbackSubmit = card.querySelector('.js-feedback-submit');
     async function loadProjectFeedback() {
       if (!feedbackList) return;
-      feedbackList.innerHTML = '<p class="muted">正在读取作品回响...</p>';
+      feedbackList.innerHTML = '<p class="muted">正在读取历史作品回响...</p>';
       try {
         const data = await api(
           '/projects/' + encodeURIComponent(pid) + '/feedback'
         );
         const items = Array.isArray(data.feedback) ? data.feedback : [];
+        const total = Number(data.total || items.length);
         const project = state.projects.find((item) => item.id === pid);
-        if (project) project.feedbackCount = Number(data.total || items.length);
-        if (feedbackCount) {
-          feedbackCount.textContent = String(Number(data.total || items.length));
+        if (project) project.feedbackCount = total;
+        if (feedbackCount) feedbackCount.textContent = String(total);
+        if (!items.length) {
+          feedbackSection?.remove();
+          return;
         }
         feedbackList.innerHTML = renderProjectFeedbackItems(items);
         feedbackList.querySelectorAll('.js-feedback-author').forEach((button) => {
           button.onclick = () => openCommunityCreator(button.dataset.creatorId);
         });
-        feedbackList.querySelectorAll('.js-feedback-helpful').forEach((button) => {
-          button.onclick = async () => {
-            const item = button.closest('[data-feedback-id]');
-            const feedback = items.find(
-              (entry) => entry.id === item?.dataset.feedbackId
-            );
-            if (!feedback) return;
-            setButtonBusy(button, true, feedback.isHelpful ? '取消中...' : '标记中...');
-            try {
-              await api(
-                '/projects/' + encodeURIComponent(pid) +
-                  '/feedback/' + encodeURIComponent(feedback.id) +
-                  '/helpful',
-                { method: feedback.isHelpful ? 'DELETE' : 'POST' }
-              );
-              await loadProjectFeedback();
-            } catch (error) {
-              setButtonBusy(button, false);
-              toast(error.message, true);
-            }
-          };
-        });
-        feedbackList.querySelectorAll('.js-feedback-response-toggle').forEach((button) => {
-          button.onclick = () => {
-            const item = button.closest('[data-feedback-id]');
-            const form = item?.querySelector('.js-feedback-response-form');
-            if (!form) return;
-            const willOpen = form.classList.contains('hidden');
-            feedbackList.querySelectorAll('.js-feedback-response-form').forEach((other) => {
-              if (other !== form) other.classList.add('hidden');
-            });
-            form.classList.toggle('hidden', !willOpen);
-            if (willOpen) form.querySelector('.js-feedback-response-input')?.focus();
-          };
-        });
-        feedbackList.querySelectorAll('.js-feedback-response-cancel').forEach((button) => {
-          button.onclick = () => {
-            button.closest('.js-feedback-response-form')?.classList.add('hidden');
-          };
-        });
-        feedbackList.querySelectorAll('.js-feedback-response-form').forEach((form) => {
-          form.onsubmit = async (event) => {
-            event.preventDefault();
-            const item = form.closest('[data-feedback-id]');
-            const feedbackId = item?.dataset.feedbackId || '';
-            const input = form.querySelector('.js-feedback-response-input');
-            const response = input?.value.trim() || '';
-            const saveButton = form.querySelector('.js-feedback-response-save');
-            if (!feedbackId || !response) {
-              toast('请先写下回应', true);
-              input?.focus();
-              return;
-            }
-            setButtonBusy(saveButton, true, '保存中...');
-            try {
-              await api(
-                '/projects/' + encodeURIComponent(pid) +
-                  '/feedback/' + encodeURIComponent(feedbackId) + '/response',
-                { method: 'POST', body: { response } }
-              );
-              await loadProjectFeedback();
-              toast('回应已保存');
-            } catch (error) {
-              setButtonBusy(saveButton, false);
-              toast(error.message, true);
-            }
-          };
-        });
         feedbackList.querySelectorAll('.js-feedback-delete').forEach((button) => {
           button.onclick = async () => {
             const item = button.closest('[data-feedback-id]');
             const feedbackId = item?.dataset.feedbackId || '';
-            if (!feedbackId || !confirm('确认删除这条作品回响？')) return;
+            if (!feedbackId || !confirm('确认删除这条历史作品回响？')) return;
             setButtonBusy(button, true, '删除中...');
             try {
               await api(
@@ -747,9 +647,9 @@ function bindProjectActions(pid) {
                   '/feedback/' + encodeURIComponent(feedbackId),
                 { method: 'DELETE' }
               );
-              communityLoaded.delete('feed');
+              communityLoaded.delete('activity');
               await loadProjectFeedback();
-              toast('作品回响已删除');
+              toast('历史作品回响已删除');
             } catch (error) {
               setButtonBusy(button, false);
               toast(error.message, true);
@@ -760,38 +660,6 @@ function bindProjectActions(pid) {
         feedbackList.innerHTML =
           `<p class="muted">${escapeHtml(error.message)}，请稍后重试。</p>`;
       }
-    }
-    if (feedbackForm) {
-      feedbackForm.onsubmit = async (event) => {
-        event.preventDefault();
-        const content = feedbackContent?.value.trim() || '';
-        if (!content) {
-          toast('请先写下具体回响', true);
-          feedbackContent?.focus();
-          return;
-        }
-        setButtonBusy(feedbackSubmit, true, '发布中...');
-        try {
-          await api(
-            '/projects/' + encodeURIComponent(pid) + '/feedback',
-            {
-              method: 'POST',
-              body: {
-                category: feedbackCategory?.value || 'highlight',
-                content,
-              },
-            }
-          );
-          if (feedbackContent) feedbackContent.value = '';
-          communityLoaded.delete('feed');
-          await loadProjectFeedback();
-          toast('作品回响已发布');
-        } catch (error) {
-          toast(error.message, true);
-        } finally {
-          setButtonBusy(feedbackSubmit, false);
-        }
-      };
     }
     loadProjectFeedback();
 
@@ -1661,7 +1529,7 @@ el('saveRevision').onclick = async () => {
   setButtonBusy(button, true, '保存中…');
   try {
     await api(view.path, { method: 'POST', body: { content, note, baseRevisionCount: view.data.revisionCount } });
-    communityLoaded.delete('feed');
+    communityLoaded.delete('activity');
     communityDetail = null;
     if (state.selectedProjectId === view.projectId) {
       loadProjectDetail(view.projectId).catch(error => {
@@ -1704,8 +1572,8 @@ async function openNotificationTarget(message) {
   closeMessageModal();
   state.canCloseMessageModal = true;
   if (action === 'community') {
-    communityLoaded.delete('collaboration');
-    openCommunity('collaboration');
+    communityLoaded.delete('activity');
+    openCommunity('activity');
     return;
   }
   if (!projectId) {
@@ -2003,14 +1871,7 @@ function bindCollaborationRequestActions(root, refresh) {
 }
 
 // ===== 创作者社区 =====
-const COMMUNITY_TABS = new Set([
-  'discover',
-  'recruitments',
-  'feed',
-  'subscriptions',
-  'profile',
-  'collaboration',
-]);
+const COMMUNITY_TABS = new Set(['discover', 'activity', 'profile']);
 const CREATOR_STATUS_CLASSES = new Set(['open', 'selective', 'unavailable']);
 let communityTab = 'discover';
 let communityCreators = [];
@@ -2027,6 +1888,12 @@ let communityDetailRequestId = 0;
 let communityCollaborationRequestId = 0;
 const communityLoaded = new Set();
 
+function normalizeCommunityTab(tab) {
+  if (COMMUNITY_TABS.has(tab)) return tab;
+  if (tab === 'feed' || tab === 'subscriptions') return 'activity';
+  return 'discover';
+}
+
 function creatorStatusClass(value) {
   return CREATOR_STATUS_CLASSES.has(value) ? value : 'open';
 }
@@ -2041,8 +1908,6 @@ function creatorStatsHtml(profile) {
     <div class="creator-stats">
       <span class="creator-stat"><strong>${Number(stats.projects || 0)}</strong>作品</span>
       <span class="creator-stat"><strong>${Number(stats.contributions || 0)}</strong>段落</span>
-      <span class="creator-stat"><strong>${Number(stats.feedback || 0)}</strong>回响</span>
-      <span class="creator-stat"><strong>${Number(stats.helpfulFeedback || 0)}</strong>有帮助</span>
       <span class="creator-stat"><strong>${Number(stats.followers || 0)}</strong>关注者</span>
     </div>
   `;
@@ -2057,7 +1922,6 @@ function creatorSpecialtiesHtml(profile) {
 
 function creatorCardHtml(profile, options = {}) {
   const detail = Boolean(options.detail);
-  const status = creatorStatusClass(profile.collaborationStatus);
   const actions = [];
   if (!detail) {
     actions.push(
@@ -2067,11 +1931,6 @@ function creatorCardHtml(profile, options = {}) {
   if (profile.isSelf) {
     actions.push('<button class="soft js-community-edit-profile" type="button">编辑名片</button>');
   } else {
-    if (detail && status !== 'unavailable') {
-      actions.push(
-        `<button class="soft js-community-invite" type="button" data-creator-id="${escapeHtml(profile.id)}">邀请合作</button>`
-      );
-    }
     actions.push(
       `<button class="${profile.isFollowing ? 'ghost' : ''} js-community-follow" type="button" ` +
       `data-creator-id="${escapeHtml(profile.id)}" data-following="${profile.isFollowing ? '1' : '0'}">` +
@@ -2088,7 +1947,6 @@ function creatorCardHtml(profile, options = {}) {
             <p class="meta creator-handle">@${escapeHtml(profile.username)}</p>
           </div>
         </div>
-        <span class="creator-status ${status}">${escapeHtml(profile.collaborationStatusLabel || '欢迎合作')}</span>
       </div>
       <p class="creator-bio">${escapeHtml(profile.bio || '还没有填写个人简介。')}</p>
       <div class="creator-specialties">${creatorSpecialtiesHtml(profile)}</div>
@@ -2377,9 +2235,9 @@ function renderCommunitySubscriptions() {
           (item) => item.id === button.dataset.projectId
         );
         if (project) project.isSubscribed = false;
-        communityLoaded.delete('feed');
+        communityLoaded.delete('activity');
         toast('已取消追更');
-        await loadCommunitySubscriptions();
+        await loadCommunityActivity();
         if (project && state.selectedProjectId === project.id) {
           await loadProjectDetail(project.id);
         }
@@ -2391,23 +2249,35 @@ function renderCommunitySubscriptions() {
   });
 }
 
-async function loadCommunitySubscriptions() {
-  const requestId = ++communitySubscriptionsRequestId;
-  el('communityLoading').textContent = '正在读取追更作品...';
+async function loadCommunityActivity() {
+  const requestId = ++communityFeedRequestId;
+  el('communityLoading').textContent = '正在读取追更与动态...';
   el('communityLoading').classList.remove('hidden');
   try {
-    const data = await api('/community/subscriptions');
-    if (requestId !== communitySubscriptionsRequestId) return;
-    communitySubscriptions = Array.isArray(data.subscriptions)
-      ? data.subscriptions
+    const [subData, feedData] = await Promise.all([
+      api('/community/subscriptions'),
+      api('/community/feed'),
+    ]);
+    if (requestId !== communityFeedRequestId) return;
+    communitySubscriptions = Array.isArray(subData.subscriptions)
+      ? subData.subscriptions
       : [];
-    communityLoaded.add('subscriptions');
     renderCommunitySubscriptions();
+    const feedRoot = el('communityFeed');
+    if (feedRoot) {
+      feedRoot.innerHTML = communityActivitiesHtml(feedData.activities, true);
+      bindCommunityActions(feedRoot);
+    }
+    communityLoaded.add('activity');
   } finally {
-    if (requestId === communitySubscriptionsRequestId) {
+    if (requestId === communityFeedRequestId) {
       el('communityLoading').classList.add('hidden');
     }
   }
+}
+
+async function loadCommunitySubscriptions() {
+  return loadCommunityActivity();
 }
 
 function fillCommunityProfile(profile) {
@@ -2419,7 +2289,8 @@ function fillCommunityProfile(profile) {
   el('communitySpecialties').value = Array.isArray(profile?.specialties)
     ? profile.specialties.join('，')
     : '';
-  el('communityCollaborationStatus').value = creatorStatusClass(profile?.collaborationStatus);
+  const statusEl = el('communityCollaborationStatus');
+  if (statusEl) statusEl.value = creatorStatusClass(profile?.collaborationStatus);
 }
 
 async function loadCommunityProfile() {
@@ -2647,7 +2518,7 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
     });
     const index = communityCreators.findIndex((profile) => profile.id === creatorId);
     if (index >= 0) communityCreators[index] = data.profile;
-    communityLoaded.delete('feed');
+    communityLoaded.delete('activity');
     toast(isFollowing ? '已取消关注' : '已关注，之后可在动态中看到 TA 的创作');
     if (communityDetail?.profile?.id === creatorId) {
       await showCommunityCreator(creatorId);
@@ -2673,7 +2544,7 @@ async function openCommunityProject(projectId) {
 }
 
 function setCommunityTab(tab, load = true) {
-  communityTab = COMMUNITY_TABS.has(tab) ? tab : 'discover';
+  communityTab = normalizeCommunityTab(tab);
   document.querySelectorAll('[data-community-tab]').forEach((button) => {
     const active = button.dataset.communityTab === communityTab;
     button.classList.toggle('active', active);
@@ -2684,29 +2555,17 @@ function setCommunityTab(tab, load = true) {
   });
   if (communityTab === 'discover') {
     el('communityMeta').textContent = communityDetail ? '作品、专长与近期创作' : '发现可以一起创作的人';
-  } else if (communityTab === 'feed') {
-    el('communityMeta').textContent = '你、已关注创作者和追更作品的近期创作';
-  } else if (communityTab === 'recruitments') {
-    el('communityMeta').textContent = '找到正在寻找共创伙伴的流浪小说';
-  } else if (communityTab === 'subscriptions') {
-    el('communityMeta').textContent = '集中查看正在追更的流浪小说';
-  } else if (communityTab === 'profile') {
-    el('communityMeta').textContent = '让其他创作者了解你的方向与合作意愿';
+  } else if (communityTab === 'activity') {
+    el('communityMeta').textContent = '查看追更作品及已关注创作者的近期动态';
   } else {
-    el('communityMeta').textContent = '管理创作团队、邀请、申请与合作记录';
+    el('communityMeta').textContent = '编辑你在流浪地的公开创作者名片';
   }
   if (!load || communityLoaded.has(communityTab)) return;
-  const task = communityTab === 'recruitments'
-    ? loadCommunityRecruitments()
-    : communityTab === 'feed'
-      ? loadCommunityFeed()
-      : communityTab === 'subscriptions'
-        ? loadCommunitySubscriptions()
-      : communityTab === 'profile'
-        ? loadCommunityProfile()
-        : communityTab === 'collaboration'
-          ? loadCommunityCollaboration()
-          : loadCommunityCreators();
+  const task = communityTab === 'activity'
+    ? loadCommunityActivity()
+    : communityTab === 'profile'
+      ? loadCommunityProfile()
+      : loadCommunityCreators();
   task.catch((error) => {
     el('communityLoading').textContent = error.message;
     el('communityLoading').classList.remove('hidden');
@@ -2755,15 +2614,19 @@ el('communitySearch').addEventListener('keydown', (event) => {
   event.preventDefault();
   el('searchCreators').click();
 });
-el('searchRecruitments').onclick = () => {
-  communityLoaded.delete('recruitments');
-  loadCommunityRecruitments().catch((error) => toast(error.message, true));
-};
-el('communityRecruitmentSearch').addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter') return;
-  event.preventDefault();
-  el('searchRecruitments').click();
-});
+if (el('searchRecruitments')) {
+  el('searchRecruitments').onclick = () => {
+    communityLoaded.delete('recruitments');
+    loadCommunityRecruitments().catch((error) => toast(error.message, true));
+  };
+}
+if (el('communityRecruitmentSearch')) {
+  el('communityRecruitmentSearch').addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    el('searchRecruitments')?.click();
+  });
+}
 el('saveCommunityProfile').onclick = async () => {
   const button = el('saveCommunityProfile');
   const specialties = el('communitySpecialties').value
@@ -2778,7 +2641,7 @@ el('saveCommunityProfile').onclick = async () => {
         displayName: el('communityDisplayName').value.trim(),
         bio: el('communityBio').value.trim(),
         specialties,
-        collaborationStatus: el('communityCollaborationStatus').value,
+        collaborationStatus: el('communityCollaborationStatus')?.value || communityProfile?.collaborationStatus || 'open',
       },
     });
     fillCommunityProfile(data.profile);
@@ -3589,6 +3452,11 @@ async function submitAuth(event) {
     }
     await api('/auth/login', { method: 'POST', body: { username, password } });
     el('loginPass').value = '';
+    const nextPage = new URLSearchParams(location.search).get('next') || '';
+    if (nextPage === 'paca.html' || nextPage === 'worldbook.html') {
+      location.href = './' + nextPage;
+      return;
+    }
     await bootstrap();
     window.dispatchEvent(new Event('wf-signed-in'));
   } catch (error) {

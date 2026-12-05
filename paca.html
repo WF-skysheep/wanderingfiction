@@ -185,12 +185,36 @@
     .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     .auth-gate {
-      padding: 28px 20px;
-      text-align: center;
+      padding: 28px 24px;
+      text-align: left;
       animation: cardUp .42s ease-out both;
     }
-    .auth-gate h2 { margin: 0; font-size: 20px; color: var(--text); }
-    .auth-gate .btn { margin-top: 16px; }
+    .auth-gate h2 { margin: 0; font-size: 22px; color: var(--text); }
+    .auth-gate .btn { margin-top: 20px; }
+    .paca-intro-grid {
+      margin-top: 18px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .paca-intro-card {
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--primary);
+      border-radius: 3px;
+      background: var(--panel-strong);
+    }
+    .paca-intro-card:nth-child(2) { border-top-color: var(--action); }
+    .paca-intro-card:nth-child(3) { border-top-color: var(--check); }
+    .paca-intro-card:nth-child(4) { border-top-color: var(--award); }
+    .paca-intro-card strong { display: block; font-size: 14px; color: #faf4e8; margin-bottom: 6px; }
+    .paca-intro-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+    @media (max-width: 820px) {
+      .paca-intro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .paca-intro-grid { grid-template-columns: 1fr; }
+    }
 
     .datebar {
       padding: 14px 16px;
@@ -864,9 +888,27 @@
     </header>
 
     <section id="authGate" class="auth-gate panel hidden">
-      <h2>登录后使用 PACA</h2>
-      <p class="muted">WF 账号全站通用。</p>
-      <a class="btn" href="wf.html">前往登录</a>
+      <h2>欢迎使用 PACA 每日节律</h2>
+      <p class="muted">PACA 面向所有 WF 注册用户免费开放，按日期私密存档并与安卓端实时同步。登录或注册 WF 账号后即可开始记录。</p>
+      <div class="paca-intro-grid">
+        <div class="paca-intro-card">
+          <strong>01 · Plan 计划</strong>
+          <p>为当天任务分配权重分值，每日计划总分恰好为 100 分，聚焦真正重要的事。</p>
+        </div>
+        <div class="paca-intro-card">
+          <strong>02 · Action 行动</strong>
+          <p>逐项开启专注计时，记录真实投入时长并按完成质量自主评分。</p>
+        </div>
+        <div class="paca-intro-card">
+          <strong>03 · Check 复盘</strong>
+          <p>写下每项任务的完成评估、问题反思与下一步改进计划。</p>
+        </div>
+        <div class="paca-intro-card">
+          <strong>04 · Award 奖励与报告</strong>
+          <p>设定 60 / 80 / 100 分三档激励，达标即解锁并生成每日 AI 复盘报告。</p>
+        </div>
+      </div>
+      <a class="btn" href="wf.html?next=paca.html">登录或注册并开始使用</a>
     </section>
 
     <section id="pacaApp" class="hidden">

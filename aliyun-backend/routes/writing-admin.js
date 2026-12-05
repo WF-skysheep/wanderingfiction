@@ -24,6 +24,7 @@ function registerWritingAdminRoutes(app, ctx) {
     notifyUserByProject,
     claimProjectTx,
     continueProjectTx,
+    releaseExpiredWriterLocks,
   } = ctx;
 
   app.get('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
@@ -114,7 +115,7 @@ function registerWritingAdminRoutes(app, ctx) {
     const can = req.user.role === 'admin' || project.creator_id === req.user.id;
     if (!can) return fail(res, 403, '仅创建者或管理员可完成项目');
 
-    db.prepare('UPDATE projects SET status = ?, current_writer_id = NULL, updated_at = ? WHERE id = ?').run(
+    db.prepare('UPDATE projects SET status = ?, current_writer_id = NULL, claimed_at = NULL, updated_at = ? WHERE id = ?').run(
       'completed',
       nowIso(),
       project.id
@@ -298,6 +299,7 @@ function registerWritingAdminRoutes(app, ctx) {
   });
 
   app.get('/wf/api/admin/projects', requireAdmin, (_req, res) => {
+    releaseExpiredWriterLocks();
     const rows = db
       .prepare(
         `SELECT p.id, p.name, p.status, p.created_at, p.updated_at, p.current_writer_id, p.is_pinned, p.pinned_at,
@@ -331,7 +333,7 @@ function registerWritingAdminRoutes(app, ctx) {
     const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
     if (!project) return fail(res, 404, '项目不存在');
 
-    db.prepare('UPDATE projects SET status = ?, current_writer_id = NULL, updated_at = ? WHERE id = ?').run('completed', nowIso(), project.id);
+    db.prepare('UPDATE projects SET status = ?, current_writer_id = NULL, claimed_at = NULL, updated_at = ? WHERE id = ?').run('completed', nowIso(), project.id);
     db.prepare(
       `DELETE FROM writing_drafts
        WHERE draft_type = 'continuation' AND project_id = ?`
@@ -401,7 +403,7 @@ function registerWritingAdminRoutes(app, ctx) {
       .get(project.current_writer_id);
 
     db.prepare(
-      'UPDATE projects SET current_writer_id = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ?'
+      'UPDATE projects SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ?'
     ).run(nowIso(), project.id);
 
     writeAudit(req.user.id, 'force_release_writer', 'project', project.id, {

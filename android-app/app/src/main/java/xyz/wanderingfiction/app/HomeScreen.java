@@ -242,38 +242,17 @@ public final class HomeScreen implements AppScreen {
             () -> activity.navigate(new NovelScreen(activity, true))
         );
 
-        int assignedTaskCount = workspace.optInt("assignedTaskCount");
-        JSONArray assignedTasks = ScreenTools.array(workspace, "assignedTasks");
-        JSONObject firstTask = assignedTasks.optJSONObject(0);
-        if (firstTask != null) {
-            String projectId = firstTask.optString("projectId");
-            String projectName = firstTask.optString("projectName");
-            addWorkspaceRow(
-                panel,
-                firstTask.optString("title", "协作任务"),
-                assignedTaskCount + " 项待推进 · 《" + projectName + "》",
-                "任务",
-                true,
-                () -> activity.navigate(new NovelScreen.CollaborationScreen(
-                    activity,
-                    projectId,
-                    projectName,
-                    NovelScreen.CollaborationScreen.TAB_TASKS
-                ))
-            );
-        } else {
-            addWorkspaceRow(
-                panel,
-                "协作任务",
-                "当前没有分配给你的待办任务",
-                "社区",
-                false,
-                () -> activity.navigate(new CreatorCommunityScreen(
-                    activity,
-                    CreatorCommunityScreen.TAB_COLLABORATION
-                ))
-            );
-        }
+        addWorkspaceRow(
+            panel,
+            "追更与动态",
+            "查看已追更作品与关注创作者的最新段落",
+            "社区",
+            false,
+            () -> activity.navigate(new CreatorCommunityScreen(
+                activity,
+                CreatorCommunityScreen.TAB_ACTIVITY
+            ))
+        );
 
         JSONObject todayPaca = workspace.optJSONObject("todayPaca");
         JSONObject totals = todayPaca == null ? null : todayPaca.optJSONObject("totals");

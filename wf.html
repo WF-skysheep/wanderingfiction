@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WF · 流浪小说</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=11">
+  <link rel="stylesheet" href="./wf.css?v=12">
   <link rel="stylesheet" href="./site-ui.css?v=20261205-nocturne1">
   <link rel="stylesheet" href="./site-writing.css?v=nocturne1">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne1">
@@ -24,6 +24,7 @@
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html" aria-current="page">流浪小说</a>
       <a href="worldbook.html">流浪世界书</a>
+      <a href="paca.html">PACA</a>
     </nav>
     <a class="home-return" href="./">返回主页</a>
   </header>
@@ -212,11 +213,8 @@
       </div>
       <div class="collaboration-tabs" role="tablist" aria-label="创作者社区视图">
         <button class="collaboration-tab active" type="button" role="tab" data-community-tab="discover">发现创作者</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="recruitments">共创招募</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="feed">关注动态</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="subscriptions">作品追更</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="profile">我的名片</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="collaboration">协作中心</button>
+        <button class="collaboration-tab" type="button" role="tab" data-community-tab="activity">追更与动态</button>
+        <button class="collaboration-tab" type="button" role="tab" data-community-tab="profile">我的主页</button>
       </div>
       <div class="community-body">
         <p class="muted" id="communityLoading">正在读取创作者社区...</p>
@@ -232,20 +230,15 @@
           <div id="communityCreatorDetail" class="hidden"></div>
         </section>
 
-        <section id="communityRecruitmentsPanel" class="hidden" data-community-panel="recruitments">
-          <div class="community-toolbar">
-            <input id="communityRecruitmentSearch" maxlength="80" placeholder="搜索小说、创作者、招募说明或角色" />
-            <button id="searchRecruitments" type="button">搜索</button>
+        <section id="communityActivityPanel" class="hidden" data-community-panel="activity">
+          <div class="community-activity-section">
+            <h3>正在追更</h3>
+            <div id="communitySubscriptions" class="community-grid"></div>
           </div>
-          <div id="communityRecruitments" class="community-grid"></div>
-        </section>
-
-        <section id="communityFeedPanel" class="hidden" data-community-panel="feed">
-          <div id="communityFeed"></div>
-        </section>
-
-        <section id="communitySubscriptionsPanel" class="hidden" data-community-panel="subscriptions">
-          <div id="communitySubscriptions" class="community-grid"></div>
+          <div class="community-activity-section">
+            <h3>关注动态</h3>
+            <div id="communityFeed"></div>
+          </div>
         </section>
 
         <section id="communityProfilePanel" class="hidden" data-community-panel="profile">
@@ -253,23 +246,13 @@
             <label for="communityDisplayName">显示名</label>
             <input id="communityDisplayName" maxlength="40" placeholder="未填写时使用登录用户名" />
             <label for="communityBio">个人简介</label>
-            <textarea id="communityBio" maxlength="500" placeholder="介绍你的创作兴趣与合作方式"></textarea>
+            <textarea id="communityBio" maxlength="500" placeholder="介绍你的创作兴趣与风格"></textarea>
             <label for="communitySpecialties">擅长方向</label>
             <input id="communitySpecialties" maxlength="175" placeholder="用逗号分隔，最多 8 项" />
-            <label for="communityCollaborationStatus">合作状态</label>
-            <select id="communityCollaborationStatus">
-              <option value="open">欢迎合作</option>
-              <option value="selective">看项目而定</option>
-              <option value="unavailable">暂不合作</option>
-            </select>
             <div class="creator-actions">
               <button id="saveCommunityProfile" type="button">保存名片</button>
             </div>
           </div>
-        </section>
-
-        <section id="communityCollaborationPanel" class="hidden" data-community-panel="collaboration">
-          <div id="communityCollaboration"></div>
         </section>
       </div>
     </div>
@@ -354,6 +337,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="./wf.js?v=12"></script>
+  <script src="./wf.js?v=13"></script>
 </body>
 </html>

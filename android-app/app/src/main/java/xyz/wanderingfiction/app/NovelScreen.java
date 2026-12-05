@@ -1107,10 +1107,12 @@ public final class NovelScreen implements AppScreen {
             header.addView(Ui.heading(activity, project.optString("name"), 23));
             boolean complete = "completed".equals(project.optString("status"));
             String writer = ScreenTools.string(project, "currentWriterName");
+            String lockExpiresAt = ScreenTools.string(project, "lockExpiresAt");
+            String lockShort = lockExpiresAt.length() >= 16 ? lockExpiresAt.substring(5, 16) : lockExpiresAt;
             TextView meta = Ui.text(
                 activity,
                 "创建者 " + project.optString("creatorName") + "  ·  "
-                    + (complete ? "已完成" : (writer.isEmpty() ? "等待续写" : writer + " 正在续写")),
+                    + (complete ? "已完成" : (writer.isEmpty() ? "等待续写" : writer + " 正在续写" + (lockShort.isEmpty() ? "" : "（至 " + lockShort + "）"))),
                 13,
                 Ui.MUTED
             );
@@ -1159,11 +1161,14 @@ public final class NovelScreen implements AppScreen {
                 new CollaborationScreen(activity, projectId, project.optString("name"))
             ));
             header.addView(tools);
-            Button feedback = Ui.button(activity, "读者反馈", false);
-            feedback.setOnClickListener(view -> activity.navigate(new ReaderFeedbackScreen(
-                activity, projectId, project.optString("name"), complete
-            )));
-            header.addView(feedback);
+            int legacyFeedbackCount = project.optInt("feedbackCount");
+            if (legacyFeedbackCount > 0) {
+                Button feedback = Ui.button(activity, "历史回响 " + legacyFeedbackCount, false);
+                feedback.setOnClickListener(view -> activity.navigate(new ReaderFeedbackScreen(
+                    activity, projectId, project.optString("name"), complete
+                )));
+                header.addView(feedback);
+            }
             String viewerId = activity.user() == null
                 ? ""
                 : activity.user().optString("id");
@@ -1251,20 +1256,24 @@ public final class NovelScreen implements AppScreen {
                     paragraph.addView(outlineBadge, outlineParams);
                 }
                 addContinuationHandoff(paragraph, line.optJSONObject("handoff"));
-                Button review = Ui.button(activity, "评审本段", false);
+                int commentCount = line.optInt("commentCount");
+                Button comments = Ui.button(
+                    activity,
+                    commentCount > 0 ? "段落评论 " + commentCount : "段落评论",
+                    false
+                );
                 LinearLayout.LayoutParams reviewParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     Ui.dp(activity, 42)
                 );
                 reviewParams.topMargin = Ui.dp(activity, 10);
-                paragraph.addView(review, reviewParams);
-                review.setOnClickListener(view -> activity.navigate(
-                    new CollaborationScreen(
+                paragraph.addView(comments, reviewParams);
+                comments.setOnClickListener(view -> activity.navigate(
+                    new ParagraphCommentsScreen(
                         activity,
                         projectId,
-                        project.optString("name"),
-                        CollaborationScreen.TAB_REVIEWS,
-                        line.optString("id")
+                        line.optString("id"),
+                        project.optString("name")
                     )
                 ));
                 if (own || activity.isAdmin() || revisionCount > 0) {
@@ -1347,7 +1356,17 @@ public final class NovelScreen implements AppScreen {
                 ));
                 actions.addView(claim, fullButton());
             } else if (!complete && ownsLock) {
-                TextView hint = Ui.text(activity, "续写权由你持有。完成续写后会自动释放，其他作者即可继续接力。", 13, Ui.MUTED);
+                String lockExpiresAt = ScreenTools.string(project, "lockExpiresAt");
+                String lockShort = lockExpiresAt.length() >= 16 ? lockExpiresAt.substring(5, 16) : lockExpiresAt;
+                int timeoutHours = project.optInt("writerLockTimeoutHours", 24);
+                TextView hint = Ui.text(
+                    activity,
+                    lockShort.isEmpty()
+                        ? "续写权由你持有。若连续 " + timeoutHours + " 小时无编辑将自动释放，草稿仍保存在账号中。"
+                        : "续写权由你持有（当前保留至 " + lockShort + "）。若连续 " + timeoutHours + " 小时无编辑将自动释放，草稿自动保留。",
+                    13,
+                    Ui.MUTED
+                );
                 hint.setPadding(0, 0, 0, Ui.dp(activity, 12));
                 actions.addView(hint);
                 Button write = Ui.button(activity, "写下一段", true);
@@ -1364,9 +1383,13 @@ public final class NovelScreen implements AppScreen {
                     "续写权已释放"
                 ));
             } else {
+                String lockExpiresAt = ScreenTools.string(project, "lockExpiresAt");
+                String lockShort = lockExpiresAt.length() >= 16 ? lockExpiresAt.substring(5, 16) : lockExpiresAt;
                 actions.addView(Ui.text(
                     activity,
-                    complete ? "故事已完成，可以继续阅读与导出。" : ScreenTools.string(project, "currentWriterName") + " 正在续写，请稍后再来。",
+                    complete
+                        ? "故事已完成，可以继续阅读与导出。"
+                        : ScreenTools.string(project, "currentWriterName") + " 正在续写" + (lockShort.isEmpty() ? "，超时未编辑将自动释放。" : "（预计最晚 " + lockShort + " 自动释放）。"),
                     14,
                     Ui.MUTED
                 ));
@@ -2260,7 +2283,7 @@ public final class NovelScreen implements AppScreen {
         private String pendingDiscussionId;
 
         CollaborationScreen(MainActivity activity, String projectId, String projectName) {
-            this(activity, projectId, projectName, TAB_BRIEF, "");
+            this(activity, projectId, projectName, TAB_WORLDBOOKS, "");
         }
 
         CollaborationScreen(
@@ -2300,7 +2323,7 @@ public final class NovelScreen implements AppScreen {
             this.activity = activity;
             this.projectId = projectId;
             this.projectName = projectName;
-            this.activeTab = Math.max(TAB_BRIEF, Math.min(TAB_TEAM, initialTab));
+            this.activeTab = initialTab == TAB_TEAM ? TAB_TEAM : TAB_WORLDBOOKS;
             this.initialReviewTargetId = initialReviewTargetId == null ? "" : initialReviewTargetId;
             this.pendingDiscussionId = initialDiscussionId == null ? "" : initialDiscussionId;
         }
@@ -2359,52 +2382,26 @@ public final class NovelScreen implements AppScreen {
             ));
             TextView meta = Ui.text(
                 activity,
-                ScreenTools.array(collaboration, "team").length() + " 位团队成员  ·  " +
-                    ScreenTools.array(collaboration, "worldbooks").length() + " 本共享世界书  ·  " +
-                    collaboration.optInt("discussionCount") + " 条讨论  ·  " +
-                    collaboration.optInt("openReviewCount") + " 条评审待处理  ·  " +
-                    openOutlineCount() + " 个大纲节点待推进  ·  " +
-                    openTaskCount() + " 项任务",
+                ScreenTools.array(collaboration, "worldbooks").length() + " 本共享世界书  ·  " +
+                    ScreenTools.array(collaboration, "team").length() + " 位团队成员",
                 13,
                 Ui.MUTED
             );
             meta.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 14));
             page.addView(meta);
 
-            HorizontalScrollView tabScroll = new HorizontalScrollView(activity);
-            tabScroll.setHorizontalScrollBarEnabled(false);
-            tabScroll.setFillViewport(false);
             LinearLayout tabs = Ui.row(activity);
-            addTab(tabs, TAB_BRIEF, "方向");
-            addTab(tabs, TAB_OUTLINE, "大纲");
             addTab(tabs, TAB_WORLDBOOKS, "世界书");
-            addTab(tabs, TAB_DISCUSSIONS, "讨论");
-            addTab(tabs, TAB_REVIEWS, "评审");
-            addTab(tabs, TAB_TASKS, "任务");
-            addTab(tabs, TAB_TEAM, "团队");
-            tabScroll.addView(tabs, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ));
-            page.addView(tabScroll, new LinearLayout.LayoutParams(
+            addTab(tabs, TAB_TEAM, "创作团队");
+            page.addView(tabs, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ));
             page.addView(Ui.space(activity, 14));
 
-            if (activeTab == TAB_BRIEF) renderBrief(page);
-            else if (activeTab == TAB_OUTLINE) renderOutline(page);
-            else if (activeTab == TAB_WORLDBOOKS) renderWorldbooks(page);
-            else if (activeTab == TAB_DISCUSSIONS) renderDiscussions(page);
-            else if (activeTab == TAB_REVIEWS) renderReviews(page);
-            else if (activeTab == TAB_TASKS) renderTasks(page);
-            else renderTeam(page);
+            if (activeTab == TAB_TEAM) renderTeam(page);
+            else renderWorldbooks(page);
             host.addView(Ui.scroll(activity, page));
-            if (activeTab == TAB_DISCUSSIONS && !pendingDiscussionId.isEmpty()) {
-                String discussionId = pendingDiscussionId;
-                pendingDiscussionId = "";
-                host.post(() -> openDiscussion(discussionId));
-            }
         }
 
         private void addTab(LinearLayout tabs, int index, String label) {
@@ -2415,9 +2412,9 @@ public final class NovelScreen implements AppScreen {
                 render();
             });
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                Ui.dp(activity, 78),
+                0,
                 Ui.dp(activity, 44),
-                0
+                1
             );
             if (index > 0) params.leftMargin = Ui.dp(activity, 7);
             tabs.addView(button, params);

@@ -21,11 +21,12 @@ import java.util.List;
 
 public final class CreatorCommunityScreen implements AppScreen {
     static final int TAB_DISCOVER = 0;
-    static final int TAB_RECRUITMENTS = 1;
-    static final int TAB_FEED = 2;
-    static final int TAB_SUBSCRIPTIONS = 3;
-    static final int TAB_PROFILE = 4;
-    static final int TAB_COLLABORATION = 5;
+    static final int TAB_ACTIVITY = 1;
+    static final int TAB_PROFILE = 2;
+    static final int TAB_RECRUITMENTS = TAB_DISCOVER;
+    static final int TAB_FEED = TAB_ACTIVITY;
+    static final int TAB_SUBSCRIPTIONS = TAB_ACTIVITY;
+    static final int TAB_COLLABORATION = TAB_ACTIVITY;
 
     private static final String[] STATUS_VALUES = {"open", "selective", "unavailable"};
     private static final String[] STATUS_LABELS = {"欢迎合作", "看项目而定", "暂不合作"};
@@ -48,7 +49,7 @@ public final class CreatorCommunityScreen implements AppScreen {
 
     CreatorCommunityScreen(MainActivity activity, int activeTab) {
         this.activity = activity;
-        this.activeTab = Math.max(TAB_DISCOVER, Math.min(TAB_COLLABORATION, activeTab));
+        this.activeTab = Math.max(TAB_DISCOVER, Math.min(TAB_PROFILE, activeTab));
     }
 
     @Override
@@ -75,50 +76,45 @@ public final class CreatorCommunityScreen implements AppScreen {
 
     private void loadActiveTab() {
         showLoading();
-        if (activeTab == TAB_RECRUITMENTS) {
-            activity.api().get(
-                "/community/recruitments?query=" + ScreenTools.encode(recruitmentQuery),
-                new ApiClient.JsonCallback() {
-                    @Override
-                    public void onSuccess(JSONObject data) {
-                        recruitments = ScreenTools.array(data, "recruitments");
-                        render();
-                    }
-
-                    @Override
-                    public void onError(String message, int status) {
-                        showFailure(message);
-                    }
-                }
-            );
-            return;
-        }
-        if (activeTab == TAB_FEED) {
-            activity.api().get("/community/feed", new ApiClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    activities = ScreenTools.array(data, "activities");
+        if (activeTab == TAB_ACTIVITY) {
+            final boolean[] done = {false, false};
+            final String[] firstError = {null};
+            Runnable checkDone = () -> {
+                if (!done[0] || !done[1]) return;
+                if (firstError[0] != null && subscriptions.length() == 0 && activities.length() == 0) {
+                    showFailure(firstError[0]);
+                } else {
                     render();
                 }
-
-                @Override
-                public void onError(String message, int status) {
-                    showFailure(message);
-                }
-            });
-            return;
-        }
-        if (activeTab == TAB_SUBSCRIPTIONS) {
+            };
             activity.api().get("/community/subscriptions", new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
                     subscriptions = ScreenTools.array(data, "subscriptions");
-                    render();
+                    done[0] = true;
+                    checkDone.run();
                 }
 
                 @Override
                 public void onError(String message, int status) {
-                    showFailure(message);
+                    if (firstError[0] == null) firstError[0] = message;
+                    done[0] = true;
+                    checkDone.run();
+                }
+            });
+            activity.api().get("/community/feed", new ApiClient.JsonCallback() {
+                @Override
+                public void onSuccess(JSONObject data) {
+                    activities = ScreenTools.array(data, "activities");
+                    done[1] = true;
+                    checkDone.run();
+                }
+
+                @Override
+                public void onError(String message, int status) {
+                    if (firstError[0] == null) firstError[0] = message;
+                    done[1] = true;
+                    checkDone.run();
                 }
             });
             return;
@@ -128,21 +124,6 @@ public final class CreatorCommunityScreen implements AppScreen {
                 @Override
                 public void onSuccess(JSONObject data) {
                     profile = data.optJSONObject("profile");
-                    render();
-                }
-
-                @Override
-                public void onError(String message, int status) {
-                    showFailure(message);
-                }
-            });
-            return;
-        }
-        if (activeTab == TAB_COLLABORATION) {
-            activity.api().get("/community/collaboration", new ApiClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    collaborationCenter = data;
                     render();
                 }
 
@@ -197,16 +178,10 @@ public final class CreatorCommunityScreen implements AppScreen {
         TextView detail = Ui.text(
             activity,
             activeTab == TAB_DISCOVER
-                ? "寻找创作方向相近、愿意协作的同伴。"
-                : activeTab == TAB_RECRUITMENTS
-                    ? "找到正在寻找共创伙伴的流浪小说。"
-                    : activeTab == TAB_FEED
-                        ? "查看你、已关注创作者和追更作品的近期创作。"
-                        : activeTab == TAB_SUBSCRIPTIONS
-                            ? "集中查看正在追更的流浪小说。"
-                            : activeTab == TAB_PROFILE
-                                ? "公开你的方向、专长与合作意愿。"
-                                : "管理团队、邀请、申请与合作记录。",
+                ? "寻找志同道合的创作者与作品。"
+                : activeTab == TAB_ACTIVITY
+                    ? "集中查看追更作品及已关注创作者的近期动态。"
+                    : "编辑你在流浪地的公开创作者名片。",
             13,
             Ui.MUTED
         );
@@ -216,17 +191,22 @@ public final class CreatorCommunityScreen implements AppScreen {
         page.addView(Ui.space(activity, 14));
 
         if (activeTab == TAB_DISCOVER) renderDiscover(page);
-        else if (activeTab == TAB_RECRUITMENTS) renderRecruitments(page);
-        else if (activeTab == TAB_FEED) renderFeed(page);
-        else if (activeTab == TAB_SUBSCRIPTIONS) renderSubscriptions(page);
-        else if (activeTab == TAB_PROFILE) renderProfile(page);
-        else renderCollaborationCenter(page);
+        else if (activeTab == TAB_ACTIVITY) renderActivity(page);
+        else renderProfile(page);
         host.addView(Ui.scroll(activity, page));
+    }
+
+    private void renderActivity(LinearLayout page) {
+        page.addView(Ui.sectionTitle(activity, "正在追更"));
+        renderSubscriptions(page);
+        page.addView(Ui.space(activity, 16));
+        page.addView(Ui.sectionTitle(activity, "关注动态"));
+        renderFeed(page);
     }
 
     private View buildTabs() {
         LinearLayout tabs = Ui.row(activity);
-        String[] labels = {"发现", "招募", "动态", "追更", "名片", "协作"};
+        String[] labels = {"发现创作者", "追更与动态", "我的主页"};
         for (int i = 0; i < labels.length; i++) {
             int tab = i;
             Button button = Ui.button(activity, labels[i], activeTab == i);
