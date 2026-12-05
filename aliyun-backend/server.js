@@ -78,6 +78,7 @@ app.get('/health', (_req, res) => {
     continuationRevisions: true,
     projectSubscriptions: true,
     writerLockAutoRelease: true,
+    worldbookCanonLock: true,
   });
 });
 

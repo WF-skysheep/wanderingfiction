@@ -857,39 +857,40 @@ async function main() {
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.worldbook.linkedProjectId, projectId);
-    assert.equal(result.data.worldbook.isPublic, false);
+    assert.equal(result.data.worldbook.isPublic, true);
     assert.equal(result.data.entries.length, 2);
     assert.equal(result.data.relations.length, 1);
 
     const publicWorldbooksPath = '/wf/api/public/worldbooks';
     const publicWorldbookPath = `${publicWorldbooksPath}/${worldbookId}`;
     const publicationPath = `/wf/api/worldbooks/${worldbookId}/publication`;
+    // Unauthenticated guests cannot view any worldbooks.
     result = await request(baseUrl, publicWorldbooksPath);
-    assert.deepEqual(result.data.worldbooks, []);
+    assert.equal(result.response.status, 401);
     result = await request(baseUrl, publicWorldbookPath);
-    assert.equal(result.response.status, 404);
+    assert.equal(result.response.status, 401);
     result = await request(baseUrl, publicationPath, { method: 'POST', body: { isPublic: true } });
     assert.equal(result.response.status, 401);
-    result = await request(baseUrl, publicationPath, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { isPublic: 'true' },
-    });
-    assert.equal(result.response.status, 400);
     result = await request(baseUrl, publicationPath, {
       method: 'POST',
       headers: { Cookie: cookie },
       body: { isPublic: true },
     });
     assert.equal(result.data.isPublic, true);
-    result = await request(baseUrl, `${publicWorldbooksPath}?q=${encodeURIComponent('雾港')}`);
+    result = await request(baseUrl, `${publicWorldbooksPath}?q=${encodeURIComponent('雾港')}`, {
+      headers: { Cookie: cookie },
+    });
     assert.deepEqual(result.data.worldbooks.map((book) => book.id), [worldbookId]);
-    result = await request(baseUrl, `${publicWorldbooksPath}?q=missing`);
+    result = await request(baseUrl, `${publicWorldbooksPath}?q=missing`, {
+      headers: { Cookie: cookie },
+    });
     assert.deepEqual(result.data.worldbooks, []);
-    result = await request(baseUrl, publicWorldbookPath);
+    result = await request(baseUrl, publicWorldbookPath, {
+      headers: { Cookie: cookie },
+    });
     assert.equal(result.response.headers.get('cache-control'), 'no-store');
     assert.equal(result.data.worldbook.title, '雾港世界书');
-    assert.equal(result.data.worldbook.linkedProjectId, undefined);
+    assert.equal(result.data.worldbook.linkedProjects.length, 1);
     assert.equal(result.data.entries.length, 2);
     assert.equal(result.data.relations.length, 1);
 
@@ -1788,7 +1789,8 @@ async function main() {
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}`, {
       headers: { Cookie: readerCookie },
     });
-    assert.equal(result.response.status, 404);
+    assert.equal(result.response.status, 200);
+    assert.equal(result.data.worldbook.canEdit, false);
 
     result = await request(baseUrl, publicationPath, {
       method: 'POST',
@@ -1797,17 +1799,12 @@ async function main() {
     });
     assert.equal(result.response.status, 404);
     result = await request(baseUrl, publicWorldbookPath);
-    assert.equal(result.response.status, 200);
-    result = await request(baseUrl, publicationPath, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { isPublic: false },
+    assert.equal(result.response.status, 401);
+    result = await request(baseUrl, publicWorldbookPath, {
+      headers: { Cookie: readerCookie },
     });
-    assert.equal(result.data.isPublic, false);
-    result = await request(baseUrl, publicWorldbookPath);
-    assert.equal(result.response.status, 404);
-    result = await request(baseUrl, publicWorldbooksPath);
-    assert.deepEqual(result.data.worldbooks, []);
+    assert.equal(result.response.status, 200);
+    assert.equal(result.data.worldbook.title, '雾港世界书');
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
       headers: { Cookie: readerCookie },
@@ -2003,18 +2000,20 @@ async function main() {
     });
     assert.equal(result.response.status, 404);
 
+    // Because another author has continued the linked project, Canon Lock forbids deleting entries.
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/entries/${characterId}`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
-    assert.equal(result.response.status, 200);
+    assert.equal(result.response.status, 409);
 
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}`, {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.entries.length, 1);
-    assert.equal(result.data.relations.length, 0);
+    assert.equal(result.data.worldbook.canonLocked, true);
+    assert.equal(result.data.entries.length, 2);
+    assert.equal(result.data.relations.length, 1);
     assert.ok(relationId);
 
     result = await request(baseUrl, `/wf/api/community/creators/${readerUserId}/follow`, {

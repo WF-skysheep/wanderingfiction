@@ -27,17 +27,48 @@ async function browserTest() {
   check(lobby.scrollHeight<=lobby.clientHeight+1 && getComputedStyle(lobby).overflowY==='visible','no inner scrolling');
   toggle.click(); check(lobby.children.length===7,'collapse without losing cached projects');
   toggle.click(); check(lobby.children.length===52 && pages.length===2,'reopen from cache');
-  const tabs = [...document.querySelectorAll('[data-collaboration-tab]')];
-  check(tabs.map(b => b.dataset.collaborationTab).join() === 'worldbooks,team', 'room has exactly worldbooks and team tabs');
-  check([...document.querySelectorAll('[data-collaboration-panel]')].map(p => p.dataset.collaborationPanel).join() === 'worldbooks,team', 'only retained panels exist');
+  const teamPanel = el('collaborationTeamPanel');
+  check(teamPanel && !document.querySelector('[data-collaboration-panel="worldbooks"]'), 'collaboration room focuses strictly on team panel');
   const room = { projectName:'临时项目', worldbooks:[{title:'测试世界书'}], team:[{userId:'p',displayName:'测试成员'}], canManageTeam:true };
-  api = async url => { if(url === '/projects/p/collaboration') return {collaboration:room}; throw Error(url); };
+  api = async url => {
+    if(url === '/projects/p/collaboration') return {collaboration:room};
+    if(url === '/worldbooks') return {worldbooks:[]};
+    if(url === '/worldbooks/wb1/revisions') return {revisions:[]};
+    if(url === '/worldbooks/wb1/proposals') return {proposals:[]};
+    throw Error(url);
+  };
   openCollaboration('p'); await new Promise(resolve => setTimeout(resolve,0));
-  check(tabs[0].getAttribute('aria-selected') === 'true' && el('collaborationWorldbooksPanel').innerText.includes('测试世界书'), 'worldbook opens by default');
-  tabs[1].click();
-  check(tabs[1].getAttribute('aria-selected') === 'true' && el('collaborationTeamPanel').innerText.includes('测试成员') && el('saveCollaborationRecruitment'), 'team members and recruitment remain available');
-  closeCollaboration(); openCollaboration('p','outline');
-  check(tabs[0].getAttribute('aria-selected') === 'true', 'obsolete tab falls back to worldbooks');
+  check(el('collaborationTeamPanel').innerText.includes('测试成员') && el('saveCollaborationRecruitment'), 'team members and recruitment remain available');
+  closeCollaboration();
+
+  // Verify worldbook nameplate, inline term highlight + popover, 4-tab drawer, and relay worldbook tab
+  const wbProj = {
+    id:'wb-demo', name:'雾港奇案', status:'in_progress', creatorId:'owner', currentWriterId:'reader',
+    hasOtherAuthors:true,
+    worldbook:{
+      id:'wb1', title:'雾港编年史', genre:'海岸悬疑', tone:'克制', premise:'大潮之夜钟楼回放旧音。',
+      worldRules:'不可直视钟摆。', ownerId:'owner', ownerName:'林叙', canEdit:false, canonLocked:true,
+      entryCount:1, relationCount:1, revisionsCount:1, pendingProposalCount:0,
+      linkedProjects:[{id:'wb-demo', name:'雾港奇案', status:'in_progress', continuationCount:1, hasOtherAuthors:true}],
+      siblingProjects:[],
+      entries:[{id:'e1', category:'character', title:'顾闻', keywords:['守夜人','铜摆'], content:'第七任守夜人。'}],
+      relations:[{id:'r1', sourceEntryId:'e1', sourceTitle:'顾闻', targetEntryId:'e2', targetTitle:'周伯', label:'暗中托付', description:'交付火漆印章'}],
+    },
+    continuations:[{id:'c1', seq:1, authorId:'owner', authorName:'林叙', content:'顾闻提灯走过钟楼，听见铜摆闷响。', createdAt:'2026-12-06 01:00:00'}],
+  };
+  state.projects = [wbProj]; state.selectedProjectId = 'wb-demo';
+  renderSelectedProjectDetail();
+  check(document.querySelector('.wb-nameplate')?.textContent.includes('雾港编年史'), 'worldbook nameplate rendered at top of project');
+  check(document.querySelector('.wb-nameplate')?.textContent.includes('正典保护已生效'), 'canon lock pill rendered');
+  const terms = [...document.querySelectorAll('.line-content button.wb-term')];
+  check(terms.length === 2 && terms.map(t => t.textContent).join(',') === '顾闻,铜摆', 'inline worldbook terms highlighted safely as buttons');
+  terms[0].click();
+  check(el('wbTermPopover').open && el('wbTermPopoverTitle').textContent === '顾闻' && el('wbTermPopoverRelations').textContent.includes('暗中托付'), 'clicking term opens popover with entry and relation');
+  el('wbTermPopover').close();
+  document.querySelector('.js-wb-open-drawer').click();
+  check(el('worldbookDrawerModal').classList.contains('show') && document.querySelectorAll('[data-wb-drawer-tab]').length === 4, '4-tab worldbook drawer opens from nameplate');
+  closeWorldbookDrawer();
+  check(document.querySelectorAll('[data-relay-tab]').length === 2, 'relay reference shows story + worldbook switcher when bound');
   const box = document.createElement('div');
   for (const linkedAction of [null,{type:'task',id:'old',label:'旧任务'}]) {
     box.innerHTML = renderProjectFeedbackItems([{id:'f',content:'历史归档回响',canManage:true,canDelete:true,linkedAction}]);

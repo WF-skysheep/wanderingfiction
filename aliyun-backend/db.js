@@ -588,6 +588,81 @@ function ensureWorldbookTables(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_worldbook_relations_book
       ON worldbook_relations(worldbook_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS worldbook_revisions (
+      id TEXT PRIMARY KEY,
+      worldbook_id TEXT NOT NULL,
+      target_type TEXT NOT NULL CHECK (target_type IN ('overview', 'entry', 'relation', 'binding')),
+      target_id TEXT,
+      target_title TEXT NOT NULL DEFAULT '',
+      editor_id TEXT,
+      action TEXT NOT NULL CHECK (action IN ('update', 'accept_proposal', 'attach_project')),
+      before_json TEXT NOT NULL,
+      after_json TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (worldbook_id) REFERENCES worldbooks(id) ON DELETE CASCADE,
+      FOREIGN KEY (editor_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_wb_revisions_book_created
+      ON worldbook_revisions(worldbook_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS worldbook_proposals (
+      id TEXT PRIMARY KEY,
+      worldbook_id TEXT NOT NULL,
+      project_id TEXT NOT NULL,
+      proposer_id TEXT,
+      proposal_type TEXT NOT NULL CHECK (proposal_type IN ('new_entry', 'append_entry')),
+      target_entry_id TEXT,
+      category TEXT NOT NULL CHECK (category IN ('character', 'location', 'faction', 'timeline', 'rule')),
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      keywords TEXT NOT NULL DEFAULT '[]',
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'accepted', 'rejected', 'withdrawn')),
+      reviewer_id TEXT,
+      review_note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      reviewed_at TEXT,
+      FOREIGN KEY (worldbook_id) REFERENCES worldbooks(id) ON DELETE CASCADE,
+      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+      FOREIGN KEY (proposer_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (target_entry_id) REFERENCES worldbook_entries(id) ON DELETE SET NULL,
+      FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_wb_proposals_book_status
+      ON worldbook_proposals(worldbook_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_wb_proposals_project
+      ON worldbook_proposals(project_id, created_at DESC);
+  `);
+
+  const projectCols = db.prepare('PRAGMA table_info(projects)').all();
+  const projectColNames = new Set(projectCols.map((c) => c.name));
+  if (!projectColNames.has('worldbook_id')) {
+    db.exec('ALTER TABLE projects ADD COLUMN worldbook_id TEXT REFERENCES worldbooks(id) ON DELETE SET NULL');
+  }
+  if (!projectColNames.has('worldbook_linked_at')) {
+    db.exec('ALTER TABLE projects ADD COLUMN worldbook_linked_at TEXT');
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_projects_worldbook
+      ON projects(worldbook_id);
+  `);
+
+  // Backfill legacy worldbooks.linked_project_id -> projects.worldbook_id (idempotent).
+  db.exec(`
+    UPDATE projects
+    SET worldbook_id = (
+      SELECT w.id
+      FROM worldbooks w
+      WHERE w.linked_project_id = projects.id
+      ORDER BY w.updated_at DESC, w.rowid DESC
+      LIMIT 1
+    ),
+    worldbook_linked_at = COALESCE(worldbook_linked_at, updated_at)
+    WHERE worldbook_id IS NULL
+      AND EXISTS (SELECT 1 FROM worldbooks w WHERE w.linked_project_id = projects.id);
   `);
 }
 

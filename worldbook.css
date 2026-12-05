@@ -882,10 +882,178 @@ button.entry-row:hover { transform: none; }
 @media (max-width: 620px) {
   .writing-page .topbar.writing-page-banner { gap: 14px; }
   .public-search { width: 100%; }
-  .detail .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
-  .detail .tab { padding-inline: 2px; min-width: 0; }
+  .detail .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .detail .tab { padding-inline: 4px; min-width: 0; font-size: 12.5px; }
   .writing-page :is(.detail, .modal, .public-search, .rail) :is(input, select, textarea) { font-size: 16px; }
   .overview-footer .actions:last-child { margin-left: auto; }
+}
+
+/* ===== 世界书正典保护、同宇宙作品墙、提案与修订史 ===== */
+.wb-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wb-canon-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(207, 169, 104, 0.46);
+  background: rgba(207, 169, 104, 0.14);
+  color: #e8c78a;
+}
+.wb-canon-pill.draft {
+  border-color: rgba(240, 232, 218, 0.18);
+  background: rgba(240, 232, 218, 0.06);
+  color: var(--muted);
+}
+.canon-banner {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(207, 169, 104, 0.36);
+  border-left: 3px solid var(--gold);
+  background: rgba(207, 169, 104, 0.1);
+  color: #ecd099;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.wb-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent, #c94628);
+  color: #fff8f2;
+}
+.menu-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  border: 1px solid var(--border);
+  color: var(--text);
+  background: transparent;
+}
+.menu-link-btn:hover {
+  border-color: var(--gold);
+  color: #faf4e8;
+}
+.linked-projects-box {
+  margin-bottom: 22px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--gold-line);
+  border-radius: 4px;
+  background: #13161d;
+}
+.linked-projects-wall {
+  display: grid;
+  gap: 8px;
+}
+.linked-project-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(240, 232, 218, 0.1);
+  border-radius: 3px;
+  background: rgba(255, 248, 236, 0.03);
+}
+.linked-project-card strong {
+  color: #faf4e8;
+  font-size: 14px;
+}
+.linked-project-card .meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.attach-project-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(240, 232, 218, 0.08);
+}
+.attach-project-row select {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.wb-record-card {
+  padding: 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #13161d;
+}
+.wb-record-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.wb-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.wb-diff-box {
+  padding: 10px;
+  border-radius: 3px;
+  background: #0d0f14;
+  border: 1px solid rgba(240, 232, 218, 0.08);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wb-diff-box strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--gold);
+}
+.wb-status-pill {
+  padding: 2px 7px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid rgba(240, 232, 218, 0.18);
+  color: var(--muted);
+}
+.wb-status-pill.pending {
+  border-color: rgba(240, 128, 96, 0.45);
+  background: rgba(201, 70, 40, 0.16);
+  color: #f6b09a;
+}
+.wb-status-pill.accepted {
+  border-color: rgba(62, 196, 143, 0.42);
+  background: rgba(62, 196, 143, 0.14);
+  color: #6ce3b1;
+}
+@media (max-width: 620px) {
+  .wb-diff-grid { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

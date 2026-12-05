@@ -17,6 +17,7 @@ let state = {
   workspace: null,
   workspaceRequest: 0,
   messages: [],
+  myWorldbooks: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -86,6 +87,11 @@ async function bootstrap() {
   el('whoami').textContent = me.loggedIn ? me.user.username : '未登录';
   if (!me.loggedIn) return;
 
+  const params = new URLSearchParams(location.search);
+  const requestedProjectId = params.get('project') || '';
+  const newWithWorldbookId = params.get('newWithWorldbook') || '';
+  if (requestedProjectId) state.selectedProjectId = requestedProjectId;
+
   const admin = state.user.role === 'admin';
   el('btnAdmin').classList.toggle('hidden', !admin);
   el('adminPanel').classList.toggle('hidden', !admin);
@@ -97,6 +103,24 @@ async function bootstrap() {
     refreshCreatorWorkspace(),
     admin && refreshAdminData().catch((error) => toast(error.message, true)),
   ]);
+  if (requestedProjectId && state.selectedProjectId !== requestedProjectId) {
+    await selectProjectById(requestedProjectId).catch(() => {});
+  }
+  if (newWithWorldbookId) {
+    openComposer(newWithWorldbookId);
+    try {
+      const cleanUrl = new URL(location.href);
+      cleanUrl.searchParams.delete('newWithWorldbook');
+      history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    } catch {}
+  }
+}
+
+async function selectProjectById(projectId) {
+  if (!projectId) return;
+  state.selectedProjectId = projectId;
+  renderProjectBriefList();
+  await loadProjectDetail(projectId);
 }
 
 window.addEventListener('wf-notices-read', () => {
@@ -305,6 +329,9 @@ function renderProjectBriefList() {
       parts.unshift('连载中');
       parts.push(p.currentWriterName ? '✍️ ' + p.currentWriterName : '虚位以待');
     }
+    if (p.worldbookTitle) {
+      parts.push('📖 ' + p.worldbookTitle);
+    }
     return `
       <button class="project-brief ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-project-brief-id="${p.id}">
         <p class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</p>
@@ -357,15 +384,153 @@ function projectStats(p) {
   return { segs: lines.length, chars, authors };
 }
 
-function relayReference(lines) {
+function escapeRegex(text) {
+  return String(text || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function compileWorldbookMatcher(worldbook) {
+  if (!worldbook || !Array.isArray(worldbook.entries) || !worldbook.entries.length) return null;
+  if (worldbook._matcher !== undefined) return worldbook._matcher;
+  const termToEntry = new Map();
+  const terms = [];
+  for (const entry of worldbook.entries) {
+    const candidates = [entry.title, ...(Array.isArray(entry.keywords) ? entry.keywords : [])];
+    for (const raw of candidates) {
+      const term = String(raw || '').trim();
+      if (term.length < 2) continue;
+      const key = term.toLowerCase();
+      if (!termToEntry.has(key)) {
+        termToEntry.set(key, entry);
+        terms.push(term);
+      }
+    }
+  }
+  if (!terms.length) {
+    worldbook._matcher = null;
+    return null;
+  }
+  terms.sort((a, b) => b.length - a.length);
+  const regex = new RegExp(terms.map(escapeRegex).join('|'), 'gi');
+  worldbook._matcher = { regex, termToEntry };
+  return worldbook._matcher;
+}
+
+function highlightWorldbookTermsInElement(container, worldbook, onTermClick) {
+  const matcher = compileWorldbookMatcher(worldbook);
+  if (!matcher || !container) return;
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+      const parent = node.parentElement;
+      if (!parent || parent.closest('button, a, input, textarea, select, script, style')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const textNodes = [];
+  let cur;
+  while ((cur = walker.nextNode())) textNodes.push(cur);
+
+  for (const textNode of textNodes) {
+    const str = textNode.nodeValue;
+    matcher.regex.lastIndex = 0;
+    let match = matcher.regex.exec(str);
+    if (!match) continue;
+    const frag = document.createDocumentFragment();
+    let lastIndex = 0;
+    while (match) {
+      if (match.index > lastIndex) {
+        frag.appendChild(document.createTextNode(str.slice(lastIndex, match.index)));
+      }
+      const matchedText = match[0];
+      const entry = matcher.termToEntry.get(matchedText.toLowerCase());
+      if (entry) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wb-term';
+        btn.dataset.entryId = entry.id;
+        btn.title = `${WORLD_ENTRY_LABELS[entry.category] || '设定'} · ${entry.title}（点击查看）`;
+        btn.textContent = matchedText;
+        frag.appendChild(btn);
+      } else {
+        frag.appendChild(document.createTextNode(matchedText));
+      }
+      lastIndex = match.index + matchedText.length;
+      match = matcher.regex.exec(str);
+    }
+    if (lastIndex < str.length) {
+      frag.appendChild(document.createTextNode(str.slice(lastIndex)));
+    }
+    textNode.parentNode.replaceChild(frag, textNode);
+  }
+
+  if (typeof onTermClick === 'function' && !container.dataset.wbTermBound) {
+    container.dataset.wbTermBound = '1';
+    container.addEventListener('click', (event) => {
+      const btn = event.target.closest('button.wb-term');
+      if (!btn) return;
+      onTermClick(btn.dataset.entryId);
+    });
+  }
+}
+
+function matchWorldbookEntriesInText(worldbook, text) {
+  const matcher = compileWorldbookMatcher(worldbook);
+  if (!matcher || !text) return [];
+  const found = [];
+  const seen = new Set();
+  matcher.regex.lastIndex = 0;
+  let match;
+  while ((match = matcher.regex.exec(text))) {
+    const entry = matcher.termToEntry.get(match[0].toLowerCase());
+    if (entry && !seen.has(entry.id)) {
+      seen.add(entry.id);
+      found.push(entry);
+    }
+  }
+  return found;
+}
+
+function relayReference(lines, worldbook = null) {
   const last = lines.length - 1;
+  const hasWb = Boolean(worldbook);
+  const wbRulesParts = hasWb ? [
+    worldbook.premise ? `【世界前提】\n${worldbook.premise}` : '',
+    worldbook.coreConflict ? `【核心冲突】\n${worldbook.coreConflict}` : '',
+    worldbook.worldRules ? `【世界规则】\n${worldbook.worldRules}` : '',
+  ].filter(Boolean) : [];
   return `<aside class="relay-reference" aria-label="上文参考">
-    <button class="ghost relay-reference-toggle" type="button" aria-expanded="false" aria-controls="relayReferenceBody">查看上文</button>
+    <button class="ghost relay-reference-toggle" type="button" aria-expanded="false" aria-controls="relayReferenceBody">${hasWb ? '查看上文与世界书' : '查看上文'}</button>
     <div class="relay-reference-body" id="relayReferenceBody">
-      ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
-        `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(line.authorName || '已删除用户')}</option>`
-      ).join('')}</select></label>` : ''}
-      <p class="relay-reference-text">${last < 0 ? '暂无上文。' : escapeHtml(lines[last].content)}</p>
+      ${hasWb ? `
+      <div class="relay-ref-tabs" role="tablist" aria-label="写作参考切换">
+        <button type="button" class="relay-ref-tab active" role="tab" aria-selected="true" data-relay-tab="story">上文参考</button>
+        <button type="button" class="relay-ref-tab" role="tab" aria-selected="false" data-relay-tab="worldbook">世界书正典 (${Number(worldbook.entryCount || 0)})</button>
+      </div>` : ''}
+      <div class="relay-story-body">
+        ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
+          `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(line.authorName || '已删除用户')}</option>`
+        ).join('')}</select></label>` : ''}
+        <p class="relay-reference-text">${last < 0 ? '暂无上文。' : escapeHtml(lines[last].content)}</p>
+      </div>
+      ${hasWb ? `
+      <div class="relay-wb-body hidden">
+        <div class="relay-wb-section">
+          <p class="relay-wb-section-title">本段草稿实时命中词条</p>
+          <div class="js-relay-wb-matches"><p class="muted" style="margin:0;">输入正文时会自动浮现提及的人物、地点与规则。</p></div>
+        </div>
+        ${wbRulesParts.length ? `
+        <div class="relay-wb-section">
+          <p class="relay-wb-section-title">《${escapeHtml(worldbook.title)}》核心正典</p>
+          <div class="relay-wb-rule">${escapeHtml(wbRulesParts.join('\n\n'))}</div>
+        </div>` : ''}
+        <div class="relay-wb-section">
+          <p class="relay-wb-section-title">检索词条</p>
+          <input type="search" class="js-relay-wb-search" placeholder="搜索人物、地点、规则..." style="margin-bottom:8px;" />
+          <div class="js-relay-wb-all"></div>
+        </div>
+      </div>` : ''}
     </div>
   </aside>`;
 }
@@ -417,6 +582,76 @@ function formatLockDeadline(value) {
   return raw.length >= 16 ? raw.slice(5, 16) : raw;
 }
 
+function renderWorldbookNameplate(p, isCreator) {
+  const wb = p.worldbook;
+  if (wb) {
+    const metaParts = [
+      wb.genre,
+      wb.tone,
+      `${Number(wb.entryCount || 0)} 条设定`,
+      `${Number(wb.relationCount || 0)} 条关系`,
+    ].filter(Boolean);
+    const siblings = Array.isArray(wb.siblingProjects) ? wb.siblingProjects : [];
+    if (siblings.length) metaParts.push(`同宇宙另 ${siblings.length} 部作品`);
+    const pendingProposals = Number(wb.pendingProposalCount || 0);
+    const canAdjustBinding = isCreator && !p.hasOtherAuthors;
+    return `
+    <section class="wb-nameplate" aria-label="关联世界书">
+      <div class="wb-nameplate-head">
+        <div class="wb-nameplate-title-group">
+          <span class="wb-nameplate-label">世界观正典</span>
+          <h4 class="wb-nameplate-title">《${escapeHtml(wb.title)}》</h4>
+          <span class="wb-canon-pill ${wb.canonLocked ? '' : 'draft'}">
+            ${wb.canonLocked ? '正典保护已生效' : '草稿期可改'}
+          </span>
+        </div>
+      </div>
+      ${wb.premise ? `<p class="wb-nameplate-premise">${escapeHtml(wb.premise)}</p>` : ''}
+      <p class="wb-nameplate-meta">${escapeHtml(metaParts.join(' · '))}</p>
+      <div class="wb-nameplate-actions">
+        <button type="button" class="soft js-wb-open-drawer" data-tab="entries">翻阅世界书</button>
+        ${wb.canEdit && pendingProposals > 0
+          ? `<button type="button" class="soft wb-proposal-pill-btn js-wb-open-drawer" data-tab="proposals">审阅词条建议 (${pendingProposals})</button>`
+          : !wb.canEdit
+            ? '<button type="button" class="ghost js-wb-open-drawer" data-tab="proposals">提词条建议</button>'
+            : ''}
+        ${Number(wb.revisionsCount || 0) > 0
+          ? `<button type="button" class="ghost js-wb-open-drawer" data-tab="revisions">修订史 (${Number(wb.revisionsCount)})</button>`
+          : ''}
+        ${siblings.length
+          ? `<button type="button" class="ghost js-wb-open-drawer" data-tab="universe">同宇宙作品 (${siblings.length + 1})</button>`
+          : ''}
+        ${canAdjustBinding
+          ? '<button type="button" class="ghost js-wb-toggle-rebind">更换/解绑</button>'
+          : ''}
+      </div>
+      ${canAdjustBinding ? `
+      <div class="wb-attach-row hidden js-wb-rebind-box">
+        <select class="js-attach-wb-select" aria-label="选择要绑定的世界书">
+          <option value="">解除绑定</option>
+        </select>
+        <button type="button" class="soft js-attach-wb-save">保存绑定</button>
+      </div>` : ''}
+    </section>`;
+  }
+
+  if (!isCreator) return '';
+  return `
+  <section class="wb-attach-bar" aria-label="挂载世界书">
+    <strong class="action-heading" style="font-size:13px;">挂载世界书（可选）</strong>
+    <div class="wb-attach-row">
+      <select class="js-attach-wb-select" aria-label="选择要挂载的世界书">
+        <option value="">正在读取你的世界书...</option>
+      </select>
+      <button type="button" class="soft js-attach-wb-save">挂载到本作</button>
+      <a class="ghost wb-drawer-link-btn" href="worldbook.html">新建世界书</a>
+    </div>
+    ${p.hasOtherAuthors
+      ? '<p class="wb-attach-warn">提示：本作已有其他作者续写。一次性补挂后将立即触发正典防篡改保护（不可再解绑或删除），并通知所有参与续写的作者。</p>'
+      : '<p class="meta" style="margin:6px 0 0;">挂载后，正文中命中的词条将自动可点击查卡，续写时自动常驻世界观参考。</p>'}
+  </section>`;
+}
+
 function renderProjectDetail(p) {
   const isCreator = state.user && p.creatorId === state.user.id;
   const isAdmin = state.user && state.user.role === 'admin';
@@ -456,6 +691,7 @@ function renderProjectDetail(p) {
       共 ${st.segs} 段 · 约 ${st.chars} 字 · ${st.authors} 位作者参与 ·
       ${Number(p.subscriberCount || 0)} 人追更${legacyFeedbackCount > 0 ? ` · <span class="js-feedback-count">${legacyFeedbackCount}</span> 条历史回响` : ''}
     </p>
+    ${renderWorldbookNameplate(p, isCreator)}
     ${penBanner}
 
     <div class="row project-reading-actions">
@@ -464,7 +700,7 @@ function renderProjectDetail(p) {
       <button class="ghost js-reader" type="button">沉浸阅读</button>
       <section class="writing-menu">
         <div class="row">
-          <button class="ghost js-collaboration" type="button">协作室</button>
+          <button class="ghost js-collaboration" type="button">创作团队</button>
           ${!isCreator ? `<button class="ghost js-project-subscription" type="button">${p.isSubscribed ? '取消追更' : '追更作品'}</button>` : ''}
           ${canComplete ? '<button class="ghost js-complete" type="button">完成项目</button>' : ''}
           ${canDeleteProject ? '<button class="danger js-del-project" type="button">删除项目</button>' : ''}
@@ -528,7 +764,7 @@ function renderProjectDetail(p) {
           <button class="ghost js-close-write" type="button">返回作品</button>
         </header>
         <div class="relay-layout">
-          ${relayReference(p.continuations || [])}
+          ${relayReference(p.continuations || [], p.worldbook || null)}
           <div class="relay-editor">
             <label class="relay-editor-label" for="relayContent">续写正文</label>
             <textarea id="relayContent" class="js-content" placeholder="接着上一段写下去…" autofocus></textarea>
@@ -560,6 +796,13 @@ function renderSelectedProjectDetail() {
     return;
   }
   box.innerHTML = renderProjectDetail(selected);
+  if (selected.worldbook && Array.isArray(selected.worldbook.entries) && selected.worldbook.entries.length) {
+    box.querySelectorAll('.line-content').forEach((lineEl) => {
+      highlightWorldbookTermsInElement(lineEl, selected.worldbook, (entryId) => {
+        openWbTermPopover(selected.worldbook, entryId, selected.id);
+      });
+    });
+  }
   mountParagraphTrees(box, selected.continuations);
   bindProjectActions(selected.id);
 }
@@ -580,6 +823,69 @@ function bindProjectActions(pid) {
     const collaborationBtn = card.querySelector('.js-collaboration');
     if (collaborationBtn) {
       collaborationBtn.onclick = () => openCollaboration(pid);
+    }
+
+    const currentProject = state.projects.find((item) => item.id === pid);
+    card.querySelectorAll('.js-wb-open-drawer').forEach((btn) => {
+      btn.onclick = () => {
+        const proj = state.projects.find((item) => item.id === pid);
+        if (proj?.worldbook) openWorldbookDrawer(proj, btn.dataset.tab || 'entries');
+      };
+    });
+
+    const toggleRebindBtn = card.querySelector('.js-wb-toggle-rebind');
+    const rebindBox = card.querySelector('.js-wb-rebind-box');
+    const attachSelect = card.querySelector('.js-attach-wb-select');
+    const attachSaveBtn = card.querySelector('.js-attach-wb-save');
+    async function populateAttachSelect() {
+      if (!attachSelect) return;
+      try {
+        const books = await loadMyWorldbooks();
+        const currentWbId = currentProject?.worldbook?.id || '';
+        const options = [
+          `<option value="">${currentWbId ? '解除世界书绑定' : '选择你创建的世界书...'}</option>`,
+          ...books.map((b) => `<option value="${escapeHtml(b.id)}" ${b.id === currentWbId ? 'selected' : ''}>${escapeHtml(b.title)}${b.genre ? ' · ' + escapeHtml(b.genre) : ''}</option>`),
+        ];
+        attachSelect.innerHTML = options.join('');
+      } catch {
+        attachSelect.innerHTML = '<option value="">暂时无法读取世界书</option>';
+      }
+    }
+    if (toggleRebindBtn && rebindBox) {
+      toggleRebindBtn.onclick = () => {
+        rebindBox.classList.toggle('hidden');
+        if (!rebindBox.classList.contains('hidden')) populateAttachSelect();
+      };
+    } else if (attachSelect) {
+      populateAttachSelect();
+    }
+    if (attachSaveBtn && attachSelect) {
+      attachSaveBtn.onclick = async () => {
+        const proj = state.projects.find((item) => item.id === pid);
+        const chosenId = attachSelect.value || '';
+        if (!proj?.worldbook && !chosenId) {
+          toast('请先选择要挂载的世界书', true);
+          return;
+        }
+        if (proj?.hasOtherAuthors && !proj?.worldbook && chosenId) {
+          const ok = confirm('本作已有其他作者续写。补挂后该世界书将立即生效正典防篡改保护（不可再解绑或删除），并通知所有参与续写的作者。确定补挂吗？');
+          if (!ok) return;
+        }
+        setButtonBusy(attachSaveBtn, true, '保存中...');
+        try {
+          await api('/projects/' + encodeURIComponent(pid) + '/worldbook', {
+            method: 'POST',
+            body: { worldbookId: chosenId },
+          });
+          state.myWorldbooks = null;
+          await loadProjectDetail(pid);
+          toast(chosenId ? '世界书已挂载到本作' : '已解除世界书绑定');
+        } catch (error) {
+          toast(error.message, true);
+        } finally {
+          setButtonBusy(attachSaveBtn, false);
+        }
+      };
     }
 
     const subscriptionBtn = card.querySelector('.js-project-subscription');
@@ -664,20 +970,83 @@ function bindProjectActions(pid) {
     loadProjectFeedback();
 
     const reference = card.querySelector('.relay-reference');
+    let scheduleRelayWbScan = null;
     if (reference) {
       const toggle = reference.querySelector('.relay-reference-toggle');
+      const hasWb = Boolean(currentProject?.worldbook);
       toggle.onclick = () => {
         const expanded = toggle.getAttribute('aria-expanded') !== 'true';
         toggle.setAttribute('aria-expanded', String(expanded));
-        toggle.textContent = expanded ? '收起上文' : '查看上文';
+        toggle.textContent = expanded
+          ? (hasWb ? '收起参考' : '收起上文')
+          : (hasWb ? '查看上文与世界书' : '查看上文');
       };
       const select = reference.querySelector('select');
-      const lines = state.projects.find(project => project.id === pid)?.continuations || [];
+      const lines = currentProject?.continuations || [];
       if (select) select.onchange = () => {
         const text = reference.querySelector('.relay-reference-text');
         text.textContent = lines[select.selectedIndex]?.content || '';
         text.scrollTop = 0;
       };
+      const refTabs = reference.querySelectorAll('[data-relay-tab]');
+      const storyBody = reference.querySelector('.relay-story-body');
+      const wbBody = reference.querySelector('.relay-wb-body');
+      if (refTabs.length && storyBody && wbBody && currentProject?.worldbook) {
+        const wb = currentProject.worldbook;
+        const matchesBox = reference.querySelector('.js-relay-wb-matches');
+        const allBox = reference.querySelector('.js-relay-wb-all');
+        const searchInput = reference.querySelector('.js-relay-wb-search');
+        const renderWbEntryMini = (entry, hit = false) => `
+          <div class="relay-wb-entry-card ${hit ? 'hit' : ''}">
+            <strong>${escapeHtml(WORLD_ENTRY_LABELS[entry.category] || '设定')} · ${escapeHtml(entry.title)}</strong>
+            ${entry.keywords?.length ? `<span class="meta"> · ${escapeHtml(entry.keywords.join('、'))}</span>` : ''}
+            <p>${escapeHtml(entry.content || '暂无详细说明')}</p>
+          </div>`;
+        const renderAllWbEntries = () => {
+          if (!allBox) return;
+          const q = String(searchInput?.value || '').trim().toLowerCase();
+          const list = (wb.entries || []).filter((e) => !q ||
+            String(e.title || '').toLowerCase().includes(q) ||
+            String(e.content || '').toLowerCase().includes(q) ||
+            (e.keywords || []).some((k) => String(k).toLowerCase().includes(q)));
+          allBox.innerHTML = list.length
+            ? list.slice(0, 40).map((e) => renderWbEntryMini(e, false)).join('')
+            : '<p class="muted" style="margin:0;">没有匹配的设定条目。</p>';
+        };
+        const renderDraftHits = () => {
+          if (!matchesBox) return;
+          const draftText = card.querySelector('.js-content')?.value || '';
+          const lastLine = lines.length ? lines[lines.length - 1].content : '';
+          const hits = matchWorldbookEntriesInText(wb, draftText + '\n' + lastLine);
+          matchesBox.innerHTML = hits.length
+            ? hits.map((e) => renderWbEntryMini(e, true)).join('')
+            : '<p class="muted" style="margin:0;">暂未命中词条；输入人物、地点或规则关键词将自动浮现。</p>';
+        };
+        let wbScanTimer = null;
+        scheduleRelayWbScan = () => {
+          clearTimeout(wbScanTimer);
+          wbScanTimer = setTimeout(renderDraftHits, 250);
+        };
+        refTabs.forEach((tabBtn) => {
+          tabBtn.onclick = () => {
+            const target = tabBtn.dataset.relayTab;
+            refTabs.forEach((b) => {
+              const active = b.dataset.relayTab === target;
+              b.classList.toggle('active', active);
+              b.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            storyBody.classList.toggle('hidden', target !== 'story');
+            wbBody.classList.toggle('hidden', target !== 'worldbook');
+            if (target === 'worldbook') {
+              renderDraftHits();
+              renderAllWbEntries();
+            }
+          };
+        });
+        if (searchInput) searchInput.addEventListener('input', renderAllWbEntries);
+        renderDraftHits();
+        renderAllWbEntries();
+      }
     }
 
     card.querySelectorAll('.js-comment-line').forEach((button) => {
@@ -912,6 +1281,7 @@ function bindProjectActions(pid) {
     if (contentEl && !contentEl.disabled) {
       contentEl.addEventListener('input', () => {
         refreshWordCount();
+        if (scheduleRelayWbScan) scheduleRelayWbScan();
         markContinuationDraftChanged();
       });
       contentEl.addEventListener('blur', () => {
@@ -995,7 +1365,12 @@ function bindProjectActions(pid) {
         });
         try { localStorage.removeItem(draftKey); } catch { /* 忽略 */ }
         writingDialog.close();
-        toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
+        const submittedProj = state.projects.find((item) => item.id === pid);
+        if (!releaseOnly && submittedProj?.worldbook && !submittedProj.worldbook.canEdit) {
+          toast('续写已提交！若新写了关键设定，可在顶部铭牌提交词条补充建议');
+        } else {
+          toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
+        }
         refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
       } catch (e) {
         draftSubmitted = false;
@@ -1576,6 +1951,25 @@ async function openNotificationTarget(message) {
     openCommunity('activity');
     return;
   }
+  if (action === 'worldbook') {
+    if (projectId) {
+      if (!state.projects.some((project) => project.id === projectId)) {
+        await refreshProjects();
+      }
+      state.selectedProjectId = projectId;
+      renderProjectBriefList();
+      await loadProjectDetail(projectId);
+      const proj = state.projects.find((project) => project.id === projectId);
+      if (proj?.worldbook) {
+        openWorldbookDrawer(proj, message.kind === 'worldbook_proposal' ? 'proposals' : 'revisions');
+        return;
+      }
+    }
+    if (message.targetId) {
+      location.href = './worldbook.html?book=' + encodeURIComponent(message.targetId);
+      return;
+    }
+  }
   if (!projectId) {
     await openMessageCenter(true, true);
     return;
@@ -1634,6 +2028,7 @@ async function openMessageCenter(forceOpen) {
   } else {
     list.innerHTML = state.messages.map((message) => {
       const actionable = message.action === 'community' ||
+        (message.action === 'worldbook' && Boolean(message.projectId || message.targetId)) ||
         (message.projectId &&
           ['project', 'comments', 'reviews', 'revisions']
             .includes(message.action));
@@ -2656,8 +3051,8 @@ el('saveCommunityProfile').onclick = async () => {
   }
 };
 
-// ===== 项目协作室 =====
-const COLLABORATION_TABS = new Set(['worldbooks', 'team']);
+// ===== 项目协作室（聚焦创作团队） =====
+const COLLABORATION_TABS = new Set(['team']);
 const WORLD_ENTRY_LABELS = {
   character: '人物',
   location: '地点',
@@ -2667,11 +3062,11 @@ const WORLD_ENTRY_LABELS = {
 };
 let collaborationProjectId = null;
 let collaborationData = null;
-let collaborationTab = 'worldbooks';
+let collaborationTab = 'team';
 let collaborationRequestId = 0;
 
 function setCollaborationTab(tab) {
-  collaborationTab = COLLABORATION_TABS.has(tab) ? tab : 'worldbooks';
+  collaborationTab = COLLABORATION_TABS.has(tab) ? tab : 'team';
   document.querySelectorAll('[data-collaboration-tab]').forEach((button) => {
     const active = button.dataset.collaborationTab === collaborationTab;
     button.classList.toggle('active', active);
@@ -2925,18 +3320,13 @@ function renderCollaboration() {
   const data = collaborationData;
   if (!data) return;
   el('collaborationLoading').classList.add('hidden');
-  el('collaborationTitle').textContent = '《' + data.projectName + '》协作室';
+  el('collaborationTitle').textContent = '《' + data.projectName + '》创作团队';
   el('collaborationMeta').textContent =
     (data.team?.length || 0) + ' 位团队成员 · ' +
-    (data.worldbooks?.length || 0) + ' 本共享世界书';
-
-  const worldbooks = Array.isArray(data.worldbooks) ? data.worldbooks : [];
-  el('collaborationWorldbooks').innerHTML = worldbooks.length
-    ? worldbooks.map(renderSharedWorldbook).join('')
-    : '<p class="worldbook-empty">暂时没有与这部小说关联的世界书。</p>';
+    (data.recruitment?.isOpen ? '正在招募协作者' : '未开放招募');
 
   renderCollaborationTeam();
-  setCollaborationTab(collaborationTab);
+  setCollaborationTab('team');
 }
 
 async function loadCollaboration(projectId) {
@@ -2947,16 +3337,16 @@ async function loadCollaboration(projectId) {
   renderCollaboration();
 }
 
-function openCollaboration(projectId, initialTab = 'worldbooks') {
+function openCollaboration(projectId) {
   collaborationProjectId = projectId;
   collaborationData = null;
-  collaborationTab = COLLABORATION_TABS.has(initialTab) ? initialTab : 'worldbooks';
+  collaborationTab = 'team';
   el('collaborationLoading').classList.remove('hidden');
-  el('collaborationLoading').textContent = '正在读取协作内容...';
+  el('collaborationLoading').textContent = '正在读取团队信息...';
   el('collaborationModal').classList.add('show');
   el('collaborationModal').setAttribute('aria-hidden', 'false');
   document.body.style.overflow = 'hidden';
-  setCollaborationTab(collaborationTab);
+  setCollaborationTab('team');
   loadCollaboration(projectId).catch((error) => {
     if (collaborationProjectId !== projectId) return;
     el('collaborationLoading').textContent = error.message;
@@ -2980,9 +3370,448 @@ el('closeCollaboration').onclick = closeCollaboration;
 el('collaborationModal').addEventListener('click', (event) => {
   if (event.target === el('collaborationModal')) closeCollaboration();
 });
+
+// ===== 我的世界书缓存、词条悬浮卡与统一四视图世界书抽屉 =====
+async function loadMyWorldbooks(force = false) {
+  if (!force && Array.isArray(state.myWorldbooks)) return state.myWorldbooks;
+  const data = await api('/worldbooks');
+  state.myWorldbooks = Array.isArray(data.worldbooks) ? data.worldbooks : [];
+  return state.myWorldbooks;
+}
+
+let wbDrawerProject = null;
+let wbDrawerTab = 'entries';
+let wbDrawerEntryCategory = 'all';
+let wbDrawerProposeTargetId = '';
+let wbTermContext = null;
+
+function openWbTermPopover(worldbook, entryId, projectId) {
+  if (!worldbook) return;
+  const entry = (worldbook.entries || []).find((e) => e.id === entryId);
+  if (!entry) return;
+  wbTermContext = { worldbook, entry, projectId };
+  el('wbTermPopoverCat').textContent = WORLD_ENTRY_LABELS[entry.category] || '设定';
+  el('wbTermPopoverTitle').textContent = entry.title;
+  el('wbTermPopoverKeywords').textContent = entry.keywords?.length
+    ? '触发关键词：' + entry.keywords.join('、')
+    : '';
+  el('wbTermPopoverContent').textContent = entry.content || '该词条尚未填写详细正文。';
+  const rels = (worldbook.relations || []).filter(
+    (r) => r.sourceEntryId === entry.id || r.targetEntryId === entry.id
+  );
+  el('wbTermPopoverRelations').innerHTML = rels.length
+    ? `<h4>相关关系 (${rels.length})</h4>` + rels.map((r) => `
+      <div class="wb-term-rel-item">
+        <strong>${escapeHtml(r.sourceTitle)} → ${escapeHtml(r.targetTitle)} · ${escapeHtml(r.label)}</strong>
+        ${r.description ? `<p class="meta" style="margin:3px 0 0;">${escapeHtml(r.description)}</p>` : ''}
+      </div>`).join('')
+    : '';
+  el('wbTermPopoverRelations').classList.toggle('hidden', !rels.length);
+  const proposeBtn = el('wbTermProposeBtn');
+  if (proposeBtn) proposeBtn.classList.toggle('hidden', Boolean(worldbook.canEdit));
+  const dlg = el('wbTermPopover');
+  if (dlg.open) dlg.close();
+  dlg.showModal();
+}
+
+el('wbTermOpenDrawerBtn')?.addEventListener('click', () => {
+  const ctx = wbTermContext;
+  el('wbTermPopover')?.close();
+  if (!ctx) return;
+  const proj = state.projects.find((p) => p.id === ctx.projectId) || { id: ctx.projectId, worldbook: ctx.worldbook };
+  openWorldbookDrawer(proj, 'entries');
+});
+
+el('wbTermProposeBtn')?.addEventListener('click', () => {
+  const ctx = wbTermContext;
+  el('wbTermPopover')?.close();
+  if (!ctx) return;
+  const proj = state.projects.find((p) => p.id === ctx.projectId) || { id: ctx.projectId, worldbook: ctx.worldbook };
+  openWorldbookDrawer(proj, 'proposals', { targetEntryId: ctx.entry.id });
+});
+
+function setWbDrawerTab(tab) {
+  wbDrawerTab = ['entries', 'proposals', 'revisions', 'universe'].includes(tab) ? tab : 'entries';
+  document.querySelectorAll('[data-wb-drawer-tab]').forEach((btn) => {
+    const active = btn.dataset.wbDrawerTab === wbDrawerTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  document.querySelectorAll('[data-wb-drawer-panel]').forEach((panel) => {
+    panel.classList.toggle('hidden', panel.dataset.wbDrawerPanel !== wbDrawerTab);
+  });
+  if (wbDrawerTab === 'entries') renderWbDrawerEntries();
+  if (wbDrawerTab === 'proposals') loadWbDrawerProposals();
+  if (wbDrawerTab === 'revisions') loadWbDrawerRevisions();
+  if (wbDrawerTab === 'universe') renderWbDrawerUniverse();
+}
+
+function renderWbDrawerEntries() {
+  const wb = wbDrawerProject?.worldbook;
+  const panel = el('wbDrawerEntriesPanel');
+  if (!wb || !panel) return;
+  const overview = [
+    collaborationField('题材', wb.genre),
+    collaborationField('气质', wb.tone),
+    collaborationField('世界前提', wb.premise),
+    collaborationField('核心冲突', wb.coreConflict),
+    collaborationField('世界规则', wb.worldRules),
+  ].filter(Boolean).join('');
+  const categories = ['all', 'character', 'location', 'faction', 'timeline', 'rule'];
+  const entries = (wb.entries || []).filter(
+    (e) => wbDrawerEntryCategory === 'all' || e.category === wbDrawerEntryCategory
+  );
+  const relations = wb.relations || [];
+  panel.innerHTML = `
+    ${overview ? `<div class="worldbook-overview">${overview}</div>` : ''}
+    <div class="wb-filter-row" role="group" aria-label="按分类筛选词条">
+      ${categories.map((c) => `
+        <button type="button" class="wb-filter-btn ${wbDrawerEntryCategory === c ? 'active' : ''}" data-wb-cat="${c}">
+          ${c === 'all' ? '全部 (' + (wb.entries?.length || 0) + ')' : (WORLD_ENTRY_LABELS[c] || c)}
+        </button>`).join('')}
+    </div>
+    ${entries.length ? entries.map((entry) => `
+      <div class="worldbook-entry">
+        <div class="worldbook-entry-head">
+          <strong>${escapeHtml(WORLD_ENTRY_LABELS[entry.category] || '设定')} · ${escapeHtml(entry.title)}</strong>
+          ${entry.keywords?.length ? `<span class="meta">${escapeHtml(entry.keywords.join('、'))}</span>` : ''}
+        </div>
+        <p>${escapeHtml(entry.content || '尚未填写内容')}</p>
+        ${!wb.canEdit ? `<div style="margin-top:6px;"><button type="button" class="ghost js-wb-append-entry" data-entry-id="${escapeHtml(entry.id)}" style="padding:4px 10px;font-size:12px;">建议补充此词条</button></div>` : ''}
+      </div>`).join('') : '<p class="worldbook-empty">该分类下暂无词条。</p>'}
+    ${relations.length ? `
+      <h3 style="margin-top:16px;">人物与势力关系 (${relations.length})</h3>
+      ${relations.map((r) => `
+        <div class="worldbook-relation">
+          <strong>${escapeHtml(r.sourceTitle)} → ${escapeHtml(r.targetTitle)} · ${escapeHtml(r.label)}</strong>
+          ${r.description ? `<p class="meta">${escapeHtml(r.description)}</p>` : ''}
+        </div>`).join('')}
+    ` : ''}
+  `;
+  panel.querySelectorAll('[data-wb-cat]').forEach((btn) => {
+    btn.onclick = () => {
+      wbDrawerEntryCategory = btn.dataset.wbCat;
+      renderWbDrawerEntries();
+    };
+  });
+  panel.querySelectorAll('.js-wb-append-entry').forEach((btn) => {
+    btn.onclick = () => {
+      wbDrawerProposeTargetId = btn.dataset.entryId || '';
+      setWbDrawerTab('proposals');
+    };
+  });
+}
+
+function formatWbSnapshot(obj) {
+  if (!obj || typeof obj !== 'object' || !Object.keys(obj).length) return '（无 / 新建）';
+  const labels = {
+    title: '名称',
+    genre: '题材',
+    tone: '气质',
+    premise: '世界前提',
+    coreConflict: '核心冲突',
+    worldRules: '世界规则',
+    category: '分类',
+    content: '内容',
+    keywords: '关键词',
+    sourceTitle: '源词条',
+    targetTitle: '目标词条',
+    label: '关系',
+    description: '说明',
+    worldbookTitle: '补挂世界书',
+  };
+  return Object.entries(obj)
+    .filter(([k, v]) => labels[k] && v !== '' && !(Array.isArray(v) && !v.length))
+    .map(([k, v]) => {
+      const val = k === 'category'
+        ? (WORLD_ENTRY_LABELS[v] || v)
+        : Array.isArray(v) ? v.join('、') : String(v);
+      return `${labels[k]}：${val}`;
+    })
+    .join('\n') || '（空）';
+}
+
+async function loadWbDrawerRevisions() {
+  const wb = wbDrawerProject?.worldbook;
+  const panel = el('wbDrawerRevisionsPanel');
+  if (!wb || !panel) return;
+  panel.innerHTML = '<p class="muted">正在读取正典修订历史...</p>';
+  try {
+    const data = await api('/worldbooks/' + encodeURIComponent(wb.id) + '/revisions');
+    const list = Array.isArray(data.revisions) ? data.revisions : [];
+    if (!list.length) {
+      panel.innerHTML = '<p class="worldbook-empty">暂无正典修订记录。当世界书进入正典防篡改保护后，所有对既有设定的修订与采纳都会在此公开留痕。</p>';
+      return;
+    }
+    const actionMap = {
+      update: '修订正典',
+      accept_proposal: '采纳词条建议',
+      attach_project: '补挂正典世界书',
+    };
+    panel.innerHTML = list.map((rev) => `
+      <article class="wb-revision-card">
+        <div class="wb-revision-card-head">
+          <strong>${escapeHtml(actionMap[rev.action] || '修订')} · ${escapeHtml(rev.targetTitle || wb.title)}</strong>
+          <span class="meta">${escapeHtml(rev.editorName)} · ${fmtTime(rev.createdAt)}</span>
+        </div>
+        ${rev.note ? `<p style="margin:6px 0 0;color:#f2cf84;font-size:13px;">修订说明：${escapeHtml(rev.note)}</p>` : ''}
+        <div class="wb-diff-grid">
+          <div class="wb-diff-box"><strong>修订前</strong>${escapeHtml(formatWbSnapshot(rev.before))}</div>
+          <div class="wb-diff-box"><strong>修订后</strong>${escapeHtml(formatWbSnapshot(rev.after))}</div>
+        </div>
+      </article>`).join('');
+  } catch (error) {
+    panel.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function loadWbDrawerProposals() {
+  const wb = wbDrawerProject?.worldbook;
+  const panel = el('wbDrawerProposalsPanel');
+  if (!wb || !panel) return;
+  panel.innerHTML = '<p class="muted">正在读取词条补充建议...</p>';
+  try {
+    const data = await api('/worldbooks/' + encodeURIComponent(wb.id) + '/proposals');
+    const proposals = Array.isArray(data.proposals) ? data.proposals : [];
+    const pendingCount = proposals.filter((item) => item.status === 'pending').length;
+    const badge = el('wbDrawerProposalBadge');
+    if (badge) {
+      badge.textContent = String(pendingCount);
+      badge.classList.toggle('hidden', pendingCount <= 0);
+    }
+    const entries = wb.entries || [];
+    const isAppend = Boolean(wbDrawerProposeTargetId);
+    const targetEntry = entries.find((e) => e.id === wbDrawerProposeTargetId) || null;
+    const formHtml = !wb.canEdit ? `
+      <form class="wb-proposal-form" id="wbDrawerProposalForm">
+        <strong class="action-heading" style="margin:0;">发起词条补充建议</strong>
+        <p class="meta" style="margin:0;">你在接力中引入的新人物、新地点或伏笔细节，可在此提交给世界书创建者一键采纳。</p>
+        <select id="wbPropType" aria-label="建议类型">
+          <option value="new_entry" ${!isAppend ? 'selected' : ''}>建议新增词条</option>
+          ${entries.length ? `<option value="append_entry" ${isAppend ? 'selected' : ''}>建议补充已有词条</option>` : ''}
+        </select>
+        <select id="wbPropTargetEntry" class="${isAppend ? '' : 'hidden'}" aria-label="目标词条">
+          ${entries.map((e) => `<option value="${escapeHtml(e.id)}" ${e.id === wbDrawerProposeTargetId ? 'selected' : ''}>${escapeHtml(WORLD_ENTRY_LABELS[e.category] || '设定')} · ${escapeHtml(e.title)}</option>`).join('')}
+        </select>
+        <select id="wbPropCategory" class="${isAppend ? 'hidden' : ''}" aria-label="词条分类">
+          <option value="character">人物</option>
+          <option value="location">地点</option>
+          <option value="faction">阵营</option>
+          <option value="timeline">时间线</option>
+          <option value="rule">规则</option>
+        </select>
+        <input id="wbPropTitle" maxlength="80" value="${escapeHtml(targetEntry?.title || '')}" placeholder="词条标题（如：老邮差 · 周伯）" required />
+        <input id="wbPropKeywords" maxlength="160" placeholder="触发关键词（选填，用逗号分隔，便于正文高亮）" />
+        <textarea id="wbPropContent" rows="3" maxlength="8000" placeholder="${isAppend ? '写下要补充到该词条的剧情新信息...' : '描述该词条的设定内容...'}" required></textarea>
+        <input id="wbPropReason" maxlength="400" placeholder="建议缘由（选填，例如：第 5 段新出场角色）" />
+        <div><button type="submit" id="wbPropSubmitBtn">提交给创建者审阅</button></div>
+      </form>` : '';
+
+    const statusLabels = { pending: '待审阅', accepted: '已采纳', rejected: '未采纳', withdrawn: '已撤回' };
+    const listHtml = proposals.length ? proposals.map((item) => `
+      <article class="wb-proposal-card" data-proposal-id="${escapeHtml(item.id)}">
+        <div class="wb-proposal-card-head">
+          <strong>${item.proposalType === 'append_entry' ? '补充已有词条' : '新增词条'} · ${escapeHtml(WORLD_ENTRY_LABELS[item.category] || '设定')} · ${escapeHtml(item.title)}</strong>
+          <span class="wb-status-tag ${escapeHtml(item.status)}">${escapeHtml(statusLabels[item.status] || item.status)}</span>
+        </div>
+        <p class="meta" style="margin:4px 0 6px;">${escapeHtml(item.proposerName)} 提交自《${escapeHtml(item.projectName)}》 · ${fmtTime(item.createdAt)}</p>
+        ${item.keywords?.length ? `<p class="meta" style="margin:0 0 6px;">关键词：${escapeHtml(item.keywords.join('、'))}</p>` : ''}
+        <p style="margin:0;white-space:pre-wrap;line-height:1.65;">${escapeHtml(item.content)}</p>
+        ${item.reason ? `<p class="meta" style="margin:6px 0 0;">建议说明：${escapeHtml(item.reason)}</p>` : ''}
+        ${item.reviewNote ? `<p class="meta" style="margin:6px 0 0;color:#e8c78a;">审阅备注：${escapeHtml(item.reviewNote)}</p>` : ''}
+        ${item.canReview ? `
+          <div style="margin-top:10px;display:grid;gap:8px;">
+            <input class="js-prop-review-note" maxlength="200" placeholder="审阅说明（选填，采纳时将记入修订记录）" />
+            <div class="row">
+              <button type="button" class="js-prop-accept" data-id="${escapeHtml(item.id)}">一键采纳入库</button>
+              <button type="button" class="ghost js-prop-reject" data-id="${escapeHtml(item.id)}">暂不采纳</button>
+            </div>
+          </div>` : ''}
+        ${item.canWithdraw ? `
+          <div style="margin-top:8px;">
+            <button type="button" class="ghost js-prop-withdraw" data-id="${escapeHtml(item.id)}">撤回建议</button>
+          </div>` : ''}
+      </article>`).join('') : '<p class="worldbook-empty">暂时还没有词条补充建议。</p>';
+
+    panel.innerHTML = formHtml + listHtml;
+
+    const propForm = el('wbDrawerProposalForm');
+    if (propForm) {
+      const typeSel = el('wbPropType');
+      const targetSel = el('wbPropTargetEntry');
+      const catSel = el('wbPropCategory');
+      const titleInput = el('wbPropTitle');
+      const syncFormMode = () => {
+        const append = typeSel.value === 'append_entry';
+        targetSel.classList.toggle('hidden', !append);
+        catSel.classList.toggle('hidden', append);
+        if (append) {
+          const hit = entries.find((e) => e.id === targetSel.value);
+          if (hit) titleInput.value = hit.title;
+        }
+      };
+      typeSel.onchange = syncFormMode;
+      targetSel.onchange = syncFormMode;
+      propForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const btn = el('wbPropSubmitBtn');
+        setButtonBusy(btn, true, '提交中...');
+        try {
+          await api('/worldbooks/' + encodeURIComponent(wb.id) + '/proposals', {
+            method: 'POST',
+            body: {
+              projectId: wbDrawerProject.id,
+              proposalType: typeSel.value,
+              targetEntryId: typeSel.value === 'append_entry' ? targetSel.value : '',
+              category: catSel.value,
+              title: titleInput.value.trim(),
+              keywords: el('wbPropKeywords').value,
+              content: el('wbPropContent').value.trim(),
+              reason: el('wbPropReason').value.trim(),
+            },
+          });
+          wbDrawerProposeTargetId = '';
+          toast('词条补充建议已提交给世界书创建者');
+          await loadWbDrawerProposals();
+        } catch (error) {
+          toast(error.message, true);
+        } finally {
+          setButtonBusy(btn, false);
+        }
+      };
+    }
+
+    panel.querySelectorAll('.js-prop-accept, .js-prop-reject').forEach((btn) => {
+      btn.onclick = async () => {
+        const decision = btn.classList.contains('js-prop-accept') ? 'accept' : 'reject';
+        const cardNode = btn.closest('.wb-proposal-card');
+        const reviewNote = cardNode?.querySelector('.js-prop-review-note')?.value?.trim() || '';
+        setButtonBusy(btn, true, decision === 'accept' ? '采纳中...' : '处理中...');
+        try {
+          await api('/worldbooks/' + encodeURIComponent(wb.id) + '/proposals/' + encodeURIComponent(btn.dataset.id) + '/review', {
+            method: 'POST',
+            body: { decision, reviewNote },
+          });
+          toast(decision === 'accept' ? '已采纳并写入世界书正典' : '已标记为未采纳');
+          if (wbDrawerProject?.id) {
+            await loadProjectDetail(wbDrawerProject.id);
+            const refreshed = state.projects.find((p) => p.id === wbDrawerProject.id);
+            if (refreshed) wbDrawerProject = refreshed;
+          }
+          await loadWbDrawerProposals();
+        } catch (error) {
+          setButtonBusy(btn, false);
+          toast(error.message, true);
+        }
+      };
+    });
+
+    panel.querySelectorAll('.js-prop-withdraw').forEach((btn) => {
+      btn.onclick = async () => {
+        setButtonBusy(btn, true, '撤回中...');
+        try {
+          await api('/worldbooks/' + encodeURIComponent(wb.id) + '/proposals/' + encodeURIComponent(btn.dataset.id), {
+            method: 'DELETE',
+          });
+          toast('已撤回词条建议');
+          await loadWbDrawerProposals();
+        } catch (error) {
+          setButtonBusy(btn, false);
+          toast(error.message, true);
+        }
+      };
+    });
+  } catch (error) {
+    panel.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function renderWbDrawerUniverse() {
+  const wb = wbDrawerProject?.worldbook;
+  const panel = el('wbDrawerUniversePanel');
+  if (!wb || !panel) return;
+  const list = Array.isArray(wb.linkedProjects) ? wb.linkedProjects : [];
+  panel.innerHTML = `
+    <p class="meta" style="margin:0 0 12px;">以下作品共享《${escapeHtml(wb.title)}》世界观正典（共 ${list.length} 部）：</p>
+    ${list.length ? list.map((proj) => {
+      const current = proj.id === wbDrawerProject.id;
+      return `
+      <article class="wb-universe-card ${current ? 'current' : ''}">
+        <div>
+          <strong>《${escapeHtml(proj.name)}》${current ? ' · 当前阅读' : ''}</strong>
+          <p class="meta" style="margin:4px 0 0;">
+            ${proj.status === 'completed' ? '已完结' : '连载中'} · ${Number(proj.continuationCount || 0)} 段
+            ${proj.hasOtherAuthors ? ' · 已有多人接力' : ''}
+          </p>
+        </div>
+        ${!current ? `<button type="button" class="soft js-wb-jump-project" data-project-id="${escapeHtml(proj.id)}">切换阅读</button>` : ''}
+      </article>`;
+    }).join('') : '<p class="worldbook-empty">暂无同宇宙作品。</p>'}
+    ${wb.canEdit ? `<div style="margin-top:12px;"><button type="button" class="soft js-wb-new-universe-novel">以此世界观再开新小说</button></div>` : ''}
+  `;
+  panel.querySelectorAll('.js-wb-jump-project').forEach((btn) => {
+    btn.onclick = () => {
+      const targetPid = btn.dataset.projectId;
+      closeWorldbookDrawer();
+      selectProjectById(targetPid).catch((err) => toast(err.message, true));
+    };
+  });
+  const newNovelBtn = panel.querySelector('.js-wb-new-universe-novel');
+  if (newNovelBtn) {
+    newNovelBtn.onclick = () => {
+      const wbId = wb.id;
+      closeWorldbookDrawer();
+      openComposer(wbId);
+    };
+  }
+}
+
+function openWorldbookDrawer(project, initialTab = 'entries', options = {}) {
+  const wb = project?.worldbook;
+  if (!wb) return;
+  wbDrawerProject = project;
+  wbDrawerEntryCategory = 'all';
+  wbDrawerProposeTargetId = options.targetEntryId || '';
+  el('wbDrawerTitle').textContent = '《' + wb.title + '》';
+  el('wbDrawerMeta').textContent = [
+    wb.ownerName ? '创建者：' + wb.ownerName : '',
+    wb.genre,
+    `${Number(wb.entryCount || 0)} 条设定`,
+    `${Number(wb.relationCount || 0)} 条关系`,
+  ].filter(Boolean).join(' · ');
+  const canonBadge = el('wbDrawerCanonBadge');
+  canonBadge.textContent = wb.canonLocked ? '正典保护已生效' : '草稿期可改';
+  canonBadge.classList.toggle('draft', !wb.canonLocked);
+  el('wbDrawerEditLink').href = 'worldbook.html?book=' + encodeURIComponent(wb.id);
+  const badge = el('wbDrawerProposalBadge');
+  const pending = Number(wb.pendingProposalCount || 0);
+  badge.textContent = String(pending);
+  badge.classList.toggle('hidden', pending <= 0);
+  el('worldbookDrawerModal').classList.add('show');
+  el('worldbookDrawerModal').setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  setWbDrawerTab(initialTab);
+}
+
+function closeWorldbookDrawer() {
+  wbDrawerProject = null;
+  wbDrawerProposeTargetId = '';
+  el('worldbookDrawerModal').classList.remove('show');
+  el('worldbookDrawerModal').setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+}
+
+document.querySelectorAll('[data-wb-drawer-tab]').forEach((btn) => {
+  btn.onclick = () => setWbDrawerTab(btn.dataset.wbDrawerTab);
+});
+el('closeWbDrawer')?.addEventListener('click', closeWorldbookDrawer);
+el('worldbookDrawerModal')?.addEventListener('click', (event) => {
+  if (event.target === el('worldbookDrawerModal')) closeWorldbookDrawer();
+});
 // ===== 沉浸阅读 =====
 const READER_FONT_KEY = 'wf_reader_font';
 const READER_AUTHOR_KEY = 'wf_reader_authors';
+const READER_TERMS_KEY = 'wf_reader_terms';
 const READER_FONTS = [16, 18, 20, 22];
 let readerProject = null;
 let readerProgressFrame = 0;
@@ -3011,6 +3840,13 @@ function renderReaderBody() {
   if (!p) return;
   const showAuthors = localStorage.getItem(READER_AUTHOR_KEY) === '1';
   el('readerAuthorToggle').classList.toggle('on', showAuthors);
+  const hasTerms = Boolean(p.worldbook?.entries?.length);
+  const showTerms = hasTerms && localStorage.getItem(READER_TERMS_KEY) === '1';
+  const termsBtn = el('readerTermsToggle');
+  if (termsBtn) {
+    termsBtn.classList.toggle('hidden', !hasTerms);
+    termsBtn.classList.toggle('on', showTerms);
+  }
   const html = (p.continuations || []).map(line => {
     const paras = String(line.content || '')
       .split(/\n+/)
@@ -3024,6 +3860,11 @@ function renderReaderBody() {
     return paras + mark;
   }).join('');
   el('readerBody').innerHTML = html || '<p>（这个故事还没有内容）</p>';
+  if (showTerms) {
+    highlightWorldbookTermsInElement(el('readerBody'), p.worldbook, (entryId) => {
+      openWbTermPopover(p.worldbook, entryId, p.id);
+    });
+  }
   el('readerEnd').textContent = p.status === 'completed' ? '—— 全文完 ——' : '—— 未完待续，等你来写 ——';
 }
 
@@ -3075,8 +3916,8 @@ el('readerShell').addEventListener('scroll', scheduleReaderProgress, { passive: 
 window.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape' || revisionDialog.open || commentsDialog.open) return;
   if (el('msgModal').classList.contains('show') && state.canCloseMessageModal) closeMessageModal();
+  else if (el('worldbookDrawerModal')?.classList.contains('show')) closeWorldbookDrawer();
   else if (el('communityModal').classList.contains('show')) closeCommunity();
-
   else if (el('collaborationModal').classList.contains('show')) closeCollaboration();
 });
 el('readerFontUp').onclick = () => {
@@ -3091,6 +3932,10 @@ el('readerAuthorToggle').onclick = () => {
   localStorage.setItem(READER_AUTHOR_KEY, localStorage.getItem(READER_AUTHOR_KEY) === '1' ? '0' : '1');
   renderReaderBody();
 };
+el('readerTermsToggle')?.addEventListener('click', () => {
+  localStorage.setItem(READER_TERMS_KEY, localStorage.getItem(READER_TERMS_KEY) === '1' ? '0' : '1');
+  renderReaderBody();
+});
 el('readerCopy').onclick = async () => {
   if (!readerProject) return;
   try {
@@ -3287,13 +4132,60 @@ function syncOpeningDraft() {
   return openingCloudPromise;
 }
 
-function openComposer() {
+function syncComposerWorldbookUI() {
+  const select = el('composerWorldbookSelect');
+  const preview = el('composerWorldbookPreview');
+  const newBox = el('composerNewWorldbookFields');
+  if (!select || !preview || !newBox) return;
+  const val = select.value;
+  newBox.classList.toggle('hidden', val !== '__new__');
+  if (!val || val === '__new__') {
+    preview.classList.add('hidden');
+    preview.textContent = '';
+    return;
+  }
+  const book = (state.myWorldbooks || []).find((b) => b.id === val);
+  if (!book) {
+    preview.classList.add('hidden');
+    return;
+  }
+  const summary = [
+    book.genre ? `题材：${book.genre}` : '',
+    book.premise ? `前提：${book.premise}` : '',
+    book.worldRules ? `核心规则：${book.worldRules}` : '',
+  ].filter(Boolean).join('\n');
+  preview.textContent = summary || `已选世界书《${book.title}》（${Number(book.entryCount || 0)} 条设定）`;
+  preview.classList.remove('hidden');
+}
+
+async function populateComposerWorldbooks(preselectId = '') {
+  const select = el('composerWorldbookSelect');
+  if (!select) return;
+  const currentVal = preselectId || select.value || '';
+  try {
+    const books = await loadMyWorldbooks();
+    select.innerHTML = [
+      '<option value="">暂不挂载世界书（日后可补挂）</option>',
+      ...books.map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.title)}${b.genre ? ' · ' + escapeHtml(b.genre) : ''} (${Number(b.entryCount || 0)} 条设定)</option>`),
+      '<option value="__new__">+ 同时新建一本专属世界书</option>',
+    ].join('');
+    if (currentVal && [...select.options].some((o) => o.value === currentVal)) {
+      select.value = currentVal;
+    }
+  } catch { /* ignore */ }
+  syncComposerWorldbookUI();
+}
+
+el('composerWorldbookSelect')?.addEventListener('change', syncComposerWorldbookUI);
+
+function openComposer(preselectWorldbookId = '') {
   const dialog = el('composerMask');
   if (dialog.open || !state.user) return;
   openingDraftSubmitted = false;
   dialog.showModal();
   el('composerShell').scrollTop = 0;
   restoreOpeningDraft();
+  populateComposerWorldbooks(typeof preselectWorldbookId === 'string' ? preselectWorldbookId : '');
 }
 
 async function restoreOpeningDraft() {
@@ -3423,6 +4315,12 @@ function clearCreateFields() {
   el('aiRequirement').value = '';
   el('aiProjectName').value = '';
   el('aiOpeningText').value = '';
+  if (el('composerWorldbookSelect')) el('composerWorldbookSelect').value = '';
+  if (el('composerNewWbTitle')) el('composerNewWbTitle').value = '';
+  if (el('composerNewWbGenre')) el('composerNewWbGenre').value = '';
+  if (el('composerNewWbPremise')) el('composerNewWbPremise').value = '';
+  if (el('composerNewWbRules')) el('composerNewWbRules').value = '';
+  syncComposerWorldbookUI();
   try {
     localStorage.removeItem(openingDraftKey());
     localStorage.removeItem(LEGACY_OPENING_DRAFT_KEY);
@@ -3453,7 +4351,7 @@ async function submitAuth(event) {
     await api('/auth/login', { method: 'POST', body: { username, password } });
     el('loginPass').value = '';
     const nextPage = new URLSearchParams(location.search).get('next') || '';
-    if (nextPage === 'paca.html' || nextPage === 'worldbook.html') {
+    if (/^(paca\.html|worldbook\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
       location.href = './' + nextPage;
       return;
     }
@@ -3531,12 +4429,27 @@ el('createProject').onclick = async () => {
       };
     }
 
+    const wbChoice = el('composerWorldbookSelect')?.value || '';
+    if (wbChoice === '__new__') {
+      const wbTitle = el('composerNewWbTitle')?.value.trim() || '';
+      if (!wbTitle) throw new Error('请填写新建世界书名称，或改选已有/暂不挂载');
+      body.createWorldbook = {
+        title: wbTitle,
+        genre: el('composerNewWbGenre')?.value.trim() || '',
+        premise: el('composerNewWbPremise')?.value.trim() || '',
+        worldRules: el('composerNewWbRules')?.value.trim() || '',
+      };
+    } else if (wbChoice) {
+      body.worldbookId = wbChoice;
+    }
+
     clearTimeout(openingCloudTimer);
     if (openingCloudPromise) await openingCloudPromise;
     const result = await api('/projects', {
       method: 'POST',
       body,
     });
+    if (wbChoice) state.myWorldbooks = null;
     state.selectedProjectId = result.projectId;
     clearCreateFields();
     closeComposer();

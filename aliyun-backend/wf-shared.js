@@ -36,6 +36,8 @@ const MAX_WORLD_ENTRY_CONTENT_LENGTH = 8000;
 const MAX_WORLD_KEYWORD_LENGTH = 40;
 const MAX_WORLD_RELATION_LABEL_LENGTH = 80;
 const MAX_WORLD_RELATION_DESCRIPTION_LENGTH = 1200;
+const MAX_WORLDBOOK_REVISION_NOTE_LENGTH = 200;
+const MAX_WORLDBOOK_PROPOSAL_REASON_LENGTH = 400;
 const MAX_PACA_TASKS_PER_DAY = 50;
 const MAX_PACA_TASK_TITLE_LENGTH = 120;
 const MAX_PACA_TASK_DESCRIPTION_LENGTH = 2000;
@@ -86,6 +88,8 @@ const NOTIFICATION_KINDS = new Set([
   'continuation',
   'project',
   'feedback',
+  'worldbook',
+  'worldbook_proposal',
 ]);
 const NOTIFICATION_KIND_LABELS = {
   system: '系统通知',
@@ -95,6 +99,8 @@ const NOTIFICATION_KIND_LABELS = {
   continuation: '续写通知',
   project: '项目通知',
   feedback: '回响通知',
+  worldbook: '世界书正典',
+  worldbook_proposal: '词条建议',
 };
 const NOTIFICATION_ACTIONS = new Set([
   '',
@@ -102,12 +108,14 @@ const NOTIFICATION_ACTIONS = new Set([
   'project',
   'comments',
   'revisions',
+  'worldbook',
 ]);
 const NOTIFICATION_ACTION_LABELS = {
   community: '处理协作',
   project: '打开项目',
   comments: '查看段落评论',
   revisions: '查看修订',
+  worldbook: '查看世界书',
 };
 const WORLD_CATEGORY_LABELS = {
   character: '人物',
@@ -416,6 +424,8 @@ module.exports = {
   MAX_WORLD_KEYWORD_LENGTH,
   MAX_WORLD_RELATION_LABEL_LENGTH,
   MAX_WORLD_RELATION_DESCRIPTION_LENGTH,
+  MAX_WORLDBOOK_REVISION_NOTE_LENGTH,
+  MAX_WORLDBOOK_PROPOSAL_REASON_LENGTH,
   MAX_PACA_TASKS_PER_DAY,
   MAX_PACA_TASK_TITLE_LENGTH,
   MAX_PACA_TASK_DESCRIPTION_LENGTH,

@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WF · 流浪小说</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=12">
+  <link rel="stylesheet" href="./wf.css?v=13">
   <link rel="stylesheet" href="./site-ui.css?v=20261205-nocturne1">
   <link rel="stylesheet" href="./site-writing.css?v=nocturne1">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne1">
@@ -123,29 +123,68 @@
     <div class="modal collaboration-modal" role="dialog" aria-modal="true" aria-labelledby="collaborationTitle">
       <div class="collaboration-head">
         <div>
-          <h2 id="collaborationTitle">项目协作室</h2>
+          <h2 id="collaborationTitle">创作团队</h2>
           <p class="meta" id="collaborationMeta">--</p>
         </div>
         <button id="closeCollaboration" class="ghost" type="button">关闭</button>
       </div>
-      <div class="collaboration-tabs" role="tablist" aria-label="协作室视图">
-        <button class="collaboration-tab active" type="button" role="tab" data-collaboration-tab="worldbooks">世界书</button>
-        <button class="collaboration-tab" type="button" role="tab" data-collaboration-tab="team">创作团队</button>
-      </div>
       <div class="collaboration-body">
-        <p class="muted" id="collaborationLoading">正在读取协作内容...</p>
-
-        <section class="collaboration-panel" id="collaborationWorldbooksPanel" data-collaboration-panel="worldbooks">
-          <h3>已关联世界书</h3>
-          <div id="collaborationWorldbooks"></div>
-        </section>
-
-        <section class="collaboration-panel hidden" id="collaborationTeamPanel" data-collaboration-panel="team">
+        <p class="muted" id="collaborationLoading">正在读取团队信息...</p>
+        <section class="collaboration-panel" id="collaborationTeamPanel" data-collaboration-panel="team">
           <div id="collaborationTeam"></div>
         </section>
       </div>
     </div>
   </div>
+
+  <div class="modal-mask" id="worldbookDrawerModal" aria-hidden="true">
+    <div class="modal collaboration-modal wb-drawer-modal" role="dialog" aria-modal="true" aria-labelledby="wbDrawerTitle">
+      <div class="collaboration-head">
+        <div>
+          <div class="wb-drawer-title-row">
+            <h2 id="wbDrawerTitle">世界书正典</h2>
+            <span class="wb-canon-pill" id="wbDrawerCanonBadge"></span>
+          </div>
+          <p class="meta" id="wbDrawerMeta">--</p>
+        </div>
+        <div class="row">
+          <a id="wbDrawerEditLink" class="ghost wb-drawer-link-btn" href="worldbook.html">打开世界书页</a>
+          <button id="closeWbDrawer" class="ghost" type="button">关闭</button>
+        </div>
+      </div>
+      <div class="collaboration-tabs wb-drawer-tabs" role="tablist" aria-label="世界书视图">
+        <button class="collaboration-tab active" type="button" role="tab" data-wb-drawer-tab="entries">设定与关系</button>
+        <button class="collaboration-tab" type="button" role="tab" data-wb-drawer-tab="proposals">词条建议<span class="wb-tab-badge hidden" id="wbDrawerProposalBadge">0</span></button>
+        <button class="collaboration-tab" type="button" role="tab" data-wb-drawer-tab="revisions">正典修订史</button>
+        <button class="collaboration-tab" type="button" role="tab" data-wb-drawer-tab="universe">同宇宙作品</button>
+      </div>
+      <div class="collaboration-body">
+        <section class="collaboration-panel" id="wbDrawerEntriesPanel" data-wb-drawer-panel="entries"></section>
+        <section class="collaboration-panel hidden" id="wbDrawerProposalsPanel" data-wb-drawer-panel="proposals"></section>
+        <section class="collaboration-panel hidden" id="wbDrawerRevisionsPanel" data-wb-drawer-panel="revisions"></section>
+        <section class="collaboration-panel hidden" id="wbDrawerUniversePanel" data-wb-drawer-panel="universe"></section>
+      </div>
+    </div>
+  </div>
+
+  <dialog id="wbTermPopover" class="wb-term-popover" aria-labelledby="wbTermPopoverTitle">
+    <div class="collaboration-head">
+      <div>
+        <span class="wb-term-cat" id="wbTermPopoverCat">设定</span>
+        <h2 id="wbTermPopoverTitle">--</h2>
+      </div>
+      <form method="dialog"><button type="submit" class="ghost" autofocus>关闭</button></form>
+    </div>
+    <div class="wb-term-popover-body">
+      <p class="meta" id="wbTermPopoverKeywords"></p>
+      <p class="wb-term-popover-content" id="wbTermPopoverContent"></p>
+      <div id="wbTermPopoverRelations" class="wb-term-popover-relations"></div>
+      <div class="row wb-term-popover-actions">
+        <button type="button" class="soft" id="wbTermOpenDrawerBtn">在世界书中查看</button>
+        <button type="button" class="ghost hidden" id="wbTermProposeBtn">建议补充此词条</button>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="continuationCommentsModal" aria-labelledby="continuationCommentsTitle" class="continuation-comments-modal">
     <div class="collaboration-head">
@@ -290,6 +329,22 @@
             </select>
           </section>
 
+          <section id="composerWorldbookSection" class="focus-editor-notes composer-wb-box">
+            <strong class="action-heading">挂载世界书（可选）</strong>
+            <p class="meta" style="margin:4px 0 8px;">挂载后本书将与世界书形成双重正典契约；仅可挂载自己创建的世界书。</p>
+            <select id="composerWorldbookSelect" class="create-mode-select" aria-label="挂载世界书">
+              <option value="">暂不挂载世界书（日后可补挂）</option>
+              <option value="__new__">+ 同时新建一本专属世界书</option>
+            </select>
+            <div id="composerWorldbookPreview" class="composer-wb-preview hidden"></div>
+            <div id="composerNewWorldbookFields" class="composer-wb-new hidden">
+              <input id="composerNewWbTitle" maxlength="80" placeholder="新世界书名称（如：雾港编年史）" />
+              <input id="composerNewWbGenre" maxlength="120" placeholder="题材与气质（选填，如：海岸悬疑 · 克制诗意）" />
+              <textarea id="composerNewWbPremise" maxlength="8000" rows="2" placeholder="世界前提（选填）：一句话说明这个世界最核心的设定"></textarea>
+              <textarea id="composerNewWbRules" maxlength="8000" rows="2" placeholder="核心世界规则（选填）：所有续写者必须遵守的底层规则"></textarea>
+            </div>
+          </section>
+
           <div id="manualCreatePanel" class="create-panel" style="margin-top:12px;">
             <input id="newProjectName" class="composer-title" placeholder="给故事起个名字…" />
             <textarea id="openingText" class="composer-opening" placeholder="在这里写下开头。写一个让人忍不住想接下去的场景吧…"></textarea>
@@ -320,6 +375,7 @@
           <button id="readerFontDown" type="button" title="缩小字号">A-</button>
           <button id="readerFontUp" type="button" title="放大字号">A+</button>
           <button id="readerAuthorToggle" type="button" title="显示每段作者">作者标记</button>
+          <button id="readerTermsToggle" type="button" class="hidden" title="在正文中标注世界书词条">词条标注</button>
           <button id="readerCopy" type="button">复制全文</button>
           <button id="readerExport" type="button">导出 TXT</button>
           <button id="readerClose" type="button">关闭 ✕</button>
@@ -337,6 +393,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="./wf.js?v=13"></script>
+  <script src="./wf.js?v=14"></script>
 </body>
 </html>

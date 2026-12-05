@@ -8,6 +8,19 @@ const CATEGORY_LABELS = {
   rule: "规则",
 };
 
+const PROPOSAL_STATUS_LABELS = {
+  pending: "待审阅",
+  accepted: "已采纳",
+  rejected: "未采纳",
+  withdrawn: "已撤回",
+};
+
+const REVISION_ACTION_LABELS = {
+  update: "修订正典",
+  accept_proposal: "采纳词条建议",
+  attach_project: "补挂正典世界书",
+};
+
 const state = {
   apiBase: API_CANDIDATES[0] || "",
   user: null,
@@ -47,7 +60,12 @@ function escapeHtml(value) {
     .replaceAll("'", "&#39;");
 }
 
+function fmtTime(v) {
+  return String(v || "").replace("T", " ").slice(0, 19);
+}
+
 function setBusy(button, busy, busyText = "处理中...") {
+  if (!button) return;
   if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
   button.disabled = busy;
   button.textContent = busy ? busyText : button.dataset.idleText;
@@ -59,7 +77,7 @@ async function api(path, options = {}) {
     try {
       const response = await fetch(base + "/wf/api" + path, {
         method: options.method || "GET",
-        credentials: options.credentials || "include",
+        credentials: "include",
         headers: options.body
           ? { "Content-Type": "application/json", ...(options.headers || {}) }
           : options.headers,
@@ -85,16 +103,21 @@ async function api(path, options = {}) {
 const narrowShelf = window.matchMedia("(max-width: 920px)");
 
 function syncShelfView() {
-  const publicView = new URLSearchParams(location.search).has("book")
-    || location.hash === "#publicLibrary"
-    || (location.hash !== "#myWorldbooks" && !state.user);
-  el("publicLibrary").classList.toggle("hidden", !publicView);
-  el("myWorldbooks").classList.toggle("hidden", publicView);
-  for (const [id, active] of [["publicShelfLink", publicView], ["myShelfLink", !publicView]]) {
+  if (!state.user) {
+    el("shelfNav").classList.add("hidden");
+    el("publicLibrary").classList.add("hidden");
+    el("myWorldbooks").classList.add("hidden");
+    return;
+  }
+  el("shelfNav").classList.remove("hidden");
+  const allView = location.hash === "#publicLibrary";
+  el("publicLibrary").classList.toggle("hidden", !allView);
+  el("myWorldbooks").classList.toggle("hidden", allView);
+  for (const [id, active] of [["publicShelfLink", allView], ["myShelfLink", !allView]]) {
     if (active) el(id).setAttribute("aria-current", "page");
     else el(id).removeAttribute("aria-current");
   }
-  if (publicView && !state.publicListRequest) loadPublicWorldbooks();
+  if (allView && !state.publicListRequest) loadPublicWorldbooks();
 }
 
 function setShelfOpen(open) {
@@ -109,10 +132,10 @@ function setBookToolsOpen(open) {
 el("bookToolsToggle").addEventListener("click", () => {
   setBookToolsOpen(el("bookToolsToggle").getAttribute("aria-expanded") !== "true");
 });
-document.addEventListener("click", event => {
+document.addEventListener("click", (event) => {
   if (!event.target.closest(".book-tools")) setBookToolsOpen(false);
 });
-document.querySelector(".book-tools").addEventListener("keydown", event => {
+document.querySelector(".book-tools").addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     setBookToolsOpen(false);
     el("bookToolsToggle").focus();
@@ -140,30 +163,67 @@ function publicBookUrl(id) {
   return url;
 }
 
+function formatSnapshot(obj) {
+  if (!obj || typeof obj !== "object" || !Object.keys(obj).length) return "（无 / 新建）";
+  const labels = {
+    title: "名称",
+    genre: "题材",
+    tone: "气质",
+    premise: "世界前提",
+    coreConflict: "核心冲突",
+    worldRules: "世界规则",
+    category: "分类",
+    content: "内容",
+    keywords: "关键词",
+    sourceTitle: "源词条",
+    targetTitle: "目标词条",
+    label: "关系",
+    description: "说明",
+    worldbookTitle: "补挂世界书",
+  };
+  return Object.entries(obj)
+    .filter(([k, v]) => labels[k] && v !== "" && !(Array.isArray(v) && !v.length))
+    .map(([k, v]) => {
+      const val = k === "category"
+        ? (CATEGORY_LABELS[v] || v)
+        : Array.isArray(v) ? v.join("、") : String(v);
+      return `${labels[k]}：${val}`;
+    })
+    .join("\n") || "（空）";
+}
+
 async function loadPublicWorldbooks(page = state.publicPage) {
+  if (!state.user) return;
   const request = ++state.publicListRequest;
   const query = state.publicQuery;
   const status = el("publicStatus");
   const books = el("publicBooks");
   const pages = el("publicPages");
-  status.textContent = "正在加载公开世界书…";
+  status.textContent = "正在加载全部世界书…";
   books.replaceChildren();
   pages.classList.add("hidden");
   try {
     const params = new URLSearchParams({ q: query, page });
-    const data = await api(`/public/worldbooks?${params}`, { credentials: "omit" });
+    const data = await api(`/public/worldbooks?${params}`);
     if (request !== state.publicListRequest) return;
     state.publicPage = page;
     status.textContent = data.worldbooks.length
       ? (page > 1 || data.hasMore ? `第 ${page} 页` : "")
-      : (query ? "没有找到匹配的公开世界书。" : "暂时还没有作者公开世界书。");
-    books.innerHTML = data.worldbooks.map((book) => `
+      : (query ? "没有找到匹配的世界书。" : "站内暂时还没有世界书。");
+    books.innerHTML = data.worldbooks.map((book) => {
+      const subParts = [book.genre, book.tone].filter(Boolean);
+      const countParts = [
+        `${Number(book.entryCount || 0)} 条设定`,
+        book.linkedProjectCount ? `关联 ${book.linkedProjectCount} 部小说` : "",
+        book.canonLocked ? "正典保护中" : "",
+      ].filter(Boolean);
+      return `
       <a class="book-row" href="${escapeHtml(publicBookUrl(book.id).href)}" data-public-book="${escapeHtml(book.id)}">
         <strong>${escapeHtml(book.title)}</strong>
-        <span class="book-author">${escapeHtml(book.authorName)}</span>
-        ${book.genre || book.tone ? `<span class="book-subject">${[book.genre, book.tone].filter(Boolean).map(escapeHtml).join(" · ")}</span>` : ""}
-      </a>
-    `).join("");
+        <span class="book-author">${escapeHtml(book.authorName)} · ${escapeHtml(countParts.join(" · "))}</span>
+        ${subParts.length ? `<span class="book-subject">${subParts.map(escapeHtml).join(" · ")}</span>` : ""}
+      </a>`;
+    }).join("");
     pages.classList.toggle("hidden", page === 1 && !data.hasMore);
     el("publicPrevious").disabled = page === 1;
     el("publicNext").disabled = !data.hasMore;
@@ -173,6 +233,7 @@ async function loadPublicWorldbooks(page = state.publicPage) {
 }
 
 async function syncPublicReader() {
+  if (!state.user) return;
   const request = ++state.publicReaderRequest;
   const dialog = el("publicReader");
   const id = new URLSearchParams(location.search).get("book");
@@ -189,59 +250,127 @@ async function syncPublicReader() {
     }
     return;
   }
+  // If this book belongs to the current user and we're not explicitly browsing #publicLibrary, open it in the editor!
+  if (location.hash !== "#publicLibrary" && state.worldbooks.some((b) => b.id === id)) {
+    if (dialog.open) dialog.close();
+    await selectWorldbook(id);
+    return;
+  }
+
   dialog.dataset.book = id;
   const content = el("publicReaderContent");
-  el("publicReaderTitle").textContent = "公开世界书";
+  el("publicReaderTitle").textContent = "世界书";
   el("publicReaderMeta").textContent = "";
   content.textContent = "正在加载世界书…";
   if (!dialog.open) dialog.showModal();
   dialog.querySelector(".public-reader-body").scrollTop = 0;
   try {
-    const { worldbook, entries, relations } = await api(`/public/worldbooks/${encodeURIComponent(id)}`, { credentials: "omit" });
+    const [{ worldbook, entries, relations }, revData] = await Promise.all([
+      api(`/public/worldbooks/${encodeURIComponent(id)}`),
+      api(`/worldbooks/${encodeURIComponent(id)}/revisions`).catch(() => ({ revisions: [] })),
+    ]);
     if (!dialog.open || request !== state.publicReaderRequest) return;
     el("publicReaderTitle").textContent = worldbook.title;
-    el("publicReaderMeta").textContent = [worldbook.authorName, worldbook.genre, worldbook.tone].filter(Boolean).join(" · ");
+    el("publicReaderMeta").textContent = [
+      worldbook.authorName,
+      worldbook.genre,
+      worldbook.tone,
+      worldbook.canonLocked ? "正典保护已生效" : "草稿期",
+    ].filter(Boolean).join(" · ");
+    const linked = Array.isArray(worldbook.linkedProjects) ? worldbook.linkedProjects : [];
     const overview = [["世界前提", worldbook.premise], ["核心冲突", worldbook.coreConflict], ["世界规则", worldbook.worldRules]];
+    const revisions = Array.isArray(revData?.revisions) ? revData.revisions : [];
     content.innerHTML = `
+      ${linked.length ? `
+      <section><h3>同宇宙关联小说 (${linked.length})</h3>
+        <div class="linked-projects-wall">
+          ${linked.map((p) => `
+            <div class="linked-project-card">
+              <div>
+                <strong>《${escapeHtml(p.name)}》</strong>
+                <p class="meta">${p.status === "completed" ? "已完结" : "连载中"} · ${Number(p.continuationCount || 0)} 段${p.hasOtherAuthors ? " · 已有多人接力" : ""}</p>
+              </div>
+              <a class="soft menu-link-btn" href="wf.html?project=${encodeURIComponent(p.id)}">前往阅读</a>
+            </div>
+          `).join("")}
+        </div>
+      </section>` : ""}
       ${overview.filter(([, text]) => text).map(([title, text]) => `
         <section><h3>${title}</h3><p class="read-text">${escapeHtml(text)}</p></section>
       `).join("")}
-      <section><h3>设定条目</h3>
+      <section><h3>设定条目 (${entries.length})</h3>
         ${Object.entries(CATEGORY_LABELS).map(([category, label]) => {
-          const group = entries.filter(entry => entry.category === category);
+          const group = entries.filter((entry) => entry.category === category);
           if (!group.length) return "";
-          return `<details class="reader-group"><summary>${label}<span>${group.length} 条</span></summary>
-            ${group.map(entry => `<article><h4>${escapeHtml(entry.title)}</h4>
+          return `<div class="reader-group"><h4>${label}（${group.length} 条）</h4>
+            ${group.map((entry) => `<article><h5>${escapeHtml(entry.title)}</h5>
               <p class="read-text">${escapeHtml(entry.content)}</p>
               ${entry.keywords.length ? `<p class="muted">${entry.keywords.map(escapeHtml).join(" · ")}</p>` : ""}
-            </article>`).join("")}</details>`;
+            </article>`).join("")}</div>`;
         }).join("") || '<p class="muted">暂无设定条目。</p>'}
       </section>
-      <section><h3>关系</h3>
+      <section><h3>关系 (${relations.length})</h3>
         ${relations.map((relation) => `
           <section><strong class="action-heading">${escapeHtml(relation.sourceTitle)} → ${escapeHtml(relation.targetTitle)} · ${escapeHtml(relation.label)}</strong>
-            <p class="read-text">${escapeHtml(relation.description || "暂无补充说明。")} </p>
+            <p class="read-text">${escapeHtml(relation.description || "暂无补充说明。")}</p>
           </section>
         `).join("") || '<p class="muted">暂无关系。</p>'}
-      </section>`;
+      </section>
+      ${revisions.length ? `
+      <section><h3>正典修订历史 (${revisions.length})</h3>
+        ${revisions.slice(0, 15).map((rev) => `
+          <article class="wb-record-card">
+            <div class="wb-record-head">
+              <strong>${escapeHtml(REVISION_ACTION_LABELS[rev.action] || "修订")} · ${escapeHtml(rev.targetTitle)}</strong>
+              <span class="muted">${escapeHtml(rev.editorName)} · ${fmtTime(rev.createdAt)}</span>
+            </div>
+            ${rev.note ? `<p style="margin:6px 0 0;color:#ecd099;font-size:13px;">修订说明：${escapeHtml(rev.note)}</p>` : ""}
+          </article>
+        `).join("")}
+      </section>` : ""}`;
   } catch (error) {
     if (dialog.open && request === state.publicReaderRequest) content.textContent = error.message;
   }
 }
 
-function projectOptions(selectedId = "") {
-  const options = ['<option value="">不关联小说</option>'];
+function projectOptionsForCreate() {
+  const options = ['<option value="">暂不挂载小说</option>'];
   for (const project of state.projects) {
-    options.push(
-      `<option value="${escapeHtml(project.id)}" ${project.id === selectedId ? "selected" : ""}>${escapeHtml(project.name)}</option>`
-    );
+    const locked = project.hasOtherAuthors && project.worldbookId;
+    if (locked) continue;
+    const tag = project.worldbookId ? "（已有世界书，将替换）" : (project.hasOtherAuthors ? "（已有他人续写，补挂后锁定）" : "");
+    options.push(`<option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}${tag}</option>`);
   }
   return options.join("");
 }
 
+function refreshAttachProjectSelect() {
+  const currentBookId = state.detail?.worldbook?.id || "";
+  const select = el("attachProjectSelect");
+  if (!select) return;
+  const available = state.projects.filter(
+    (p) => p.worldbookId !== currentBookId && !(p.hasOtherAuthors && p.worldbookId)
+  );
+  if (!available.length) {
+    select.innerHTML = '<option value="">名下暂无可新挂载的小说</option>';
+    el("attachProjectBtn").disabled = true;
+    return;
+  }
+  el("attachProjectBtn").disabled = false;
+  select.innerHTML = [
+    '<option value="">选择名下小说挂载到此世界书...</option>',
+    ...available.map((p) => {
+      const hint = p.hasOtherAuthors
+        ? "（已有他人续写，补挂后立即锁定）"
+        : (p.worldbookId ? "（当前挂了其他世界书，将改绑）" : "");
+      return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${hint}</option>`;
+    }),
+  ].join("");
+}
+
 function refreshProjectSelects() {
-  el("createProject").innerHTML = projectOptions("");
-  el("linkedProject").innerHTML = projectOptions(state.detail?.worldbook?.linkedProjectId || "");
+  el("createProject").innerHTML = projectOptionsForCreate();
+  refreshAttachProjectSelect();
 }
 
 function updateCount(inputId, countId, max) {
@@ -253,7 +382,7 @@ function bindCount(inputId, countId, max) {
 }
 
 function renderWorldbookList() {
-  el("shelfToggle").textContent = state.worldbooks.find(book => book.id === state.selectedId)?.title || "选择世界书";
+  el("shelfToggle").textContent = state.worldbooks.find((book) => book.id === state.selectedId)?.title || "选择世界书";
   const query = el("worldbookSearch").value.trim().toLowerCase();
   const items = state.worldbooks.filter((item) =>
     !query || item.title.toLowerCase().includes(query) || item.genre.toLowerCase().includes(query)
@@ -263,15 +392,29 @@ function renderWorldbookList() {
     list.innerHTML = `<p class="muted">${query ? "没有匹配的世界书。" : "暂无世界书。"}</p>`;
     return;
   }
-  list.innerHTML = items.map((item) => `
+  list.innerHTML = items.map((item) => {
+    const parts = [
+      `${item.entryCount} 条设定`,
+      `${item.relationCount} 条关系`,
+      item.linkedProjectCount ? `${item.linkedProjectCount} 部小说` : "",
+      item.canonLocked ? "正典保护" : "",
+      item.pendingProposalCount ? `待审 ${item.pendingProposalCount}` : "",
+    ].filter(Boolean);
+    return `
     <button class="book-row ${item.id === state.selectedId ? "active" : ""}" type="button" aria-pressed="${item.id === state.selectedId}" data-book-id="${item.id}">
       <strong>${escapeHtml(item.title)}</strong>
-      <span>${item.entryCount} 条设定 · ${item.relationCount} 条关系${item.linkedProjectName ? ` · ${escapeHtml(item.linkedProjectName)}` : ""}</span>
-    </button>
-  `).join("");
+      <span>${escapeHtml(parts.join(" · "))}</span>
+    </button>`;
+  }).join("");
   list.querySelectorAll("[data-book-id]").forEach((button) => {
     button.addEventListener("click", () => selectWorldbook(button.dataset.bookId));
   });
+}
+
+async function loadMyProjects() {
+  const projectsData = await api("/worldbooks/projects");
+  state.projects = Array.isArray(projectsData.projects) ? projectsData.projects : [];
+  refreshProjectSelects();
 }
 
 async function loadWorldbooks(preferredId = "") {
@@ -312,56 +455,91 @@ async function selectWorldbook(id) {
   }
 }
 
+function renderLinkedProjectsWall(book) {
+  const wall = el("linkedProjectsWall");
+  const linked = Array.isArray(book.linkedProjects) ? book.linkedProjects : [];
+  const newUrl = `wf.html?newWithWorldbook=${encodeURIComponent(book.id)}`;
+  el("newNovelFromBookLink").href = newUrl;
+  el("createNovelInUniverseBtn").href = newUrl;
+  if (!linked.length) {
+    wall.innerHTML = '<p class="muted" style="margin:0;">尚未挂载到任何流浪小说；你可以在下方挂载已有小说，或直接以此世界观开新小说。</p>';
+    return;
+  }
+  wall.innerHTML = linked.map((p) => `
+    <div class="linked-project-card">
+      <div>
+        <strong>《${escapeHtml(p.name)}》</strong>
+        <p class="meta">
+          ${p.status === "completed" ? "已完结" : "连载中"} · ${Number(p.continuationCount || 0)} 段
+          ${p.hasOtherAuthors ? " · 已触发正典锁定（不可解绑）" : " · 尚无他人续写"}
+        </p>
+      </div>
+      <div class="actions">
+        <a class="soft menu-link-btn" href="wf.html?project=${encodeURIComponent(p.id)}">打开小说</a>
+        ${!p.hasOtherAuthors ? `<button type="button" class="ghost js-detach-project" data-project-id="${escapeHtml(p.id)}">解绑</button>` : ""}
+      </div>
+    </div>
+  `).join("");
+  wall.querySelectorAll(".js-detach-project").forEach((btn) => {
+    btn.onclick = async () => {
+      const pid = btn.dataset.projectId;
+      if (!window.confirm("确定解除该小说与当前世界书的挂载吗？")) return;
+      setBusy(btn, true, "解绑中...");
+      try {
+        await api(`/projects/${encodeURIComponent(pid)}/worldbook`, {
+          method: "POST",
+          body: { worldbookId: "" },
+        });
+        await loadMyProjects();
+        await loadWorldbooks(state.selectedId);
+        toast("已解除小说挂载");
+      } catch (error) {
+        toast(error.message, true);
+        setBusy(btn, false);
+      }
+    };
+  });
+}
+
 function fillOverview() {
   const book = state.detail.worldbook;
+  const locked = Boolean(book.canonLocked);
   el("detailTitle").textContent = book.title;
+  el("canonBadge").textContent = locked ? "正典保护已生效" : "草稿期可改";
+  el("canonBadge").classList.toggle("draft", !locked);
+  const banner = el("canonLockBanner");
+  if (locked) {
+    const names = (book.lockedProjectNames || []).map((n) => `《${n}》`).join("、");
+    banner.textContent = `正典防篡改保护生效中（因 ${names} 已有其他作者接力续写）：不可删除世界书或已有词条/关系；允许随时新增词条或采纳建议，修改已有总览/词条/关系需填写修订说明并自动通知续写作者。`;
+    banner.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+  }
+  el("deleteWorldbookBtn").disabled = locked;
+  el("deleteWorldbookBtn").title = locked ? "正典保护生效中，不可删除" : "";
+
   el("bookTitle").value = book.title || "";
   el("bookGenre").value = book.genre || "";
   el("bookTone").value = book.tone || "";
   el("bookPremise").value = book.premise || "";
   el("bookConflict").value = book.coreConflict || "";
   el("bookRules").value = book.worldRules || "";
+  el("overviewRevisionNote").value = "";
+  el("overviewRevisionNoteBox").classList.toggle("hidden", !locked);
   refreshProjectSelects();
+  renderLinkedProjectsWall(book);
   updateCount("bookPremise", "premiseCount", 8000);
   updateCount("bookConflict", "conflictCount", 8000);
   updateCount("bookRules", "rulesCount", 8000);
   el("entryStat").textContent = `${state.detail.entries.length} 条设定`;
   el("relationStat").textContent = `${state.detail.relations.length} 条关系`;
-  el("projectStat").textContent = book.linkedProjectName || "未关联小说";
+  const linkedCount = (book.linkedProjects || []).length;
+  el("projectStat").textContent = linkedCount ? `关联 ${linkedCount} 部小说` : "未关联小说";
+  const pending = Number(book.pendingProposalCount || 0);
+  el("proposalTabBadge").textContent = String(pending);
+  el("proposalTabBadge").classList.toggle("hidden", pending <= 0);
   el("saveStatus").textContent = "";
-  renderPublication(book);
   state.overviewDirty = false;
-}
-
-function renderPublication(book) {
-  el("publicationStatus").textContent = book.isPublic ? "已公开" : "未公开";
-  el("publicationBtn").textContent = book.isPublic ? "撤回公开" : "公开世界书";
-}
-
-async function togglePublication() {
-  const book = state.detail?.worldbook;
-  if (!book || book.id !== state.selectedId) return;
-  const isPublic = !book.isPublic;
-  if (isPublic) {
-    if (state.overviewDirty) return toast("请先保存总览，再公开世界书。", true);
-    if (!window.confirm(`公开《${book.title}》？任何访客都可以查看作者账号名、总览、设定条目和关系。之后保存的修改也会对访客可见。`)) return;
-  }
-
-  const button = el("publicationBtn");
-  button.disabled = true;
-  try {
-    const result = await api(`/worldbooks/${encodeURIComponent(book.id)}/publication`, { method: "POST", body: { isPublic } });
-    if (state.detail?.worldbook.id === book.id) {
-      state.detail.worldbook.isPublic = result.isPublic;
-      renderPublication(state.detail.worldbook);
-    }
-    loadPublicWorldbooks(1);
-    toast(result.isPublic ? "世界书已公开" : "已撤回公开");
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    button.disabled = false;
-  }
 }
 
 let detailRequest = 0;
@@ -390,7 +568,9 @@ async function loadWorldbookDetail(id) {
       genre: data.worldbook.genre,
       entryCount: data.entries.length,
       relationCount: data.relations.length,
-      linkedProjectName: data.worldbook.linkedProjectName || "",
+      linkedProjectCount: (data.worldbook.linkedProjects || []).length,
+      canonLocked: Boolean(data.worldbook.canonLocked),
+      pendingProposalCount: Number(data.worldbook.pendingProposalCount || 0),
     };
   }
   el("emptyState").classList.add("hidden");
@@ -401,8 +581,39 @@ async function loadWorldbookDetail(id) {
   renderWorldbookList();
 }
 
+async function attachSelectedProject() {
+  const pid = el("attachProjectSelect").value;
+  if (!pid || !state.selectedId) return toast("请先选择要挂载的小说", true);
+  const target = state.projects.find((p) => p.id === pid);
+  if (target?.hasOtherAuthors) {
+    const ok = window.confirm(`《${target.name}》已有其他作者续写。补挂后当前世界书将立即进入正典防篡改保护（不可再解绑或删除）并通知续写作者，确定挂载吗？`);
+    if (!ok) return;
+  }
+  const button = el("attachProjectBtn");
+  setBusy(button, true, "挂载中...");
+  try {
+    await api(`/projects/${encodeURIComponent(pid)}/worldbook`, {
+      method: "POST",
+      body: { worldbookId: state.selectedId },
+    });
+    await loadMyProjects();
+    await loadWorldbooks(state.selectedId);
+    toast("小说已挂载到当前世界书");
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
 async function saveOverview() {
   if (!state.detail) return;
+  const locked = Boolean(state.detail.worldbook.canonLocked);
+  const revisionNote = el("overviewRevisionNote").value.trim();
+  if (locked && state.overviewDirty && !revisionNote) {
+    el("overviewRevisionNote").focus();
+    return toast("正典保护生效中，修改总览设定必须填写修订说明", true);
+  }
   const button = el("saveOverviewBtn");
   setBusy(button, true, "保存中...");
   try {
@@ -415,13 +626,13 @@ async function saveOverview() {
         premise: el("bookPremise").value.trim(),
         coreConflict: el("bookConflict").value.trim(),
         worldRules: el("bookRules").value.trim(),
-        linkedProjectId: el("linkedProject").value,
+        revisionNote,
       },
     });
     state.overviewDirty = false;
     await loadWorldbooks(state.selectedId);
-    loadPublicWorldbooks(1);
-    toast("世界书总览已保存");
+    if (state.publicListRequest) loadPublicWorldbooks(1);
+    toast(locked ? "正典总览已修订并通知续写作者" : "世界书总览已保存");
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -436,9 +647,98 @@ function setTab(tabName) {
     button.setAttribute("aria-selected", String(active));
     button.tabIndex = active ? 0 : -1;
   });
-  ["overview", "entries", "relations", "ai"].forEach((name) => {
+  ["overview", "entries", "relations", "proposals", "revisions", "ai"].forEach((name) => {
     el(`tab-${name}`).classList.toggle("hidden", name !== tabName);
   });
+  if (tabName === "proposals" && state.selectedId) loadProposalsTab();
+  if (tabName === "revisions" && state.selectedId) loadRevisionsTab();
+}
+
+async function loadProposalsTab() {
+  const list = el("proposalsList");
+  list.innerHTML = '<p class="muted">正在读取词条建议...</p>';
+  try {
+    const data = await api(`/worldbooks/${encodeURIComponent(state.selectedId)}/proposals`);
+    const proposals = Array.isArray(data.proposals) ? data.proposals : [];
+    const pending = proposals.filter((p) => p.status === "pending").length;
+    el("proposalTabBadge").textContent = String(pending);
+    el("proposalTabBadge").classList.toggle("hidden", pending <= 0);
+    if (!proposals.length) {
+      list.innerHTML = '<p class="muted">暂时还没有续写者提交词条补充建议。</p>';
+      return;
+    }
+    list.innerHTML = proposals.map((item) => `
+      <article class="wb-record-card" data-proposal-id="${escapeHtml(item.id)}">
+        <div class="wb-record-head">
+          <strong>${item.proposalType === "append_entry" ? "补充已有词条" : "新增词条"} · ${escapeHtml(CATEGORY_LABELS[item.category] || "设定")} · ${escapeHtml(item.title)}</strong>
+          <span class="wb-status-pill ${escapeHtml(item.status)}">${escapeHtml(PROPOSAL_STATUS_LABELS[item.status] || item.status)}</span>
+        </div>
+        <p class="muted" style="margin:4px 0 6px;font-size:12px;">${escapeHtml(item.proposerName)} 提交自《${escapeHtml(item.projectName)}》 · ${fmtTime(item.createdAt)}</p>
+        ${item.keywords?.length ? `<p class="muted" style="margin:0 0 6px;font-size:12px;">关键词：${escapeHtml(item.keywords.join("、"))}</p>` : ""}
+        <p style="margin:0;white-space:pre-wrap;line-height:1.7;">${escapeHtml(item.content)}</p>
+        ${item.reason ? `<p class="muted" style="margin:6px 0 0;font-size:12px;">建议说明：${escapeHtml(item.reason)}</p>` : ""}
+        ${item.reviewNote ? `<p style="margin:6px 0 0;color:#ecd099;font-size:12px;">审阅备注：${escapeHtml(item.reviewNote)}</p>` : ""}
+        ${item.canReview ? `
+          <div style="margin-top:10px;display:grid;gap:8px;">
+            <input class="js-review-note" maxlength="200" placeholder="审阅说明（选填，采纳时写入正典修订记录）">
+            <div class="actions">
+              <button type="button" class="js-review-accept" data-id="${escapeHtml(item.id)}">一键采纳入库</button>
+              <button type="button" class="ghost js-review-reject" data-id="${escapeHtml(item.id)}">暂不采纳</button>
+            </div>
+          </div>` : ""}
+      </article>
+    `).join("");
+    list.querySelectorAll(".js-review-accept, .js-review-reject").forEach((btn) => {
+      btn.onclick = async () => {
+        const decision = btn.classList.contains("js-review-accept") ? "accept" : "reject";
+        const card = btn.closest(".wb-record-card");
+        const reviewNote = card?.querySelector(".js-review-note")?.value?.trim() || "";
+        setBusy(btn, true, decision === "accept" ? "采纳中..." : "处理中...");
+        try {
+          await api(`/worldbooks/${encodeURIComponent(state.selectedId)}/proposals/${encodeURIComponent(btn.dataset.id)}/review`, {
+            method: "POST",
+            body: { decision, reviewNote },
+          });
+          toast(decision === "accept" ? "已采纳并写入世界书" : "已标记为未采纳");
+          await loadWorldbookDetail(state.selectedId);
+          setTab("proposals");
+        } catch (error) {
+          toast(error.message, true);
+          setBusy(btn, false);
+        }
+      };
+    });
+  } catch (error) {
+    list.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function loadRevisionsTab() {
+  const list = el("revisionsList");
+  list.innerHTML = '<p class="muted">正在读取修订历史...</p>';
+  try {
+    const data = await api(`/worldbooks/${encodeURIComponent(state.selectedId)}/revisions`);
+    const revisions = Array.isArray(data.revisions) ? data.revisions : [];
+    if (!revisions.length) {
+      list.innerHTML = '<p class="muted">暂无正典修订记录。</p>';
+      return;
+    }
+    list.innerHTML = revisions.map((rev) => `
+      <article class="wb-record-card">
+        <div class="wb-record-head">
+          <strong>${escapeHtml(REVISION_ACTION_LABELS[rev.action] || "修订")} · ${escapeHtml(rev.targetTitle)}</strong>
+          <span class="muted" style="font-size:12px;">${escapeHtml(rev.editorName)} · ${fmtTime(rev.createdAt)}</span>
+        </div>
+        ${rev.note ? `<p style="margin:6px 0 0;color:#ecd099;font-size:13px;">修订说明：${escapeHtml(rev.note)}</p>` : ""}
+        <div class="wb-diff-grid">
+          <div class="wb-diff-box"><strong>修订前</strong>${escapeHtml(formatSnapshot(rev.before))}</div>
+          <div class="wb-diff-box"><strong>修订后</strong>${escapeHtml(formatSnapshot(rev.after))}</div>
+        </div>
+      </article>
+    `).join("");
+  } catch (error) {
+    list.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+  }
 }
 
 function setCategory(category) {
@@ -478,6 +778,9 @@ function clearEntryForm() {
   el("entryKeywords").value = "";
   el("entryContent").value = "";
   el("entryOrder").value = "0";
+  el("entryRevisionNote").value = "";
+  el("entryRevisionNoteBox").classList.add("hidden");
+  el("entryCanonHint").classList.add("hidden");
   el("deleteEntryBtn").classList.add("hidden");
   updateCount("entryContent", "entryCount", 8000);
   renderEntries();
@@ -486,6 +789,7 @@ function clearEntryForm() {
 function editEntry(id) {
   const entry = state.detail?.entries.find((item) => item.id === id);
   if (!entry) return;
+  const locked = Boolean(state.detail?.worldbook?.canonLocked);
   state.selectedEntryId = entry.id;
   state.category = entry.category;
   document.querySelectorAll("[data-category]").forEach((button) => {
@@ -498,7 +802,10 @@ function editEntry(id) {
   el("entryKeywords").value = entry.keywords.join("，");
   el("entryContent").value = entry.content;
   el("entryOrder").value = String(entry.sortOrder || 0);
-  el("deleteEntryBtn").classList.remove("hidden");
+  el("entryRevisionNote").value = "";
+  el("entryRevisionNoteBox").classList.toggle("hidden", !locked);
+  el("entryCanonHint").classList.toggle("hidden", !locked);
+  el("deleteEntryBtn").classList.toggle("hidden", locked);
   updateCount("entryContent", "entryCount", 8000);
   renderEntries();
 }
@@ -506,12 +813,19 @@ function editEntry(id) {
 async function saveEntry(event) {
   event.preventDefault();
   if (!state.detail) return;
+  const locked = Boolean(state.detail.worldbook.canonLocked);
+  const revisionNote = el("entryRevisionNote").value.trim();
+  if (locked && state.selectedEntryId && !revisionNote) {
+    el("entryRevisionNote").focus();
+    return toast("正典保护生效中，修订已有词条必须填写修订说明", true);
+  }
   const body = {
     category: el("entryCategory").value,
     title: el("entryTitle").value.trim(),
     keywords: el("entryKeywords").value,
     content: el("entryContent").value.trim(),
     sortOrder: Number(el("entryOrder").value || 0),
+    revisionNote,
   };
   const button = el("saveEntryBtn");
   setBusy(button, true, "保存中...");
@@ -525,7 +839,7 @@ async function saveEntry(event) {
     setTab("entries");
     setCategory(body.category);
     editEntry(entryId);
-    toast("设定条目已保存");
+    toast(locked && state.selectedEntryId ? "正典词条已修订并留痕" : "设定条目已保存");
   } catch (error) {
     toast(error.message, true);
   } finally {
@@ -569,24 +883,30 @@ function clearRelationForm() {
   el("relationTarget").innerHTML = relationOptions("");
   el("relationLabel").value = "";
   el("relationDescription").value = "";
+  el("relationRevisionNote").value = "";
+  el("relationRevisionNoteBox").classList.add("hidden");
   el("cancelRelationBtn").classList.add("hidden");
 }
 
 function editRelation(id) {
   const relation = state.detail?.relations.find((item) => item.id === id);
   if (!relation) return;
+  const locked = Boolean(state.detail?.worldbook?.canonLocked);
   state.selectedRelationId = relation.id;
   el("relationFormTitle").textContent = "编辑关系";
   el("relationSource").innerHTML = relationOptions(relation.sourceEntryId);
   el("relationTarget").innerHTML = relationOptions(relation.targetEntryId);
   el("relationLabel").value = relation.label;
   el("relationDescription").value = relation.description;
+  el("relationRevisionNote").value = "";
+  el("relationRevisionNoteBox").classList.toggle("hidden", !locked);
   el("cancelRelationBtn").classList.remove("hidden");
 }
 
 function renderRelations() {
   if (!state.detail) return;
   clearRelationForm();
+  const locked = Boolean(state.detail?.worldbook?.canonLocked);
   const list = el("relationList");
   if (!state.detail.relations.length) {
     list.innerHTML = '<p class="muted" style="padding:10px;">暂无关系。</p>';
@@ -598,7 +918,7 @@ function renderRelations() {
       <p>${escapeHtml(relation.description || "暂无说明")}</p>
       <div class="row-actions">
         <button class="soft" type="button" data-edit-relation="${relation.id}">编辑</button>
-        <button class="danger" type="button" data-delete-relation="${relation.id}">删除</button>
+        ${!locked ? `<button class="danger" type="button" data-delete-relation="${relation.id}">删除</button>` : ""}
       </div>
     </div>
   `).join("");
@@ -612,11 +932,18 @@ function renderRelations() {
 
 async function saveRelation(event) {
   event.preventDefault();
+  const locked = Boolean(state.detail?.worldbook?.canonLocked);
+  const revisionNote = el("relationRevisionNote").value.trim();
+  if (locked && state.selectedRelationId && !revisionNote) {
+    el("relationRevisionNote").focus();
+    return toast("正典保护生效中，修改已有关系必须填写修订说明", true);
+  }
   const body = {
     sourceEntryId: el("relationSource").value,
     targetEntryId: el("relationTarget").value,
     label: el("relationLabel").value.trim(),
     description: el("relationDescription").value.trim(),
+    revisionNote,
   };
   const button = el("saveRelationBtn");
   setBusy(button, true, "保存中...");
@@ -749,7 +1076,7 @@ let lastCreateTrigger = null;
 
 function openCreateModal(event) {
   lastCreateTrigger = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
-  el("createProject").innerHTML = projectOptions("");
+  el("createProject").innerHTML = projectOptionsForCreate();
   el("createMask").classList.add("show");
   el("createMask").setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
@@ -782,7 +1109,9 @@ async function createWorldbook(event) {
     });
     el("createForm").reset();
     closeCreateModal();
+    await loadMyProjects();
     await loadWorldbooks(result.id);
+    if (state.publicListRequest) loadPublicWorldbooks(1);
     toast("世界书已创建");
   } catch (error) {
     toast(error.message, true);
@@ -799,8 +1128,9 @@ async function deleteWorldbook() {
     await api(`/worldbooks/${state.selectedId}`, { method: "DELETE" });
     state.selectedId = "";
     state.detail = null;
+    await loadMyProjects();
     await loadWorldbooks();
-    loadPublicWorldbooks(1);
+    if (state.publicListRequest) loadPublicWorldbooks(1);
     toast("世界书已删除");
   } catch (error) {
     toast(error.message, true);
@@ -810,25 +1140,33 @@ async function deleteWorldbook() {
 }
 
 async function bootstrap() {
+  const bookParam = new URLSearchParams(location.search).get("book") || "";
+  const loginNext = bookParam ? `worldbook.html?book=${encodeURIComponent(bookParam)}` : "worldbook.html";
+  if (el("authGateLoginLink")) el("authGateLoginLink").href = `wf.html?next=${encodeURIComponent(loginNext)}`;
+
   try {
     const me = await api("/auth/me");
     if (!me.loggedIn) {
+      state.user = null;
       syncShelfView();
-      el("whoami").textContent = "访客浏览";
+      el("whoami").textContent = "未登录";
       el("authGate").classList.remove("hidden");
       el("appShell").classList.add("hidden");
       return;
     }
     state.user = me.user;
-    syncShelfView();
     el("whoami").textContent = me.user.username;
     el("authGate").classList.add("hidden");
     el("appShell").classList.remove("hidden");
-    const projectsData = await api("/worldbooks/projects");
-    state.projects = Array.isArray(projectsData.projects) ? projectsData.projects : [];
-    refreshProjectSelects();
-    await loadWorldbooks();
+    await loadMyProjects();
+    await loadWorldbooks(bookParam);
+    if (bookParam && !state.worldbooks.some((b) => b.id === bookParam)) {
+      location.hash = "#publicLibrary";
+    }
+    syncShelfView();
+    await syncPublicReader();
   } catch (error) {
+    state.user = null;
     syncShelfView();
     el("whoami").textContent = "连接失败，请刷新重试";
     el("authGate").classList.remove("hidden");
@@ -843,7 +1181,7 @@ document.querySelectorAll("[data-category]").forEach((button) => {
   button.addEventListener("click", () => setCategory(button.dataset.category));
 });
 
-["bookTitle", "bookGenre", "bookTone", "bookPremise", "bookConflict", "bookRules", "linkedProject"].forEach((id) => {
+["bookTitle", "bookGenre", "bookTone", "bookPremise", "bookConflict", "bookRules"].forEach((id) => {
   el(id).addEventListener("input", () => {
     state.overviewDirty = true;
     el("saveStatus").textContent = "有未保存的修改";
@@ -896,12 +1234,11 @@ el("createMask").addEventListener("click", (event) => {
 });
 el("createForm").addEventListener("submit", createWorldbook);
 el("saveOverviewBtn").addEventListener("click", saveOverview);
-el("publicationBtn").addEventListener("click", togglePublication);
+el("attachProjectBtn").addEventListener("click", attachSelectedProject);
 el("newEntryBtn").addEventListener("click", clearEntryForm);
 el("entryForm").addEventListener("submit", saveEntry);
 el("deleteEntryBtn").addEventListener("click", deleteEntry);
 el("entryCategory").addEventListener("change", () => {
-  // Changing a draft's destination category must preserve its typed fields.
   if (!state.selectedEntryId) el("entryFormTitle").textContent = `新建${CATEGORY_LABELS[el("entryCategory").value]}`;
 });
 el("relationForm").addEventListener("submit", saveRelation);
@@ -923,15 +1260,17 @@ window.addEventListener("beforeunload", (event) => {
 document.querySelector(".tabs").addEventListener("keydown", (event) => {
   const tabs = [...event.currentTarget.querySelectorAll(".tab")];
   const index = tabs.indexOf(event.target);
-  const target = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
-    Home: 0, End: tabs.length - 1 }[event.key];
+  const target = {
+    ArrowRight: (index + 1) % tabs.length,
+    ArrowLeft: (index + tabs.length - 1) % tabs.length,
+    Home: 0,
+    End: tabs.length - 1,
+  }[event.key];
   if (target === undefined || index < 0) return;
   event.preventDefault();
   setTab(tabs[target].dataset.tab);
   tabs[target].focus();
 });
 setTab("overview");
-syncShelfView();
-syncPublicReader();
 bootstrap();
 updateAiMode();

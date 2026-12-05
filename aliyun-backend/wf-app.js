@@ -1042,23 +1042,34 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     });
   }
 
-  function getOwnedWorldbook(worldbookId, userId) {
+  function getWorldbookById(worldbookId) {
     return db
       .prepare(
         `SELECT w.id, w.owner_id, w.title, w.genre, w.tone, w.premise, w.core_conflict, w.world_rules,
-                w.linked_project_id, w.created_at, w.updated_at, p.name AS linked_project_name,
-                publication.worldbook_id IS NOT NULL AS is_public
+                w.linked_project_id, w.created_at, w.updated_at,
+                p.name AS linked_project_name,
+                u.username AS owner_username,
+                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS owner_display_name
          FROM worldbooks w
          LEFT JOIN projects p ON p.id = w.linked_project_id
-         LEFT JOIN worldbook_publications publication ON publication.worldbook_id = w.id
-         WHERE w.id = ? AND w.owner_id = ?`
+         LEFT JOIN users u ON u.id = w.owner_id AND u.deleted_at IS NULL
+         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
+         WHERE w.id = ?`
       )
-      .get(worldbookId, userId);
+      .get(worldbookId);
+  }
+
+  function getOwnedWorldbook(worldbookId, userId) {
+    const row = getWorldbookById(worldbookId);
+    if (!row || row.owner_id !== userId) return null;
+    return row;
   }
 
   function mapWorldbook(row) {
     return {
       id: row.id,
+      ownerId: row.owner_id || '',
+      ownerName: row.owner_display_name || row.owner_username || row.owner_name || '已删除用户',
       title: row.title,
       genre: row.genre || '',
       tone: row.tone || '',
@@ -1067,10 +1078,320 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       worldRules: row.world_rules || '',
       linkedProjectId: row.linked_project_id || '',
       linkedProjectName: row.linked_project_name || '',
+      isPublic: true,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };
   }
+
+  function projectHasOtherAuthors(projectId) {
+    const row = db
+      .prepare(
+        `SELECT EXISTS(
+           SELECT 1 FROM continuations c
+           JOIN projects p ON p.id = c.project_id
+           WHERE c.project_id = ?
+             AND c.author_id IS NOT NULL
+             AND c.author_id <> p.creator_id
+         ) AS has_others`
+      )
+      .get(projectId);
+    return Number(row?.has_others || 0) === 1;
+  }
+
+  function getWorldbookCanonState(worldbookId) {
+    const linkedProjects = db
+      .prepare(
+        `SELECT p.id, p.name, p.status, p.creator_id, p.created_at, p.updated_at,
+                (SELECT COUNT(*) FROM continuations c WHERE c.project_id = p.id) AS continuation_count,
+                EXISTS(
+                  SELECT 1 FROM continuations c
+                  WHERE c.project_id = p.id
+                    AND c.author_id IS NOT NULL
+                    AND c.author_id <> p.creator_id
+                ) AS has_other_authors
+         FROM projects p
+         WHERE p.worldbook_id = ?
+         ORDER BY p.updated_at DESC, p.id DESC`
+      )
+      .all(worldbookId)
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        creatorId: row.creator_id || '',
+        continuationCount: Number(row.continuation_count || 0),
+        hasOtherAuthors: Number(row.has_other_authors || 0) === 1,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }));
+    const lockedProjects = linkedProjects.filter((p) => p.hasOtherAuthors);
+    const counts = db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM worldbook_revisions WHERE worldbook_id = ?) AS revisions_count,
+           (SELECT COUNT(*) FROM worldbook_proposals WHERE worldbook_id = ? AND status = 'pending') AS pending_proposal_count`
+      )
+      .get(worldbookId, worldbookId);
+    return {
+      linkedProjects,
+      locked: lockedProjects.length > 0,
+      lockedProjectIds: lockedProjects.map((p) => p.id),
+      lockedProjectNames: lockedProjects.map((p) => p.name),
+      revisionsCount: Number(counts?.revisions_count || 0),
+      pendingProposalCount: Number(counts?.pending_proposal_count || 0),
+    };
+  }
+
+  function syncWorldbookLegacyLinkedProject(worldbookId) {
+    if (!worldbookId) return;
+    const latest = db
+      .prepare('SELECT id FROM projects WHERE worldbook_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1')
+      .get(worldbookId);
+    db.prepare('UPDATE worldbooks SET linked_project_id = ? WHERE id = ?').run(latest?.id || null, worldbookId);
+  }
+
+  function recordWorldbookRevision({
+    worldbookId,
+    targetType,
+    targetId = null,
+    targetTitle = '',
+    editorId,
+    action = 'update',
+    before = {},
+    after = {},
+    note = '',
+  }) {
+    const id = uuidv4();
+    const t = nowIso();
+    db.prepare(
+      `INSERT INTO worldbook_revisions
+       (id, worldbook_id, target_type, target_id, target_title, editor_id, action, before_json, after_json, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      worldbookId,
+      targetType,
+      targetId || null,
+      String(targetTitle || '').slice(0, 120),
+      editorId || null,
+      action,
+      JSON.stringify(before || {}),
+      JSON.stringify(after || {}),
+      String(note || '').trim().slice(0, 200),
+      t
+    );
+    return id;
+  }
+
+  function notifyWorldbookCollaborators(worldbookId, actorId, text, meta = {}) {
+    const recipients = db
+      .prepare(
+        `SELECT DISTINCT c.author_id AS user_id
+         FROM continuations c
+         JOIN projects p ON p.id = c.project_id
+         WHERE p.worldbook_id = ?
+           AND c.author_id IS NOT NULL
+           AND c.author_id <> ?`
+      )
+      .all(worldbookId, actorId || '');
+    for (const row of recipients) {
+      notifyUser(row.user_id, actorId, text, {
+        kind: meta.kind || 'worldbook',
+        title: meta.title || '正典世界书已修订',
+        projectId: meta.projectId || null,
+        action: meta.action || 'worldbook',
+        targetId: meta.targetId || worldbookId,
+      });
+    }
+  }
+
+  function getWorldbookRevisions(worldbookId, limit = 60) {
+    const safeLimit = Math.max(1, Math.min(100, Number(limit) || 60));
+    return db
+      .prepare(
+        `SELECT r.id, r.worldbook_id, r.target_type, r.target_id, r.target_title,
+                r.editor_id, r.action, r.before_json, r.after_json, r.note, r.created_at,
+                u.username AS editor_username,
+                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS editor_display_name
+         FROM worldbook_revisions r
+         LEFT JOIN users u ON u.id = r.editor_id AND u.deleted_at IS NULL
+         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
+         WHERE r.worldbook_id = ?
+         ORDER BY r.created_at DESC, r.rowid DESC
+         LIMIT ?`
+      )
+      .all(worldbookId, safeLimit)
+      .map((row) => {
+        let before = {};
+        let after = {};
+        try { before = JSON.parse(row.before_json || '{}'); } catch {}
+        try { after = JSON.parse(row.after_json || '{}'); } catch {}
+        return {
+          id: row.id,
+          worldbookId: row.worldbook_id,
+          targetType: row.target_type,
+          targetId: row.target_id || '',
+          targetTitle: row.target_title || '',
+          editorId: row.editor_id || '',
+          editorName: row.editor_display_name || row.editor_username || '已删除用户',
+          action: row.action,
+          before,
+          after,
+          note: row.note || '',
+          createdAt: row.created_at,
+        };
+      });
+  }
+
+  function getWorldbookProposals(worldbookId, viewer) {
+    const book = db.prepare('SELECT owner_id FROM worldbooks WHERE id = ?').get(worldbookId);
+    const isOwner = Boolean(book && viewer && book.owner_id === viewer.id);
+    return db
+      .prepare(
+        `SELECT pr.id, pr.worldbook_id, pr.project_id, pr.proposer_id, pr.proposal_type,
+                pr.target_entry_id, pr.category, pr.title, pr.content, pr.keywords,
+                pr.reason, pr.status, pr.reviewer_id, pr.review_note, pr.created_at, pr.reviewed_at,
+                p.name AS project_name,
+                e.title AS target_entry_title,
+                pu.username AS proposer_username,
+                COALESCE(NULLIF(TRIM(pcp.display_name), ''), pu.username) AS proposer_display_name,
+                ru.username AS reviewer_username,
+                COALESCE(NULLIF(TRIM(rcp.display_name), ''), ru.username) AS reviewer_display_name
+         FROM worldbook_proposals pr
+         LEFT JOIN projects p ON p.id = pr.project_id
+         LEFT JOIN worldbook_entries e ON e.id = pr.target_entry_id
+         LEFT JOIN users pu ON pu.id = pr.proposer_id AND pu.deleted_at IS NULL
+         LEFT JOIN creator_profiles pcp ON pcp.user_id = pu.id
+         LEFT JOIN users ru ON ru.id = pr.reviewer_id AND ru.deleted_at IS NULL
+         LEFT JOIN creator_profiles rcp ON rcp.user_id = ru.id
+         WHERE pr.worldbook_id = ?
+         ORDER BY CASE pr.status WHEN 'pending' THEN 0 ELSE 1 END ASC, pr.created_at DESC, pr.rowid DESC
+         LIMIT 120`
+      )
+      .all(worldbookId)
+      .map((row) => ({
+        id: row.id,
+        worldbookId: row.worldbook_id,
+        projectId: row.project_id,
+        projectName: row.project_name || '已删除作品',
+        proposerId: row.proposer_id || '',
+        proposerName: row.proposer_display_name || row.proposer_username || '已删除用户',
+        proposalType: row.proposal_type,
+        targetEntryId: row.target_entry_id || '',
+        targetEntryTitle: row.target_entry_title || '',
+        category: row.category,
+        title: row.title,
+        content: row.content,
+        keywords: parseKeywords(row.keywords),
+        reason: row.reason || '',
+        status: row.status,
+        reviewerId: row.reviewer_id || '',
+        reviewerName: row.reviewer_id ? (row.reviewer_display_name || row.reviewer_username || '已删除用户') : '',
+        reviewNote: row.review_note || '',
+        createdAt: row.created_at,
+        reviewedAt: row.reviewed_at || '',
+        canReview: isOwner && row.status === 'pending',
+        canWithdraw: Boolean(viewer && row.proposer_id === viewer.id && row.status === 'pending'),
+      }));
+  }
+
+  function getProjectWorldbookPayload(projectRow, viewer) {
+    const wbId = projectRow?.worldbook_id || '';
+    if (!wbId) return null;
+    const book = getWorldbookById(wbId);
+    if (!book) return null;
+    const canon = getWorldbookCanonState(book.id);
+    const entries = getWorldbookEntries(book.id);
+    const relations = getWorldbookRelations(book.id);
+    const siblingProjects = canon.linkedProjects.filter((p) => p.id !== projectRow.id);
+    return {
+      ...mapWorldbook(book),
+      canEdit: Boolean(viewer && book.owner_id === viewer.id),
+      canonLocked: canon.locked,
+      lockedProjectNames: canon.lockedProjectNames,
+      entryCount: entries.length,
+      relationCount: relations.length,
+      revisionsCount: canon.revisionsCount,
+      pendingProposalCount: canon.pendingProposalCount,
+      linkedProjects: canon.linkedProjects,
+      siblingProjects,
+      entries,
+      relations,
+    };
+  }
+
+  const attachProjectWorldbookTx = db.transaction((projectId, user, worldbookId) => {
+    const project = db
+      .prepare('SELECT id, name, creator_id, worldbook_id FROM projects WHERE id = ?')
+      .get(projectId);
+    if (!project) return { ok: false, code: 404, error: '项目不存在' };
+    if (project.creator_id !== user.id) {
+      return { ok: false, code: 403, error: '只有小说创建者可以挂载或调整世界书' };
+    }
+    const targetId = String(worldbookId || '').trim() || null;
+    const prevId = project.worldbook_id || null;
+    if (prevId === targetId) {
+      return { ok: true, changed: false, worldbookId: targetId };
+    }
+    const hasOthers = projectHasOtherAuthors(project.id);
+    if (hasOthers && prevId) {
+      return {
+        ok: false,
+        code: 409,
+        error: '该作品已有其他作者续写且已绑定世界书，为保护正典契约不可解绑或换绑',
+      };
+    }
+    let targetBook = null;
+    if (targetId) {
+      targetBook = getOwnedWorldbook(targetId, user.id);
+      if (!targetBook) {
+        return { ok: false, code: 400, error: '只能挂载自己创建的世界书' };
+      }
+    }
+    const t = nowIso();
+    db.prepare('UPDATE projects SET worldbook_id = ?, worldbook_linked_at = ?, updated_at = ? WHERE id = ?').run(
+      targetId,
+      targetId ? t : null,
+      t,
+      project.id
+    );
+    if (prevId) syncWorldbookLegacyLinkedProject(prevId);
+    if (targetId) {
+      syncWorldbookLegacyLinkedProject(targetId);
+      touchWorldbook(targetId);
+    }
+    if (hasOthers && !prevId && targetBook) {
+      recordWorldbookRevision({
+        worldbookId: targetBook.id,
+        targetType: 'binding',
+        targetId: project.id,
+        targetTitle: project.name,
+        editorId: user.id,
+        action: 'attach_project',
+        before: { projectId: project.id, worldbookId: null },
+        after: { projectId: project.id, worldbookId: targetBook.id, worldbookTitle: targetBook.title },
+        note: `为已有续写作品《${project.name}》补挂正典世界书《${targetBook.title}》`,
+      });
+      notifyProjectParticipants(
+        project.id,
+        user.id,
+        `${user.username} 为《${project.name}》补挂了正典世界书《${targetBook.title}》，后续续写可参考其中设定，该世界书已进入正典防篡改保护。`,
+        {
+          kind: 'worldbook',
+          title: '作品已补挂正典世界书',
+          action: 'worldbook',
+          targetId: targetBook.id,
+        }
+      );
+    }
+    return {
+      ok: true,
+      changed: true,
+      worldbookId: targetId,
+      canonLocked: hasOthers && Boolean(targetId),
+    };
+  });
 
   function getWorldbookEntries(worldbookId) {
     return db
@@ -1180,7 +1501,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   function getProjectCollaboration(projectId, user) {
     const project = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id,
+        `SELECT p.id, p.name, p.status, p.creator_id, p.worldbook_id,
                 p.created_at, u.username AS creator_name,
                 COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS creator_display_name
          FROM projects p
@@ -1193,16 +1514,16 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
 
     const worldbooks = db
       .prepare(
-        `SELECT w.id, w.owner_id, w.title, w.genre, w.tone, w.premise, w.core_conflict,
+        `SELECT DISTINCT w.id, w.owner_id, w.title, w.genre, w.tone, w.premise, w.core_conflict,
                 w.world_rules, w.linked_project_id, w.created_at, w.updated_at,
                 p.name AS linked_project_name, u.username AS owner_name
          FROM worldbooks w
          LEFT JOIN projects p ON p.id = w.linked_project_id
          LEFT JOIN users u ON u.id = w.owner_id
-         WHERE w.linked_project_id = ?
+         WHERE w.id = ? OR w.linked_project_id = ?
          ORDER BY w.updated_at DESC`
       )
-      .all(project.id)
+      .all(project.worldbook_id || '', project.id)
       .map((row) => ({
         ...mapWorldbook(row),
         ownerName: row.owner_name || '已删除用户',
@@ -1883,10 +2204,20 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     getUserMessages,
     writeAudit,
     notifyUserByProject,
+    getWorldbookById,
     getOwnedWorldbook,
     mapWorldbook,
     getWorldbookEntries,
     getWorldbookRelations,
+    projectHasOtherAuthors,
+    getWorldbookCanonState,
+    syncWorldbookLegacyLinkedProject,
+    recordWorldbookRevision,
+    notifyWorldbookCollaborators,
+    getWorldbookRevisions,
+    getWorldbookProposals,
+    getProjectWorldbookPayload,
+    attachProjectWorldbookTx,
     getContinuationRevisionContext,
     getProjectCollaboration,
     touchWorldbook,
