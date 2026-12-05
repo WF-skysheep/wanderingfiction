@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-05 23:24:52 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "37eea20"
 summary: "公开 PACA 全站导航与首页三栏布局、实现接力 24 小时无编辑防死锁自动释放、归档作品回响并精简三栏社区，同步发布 Android v1.1.24"
 files_changed:
@@ -87,8 +87,13 @@ files_changed:
   - 浏览器 UI 回归测试：`test-collaboration-room.js`、`test-relay-reference.js`、`test-continuation-ui.js` 在 `360px` 与 `1280px` 视口全部通过。
   - Android 正式构建：`npm run apk:build`（`clean assembleRelease lintRelease`）通过，生成签名包 `WanderingFiction-v1.1.24.apk`（`versionCode=26`，SHA-256 `bc0f74fcbc041dda8fd1e74b2d6331667837271c71e6720202ad2b79079dc717`）。
   - 视觉截图审查：已检查 `index.html`（1440px & 390px）、`paca.html` 游客态（1440px & 390px）、`wf.html` 执笔超时提示与只读历史回响、3 栏 `#communityModal`（1440px & 390px），无溢出或布局错位。
-- **Git 状态**：基准提交 `37eea20`，待提交并推送至 `origin/main`（按规则先推送 GitHub 再部署阿里云）。
-- **线上部署状态**：`committed-local`（完成 Git 推送后将立即部署至阿里云 `39.97.40.93:/var/www/wanderingfiction` 并回写 `deployed-aliyun`）。
+- **Git 状态**：基准提交 `37eea20`，主变更提交 `fa7486e` 已推送至 `origin/main`。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，备份目录 `/home/tianyang/wf-evolution.NOX7FM` 并已备份 SQLite 数据库）：
+  - PM2 进程 `wanderingfiction-api` 已无中断 reload 在线，`projects.claimed_at` 列幂等迁移确认就绪。
+  - `https://api.wanderingfiction.xyz/health`（`writerLockAutoRelease: true`，废弃特性已清理）与 `https://api.wanderingfiction.xyz/wf/api/health`（`writerLockTimeoutHours: 24`）返回正常。
+  - 公网 HTTPS 静态文件（`index.html`、`wf.html`、`wf.css?v=12`、`wf.js?v=13`、`worldbook.html`、`paca.html`）及安卓包（`WanderingFiction-v1.1.24.apk`、`WanderingFiction-latest.apk`、`android-release.json`）均与本地 SHA-256 逐字节一致。
+  - 线上实拍截图已确认 `https://wanderingfiction.xyz/` 与 `https://wanderingfiction.xyz/paca.html` 渲染正常。
+  - **线上登录态验收说明**：本次环境未持有线上真实账号凭据，按规则未对线上登录态流程（抢笔、超时释放、社区切换等）做伪造会话或 401 替代验收，上述登录态链路已由本地完整 API 与真实 Chrome 浏览器自动化测试覆盖。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
