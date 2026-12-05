@@ -1,24 +1,24 @@
 ---
 timestamp: "2026-12-06 00:36:20 +08:00"
 scope: "frontend"
-deploy_status: "deployed-aliyun"
+deploy_status: "committed-local"
 base_commit: "c9683a8"
-summary: "首页主视觉文字块上移，并将下方三栏功能卡片整合为主横幅内三个入口按钮（流浪小说 / 流浪世界书 / PACA）"
+summary: "首页主视觉文字块垂直居中，并将下方三栏功能卡片整合为主横幅内三个入口按钮（流浪小说 / 流浪世界书 / PACA）"
 files_changed:
   - "aliyun-backend/site-knowledge.js"
   - "index.html"
 ---
 
-# 首页主视觉文字块上移，并将下方三栏功能卡片整合为主横幅内三个入口按钮（流浪小说 / 流浪世界书 / PACA）
+# 首页主视觉文字块垂直居中，并将下方三栏功能卡片整合为主横幅内三个入口按钮（流浪小说 / 流浪世界书 / PACA）
 
 ## 1. 变更背景与目标 (Why)
 
-按用户审美与首屏构图要求优化首页：将原本沉在横幅底部的 `WanderingFiction` 标题区上移至视觉黄金上部（同时完整展示右侧与下方壁画画面），移除横幅下方独立的三栏功能卡片 `.home-pillars`，将「流浪小说」「流浪世界书」「PACA」整合到原「进入写作」位置做成三个精致入口按钮，使桌面端与移动端首页均可在一屏内完整呈现。
+按用户审美与首屏构图要求优化首页：将原本沉在横幅底部的 `WanderingFiction` 标题区调整为在横幅内垂直居中（`align-items: center`，兼顾顶部留白与右侧壁画视野），移除横幅下方独立的三栏功能卡片 `.home-pillars`，将「流浪小说」「流浪世界书」「PACA」整合到原「进入写作」位置做成三个精致入口按钮，使桌面端与移动端首页均可在一屏内完整呈现。
 
 ## 2. 核心改动定位 (Where & What)
 
 - `index.html`：
-  - `.writing-banner` 改为 `align-items: flex-start` 并提升顶部留白与视口高度（`min-height: clamp(500px, calc(100vh - 138px), 740px)`），将 `.banner-copy` 上移至上部区域，并同步调整桌面与移动端 `.writing-banner::after` 渐变遮罩保证文字高对比度。
+  - `.writing-banner` 在桌面端与 `@media (max-width: 660px)` 移动端均改为垂直居中（`align-items: center`）并配置均衡上下留白与视口高度（桌面 `min-height: clamp(500px, calc(100vh - 138px), 740px)`，移动端 `min-height: clamp(460px, calc(100vh - 156px), 620px)`），同步调整 `.writing-banner::after` 居中渐变遮罩保证文字高对比度。
   - 移除 `<section class="home-pillars">` 及其卡片样式；在 `.banner-actions` 内放置三个入口按钮：`流浪小说 →`（`.banner-primary`，`href="wf.html"`）、`流浪世界书 →`（`.banner-secondary`，`href="worldbook.html"`）、`PACA →`（`.banner-secondary`，`href="paca.html"`），桌面端单行均称排布（`min-width: 128px`），660px 以下移动端采用首按钮通栏 + 次按钮双列对称排布并调整眉标字距确保单行不折行。
 - `aliyun-backend/site-knowledge.js`：同步更新 `CORE_GUIDE` 中关于首页入口的描述（由“首页三栏功能卡片”更新为“主页主横幅的三个入口按钮”）。
 
