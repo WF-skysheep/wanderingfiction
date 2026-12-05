@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-05 22:37 | `frontend` | `committed-local` | 全站视觉颠覆性重构为暗夜活字（Nocturne Atelier · 墨玉与朱砂）体系，交互与操作体感保持不变 | [2026-12-05-2237-nocturne-atelier-ui-redesign.md](./2026-12-05-2237-nocturne-atelier-ui-redesign.md) |
+| 2026-12-05 22:37 | `frontend` | `deployed-aliyun` | 全站视觉颠覆性重构为暗夜活字（Nocturne Atelier · 墨玉与朱砂）体系，交互与操作体感保持不变 | [2026-12-05-2237-nocturne-atelier-ui-redesign.md](./2026-12-05-2237-nocturne-atelier-ui-redesign.md) |
 | 2026-12-05 22:05 | `tooling` | `committed-local` | 更新 AGENTS.md 与变更记录技能说明，改为每次代码修改须先提交并推送至 Git 远程 | [2026-12-05-2205-require-git-push-on-changes.md](./2026-12-05-2205-require-git-push-on-changes.md) |
 | 2026-12-05 21:56 | `frontend` | `deployed-aliyun` | 书架切换按钮在标题横幅下方水平居中 | [2026-12-05-2156-center-worldbook-switch.md](./2026-12-05-2156-center-worldbook-switch.md) |
 | 2026-12-05 21:53 | `frontend` | `deployed-aliyun` | 个人与公开书架的切换按钮独立放在标题横幅下方 | [2026-12-05-2153-worldbook-upper-navigation.md](./2026-12-05-2153-worldbook-upper-navigation.md) |

@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-05 22:37:31 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "bdfad55"
 summary: "全站视觉颠覆性重构为暗夜活字（Nocturne Atelier · 墨玉与朱砂）体系，交互与操作体感保持不变"
 files_changed:
@@ -27,7 +27,7 @@ files_changed:
 
 ## 1. 变更背景与目标 (Why)
 
-按用户需求对整站网页 UI 进行颠覆性视觉重塑，同时严格保证所有交互逻辑、功能入口、响应断点与操作体感零改动；本次改动提交并推送至独立 GitHub 分支 `ui/nocturne-atelier-redesign`，等待用户审核后再决定是否发布至阿里云服务器。
+按用户需求对整站网页 UI 进行颠覆性视觉重塑，同时严格保证所有交互逻辑、功能入口、响应断点与操作体感零改动；经用户审核 `ui/nocturne-atelier-redesign` 分支预览后，已合并至 `main`、推送至 GitHub 并部署至阿里云线上站点。
 
 视觉方向从原有浅米色纸张 + 森林绿卡片全面翻转为 **Nocturne Atelier（暗夜活字 · 墨玉与朱砂）** 建筑出版美学：深松烟墨画布（`#090a0d` / `#111318` / `#171a21`）、宣纸白高对比正文（`#f2ece1`）、朱砂印泥主强调（`#c94628` 实心按钮 + `#f08060` 暗底高对比文字）、鎏金铜书脊与结构细线（`#cfa968`）、克制的 `3px–4px` 锐利建筑几何边角，以及暗调明暗对照（Chiaroscuro）重构《雅典学院》壁画氛围。
 
@@ -64,12 +64,15 @@ files_changed:
   - `npm test`：全部 6 项测试通过（`smoke-test`、`test-paragraph-comments`、`test-paragraph-previews`、`test-writing-guide`、`test-city-cache`、`test-trade`）。
   - 无头 Chrome 真实浏览器 UI 回归测试全部通过：`test-collaboration-room.js`（360px & 1280px）、`test-relay-reference.js`（360px & 1280px）、`test-continuation-ui.js`（360px & 1280px）。
   - 本地无头 Chrome 逐页渲染截图目检：`index.html`（1440px & 390px）、`wf.html`、`worldbook.html`（公开书架 & 我的世界书）、`paca.html`、`trade/index.html`、`trade/reports.html` 均无溢流、无背景接缝、对比度清晰。
-- **Git 状态**：基准提交 `bdfad55`，已在独立分支 `ui/nocturne-atelier-redesign` 提交并推送至 GitHub 远程仓库（`origin/ui/nocturne-atelier-redesign`），`main` 分支未改动。
-- **线上部署状态**：`committed-local`（**未部署**至阿里云 `39.97.40.93:/var/www/wanderingfiction`，按用户要求等待审核确认后再执行合入与线上部署）。
+  - 线上公网核验：15 项部署文件对应的公网 HTTPS URL（含全部新版 `?v=` 静态资源）均返回 `200 OK` 且 SHA-256 与本地一致；`https://api.wanderingfiction.xyz/wf/api/health` 返回 `200 OK`；`pm2 list` 中 `wanderingfiction-api` 在线；无头 Chrome 对公网 `https://wanderingfiction.xyz/`、`worldbook.html`（公开书库实盘数据）与 `trade/`（真实行情分时金线与五档盘口）完成实机渲染目检，均清晰无异常。
+  - 登录态线上验收说明：当前环境无可用真实登录账号会话，涉及登录态的线上页面（`wf.html` 登录后详情/协作室、`worldbook.html` 我的世界书、`paca.html` 登录后工作台）未在公网做登录态实测（未以匿名 401 或模拟会话替代），已由本地 360px/1280px 浏览器回归测试与本地预览渲染覆盖。
+- **Git 状态**：基准提交 `bdfad55`，已在分支 `ui/nocturne-atelier-redesign`（`f043f71`）完成后合并至 `main`（`815a303`）并推送至 `origin/main`。
+- **线上部署状态**：`deployed-aliyun`（已部署全部 15 个静态文件至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，远程 SHA-256 全部一致；发布前原文件备份位于服务器 `~/wf-nocturne-ui.LQVAJ9/old/`；未修改后端与 Nginx 配置）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
-- **待审核与上线**：本改动位于 `ui/nocturne-atelier-redesign` 分支，尚未合并到 `main` 也未发布至阿里云。用户审核通过后需合并/发布并将本交接记录的 `deploy_status` 更新为 `deployed-aliyun`，同时使用真实账号做线上验收。
+- **回滚路径**：如需回滚本次全站视觉升级，可从服务器备份目录 `~/wf-nocturne-ui.LQVAJ9/old/` 恢复全部 15 个静态文件，或切回合并前基线提交 `bdfad55`。
+- **登录态线上复查**：由于发布环境无可用真实登录会话，建议用户使用自己的账号登录后抽查 `wf.html`、`worldbook.html#myWorldbooks` 与 `paca.html`。
 - **核心约束不可破坏**：
   - `site-ui.css` 文件大小必须严格 `< 8 KB`（`scripts/smoke-test.js` 校验）。
   - `site-writing.css` 必须保留 `school-of-athens-bg-mobile.jpg` 引用，4 个主页面静态 HTML 不得引入 `<details>` 标签。
