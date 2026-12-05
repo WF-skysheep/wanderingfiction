@@ -60,8 +60,8 @@ export function makeChart(canvas, tooltip) {
 
     ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#6b7788';
-    ctx.strokeStyle = '#e6edf3';
+    ctx.fillStyle = '#928b7e';
+    ctx.strokeStyle = 'rgba(240, 232, 218, 0.08)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i += 1) {
       const value = max - (max - min) * i / 4;
@@ -99,7 +99,7 @@ export function makeChart(canvas, tooltip) {
     if (prev) {
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = '#8999ac';
+      ctx.strokeStyle = 'rgba(212, 170, 98, 0.45)';
       ctx.beginPath();
       ctx.moveTo(left, y(prev));
       ctx.lineTo(right, y(prev));
@@ -109,8 +109,8 @@ export function makeChart(canvas, tooltip) {
 
     if (minute) {
       const gradient = ctx.createLinearGradient(0, top, 0, priceBottom);
-      gradient.addColorStop(0, '#0f9a8b39');
-      gradient.addColorStop(1, '#0f9a8b02');
+      gradient.addColorStop(0, 'rgba(212, 170, 98, 0.28)');
+      gradient.addColorStop(1, 'rgba(212, 170, 98, 0.01)');
       function line() {
         ctx.beginPath();
         rows.forEach((row, i) => {
@@ -126,10 +126,10 @@ export function makeChart(canvas, tooltip) {
       ctx.fill();
       line();
       ctx.lineWidth = 1.8;
-      ctx.strokeStyle = '#0e877c';
+      ctx.strokeStyle = '#d8ae64';
       ctx.stroke();
       const latest = rows.at(-1);
-      ctx.fillStyle = '#0e877c';
+      ctx.fillStyle = '#f1cf8a';
       ctx.beginPath();
       ctx.arc(x(latest), y(latest.price), 2.8, 0, 2 * Math.PI);
       ctx.fill();
@@ -138,7 +138,7 @@ export function makeChart(canvas, tooltip) {
     rows.forEach((row, i) => {
       const px = x(row, i);
       const rise = minute ? row.price >= (rows[i - 1]?.price || prev || row.price) : row.close >= row.open;
-      const color = rise ? '#ca4e5e' : '#17937a';
+      const color = rise ? '#f25c62' : '#29c78f';
       if (!minute) {
         ctx.strokeStyle = color;
         ctx.lineWidth = 1;
@@ -168,7 +168,7 @@ export function makeChart(canvas, tooltip) {
     const py = y(minute ? point.price : point.close);
     ctx.save();
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = '#76879b';
+    ctx.strokeStyle = 'rgba(240, 232, 218, 0.42)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(px, top);

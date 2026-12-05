@@ -9,8 +9,8 @@
   right: max(18px, env(safe-area-inset-right));
   bottom: max(18px, env(safe-area-inset-bottom));
   z-index: 2147483000;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: var(--home-text);
+  font-family: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--home-text, #f2ece1);
   pointer-events: none;
 }
 
@@ -22,29 +22,36 @@
   margin-left: auto;
   padding: 0;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.76);
-  border-radius: 50%;
-  color: #fff;
-  background: var(--home-accent);
-  box-shadow: 0 12px 28px rgba(19, 78, 74, 0.3);
+  border: 1px solid rgba(255, 226, 200, 0.34);
+  border-radius: 3px;
+  color: #fff8f0;
+  background: linear-gradient(145deg, #d84f30, #b3381d);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 230, 0.25),
+    0 14px 34px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(201, 70, 40, 0.25);
   font: inherit;
-  font-size: 15px;
-  font-weight: 800;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   cursor: pointer;
   pointer-events: auto;
-  transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms ease, box-shadow 180ms ease;
 }
 
 body[data-wf-page] .wfai-root .wfai-launcher {
   width: auto;
   padding: 0 18px;
-  border-radius: 999px;
+  border-radius: 3px;
   white-space: nowrap;
 }
 
 .wfai-launcher:hover {
-  background: #1b4031;
-  box-shadow: 0 14px 32px rgba(19, 78, 74, 0.36);
+  background: linear-gradient(145deg, #e55b3c, #c44123);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 230, 0.3),
+    0 18px 40px rgba(0, 0, 0, 0.6),
+    0 0 22px rgba(217, 83, 52, 0.32);
   transform: translateY(-2px);
 }
 
@@ -52,7 +59,7 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 .wfai-icon-button:focus-visible,
 .wfai-send:focus-visible,
 .wfai-input:focus-visible {
-  outline: 3px solid rgba(40, 84, 65, .35);
+  outline: 2px solid var(--home-accent-ink, #f08060);
   outline-offset: 2px;
 }
 
@@ -61,21 +68,22 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   right: 0;
   bottom: 68px;
   display: grid;
-  width: min(380px, calc(100vw - 32px));
+  width: min(384px, calc(100vw - 32px));
   height: min(590px, calc(100vh - 108px));
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-  border: 1px solid var(--home-border);
-  border-radius: 8px;
-  background: var(--home-paper);
-  box-shadow: 0 24px 64px rgba(23, 52, 49, 0.24);
+  border: 1px solid rgba(207, 169, 104, 0.32);
+  border-top: 2px solid var(--home-accent, #c94628);
+  border-radius: 4px;
+  background: var(--home-paper, #111318);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72);
   opacity: 0;
   pointer-events: none;
-  transform: translateY(12px) scale(0.98);
+  transform: translateY(10px) scale(0.985);
   transform-origin: bottom right;
   visibility: hidden;
-  transition: opacity 180ms ease, transform 180ms ease, visibility 180ms ease;
+  transition: opacity 170ms ease, transform 170ms cubic-bezier(0.2, 0, 0, 1), visibility 170ms ease;
 }
 
 .wfai-root.wfai-open .wfai-panel {
@@ -86,17 +94,19 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 }
 
 .wfai-root.wfai-open .wfai-launcher {
-  background: #1b4031;
+  background: #171a21;
+  border-color: var(--home-gold-line, rgba(207, 169, 104, 0.42));
+  color: var(--home-gold, #cfa968);
 }
 
 .wfai-header {
   display: flex;
-  min-height: 68px;
+  min-height: 66px;
   align-items: center;
   gap: 10px;
   padding: 12px 12px 12px 16px;
-  border-bottom: 1px solid var(--home-border);
-  background: var(--home-surface);
+  border-bottom: 1px solid var(--home-border, rgba(240, 232, 218, 0.11));
+  background: var(--home-surface, #171a21);
 }
 
 .wfai-heading {
@@ -105,22 +115,24 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 }
 
 .wfai-title {
-  font-family: var(--home-serif);
+  font-family: var(--home-serif, Georgia, serif);
   margin: 0;
-  color: var(--home-text);
+  color: var(--home-text, #f2ece1);
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   line-height: 1.25;
 }
 
 .wfai-context {
   margin: 3px 0 0;
   overflow: hidden;
-  color: var(--home-muted);
+  color: var(--home-gold, #cfa968);
   font-size: 11px;
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+  opacity: 0.85;
 }
 
 .wfai-header-actions {
@@ -135,20 +147,21 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   height: 34px;
   padding: 0;
   place-items: center;
-  border: 0;
-  border-radius: 6px;
-  color: var(--home-muted);
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--home-muted, #9e9688);
   background: transparent;
   font: inherit;
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
-  transition: color 160ms ease, background-color 160ms ease;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
 }
 
 .wfai-icon-button:hover {
-  color: var(--home-accent);
-  background: #edf2e8;
+  color: var(--home-text, #f2ece1);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--home-border, rgba(240, 232, 218, 0.11));
 }
 
 .wfai-messages {
@@ -157,8 +170,9 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   overflow-y: auto;
   padding: 18px 14px;
   scroll-behavior: smooth;
-  scrollbar-color: #b8ccc8 transparent;
+  scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
   scrollbar-width: thin;
+  background: #0d0f14;
 }
 
 .wfai-message {
@@ -173,29 +187,32 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 
 .wfai-bubble {
   max-width: 86%;
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 10px 13px;
+  border-radius: 3px;
   font-size: 14px;
-  line-height: 1.62;
+  line-height: 1.65;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 .wfai-message-assistant .wfai-bubble {
-  border: 1px solid var(--home-border);
-  color: var(--home-text);
-  background: var(--home-surface);
+  border: 1px solid var(--home-border, rgba(240, 232, 218, 0.11));
+  border-left: 2px solid var(--home-gold, #cfa968);
+  color: var(--home-text, #f2ece1);
+  background: var(--home-surface, #171a21);
 }
 
 .wfai-message-user .wfai-bubble {
-  color: #fff;
-  background: var(--home-accent);
+  color: #fff8f2;
+  background: var(--home-accent, #c94628);
+  border: 1px solid rgba(255, 224, 198, 0.18);
 }
 
 .wfai-message-error .wfai-bubble {
-  border-color: #f2c7c0;
-  color: #8c2d20;
-  background: #fff7f5;
+  border-color: rgba(244, 123, 123, 0.35);
+  border-left-color: #f47b7b;
+  color: #ffc2c2;
+  background: rgba(184, 50, 50, 0.18);
 }
 
 .wfai-typing {
@@ -209,7 +226,7 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #5d817c;
+  background: var(--home-gold, #cfa968);
   animation: wfai-pulse 1.1s infinite ease-in-out;
 }
 
@@ -226,8 +243,8 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   align-items: flex-end;
   gap: 8px;
   padding: 10px;
-  border-top: 1px solid var(--home-border);
-  background: var(--home-surface);
+  border-top: 1px solid var(--home-border, rgba(240, 232, 218, 0.11));
+  background: var(--home-surface, #171a21);
 }
 
 .wfai-input {
@@ -238,10 +255,10 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   flex: 1;
   padding: 10px 11px;
   overflow-y: auto;
-  border: 1px solid var(--home-border);
-  border-radius: 7px;
-  color: var(--home-text);
-  background: var(--home-surface);
+  border: 1px solid var(--home-border-strong, rgba(240, 232, 218, 0.21));
+  border-radius: 3px;
+  color: var(--home-text, #f2ece1);
+  background: #0d0f14;
   font: inherit;
   font-size: 14px;
   line-height: 1.45;
@@ -249,12 +266,13 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 }
 
 .wfai-input::placeholder {
-  color: var(--home-muted);
+  color: #7e776b;
 }
 
 .wfai-input:focus {
-  border-color: var(--home-accent);
-  background: var(--home-surface);
+  outline: none;
+  border-color: var(--home-accent-ink, #f08060);
+  background: #0b0d12;
 }
 
 .wfai-send {
@@ -264,26 +282,26 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   flex: 0 0 42px;
   padding: 0;
   place-items: center;
-  border: 0;
-  border-radius: 7px;
-  color: #fff;
-  background: var(--home-accent);
+  border: 1px solid var(--home-accent, #c94628);
+  border-radius: 3px;
+  color: #fff8f2;
+  background: var(--home-accent, #c94628);
   font: inherit;
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 800;
   cursor: pointer;
-  transition: background-color 160ms ease, transform 160ms ease;
+  transition: background-color 150ms ease, transform 150ms ease;
 }
 
 .wfai-send:hover:not(:disabled) {
-  background: #1b4031;
+  background: var(--home-accent-hover, #dc5435);
   transform: translateY(-1px);
 }
 
 .wfai-send:disabled,
 .wfai-input:disabled {
   cursor: wait;
-  opacity: 0.58;
+  opacity: 0.52;
 }
 
 @keyframes wfai-pulse {
