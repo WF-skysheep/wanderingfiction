@@ -15,7 +15,7 @@
     body[data-wf-page="home"] {
       margin: 0;
       min-height: 100vh;
-      padding: 20px clamp(14px, 4vw, 54px) 76px;
+      padding: 20px clamp(14px, 4vw, 54px) 36px;
       color: var(--home-text);
       background: var(--home-background);
     }
@@ -37,10 +37,10 @@
       isolation: isolate;
       position: relative;
       display: flex;
-      align-items: flex-end;
-      min-height: clamp(440px, 72vh, 660px);
+      align-items: flex-start;
+      min-height: clamp(500px, calc(100vh - 138px), 740px);
       overflow: hidden;
-      padding: clamp(28px, 5.2vw, 76px);
+      padding: clamp(44px, 7.6vh, 96px) clamp(28px, 5.2vw, 76px) clamp(36px, 5.5vh, 68px);
       border: 1px solid rgba(207, 169, 104, 0.3);
       border-radius: 4px;
       color: #f6efe2;
@@ -67,9 +67,9 @@
     .writing-banner::after {
       inset: 0;
       background:
-        radial-gradient(ellipse 56% 72% at 74% 38%, rgba(207, 169, 104, 0.18), transparent 68%),
-        linear-gradient(180deg, rgba(10, 12, 16, 0.14) 0%, rgba(10, 12, 16, 0.14) 56%, rgba(10, 12, 16, 0.84) 100%),
-        linear-gradient(96deg, #0b0d12 22%, rgba(11, 13, 18, 0.92) 40%, rgba(11, 13, 18, 0.24) 76%, rgba(11, 13, 18, 0.44) 100%);
+        radial-gradient(ellipse 56% 72% at 76% 44%, rgba(207, 169, 104, 0.18), transparent 68%),
+        linear-gradient(180deg, rgba(10, 12, 16, 0.56) 0%, rgba(10, 12, 16, 0.12) 48%, rgba(10, 12, 16, 0.56) 100%),
+        linear-gradient(96deg, #0b0d12 24%, rgba(11, 13, 18, 0.92) 44%, rgba(11, 13, 18, 0.22) 78%, rgba(11, 13, 18, 0.42) 100%);
     }
 
     .banner-copy {
@@ -120,6 +120,7 @@
       align-items: center;
       justify-content: center;
       gap: 10px;
+      min-width: 128px;
       min-height: 48px;
       padding: 12px 24px;
       border: 1px solid var(--home-border-strong);
@@ -141,16 +142,20 @@
         box-shadow 180ms ease;
     }
 
+    .home-button span {
+      display: inline-block;
+      transition: transform 170ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    .home-button:hover span {
+      transform: translateX(4px);
+    }
+
     .banner-primary {
       border-color: #f3ede1;
       color: #0d0f14;
       background: #f3ede1;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-    }
-
-    .banner-primary span {
-      display: inline-block;
-      transition: transform 170ms cubic-bezier(0.2, 0, 0, 1);
     }
 
     .banner-primary:hover {
@@ -161,88 +166,33 @@
       box-shadow: 0 18px 42px rgba(201, 70, 40, 0.36);
     }
 
-    .banner-primary:hover span {
-      transform: translateX(4px);
+    .banner-secondary {
+      border-color: rgba(207, 169, 104, 0.42);
+      color: #f4ede0;
+      background: rgba(16, 19, 25, 0.78);
+      backdrop-filter: blur(10px);
+      box-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.06), 0 12px 30px rgba(0, 0, 0, 0.38);
     }
 
-    .home-pillars {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-    }
-
-    .home-pillar {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      padding: 22px 24px 20px;
-      border: 1px solid var(--home-border);
-      border-top: 2px solid var(--home-gold-line);
-      border-radius: 4px;
-      background: var(--home-paper);
-      color: var(--home-text);
-      text-decoration: none;
-      box-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.045), 0 16px 40px rgba(0, 0, 0, 0.34);
-      transition:
-        border-color 160ms ease,
-        background-color 160ms ease,
-        transform 160ms cubic-bezier(0.2, 0, 0, 1);
-    }
-
-    .home-pillar:hover {
-      border-color: var(--home-gold-line);
-      border-top-color: var(--home-accent);
-      background: var(--home-surface);
-      transform: translateY(-2px);
-    }
-
-    .home-pillar:focus-visible {
-      outline: 2px solid var(--home-accent-ink);
-      outline-offset: 2px;
-    }
-
-    .home-pillar-num {
+    .banner-secondary span {
       color: var(--home-gold);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.2em;
-      font-variant-numeric: tabular-nums;
     }
 
-    .home-pillar h2 {
-      margin: 0;
-      font: 700 22px/1.25 var(--home-serif);
-      color: #faf4e8;
-      letter-spacing: 0.03em;
-    }
-
-    .home-pillar p {
-      margin: 0;
-      color: var(--home-muted);
-      font-size: 14px;
-      line-height: 1.65;
-    }
-
-    .home-pillar-link {
-      margin-top: auto;
-      padding-top: 8px;
-      color: var(--home-accent-ink);
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-    }
-
-    @media (max-width: 860px) {
-      .home-pillars { grid-template-columns: 1fr; }
+    .banner-secondary:hover {
+      border-color: var(--home-gold);
+      color: #fff8ee;
+      background: rgba(27, 31, 40, 0.94);
+      transform: translateY(-2px);
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(207, 169, 104, 0.22);
     }
 
     @media (max-width: 660px) {
-      body[data-wf-page="home"] { padding-top: 12px; }
+      body[data-wf-page="home"] { padding-top: 12px; padding-bottom: 28px; }
 
       .writing-banner {
-        min-height: 420px;
-        align-items: flex-end;
+        min-height: clamp(460px, calc(100vh - 156px), 620px);
+        align-items: flex-start;
+        padding: 36px 22px 32px;
       }
       .banner-copy {
         width: 100%;
@@ -250,8 +200,8 @@
         padding-left: 14px;
       }
       .banner-copy::before {
-        font-size: 10px;
-        letter-spacing: 0.16em;
+        font-size: 9.5px;
+        letter-spacing: 0.11em;
         margin-bottom: 12px;
       }
       .writing-banner h1 {
@@ -260,17 +210,31 @@
         letter-spacing: 0;
         white-space: nowrap;
       }
+      .banner-actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 24px;
+      }
+      .banner-actions .banner-primary {
+        grid-column: 1 / -1;
+      }
+      .home-button {
+        min-width: 0;
+        padding: 12px 14px;
+        font-size: 13.5px;
+      }
 
       .writing-banner::before {
         inset: 0;
         background-image: url("./school-of-athens-bg-mobile.jpg");
-        background-position: 64% center;
+        background-position: 64% 62%;
       }
 
       .writing-banner::after {
         background:
-          linear-gradient(180deg, rgba(11, 13, 18, 0.25) 0%, rgba(11, 13, 18, 0.88) 76%, #0b0d12 100%),
-          linear-gradient(90deg, rgba(11, 13, 18, 0.94), rgba(11, 13, 18, 0.65) 68%, rgba(11, 13, 18, 0.42));
+          linear-gradient(180deg, rgba(11, 13, 18, 0.92) 0%, rgba(11, 13, 18, 0.78) 56%, rgba(11, 13, 18, 0.36) 100%),
+          linear-gradient(90deg, rgba(11, 13, 18, 0.88), rgba(11, 13, 18, 0.52) 68%, rgba(11, 13, 18, 0.32));
       }
     }
   </style>
@@ -298,33 +262,13 @@
       <div class="banner-copy">
         <h1 id="writingTitle">WanderingFiction</h1>
         <p>写一个新开篇，或接力续写已有的故事。</p>
-        <div class="banner-actions">
-          <a class="home-button banner-primary" href="wf.html">进入写作 <span aria-hidden="true">→</span></a>
+        <div class="banner-actions" aria-label="全站功能入口">
+          <a class="home-button banner-primary" href="wf.html">流浪小说 <span aria-hidden="true">→</span></a>
+          <a class="home-button banner-secondary" href="worldbook.html">流浪世界书 <span aria-hidden="true">→</span></a>
+          <a class="home-button banner-secondary" href="paca.html">PACA <span aria-hidden="true">→</span></a>
         </div>
       </div>
     </section>
-
-    <section class="home-pillars" aria-label="全站功能入口">
-      <a class="home-pillar" href="wf.html">
-        <span class="home-pillar-num">01 · NOVEL RELAY</span>
-        <h2>流浪小说</h2>
-        <p>多人接力续写、沉浸阅读与段落讨论，超时未写自动释放防死锁。</p>
-        <span class="home-pillar-link">进入小说大厅 →</span>
-      </a>
-      <a class="home-pillar" href="worldbook.html">
-        <span class="home-pillar-num">02 · WORLDBOOK</span>
-        <h2>流浪世界书</h2>
-        <p>梳理人物、地点、阵营、时间线与世界规则，支持公开浏览与 AI 一致性校验。</p>
-        <span class="home-pillar-link">翻开世界书 →</span>
-      </a>
-      <a class="home-pillar" href="paca.html">
-        <span class="home-pillar-num">03 · DAILY RHYTHM</span>
-        <h2>PACA</h2>
-        <p>面向所有用户开放的每日节律工具：百分配额计划、专注计时、逐项复盘、三档奖励与 AI 报告。</p>
-        <span class="home-pillar-link">开启今日 PACA →</span>
-      </a>
-    </section>
-
   </main>
 </body>
 </html>
