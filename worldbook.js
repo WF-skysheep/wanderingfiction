@@ -82,6 +82,56 @@ async function api(path, options = {}) {
   throw lastError || new Error("后端连接失败");
 }
 
+const narrowShelf = window.matchMedia("(max-width: 920px)");
+
+function syncShelfView() {
+  const publicView = new URLSearchParams(location.search).has("book")
+    || location.hash === "#publicLibrary"
+    || (location.hash !== "#myWorldbooks" && !state.user);
+  el("publicLibrary").classList.toggle("hidden", !publicView);
+  el("myWorldbooks").classList.toggle("hidden", publicView);
+  for (const [id, active] of [["publicShelfLink", publicView], ["myShelfLink", !publicView]]) {
+    if (active) el(id).setAttribute("aria-current", "page");
+    else el(id).removeAttribute("aria-current");
+  }
+  if (publicView && !state.publicListRequest) loadPublicWorldbooks();
+}
+
+function setShelfOpen(open) {
+  el("shelfToggle").setAttribute("aria-expanded", String(open));
+  el("shelfContents").classList.toggle("collapsed", !open);
+}
+
+function setBookToolsOpen(open) {
+  el("bookToolsToggle").setAttribute("aria-expanded", String(open));
+  el("bookToolsMenu").classList.toggle("hidden", !open);
+}
+el("bookToolsToggle").addEventListener("click", () => {
+  setBookToolsOpen(el("bookToolsToggle").getAttribute("aria-expanded") !== "true");
+});
+document.addEventListener("click", event => {
+  if (!event.target.closest(".book-tools")) setBookToolsOpen(false);
+});
+document.querySelector(".book-tools").addEventListener("keydown", event => {
+  if (event.key === "Escape") {
+    setBookToolsOpen(false);
+    el("bookToolsToggle").focus();
+  }
+});
+
+for (const link of document.querySelectorAll(".shelf-nav a")) {
+  link.addEventListener("click", (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (location.hash !== link.hash) history.pushState(null, "", link.hash);
+    syncShelfView();
+  });
+}
+el("shelfToggle").addEventListener("click", () => {
+  setShelfOpen(el("shelfToggle").getAttribute("aria-expanded") !== "true");
+});
+setShelfOpen(false);
+
 function publicBookUrl(id) {
   const url = new URL(location.href);
   if (id) url.searchParams.set("book", id);
@@ -105,12 +155,13 @@ async function loadPublicWorldbooks(page = state.publicPage) {
     if (request !== state.publicListRequest) return;
     state.publicPage = page;
     status.textContent = data.worldbooks.length
-      ? `第 ${page} 页`
+      ? (page > 1 || data.hasMore ? `第 ${page} 页` : "")
       : (query ? "没有找到匹配的公开世界书。" : "暂时还没有作者公开世界书。");
     books.innerHTML = data.worldbooks.map((book) => `
       <a class="book-row" href="${escapeHtml(publicBookUrl(book.id).href)}" data-public-book="${escapeHtml(book.id)}">
         <strong>${escapeHtml(book.title)}</strong>
-        <span>${[book.authorName, book.genre, book.tone].filter(Boolean).map(escapeHtml).join(" · ")}</span>
+        <span class="book-author">${escapeHtml(book.authorName)}</span>
+        ${book.genre || book.tone ? `<span class="book-subject">${[book.genre, book.tone].filter(Boolean).map(escapeHtml).join(" · ")}</span>` : ""}
       </a>
     `).join("");
     pages.classList.toggle("hidden", page === 1 && !data.hasMore);
@@ -156,12 +207,15 @@ async function syncPublicReader() {
         <section><h3>${title}</h3><p class="read-text">${escapeHtml(text)}</p></section>
       `).join("")}
       <section><h3>设定条目</h3>
-        ${entries.map((entry) => `
-          <section><strong class="action-heading">${CATEGORY_LABELS[entry.category] || "设定"} · ${escapeHtml(entry.title)}</strong>
-            <p class="read-text">${escapeHtml(entry.content)}</p>
-            ${entry.keywords.length ? `<p class="muted">${entry.keywords.map(escapeHtml).join(" · ")}</p>` : ""}
-          </section>
-        `).join("") || '<p class="muted">暂无设定条目。</p>'}
+        ${Object.entries(CATEGORY_LABELS).map(([category, label]) => {
+          const group = entries.filter(entry => entry.category === category);
+          if (!group.length) return "";
+          return `<details class="reader-group"><summary>${label}<span>${group.length} 条</span></summary>
+            ${group.map(entry => `<article><h4>${escapeHtml(entry.title)}</h4>
+              <p class="read-text">${escapeHtml(entry.content)}</p>
+              ${entry.keywords.length ? `<p class="muted">${entry.keywords.map(escapeHtml).join(" · ")}</p>` : ""}
+            </article>`).join("")}</details>`;
+        }).join("") || '<p class="muted">暂无设定条目。</p>'}
       </section>
       <section><h3>关系</h3>
         ${relations.map((relation) => `
@@ -199,6 +253,7 @@ function bindCount(inputId, countId, max) {
 }
 
 function renderWorldbookList() {
+  el("shelfToggle").textContent = state.worldbooks.find(book => book.id === state.selectedId)?.title || "选择世界书";
   const query = el("worldbookSearch").value.trim().toLowerCase();
   const items = state.worldbooks.filter((item) =>
     !query || item.title.toLowerCase().includes(query) || item.genre.toLowerCase().includes(query)
@@ -209,7 +264,7 @@ function renderWorldbookList() {
     return;
   }
   list.innerHTML = items.map((item) => `
-    <button class="book-row ${item.id === state.selectedId ? "active" : ""}" type="button" data-book-id="${item.id}">
+    <button class="book-row ${item.id === state.selectedId ? "active" : ""}" type="button" aria-pressed="${item.id === state.selectedId}" data-book-id="${item.id}">
       <strong>${escapeHtml(item.title)}</strong>
       <span>${item.entryCount} 条设定 · ${item.relationCount} 条关系${item.linkedProjectName ? ` · ${escapeHtml(item.linkedProjectName)}` : ""}</span>
     </button>
@@ -227,7 +282,9 @@ async function loadWorldbooks(preferredId = "") {
   if (state.selectedId && !availableIds.has(state.selectedId)) state.selectedId = "";
   renderWorldbookList();
   if (!state.worldbooks.length) {
+    detailRequest++;
     state.detail = null;
+    setShelfOpen(false);
     el("emptyState").classList.remove("hidden");
     el("detailView").classList.add("hidden");
     return;
@@ -237,14 +294,22 @@ async function loadWorldbooks(preferredId = "") {
 }
 
 async function selectWorldbook(id) {
-  if (!id || id === state.selectedId) return;
+  if (!id) return;
+  if (id === state.selectedId) {
+    setShelfOpen(false);
+    if (narrowShelf.matches) el("detailTitle").focus();
+    return;
+  }
   if (state.overviewDirty && !window.confirm("总览还有未保存的修改，仍要切换吗？")) return;
-  state.overviewDirty = false;
-  state.selectedId = id;
-  state.selectedEntryId = "";
-  state.selectedRelationId = "";
-  renderWorldbookList();
-  await loadWorldbookDetail(id);
+  try {
+    await loadWorldbookDetail(id);
+    if (state.selectedId === id && narrowShelf.matches) {
+      setShelfOpen(false);
+      el("detailTitle").focus();
+    }
+  } catch (error) {
+    toast(error.message, true);
+  }
 }
 
 function fillOverview() {
@@ -263,6 +328,7 @@ function fillOverview() {
   el("entryStat").textContent = `${state.detail.entries.length} 条设定`;
   el("relationStat").textContent = `${state.detail.relations.length} 条关系`;
   el("projectStat").textContent = book.linkedProjectName || "未关联小说";
+  el("saveStatus").textContent = "";
   renderPublication(book);
   state.overviewDirty = false;
 }
@@ -298,9 +364,24 @@ async function togglePublication() {
   }
 }
 
+let detailRequest = 0;
 async function loadWorldbookDetail(id) {
+  const request = ++detailRequest;
   const data = await api(`/worldbooks/${id}`);
+  if (request !== detailRequest) return;
+  const changed = state.detail?.worldbook.id !== id;
+  state.selectedId = id;
   state.detail = data;
+  if (changed) {
+    setBookToolsOpen(false);
+    clearEntryForm();
+    el("aiForm").reset();
+    updateAiMode();
+    state.aiDraft = null;
+    el("aiDraftActions").classList.add("hidden");
+    el("aiOutput").textContent = "等待生成。";
+    setTab("overview");
+  }
   const summaryIndex = state.worldbooks.findIndex((item) => item.id === id);
   if (summaryIndex >= 0) {
     state.worldbooks[summaryIndex] = {
@@ -352,7 +433,8 @@ function setTab(tabName) {
   document.querySelectorAll(".tab").forEach((button) => {
     const active = button.dataset.tab === tabName;
     button.classList.toggle("active", active);
-    button.setAttribute("aria-selected", active ? "true" : "false");
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
   });
   ["overview", "entries", "relations", "ai"].forEach((name) => {
     el(`tab-${name}`).classList.toggle("hidden", name !== tabName);
@@ -378,10 +460,10 @@ function renderEntries() {
     return;
   }
   list.innerHTML = entries.map((entry) => `
-    <div class="entry-row ${entry.id === state.selectedEntryId ? "active" : ""}" data-entry-id="${entry.id}">
+    <button type="button" class="entry-row ${entry.id === state.selectedEntryId ? "active" : ""}" data-entry-id="${entry.id}">
       <strong>${escapeHtml(entry.title)}</strong>
-      <p>${escapeHtml(entry.content || "暂无内容")}</p>
-    </div>
+      <span>${escapeHtml(entry.content || "暂无内容")}</span>
+    </button>
   `).join("");
   list.querySelectorAll("[data-entry-id]").forEach((node) => {
     node.addEventListener("click", () => editEntry(node.dataset.entryId));
@@ -573,6 +655,7 @@ function updateAiMode() {
 
 async function runAi(event) {
   event.preventDefault();
+  const bookId = state.selectedId;
   const mode = el("aiMode").value;
   const button = el("runAiBtn");
   setBusy(button, true, mode === "review" ? "检查中..." : "生成中...");
@@ -588,6 +671,7 @@ async function runAi(event) {
         requirement: el("aiRequirement").value.trim(),
       },
     });
+    if (bookId !== state.selectedId) return;
     if (result.mode === "review") {
       el("aiOutput").textContent = result.review || "未发现需要补充的问题。";
     } else {
@@ -602,6 +686,7 @@ async function runAi(event) {
       el("aiDraftActions").classList.remove("hidden");
     }
   } catch (error) {
+    if (bookId !== state.selectedId) return;
     el("aiOutput").textContent = error.message;
     toast(error.message, true);
   } finally {
@@ -664,7 +749,7 @@ let lastCreateTrigger = null;
 
 function openCreateModal(event) {
   lastCreateTrigger = event?.currentTarget instanceof HTMLElement ? event.currentTarget : document.activeElement;
-  refreshProjectSelects();
+  el("createProject").innerHTML = projectOptions("");
   el("createMask").classList.add("show");
   el("createMask").setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
@@ -728,13 +813,15 @@ async function bootstrap() {
   try {
     const me = await api("/auth/me");
     if (!me.loggedIn) {
-      el("whoami").textContent = "当前未登录";
+      syncShelfView();
+      el("whoami").textContent = "访客浏览";
       el("authGate").classList.remove("hidden");
       el("appShell").classList.add("hidden");
       return;
     }
     state.user = me.user;
-    el("whoami").textContent = `当前用户：${me.user.username}`;
+    syncShelfView();
+    el("whoami").textContent = me.user.username;
     el("authGate").classList.add("hidden");
     el("appShell").classList.remove("hidden");
     const projectsData = await api("/worldbooks/projects");
@@ -742,7 +829,8 @@ async function bootstrap() {
     refreshProjectSelects();
     await loadWorldbooks();
   } catch (error) {
-    el("whoami").textContent = "连接失败";
+    syncShelfView();
+    el("whoami").textContent = "连接失败，请刷新重试";
     el("authGate").classList.remove("hidden");
     toast(error.message, true);
   }
@@ -756,8 +844,10 @@ document.querySelectorAll("[data-category]").forEach((button) => {
 });
 
 ["bookTitle", "bookGenre", "bookTone", "bookPremise", "bookConflict", "bookRules", "linkedProject"].forEach((id) => {
-  el(id).addEventListener("input", () => { state.overviewDirty = true; });
-  el(id).addEventListener("change", () => { state.overviewDirty = true; });
+  el(id).addEventListener("input", () => {
+    state.overviewDirty = true;
+    el("saveStatus").textContent = "有未保存的修改";
+  });
 });
 
 bindCount("bookPremise", "premiseCount", 8000);
@@ -779,7 +869,11 @@ el("publicBooks").addEventListener("click", (event) => {
   history.pushState({ ...history.state, publicBookFromList: true }, "", link.href);
   syncPublicReader();
 });
-window.addEventListener("popstate", syncPublicReader);
+window.addEventListener("popstate", () => {
+  syncShelfView();
+  syncPublicReader();
+});
+window.addEventListener("hashchange", syncShelfView);
 function closePublicReader(event) {
   event.preventDefault();
   const dialog = el("publicReader");
@@ -807,7 +901,8 @@ el("newEntryBtn").addEventListener("click", clearEntryForm);
 el("entryForm").addEventListener("submit", saveEntry);
 el("deleteEntryBtn").addEventListener("click", deleteEntry);
 el("entryCategory").addEventListener("change", () => {
-  if (!state.selectedEntryId) setCategory(el("entryCategory").value);
+  // Changing a draft's destination category must preserve its typed fields.
+  if (!state.selectedEntryId) el("entryFormTitle").textContent = `新建${CATEGORY_LABELS[el("entryCategory").value]}`;
 });
 el("relationForm").addEventListener("submit", saveRelation);
 el("cancelRelationBtn").addEventListener("click", clearRelationForm);
@@ -825,7 +920,18 @@ window.addEventListener("beforeunload", (event) => {
   event.preventDefault();
   event.returnValue = "";
 });
-loadPublicWorldbooks();
+document.querySelector(".tabs").addEventListener("keydown", (event) => {
+  const tabs = [...event.currentTarget.querySelectorAll(".tab")];
+  const index = tabs.indexOf(event.target);
+  const target = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+    Home: 0, End: tabs.length - 1 }[event.key];
+  if (target === undefined || index < 0) return;
+  event.preventDefault();
+  setTab(tabs[target].dataset.tab);
+  tabs[target].focus();
+});
+setTab("overview");
+syncShelfView();
 syncPublicReader();
 bootstrap();
 updateAiMode();

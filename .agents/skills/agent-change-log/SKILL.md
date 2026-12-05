@@ -46,7 +46,7 @@ node .agents/skills/agent-change-log/scripts/new-change-log.js \
   - **前端缓存破坏（Cache Buster）**：若修改了 `site-*.css`、`site-*.js` 或 `trade/*.css`、`trade/*.js`，是否同步更新了各 HTML 引用处的 `?v=...` 查询参数（线上 Nginx 对 `.css/.js` 缓存 7 天）。
   - **全站 AI 助手知识同步**：若修改了用户可见的功能入口或核心业务流程，是否同步更新了 `aliyun-backend/site-knowledge.js` 中的 `CORE_GUIDE`。
   - **API / 数据库 / 本地存储契约**：请求参数、响应字段、`aliyun-backend/db.js` 表结构/索引、`localStorage` 键名、Cookie 或环境变量变化。
-  - **版本与线上状态**：本仓库禁止 `git push`；必须明确标注改动当前处于 `local-only`（未提交未部署）、`committed-local`（已本地 `git commit` 但未发阿里云）还是 `deployed-aliyun`（已部署至 `39.97.40.93:/var/www/wanderingfiction`）。
+  - **版本与线上状态**：每次代码修改需先完成 `git commit` 与 `git push`；必须明确标注改动当前处于 `local-only`（未提交未部署）、`committed-local`（已提交/推送但未发阿里云）还是 `deployed-aliyun`（已部署至 `39.97.40.93:/var/www/wanderingfiction`）。
 - **明确“后续 Agent 禁忌与待办（Gotchas & Next Steps）”**：写下后续 Agent 触碰同一区域时绝对不能破坏的不变量（Invariants）、已知边界条件或尚未完成的后续动作。
 
 ### 3. 校验文档完整性

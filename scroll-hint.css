@@ -1,0 +1,7 @@
+/* Fade roughly the lower half of the last line, without an overlay intercepting input. */
+@media not (forced-colors: active) {
+  [data-scroll-more] {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - .65em), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - .65em), transparent);
+  }
+}

@@ -1,0 +1,74 @@
+// Run with node scripts/test-relay-reference.js (CHROME_BIN overrides Chromium).
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
+const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
+
+async function exercise() {
+  const check = (value, label) => { if (!value) throw Error(label); };
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  const user = {id:'writer',role:'user'};
+  const lines = ['开篇 <b>文字</b>\n下一行', '第二段', '最后一段'].map((content, i) => ({id:`s${i}`, authorName:`作者${i}`, authorId:user.id, content, handoff:{progress:'旧交接'}, outlineNode:{title:'旧大纲'}}));
+  const p = {id:'relay',name:'测试作品',currentWriterId:user.id,creatorId:user.id,status:'in_progress',continuations:lines};
+  const requests = []; let restored;
+  api = async (url, opts = {}) => {
+    requests.push([url, opts.body]);
+    if (url.endsWith('/draft') && !opts.method) return new Promise(resolve => {restored = resolve;});
+    if (url.endsWith('/draft')) return {draft:opts.body};
+    return {};
+  };
+  refreshProjectsAndWorkspace = async () => {};
+  state.user = user; authVisible(true); state.projects = [p]; state.selectedProjectId = p.id;
+  const show = () => {renderSelectedProjectDetail(); document.querySelector('.js-focus-write').click();};
+  show();
+  const q = selector => document.querySelector('#projectDetail '+selector);
+  const editor = q('.js-content'), select = q('.relay-reference select'), toggle = q('.relay-reference-toggle');
+  check(select && toggle, 'paragraph reference controls are present');
+  check(!q('.line-outline,.handoff-note,.handoff-editor,.writing-outline-link,.writing-context'), 'no retired surfaces');
+  check(editor.readOnly && q('.js-release-write').disabled,'await account before editing or releasing');
+  restored({draft:{content:'旧草稿正文',handoff:{progress:'旧交接'},outlineNodeId:'old'}}); await tick();
+  check(!editor.readOnly && editor.value === '旧草稿正文','restore body of legacy draft');
+  const visible = node => node.getBoundingClientRect().width > 0;
+  const mobile = innerWidth < 720;
+  check(mobile ? (visible(toggle) && !visible(select)) : (!visible(toggle) && visible(select)), 'responsive default disclosure');
+  if (mobile) { toggle.focus(); check(document.activeElement === toggle && toggle.textContent.includes('查看上文'),'focusable disclosure'); toggle.click(); }
+  else check(select.getBoundingClientRect().right <= editor.getBoundingClientRect().left,'reference left, editor right');
+  const preview = q('.relay-reference-text');
+  check(visible(select) && select.options.length === 3 && preview.textContent === lines[2].content,'latest previous paragraph by default');
+  editor.value = '新稿未发布'; editor.dispatchEvent(new Event('input')); editor.setSelectionRange(1,3);
+  select.focus(); select.selectedIndex = 0; select.dispatchEvent(new Event('change'));
+  check(preview.textContent === lines[0].content && !preview.children.length, 'full selected text without HTML interpretation');
+  if (mobile) {toggle.click(); check(!visible(select) && toggle.getAttribute('aria-expanded') === 'false','collapse');}
+  check(q('.js-content') === editor && editor.value === '新稿未发布' && editor.selectionStart === 1 && editor.selectionEnd === 3,'preserve editor node, input and selection');
+  check(JSON.parse(localStorage.getItem('wf_draft_writer_relay')).content === editor.value, 'local copy survives reference changes');
+  await tick(); await q('.js-release-write').onclick();
+  check(!requests.some(([u])=>u.endsWith('/continue')), 'nonempty draft blocks release');
+  await q('.js-submit').onclick();
+  check(requests.some(([u,b]) => u.endsWith('/continue') && JSON.stringify(b) === JSON.stringify({content:'新稿未发布'})), 'submit body only');
+  show(); restored({draft:null}); await tick(); await q('.js-release-write').onclick();
+  check(requests.some(([u,b])=>u.endsWith('/continue') && JSON.stringify(b) === '{"content":""}'),'release empty lock');
+  check(!requests.some(([u]) => /writing-context|handoff|outline/.test(u)), 'no retired requests');
+  check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content'),'draft saves omit retired fields');
+}
+
+const html = read('wf.html');
+const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(m => read(m[1])).join('\n');
+const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link\b[^>]*>/g,'')
+  .replace('</head>', () => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>${styles}</style><script>window.WF_SITE_CONFIG={getApiBases:()=>['']};window.fetch=async()=>({ok:true,headers:new Headers({'Content-Type':'application/json'}),json:async()=>({loggedIn:false})});</script></head>`)
+  .replace('</body>', () => `<script>${read('wf.js')}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
+const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-relay-'));
+try {
+  for (const width of [360,1280]) {
+    const f = path.join(dir, width+'.html');
+    fs.writeFileSync(f, `<script>onmessage=e=>document.body.textContent=e.data</script><iframe width="${width}" height="850" srcdoc="${fixture.replaceAll('&','&amp;').replaceAll('"','&quot;')}"></iframe>`);
+    const bin = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
+    const result = spawnSync(bin,['--headless','--disable-gpu','--disable-background-networking','--no-first-run','--user-data-dir='+path.join(dir,'profile'),'--virtual-time-budget=10000','--dump-dom',pathToFileURL(f).href], {encoding:'utf8',timeout:45000});
+    if (result.error) throw result.error;
+    assert.equal(result.status,0,result.stderr);
+    const message = result.stdout.match(/<body[^>]*>([\s\S]*?)<\/body>/)?.[1];
+    assert.equal(message?.slice(0,500),'PASS'); console.log(`relay reference passed (${width}px)`);
+  }
+} finally { fs.rmSync(dir,{recursive:true,force:true}); }

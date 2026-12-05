@@ -12,7 +12,7 @@
     "aliyun:dev": "NODE_ENV=development node aliyun-backend/server.js",
     "aliyun:start": "NODE_ENV=production node aliyun-backend/server.js",
     "check": "node scripts/check-syntax.js",
-    "test": "node scripts/smoke-test.js && node scripts/test-city-cache.js && node scripts/test-trade.js"
+    "test": "node scripts/smoke-test.js && node scripts/test-paragraph-comments.js && node scripts/test-paragraph-previews.js && node --test scripts/test-writing-guide.js && node scripts/test-city-cache.js && node scripts/test-trade.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

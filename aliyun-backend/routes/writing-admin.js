@@ -1,74 +1,30 @@
 const {
   MAX_CONTINUATION_LENGTH,
-  MAX_HANDOFF_FIELD_LENGTH,
   MAX_MESSAGE_LENGTH,
   nowIso,
   fail,
-  asyncHandler,
   checkMaxLength,
-  normalizeHandoff,
-  hasHandoffContent,
   cleanMessageData,
 } = require('../wf-shared');
 
 function registerWritingAdminRoutes(app, ctx) {
   const {
     db,
-    provider,
-    aiLimiter,
     requireAuth,
     requireAdmin,
     mapWritingDraft,
     getWritingDraft,
     saveWritingDraft,
     deleteWritingDraft,
-    validateWritableOutlineNode,
     notifyUser,
     notifyProjectParticipants,
     notifyProjectSubscribers,
     getUserMessages,
     writeAudit,
     notifyUserByProject,
-    getProjectWritingContext,
-    buildWritingContextAIText,
     claimProjectTx,
     continueProjectTx,
   } = ctx;
-
-  app.get('/wf/api/projects/:id/writing-context', requireAuth, (req, res) => {
-    const context = getProjectWritingContext(req.params.id, req.user);
-    if (!context) return fail(res, 404, '项目不存在');
-    return res.json({ context });
-  });
-
-  app.post(
-    '/wf/api/projects/:id/handoff-draft',
-    aiLimiter,
-    requireAuth,
-    asyncHandler(async (req, res) => {
-      const project = db
-        .prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?')
-        .get(req.params.id);
-      if (!project) return fail(res, 404, '项目不存在');
-      if (project.status === 'completed') return fail(res, 409, '项目已完成，不可生成交接单');
-      if (project.current_writer_id !== req.user.id) {
-        return fail(res, 409, '只有当前执笔者可以生成交接单');
-      }
-      const content = String(req.body?.content || '').trim();
-      if (!content) return fail(res, 400, '请先写下本次续写正文');
-      if (checkMaxLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
-      if (typeof provider.generateContinuationHandoff !== 'function') {
-        return fail(res, 503, '当前 AI 服务不支持整理交接单');
-      }
-      const context = getProjectWritingContext(project.id, req.user);
-      const handoff = normalizeHandoff(await provider.generateContinuationHandoff({
-        content,
-        context: buildWritingContextAIText(context),
-      }));
-      if (!hasHandoffContent(handoff)) return fail(res, 502, 'AI 未生成有效交接单');
-      return res.json({ handoff, provider: provider.name });
-    })
-  );
 
   app.get('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
     const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id);
@@ -91,19 +47,7 @@ function registerWritingAdminRoutes(app, ctx) {
     }
     const content = String(req.body?.content || '');
     if (checkMaxLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
-    const handoff = normalizeHandoff(req.body?.handoff, false);
-    const outlineNodeId = String(req.body?.outlineNodeId || '').trim();
-    const completeOutlineNode = req.body?.completeOutlineNode === true;
-    if (checkMaxLength(res, handoff.progress, MAX_HANDOFF_FIELD_LENGTH, '本段推进')) return;
-    if (checkMaxLength(res, handoff.openThreads, MAX_HANDOFF_FIELD_LENGTH, '未解线索')) return;
-    if (checkMaxLength(res, handoff.nextSuggestion, MAX_HANDOFF_FIELD_LENGTH, '下一棒建议')) return;
-    const outlineValidation = validateWritableOutlineNode(
-      project.id,
-      outlineNodeId,
-      completeOutlineNode
-    );
-    if (!outlineValidation.ok) return fail(res, 400, outlineValidation.error);
-    if (!content && !hasHandoffContent(handoff) && !outlineNodeId) {
+    if (!content) {
       deleteWritingDraft(req.user.id, 'continuation', project.id);
       return res.json({ ok: true, draft: null });
     }
@@ -112,9 +56,6 @@ function registerWritingAdminRoutes(app, ctx) {
       type: 'continuation',
       projectId: project.id,
       content,
-      handoff,
-      outlineNodeId: outlineValidation.node?.id || null,
-      completeOutlineNode,
     });
     return res.json({ ok: true, draft: mapWritingDraft(draft) });
   });
@@ -133,38 +74,12 @@ function registerWritingAdminRoutes(app, ctx) {
   app.post('/wf/api/projects/:id/continue', requireAuth, (req, res) => {
     const content = String(req.body?.content || '').trim();
     if (checkMaxLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
-    const handoff = normalizeHandoff(req.body?.handoff);
-    const outlineNodeId = String(req.body?.outlineNodeId || '').trim();
-    const completeOutlineNode = req.body?.completeOutlineNode === true;
-    if (checkMaxLength(res, handoff.progress, MAX_HANDOFF_FIELD_LENGTH, '本段推进')) return;
-    if (checkMaxLength(res, handoff.openThreads, MAX_HANDOFF_FIELD_LENGTH, '未解线索')) return;
-    if (checkMaxLength(res, handoff.nextSuggestion, MAX_HANDOFF_FIELD_LENGTH, '下一棒建议')) return;
-    if (!content && hasHandoffContent(handoff)) {
-      return fail(res, 400, '交接单需要随正文一起提交');
-    }
-    if (!content && (outlineNodeId || completeOutlineNode)) {
-      return fail(res, 400, '大纲节点需要随正文一起提交');
-    }
-    const result = continueProjectTx(
-      req.params.id,
-      req.user.id,
-      content,
-      handoff,
-      outlineNodeId,
-      completeOutlineNode
-    );
+    const result = continueProjectTx(req.params.id, req.user.id, content);
     if (!result.ok) return fail(res, result.code, result.error);
     if (result.added) {
       const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
       if (project) {
-        const linkedOutline = result.outlineNodeId
-          ? db.prepare('SELECT title FROM project_outline_nodes WHERE id = ?')
-            .get(result.outlineNodeId)
-          : null;
-        const updateText = `${req.user.username} 为《${project.name}》提交了新的续写` +
-          `${linkedOutline
-            ? `，${result.completedOutlineNode ? '完成' : '推进'}了大纲节点“${linkedOutline.title}”`
-            : ''}，接力笔已经释放。`;
+        const updateText = `${req.user.username} 为《${project.name}》提交了新的续写，接力笔已经释放。`;
         notifyProjectParticipants(
           project.id,
           req.user.id,
@@ -190,8 +105,6 @@ function registerWritingAdminRoutes(app, ctx) {
     return res.json({
       ok: true,
       addedContent: result.added,
-      outlineNodeId: result.outlineNodeId,
-      completedOutlineNode: result.completedOutlineNode,
     });
   });
 
@@ -291,27 +204,11 @@ function registerWritingAdminRoutes(app, ctx) {
 
   app.delete('/wf/api/continuations/:id', requireAuth, (req, res) => {
     const line = db.prepare(
-      'SELECT id, project_id, author_id, outline_node_id, seq FROM continuations WHERE id = ?'
+      'SELECT id, project_id, author_id, seq FROM continuations WHERE id = ?'
     ).get(req.params.id);
     if (!line) return fail(res, 404, '续写不存在');
 
-    const removeLine = db.transaction(() => {
-      db.prepare('DELETE FROM continuations WHERE id = ?').run(line.id);
-      if (!line.outline_node_id) return;
-      const remaining = Number(
-        db.prepare(
-          'SELECT COUNT(*) AS count FROM continuations WHERE outline_node_id = ?'
-        ).get(line.outline_node_id).count || 0
-      );
-      if (remaining === 0) {
-        db.prepare(
-          `UPDATE project_outline_nodes
-           SET status = CASE WHEN status = 'drafted' THEN 'writing' ELSE status END,
-               updated_at = ?
-           WHERE id = ? AND project_id = ?`
-        ).run(nowIso(), line.outline_node_id, line.project_id);
-      }
-    });
+    const removeLine = () => db.prepare('DELETE FROM continuations WHERE id = ?').run(line.id);
 
     if (req.user.role === 'admin') {
       removeLine();

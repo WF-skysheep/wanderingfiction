@@ -53,19 +53,13 @@ function registerAuthAssistantRoutes(app, ctx) {
       collaborationRooms: true,
       creatorCommunity: true,
       collaborationTeams: true,
-      collaborationTasks: true,
       creatorWorkspace: true,
       creatorNotifications: true,
       collaborationRecruitmentBoard: true,
-      continuationReviews: true,
+      paragraphComments: true,
       continuationRevisions: true,
-      discussionConsensus: true,
-      writingContext: true,
-      continuationHandoffs: true,
-      collaborativeOutline: true,
       projectSubscriptions: true,
       projectFeedback: true,
-      feedbackWorkflow: true,
     });
   });
 

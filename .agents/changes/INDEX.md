@@ -6,6 +6,24 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-05 22:05 | `tooling` | `committed-local` | 更新 AGENTS.md 与变更记录技能说明，改为每次代码修改须先提交并推送至 Git 远程 | [2026-12-05-2205-require-git-push-on-changes.md](./2026-12-05-2205-require-git-push-on-changes.md) |
+| 2026-12-05 21:56 | `frontend` | `deployed-aliyun` | 书架切换按钮在标题横幅下方水平居中 | [2026-12-05-2156-center-worldbook-switch.md](./2026-12-05-2156-center-worldbook-switch.md) |
+| 2026-12-05 21:53 | `frontend` | `deployed-aliyun` | 个人与公开书架的切换按钮独立放在标题横幅下方 | [2026-12-05-2153-worldbook-upper-navigation.md](./2026-12-05-2153-worldbook-upper-navigation.md) |
+| 2026-12-05 19:29 | `frontend` | `deployed-aliyun` | 首页顶部导航加入最新版安卓 APK 下载入口 | [2026-12-05-1929-homepage-android-download.md](./2026-12-05-1929-homepage-android-download.md) |
+| 2026-12-05 19:21 | `frontend` | `deployed-aliyun` | 世界书按访问身份打开书架，优化手机选书、总览编辑和分类阅读 | [2026-12-05-1921-worldbook-shelf-and-editor.md](./2026-12-05-1921-worldbook-shelf-and-editor.md) |
+| 2026-12-05 00:28 | `frontend` | `deployed-aliyun` | 大厅默认显示七个项目 | [2026-12-05-0028-seven-lobby-projects.md](./2026-12-05-0028-seven-lobby-projects.md) |
+| 2026-12-05 00:23 | `frontend` | `deployed-aliyun` | 项目大厅改用展开全部项目，其他滚动框保留渐隐 | [2026-12-05-0023-expandable-lobby-only.md](./2026-12-05-0023-expandable-lobby-only.md) |
+| 2026-12-05 00:19 | `frontend` | `deployed-aliyun` | 恢复大厅滚动列表，并在可继续下滑的滚动框底部渐隐半行 | [2026-12-05-0019-scroll-bottom-hint.md](./2026-12-05-0019-scroll-bottom-hint.md) |
+| 2026-12-04 23:56 | `fullstack` | `deployed-aliyun` | 上线纯正文阅读、双视图协作室及可按段浏览上文的接力编辑器 | [2026-12-04-2356-streamline-reading-room-and-relay.md](./2026-12-04-2356-streamline-reading-room-and-relay.md) |
+| 2026-12-04 23:52 | `backend` | `local-only` | 退役协作方向、大纲、讨论、任务、评审写入口与交接，保留段落评论与修订 | [2026-12-04-2352-retire-collaboration-api.md](./2026-12-04-2352-retire-collaboration-api.md) |
+| 2026-12-04 23:50 | `frontend` | `local-only` | 网页协作室仅保留世界书和团队，移除废弃功能的跨页入口 | [2026-12-04-2350-collaboration-room-two-tabs.md](./2026-12-04-2350-collaboration-room-two-tabs.md) |
+| 2026-12-04 23:49 | `frontend` | `local-only` | 沉浸阅读仅呈现正文和可选作者，评论交互留在详情与弹窗 | [2026-12-04-2349-pure-reader.md](./2026-12-04-2349-pure-reader.md) |
+| 2026-12-04 22:51 | `fullstack` | `deployed-aliyun` | 段落评论与回复按发表时间从早到晚预览和展开 | [2026-12-04-2251-oldest-comments-first.md](./2026-12-04-2251-oldest-comments-first.md) |
+| 2026-12-04 22:36 | `frontend` | `deployed-aliyun` | 评论与回复在段下直接显示北京时间 | [2026-12-04-2236-comment-publish-time.md](./2026-12-04-2236-comment-publish-time.md) |
+| 2026-12-04 22:24 | `fullstack` | `deployed-aliyun` | 段下首屏直接展示两条评论及各两条回复，更多评论和更多回复独立控制 | [2026-12-04-2224-immediate-two-by-two-comments.md](./2026-12-04-2224-immediate-two-by-two-comments.md) |
+| 2026-12-04 22:09 | `fullstack` | `deployed-aliyun` | 段下预览仅取一级评论，每条评论的回复独立展开和收起 | [2026-12-04-2209-per-comment-reply-folds.md](./2026-12-04-2209-per-comment-reply-folds.md) |
+| 2026-12-04 21:59 | `fullstack` | `deployed-aliyun` | 上线段落评论折叠预览和发布者删除，并使用真实登录账号验收 | [2026-12-04-2159-inline-comments-and-author-withdrawal.md](./2026-12-04-2159-inline-comments-and-author-withdrawal.md) |
+| 2026-12-04 21:14 | `fullstack` | `deployed-aliyun` | 段落评论支持任意层回复，修订与讨论脱钩并完整保留版本历史 | [2026-12-04-2114-paragraph-comments-and-independent-revisions.md](./2026-12-04-2114-paragraph-comments-and-independent-revisions.md) |
 | 2026-12-04 20:38 | `fullstack` | `deployed-aliyun` | 完成第三阶段模块化与性能优化：项目列表向后兼容分页与按需查询、抽离 wf/worldbook 独立 CSS/JS 静态资源、将 7000 行 wf-app.js 拆分为 6 个领域路由模块 | [2026-12-04-2038-phase3-projects-pagination-asset-split-and-backend-routes.md](./2026-12-04-2038-phase3-projects-pagination-asset-split-and-backend-routes.md) |
 | 2026-12-04 20:30 | `fullstack` | `deployed-aliyun` | 完成第二阶段一致性优化：抽离全站与模拟盘共享 API 配置、升级缓存号、补齐弹窗无障碍支持、同步 README 并新增模拟盘自动化冒烟测试 | [2026-12-04-2030-phase2-unified-api-config-a11y-and-trade-tests.md](./2026-12-04-2030-phase2-unified-api-config-a11y-and-trade-tests.md) |
 | 2026-12-04 20:20 | `fullstack` | `deployed-aliyun` | 完成第一阶段安全与工程加固（Cookie SameSite/Origin 校验、Express 异步与并发注册保护、Nginx/语法检查升级）并清除全部历史遗留文件 | [2026-12-04-2020-phase1-security-hardening-and-legacy-cleanup.md](./2026-12-04-2020-phase1-security-hardening-and-legacy-cleanup.md) |

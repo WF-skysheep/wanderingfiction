@@ -1,0 +1,45 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { CORE_GUIDE } = require('../aliyun-backend/site-knowledge');
+const { createAIProvider } = require('../aliyun-backend/ai-provider');
+
+const provider = createAIProvider({ WF_AI_PROVIDER: 'mock' });
+const ask = (question) => provider.answerSiteAssistant({ question });
+
+test('段落评论允许回复，修订历史单独查阅', async () => {
+  assert.match(CORE_GUIDE, /每段[^\n]*评论[^\n]*回复/);
+  assert.match(CORE_GUIDE, /版本记录[^\n]*修订前后/);
+  assert.doesNotMatch(CORE_GUIDE, /评审权限|待处理评审|关联评审/);
+  assert.match(await ask('怎样回复段落评论？'), /登录[^\n]*回复/);
+  const revision = await ask('修订本段时要处理待评审吗？');
+  assert.doesNotMatch(revision, /作者或管理员/);
+  assert.doesNotMatch(CORE_GUIDE, /段落作者或管理员/);
+  assert.match(revision, /修改说明/);
+  assert.match(revision, /版本记录/);
+});
+
+test('段下预览可收起，只有发布者能删除自己的评论', async () => {
+  const answer = await ask('怎么删除段落评论？');
+  for (const text of [answer, CORE_GUIDE]) {
+    assert.match(text, /无需先展开评论/);
+    assert.match(text, /每条评论的回复可以单独展开或收起/);
+    assert.match(text, /删除自己[^\n]*评论/);
+  }
+});
+
+test('续写参考不展示评审或评论', async () => {
+  const answer = await ask('续写的写作参考与交接有哪些？');
+  assert.match(answer, /上文/);
+  assert.match(answer, /段落/);
+  assert.doesNotMatch(answer, /共同大纲|交接单|评审|评论/);
+  assert.equal(provider.generateContinuationHandoff, undefined);
+  assert.match(await ask('协作室有什么？'), /世界书.*创作团队/);
+  assert.doesNotMatch(CORE_GUIDE, /共同大纲|交接单|创作任务|协作讨论/);
+  assert.match(await ask('沉浸阅读怎么查看评论？'), /作品详情/);
+});
+
+test('旧评审只用于查记录，不是新反馈入口', async () => {
+  const answer = await ask('在哪里评审本段？');
+  assert.match(answer, /历史/);
+  assert.match(answer, /评论区/);
+});

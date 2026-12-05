@@ -1,0 +1,376 @@
+// Run with CHROME_BIN=/path/to/chromium node scripts/test-continuation-ui.js.
+// The isolated fixture loads the actual wf markup, stylesheet and script. No network or login is used.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { spawnSync } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
+const root = path.join(__dirname, '..');
+const read = name => fs.readFileSync(path.join(root, name), 'utf8');
+const html = read('wf.html');
+assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
+for (const asset of ['wf.css?v=10','wf.js?v=12']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
+window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
+async function browserTest() {
+  const eq = (a, b, label) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw Error(label + ': ' + JSON.stringify(a)); };
+  const ok = (value, label) => { if (!value) throw Error(label); };
+  eq(innerWidth, Number(frameElement.width), 'actual CSS viewport width');
+  const user = { id: 'reader', role: 'admin', username: 'reader' };
+  state.user = user; authVisible(true);
+  const p = { id: 'p', name: '作品', creatorId: 'reader', status: 'completed', continuations: [
+    { id: 'a', authorId: 'writer', content: '开篇', authorName: '甲' },
+    { id: 'b', authorId: 'reader', content: '续写', authorName: '乙' },
+  ] };
+  const posts = [], reads = [];
+  const threads = {
+    a: [{id:'root',content:'<b>亮点</b>',authorName:'甲',canDelete:false},
+      {id:'own',content:'我写的旧评',authorName:'读者',canDelete:true},
+      {id:'child',content:'接上一条',parentId:'own',authorName:'甲',canDelete:false},
+      {id:'long',content:'长评'.repeat(400),authorName:'乙',canDelete:false}],
+    b: [{id:'other',content:'另一段',authorName:'乙',canDelete:false}],
+  };
+  function seedSummary(line) {
+    const items = threads[line.id], roots = items.filter(item => !item.parentId);
+    const excerpt = ({id,parentId,content,authorName,createdAt,deleted}) => ({id,parentId,content:content.slice(0,80),authorName,createdAt,deleted:!!deleted});
+    line.commentCount = items.filter(item => !item.deleted).length;
+    line.rootCommentCount = roots.length;
+    line.commentPreview = roots.slice(0,2).map(item => {
+      const children = items.filter(row => row.parentId === item.id);
+      return {...excerpt(item), replyCount:children.length, replyPreview:children.slice(0,2).map(excerpt)};
+    });
+  }
+  p.continuations.forEach(seedSummary);
+  const data = { authorId: 'reader', authorName: '甲', projectName: '作品', continuationSeq: 2,
+    canEdit: true, revisionCount: 2, currentContent: '最新版本', revisions: [
+      { id: 'r2', note: '第二次', editorName: '作者' }, { id: 'r1', note: '第一次', editorName: '作者' },
+    ] };
+  let fail = false;
+  const deletes = [];
+  api = async (url, options = {}) => {
+    if (options.method === 'DELETE') {
+      deletes.push(url);
+      if (fail) throw Error('暂时无法删除');
+      const ids = url.split('/');
+      const item = threads[ids.at(-3)]?.find(item => item.id === ids.at(-1));
+      if (!item?.canDelete || item.deleted) throw Error('不可删除');
+      const rows = threads[ids.at(-3)];
+      if (rows.some(row => row.parentId === item.id)) Object.assign(item, {deleted:true, canDelete:false, content:''});
+      else rows.splice(rows.indexOf(item),1);
+      return {};
+    }
+    if (url === '/projects/p/collaboration') return { collaboration: {reviews: [{id: 'old', continuationId:'a', continuationSeq:1}]} };
+    if (url.endsWith('/comments')) {
+      if (fail) throw Error('网络异常');
+      const comments = threads[url.split('/').at(-2)];
+      if (options.method === 'POST') {
+        posts.push([url, options.body]); comments.push({id: 'new' + posts.length, authorName:'读者', canDelete:true, ...options.body});
+        return {id: 'new' + posts.length};
+      }
+      reads.push(url); return {comments: structuredClone(comments)};
+    }
+    if (url.endsWith('/revisions')) {
+      if (options.method === 'POST') { posts.push([url, options.body]); return {revisionId:'saved'}; }
+      return { revisionContext: data };
+    }
+    if (url.endsWith('/revisions/r1')) return {revision: {beforeContent:'最初正文', afterContent:'中间版本'}};
+    return {};
+  };
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const loneProject = {...p, id:'fresh', continuations:['grid','small'].map(id => ({...p.continuations[0],id}))};
+  threads.grid = ['A','B','C'].flatMap(id => [id,id+'1',id+'2',id+'3'].map((key,i) =>
+    ({id:key,parentId:i ? id : null,createdAt:i ? '2026-12-03 23:15:09' : '2026-12-02 09:31:54',authorName:'读者',content:'【'+key+'】'})));
+  threads.small = [{id:'withdrawn',content:'',deleted:true},{id:'gone',parentId:'withdrawn',content:'',deleted:true},
+    {id:'grand',parentId:'gone',content:'仍可阅读'},{id:'second',parentId:'withdrawn',content:'第二条回复'},
+    {id:'other-root',content:'第二根'}].map(item => ({authorName:'读者',...item}));
+  loneProject.continuations.forEach(seedSummary);
+  state.projects = [loneProject]; state.selectedProjectId = 'fresh'; renderSelectedProjectDetail();
+  const firstPaint = host => {
+    const tree = host.querySelector('[data-thread-line="grid"]');
+    const has = id => tree.innerText.includes('【'+id+'】');
+    for (const id of ['A','A1','B','B2']) {
+      const time = tree.querySelector(`[data-comment-id="${id}"] time`);
+      const stamp = threads.grid.find(row => row.id === id).createdAt;
+      ok(time?.getBoundingClientRect().width > 0 && time.innerText === stamp.slice(0,16), 'visible publication time for '+id);
+    }
+    for (const id of ['A','A1','A2','B','B1','B2']) ok(has(id), 'first paint contains '+id);
+    for (const id of ['C','A3','B3']) ok(!has(id), 'first paint excludes '+id);
+    return {tree,has};
+  };
+  const checkSmall = host => {
+    const tree = host.querySelector('[data-thread-line="small"]');
+    ok(!tree.querySelector('[data-thread-toggle], [data-replies-toggle]'), 'exactly two roots and replies need no disclosure');
+    ok(tree.innerText.includes('评论已删除') && tree.innerText.includes('第二条回复'), 'withdrawn root and direct child visible initially');
+  };
+  firstPaint(el('projectDetail')); checkSmall(el('projectDetail'));
+  const fresh = firstPaint(el('projectDetail'));
+  const reader = el('readerBody');
+  const readApi = api, readerRequests = [];
+  api = (url,...args) => { readerRequests.push(url); return readApi(url,...args); };
+  openReader('fresh');
+  const pureReader = authors => {
+    eq([...reader.children].map(node => [node.tagName,node.textContent]), authors
+      ? [['P','开篇'],['SPAN','甲'],['P','开篇'],['SPAN','甲']] : [['P','开篇'],['P','开篇']], 'reader contains only prose and optional author marks');
+    ok(!reader.querySelector('button, [data-thread-line], [data-reader-comments], article'), 'reader has no comment controls');
+  };
+  pureReader(false); el('readerAuthorToggle').click(); pureReader(true);
+  el('readerFontUp').click(); el('readerFontDown').click(); el('readerShell').dispatchEvent(new Event('scroll'));
+  el('readerAuthorToggle').click(); pureReader(false); closeReader(); await tick();
+  eq(readerRequests, [], 'reading, changing font, scrolling and toggling authors issue no requests'); api = readApi;
+  eq(reads, [], '3×3 first paint issues no comments request');
+  const rootsButton = () => fresh.tree.querySelector('[data-thread-toggle]');
+  const branchButton = () => fresh.tree.querySelector('[data-replies-toggle="A"]');
+  for (const button of [rootsButton(),branchButton()]) {
+    ok(button.getBoundingClientRect().height >= 28 && parseFloat(getComputedStyle(button).fontSize) <= 13, 'small text retains a usable hit area');
+  }
+  branchButton().focus(); branchButton().click(); await tick();
+  ok(document.activeElement === branchButton(), 'focus survives loading the selected branch');
+  ok(fresh.has('A3') && !fresh.has('C') && !fresh.has('B3'), 'direct reply can expand without paragraph expansion');
+  rootsButton().click(); await tick();
+  ok(fresh.has('C') && fresh.has('A3') && !fresh.has('B3'), 'paragraph expansion preserves branch choices');
+  rootsButton().click(); await tick();
+  ok(!fresh.has('C') && fresh.has('A3') && !fresh.has('B3'), 'paragraph collapse also preserves branches');
+  branchButton().click(); await tick(); firstPaint(el('projectDetail'));
+  eq(reads.length,1,'repeated local toggles reuse the fetched thread');
+  fresh.tree.querySelector('.js-comment-line').click(); await tick();
+  const gridModal = el('continuationComments');
+  const modalIds = () => [...gridModal.querySelectorAll('article')].map(article => article.dataset.commentId);
+  eq(modalIds(),['A','A1','A2','B','B1','B2'],'dialog starts with the same two layers');
+  gridModal.querySelector('[data-replies-toggle="A"]').click();
+  eq(modalIds(),['A','A1','A2','A3','B','B1','B2'],'dialog expands one branch without exposing the third root');
+  gridModal.querySelector('[data-thread-toggle]').click();
+  eq(modalIds(),['A','A1','A2','A3','B','B1','B2','C','C1','C2'],'dialog root expansion preserves branches');
+  el('continuationCommentsModal').close();
+  const smallTree = el('projectDetail').querySelector('[data-thread-line="small"]');
+  smallTree.querySelector('[data-comment-open="gone"]').click(); await tick();
+  const smallModal = el('continuationComments');
+  smallModal.querySelector('[data-replies-toggle="gone"]').click();
+  ok(smallModal.innerText.includes('仍可阅读') && !smallModal.querySelector('[data-comment-reply="gone"]'), 'withdrawn reply leads to live descendants but cannot be replied to');
+  el('continuationCommentsModal').close();
+  reads.length = 0;
+  state.projects = [p]; state.selectedProjectId = 'p'; renderSelectedProjectDetail();
+  const card = el('projectDetail');
+  const panel = node => node.querySelector('[data-thread-line="a"]');
+  const previews = node => [...panel(node).querySelectorAll('.comment-preview-item')];
+  const checkPreview = node => {
+    const rows = previews(node);
+    eq(rows.length, 2, 'two previews visible immediately');
+    ok(rows[0].textContent.includes('<b>亮点</b>') && rows[1].textContent.includes('我写的旧评'), 'first two root previews in conversational order');
+    eq(getComputedStyle(rows[0]).webkitLineClamp,'2','preview limited to two lines');
+    ok(panel(node).textContent.includes('4 条评论'), 'all live comments counted');
+    const row = rows[1], rect = row.getBoundingClientRect();
+    ok(rect.height > 0 && rect.height <= parseFloat(getComputedStyle(row).lineHeight)*2+1, 'visible preview never exceeds two lines');
+    ok(rect.left >= 0 && rect.right <= innerWidth, 'preview fits viewport');
+  };
+  ok(panel(card), 'paragraph has inline preview'); checkPreview(card);
+  eq(reads, [], 'no per-paragraph full fetch during first paint');
+  const toggle = node => panel(node).querySelector('[data-thread-toggle]');
+  ok(toggle(card), 'inline expand button'); toggle(card).click(); await tick();
+  ok(!el('continuationCommentsModal').open && panel(card).textContent.includes('<b>亮点</b>'), 'expand full thread without a dialog');
+  eq(toggle(card).getAttribute('aria-expanded'), 'true','expanded state');
+  toggle(card).click(); eq(toggle(card).getAttribute('aria-expanded'), 'false','can collapse');
+  ok(!panel(card).innerText.includes('长评'), 'full thread hidden upon collapse');
+  toggle(card).click(); await tick();
+  panel(card).querySelector('[data-comment-reply="root"]').click(); await tick();
+  ok(el('continuationCommentsModal').open && el('continuationCommentLabel').textContent.includes('甲'), 'inline reply opens targeted form');
+  el('continuationCommentsModal').close();
+  eq(card.querySelectorAll('.js-comment-line').length, 2, 'opening and continuation have comments');
+  eq(card.querySelectorAll('.js-revision-history').length, 2, 'history exists before any edits');
+  eq([...card.querySelectorAll('.js-revise-line')].map(b => b.dataset.lineId), ['b'], 'admin cannot edit another author');
+  card.querySelector('.js-comment-line').click(); await tick();
+  ok(el('continuationCommentsModal').open, 'comment click opens the panel');
+  const modalList = el('continuationComments');
+  modalList.querySelector('[data-thread-toggle]').click();
+  ok(modalList.textContent.includes('<b>亮点</b>'), 'literal user text');
+  const send = async (text) => {
+    el('continuationCommentContent').value = text;
+    await el('continuationCommentForm').onsubmit({preventDefault(){}});
+  };
+  await send('新评论');
+  ok(panel(card).innerText.includes('新评论') && panel(card).textContent.includes('5 条评论'), 'expanded detail refreshed after posting');
+  toggle(card).click();
+  eq(previews(card)[1].textContent,'读者：我写的旧评','new post does not displace early roots');
+  eq(posts.at(-1), ['/projects/p/continuations/a/comments', {content:'新评论'}], 'top-level POST');
+  el('continuationComments').querySelector('[data-comment-reply="root"]').click();
+  await send('答复');
+  ok(previews(card)[1].textContent.includes('我写的旧评') && !previews(card).some(row => row.textContent.includes('答复')), 'reply POST does not displace a root preview');
+  eq(posts.at(-1)[1], {content:'答复',parentId:'root'}, 'reply POST');
+  const replyCard = el('continuationComments').querySelector('[data-comment-reply="new2"]').closest('.is-reply');
+  ok(replyCard.textContent.includes('回复 甲'), 'reply parent visible');
+  ok(replyCard.querySelector('blockquote')?.textContent.includes('<b>亮点</b>'), 'reply identifies its parent text, not just an author');
+  const ownDelete = node => node.querySelector('[data-comment-delete="own"]');
+  ok(ownDelete(modalList) && !modalList.querySelector('[data-comment-delete="root"]'), 'only own comment has delete even for an admin');
+  let confirmCount = 0, approve = false;
+  window.confirm = () => {confirmCount++; return approve;};
+  ownDelete(modalList).click(); await tick(); eq([confirmCount,deletes.length],[1,0],'cancel before deletion');
+  approve = true; fail = true; ownDelete(modalList).click(); await tick();
+  ok(el('continuationCommentsStatus').textContent.includes('暂时无法删除') && !ownDelete(modalList).disabled, 'failed delete remains retryable');
+  fail = false;
+  el('continuationCommentsModal').close();
+  toggle(card).click(); await tick();
+  // A pending pre-delete GET must not resurrect the comment in the detail.
+  const liveApi = api; let finishOldRead;
+  api = (url, opts) => {
+    if (!finishOldRead && !opts?.method && url.endsWith('/a/comments')) {
+      const snapshot = structuredClone(threads.a);
+      return new Promise(resolve => {finishOldRead = () => resolve({comments:snapshot});});
+    }
+    return liveApi(url, opts);
+  };
+  const staleRead = openComments('p','a');
+  el('continuationCommentsModal').close();
+  ownDelete(panel(card)).click(); await tick();
+  finishOldRead(); await staleRead; api = liveApi;
+  eq(deletes,Array(2).fill('/projects/p/continuations/a/comments/own'), 'scoped DELETE');
+  {
+    const thread = panel(card);
+    ok(thread.innerText.includes('已删除') && !thread.textContent.includes('我写的旧评') && thread.textContent.includes('接上一条'), 'tombstone and child rendered without old parent quote');
+    ok(!thread.querySelector('[data-comment-reply="own"], [data-comment-delete="own"]'), 'tombstones have no actions');
+    ok(thread.textContent.includes('5 条评论'), 'deleted row excluded from count');
+  }
+  toggle(card).click();
+  card.querySelector('.js-comment-line').click(); await tick();
+  modalList.querySelector('[data-thread-toggle]').click();
+  modalList.querySelector('[data-comment-delete="new2"]').click(); await tick();
+  ok(!previews(card).some(row => row.textContent.includes('答复')) && panel(card).textContent.includes('4 条评论'), 'deleting a reply only changes the live count');
+  fail = true; await send('草稿');
+  eq(el('continuationCommentContent').value, '草稿', 'failed POST keeps draft');
+  await openComments('p','b');
+  ok(!el('retryContinuationComments').hidden && el('continuationCommentForm').hidden, 'failed GET can retry, hides previous thread');
+  fail = false; await el('retryContinuationComments').onclick();
+  const original = api; let release;
+  api = (url, ...rest) => url.includes('/slow/') ? new Promise(r => {release = r;}) : original(url,...rest);
+  const pending = openComments('p','slow'); await openComments('p','b'); release({comments:[]}); await pending;
+  ok(el('continuationComments').textContent.includes('另一段'), 'late comment load does not replace current thread');
+  // Mark-as-read from an earlier click must not redirect a later notification to the wrong paragraph.
+  let markRead;
+  const withRead = api;
+  api = (url,...args) => url === '/messages/first/read' ? new Promise(r=>{markRead=r;}) : withRead(url,...args);
+  const first = openNotificationTarget({id:'first', isRead:false,projectId:'p',action:'comments',targetId:'a'});
+  await openNotificationTarget({isRead:true,projectId:'p',action:'comments',targetId:'b'});
+  markRead({}); await first; await send('当前通知');
+  eq(posts.at(-1)[0], '/projects/p/continuations/b/comments', 'older read receipt does not navigate');
+  await openNotificationTarget({isRead:true,projectId:'p',action:'reviews',targetId:'old'}); await send('旧通知');
+  eq(posts.at(-1)[0], '/projects/p/continuations/a/comments', 'legacy review notification maps to its paragraph');
+  await openNotificationTarget({isRead:true,projectId:'p',action:'comments',targetId:'b'}); await send('新通知');
+  eq(posts.at(-1)[0], '/projects/p/continuations/b/comments', 'new notification uses paragraph ID');
+  el('continuationCommentsModal').close();
+  await openRevision('p','b');
+  const entries = [...el('revisionHistory').querySelectorAll('details')];
+  eq(entries.length,3,'current, intermediate and original');
+  ok(entries[0].textContent.includes('最新版本'), 'full current text');
+  for (const [i, text] of [[1,'中间版本'],[2,'最初正文']]) {
+    entries[i].open = true; await entries[i].ontoggle(); eq(entries[i].querySelector('p.revision-snapshot').textContent,text,'full saved text');
+  }
+  ok(el('revisionEditor').classList.contains('hidden'), 'history mode is read-only even to author');
+  await openRevision('p','b',true); el('revisionContent').value='修订'; el('revisionNote').value='说明';
+  state.selectedProjectId = null;
+  await el('saveRevision').onclick(); eq(posts.at(-1)[1],{content:'修订',note:'说明',baseRevisionCount:2},'independent optimistic revision POST');
+  const stale = openRevision('p','slow',true); await openRevision('p','b'); release({revisionContext:data}); await stale;
+  ok(el('revisionEditor').classList.contains('hidden'),'late author response does not expose editor');
+  data.revisionCount = 0; data.revisions = []; data.authorId='writer'; data.canEdit=false;
+  await openRevision('p','a',true);
+  ok(el('revisionEditor').classList.contains('hidden') && el('revisionHistory').textContent.includes('初稿'),'non-author sees only original');
+  el('closeRevision').click();
+  state.selectedProjectId = 'p';
+  const oldProject = structuredClone(p), apiBeforeLoad = api;
+  let finishDetail, finishPost;
+  api = (url, opts) => {
+    if (url === '/projects/p') return new Promise(resolve => {finishDetail = () => resolve({project:oldProject});});
+    if (url.endsWith('/a/comments') && opts?.method === 'POST') {
+      return new Promise(resolve => {finishPost = async () => resolve(await apiBeforeLoad(url, opts));});
+    }
+    return apiBeforeLoad(url, opts);
+  };
+  const reloading = loadProjectDetail('p');
+  await openComments('p','a'); const publishing = send('迟到的写入');
+  await openComments('p','b'); el('continuationCommentContent').value = '另一段的草稿';
+  await finishPost(); await publishing; finishDetail(); await reloading;
+  eq(el('continuationCommentContent').value, '另一段的草稿', 'finishing an old post leaves the new dialog untouched');
+  eq(panel(card).querySelector('[data-thread-count]').textContent, `${threads.a.filter(c=>!c.deleted).length} 条评论`, 'late detail GET cannot overwrite confirmed count');
+
+  // A flat, chronologically interleaved response. Only visible branches should become DOM.
+  const child = (id, parentId) => ({id,parentId,content:id,authorName:id,canDelete:true});
+  threads.b.push(child('left',null), child('right',null), child('L1','left'), child('R1','right'),
+    child('L2','left'), child('L3','left'), child('R2','right'), child('R3','right'), child('short',null), child('S1','short'));
+  for (let i = 0; i < 12000; i++) threads.b.push(child('deep'+i, i ? 'deep'+(i-1) : 'L3'));
+  await refreshThread('p','b');
+  el('continuationCommentsModal').close();
+  const bPanel = node => node.querySelector('[data-thread-line="b"]');
+  const group = (node,id) => node.querySelector(`[data-replies-toggle="${id}"]`);
+  const row = (node,id) => node.querySelector(`[data-comment-reply="${id}"]`);
+  const visible = node => node && !node.closest('[hidden]');
+  const switchGroup = (node,id,open) => {
+    const button = group(node,id);
+    ok(visible(button) && button.tagName === 'BUTTON' && button.textContent.trim(), 'accessible disclosure for '+id);
+    const controlled = document.getElementById(button.getAttribute('aria-controls'));
+    ok(controlled && node.contains(controlled), 'controls a group in its own view');
+    eq(button.getAttribute('aria-expanded'),String(!open),'starting state of '+id);
+    button.focus(); button.click();
+    eq(group(node,id).getAttribute('aria-expanded'),String(open),'resulting state of '+id);
+    eq(document.activeElement === group(node,id),true,'focus stays on disclosure');
+  };
+  const expectPreview = node => {
+    for (const id of ['L1','L2','R1','R2','S1']) ok(visible(row(node,id)),'default direct preview '+id);
+    for (const id of ['L3','R3','deep0']) ok(!visible(row(node,id)),'not in default preview '+id);
+    eq(node.querySelectorAll('.continuation-comment').length < 25,true,'deep chain is not eagerly mounted');
+  };
+  const detailTree = bPanel(card);
+  detailTree.querySelector('[data-thread-toggle]').click(); await tick(); expectPreview(detailTree);
+  switchGroup(detailTree,'left',true);
+  ok(visible(row(detailTree,'L3')) && !visible(row(detailTree,'R3')) && !visible(row(detailTree,'deep0')), 'expanding affects direct replies of just one parent');
+  switchGroup(detailTree,'left',false); expectPreview(detailTree); switchGroup(detailTree,'left',true);
+  ok(!group(detailTree,'short') && visible(row(detailTree,'S1')), 'short group needs no disclosure');
+  await openComments('p','b'); modalList.querySelector('[data-thread-toggle]').click(); expectPreview(modalList);
+  switchGroup(modalList,'left',true); switchGroup(modalList,'L3',true);
+  for (let i = 0; i < 12; i++) switchGroup(modalList,'deep'+i,true);
+  const deepCard = row(modalList,'deep12').closest('article').getBoundingClientRect();
+  const rootCard = row(modalList,'left').closest('article').getBoundingClientRect();
+  ok(deepCard.width >= rootCard.width - 60 && deepCard.right <= innerWidth, 'narrow screens keep room for deeply nested text');
+  row(modalList,'L3').click(); await send('三级回复');
+  const added = 'new'+posts.length;
+  eq(posts.at(-1)[1],{content:'三级回复',parentId:'L3'},'reply to an already nested comment');
+  ok(visible(row(modalList,added)) && visible(row(modalList,'deep12')), 'POST preserves expanded modal groups');
+  ok(visible(row(detailTree,'L3')) && !visible(row(detailTree,'deep0')) && !visible(row(detailTree,'R3')), 'POST preserves independent detail choices');
+  modalList.querySelector('[data-comment-delete="L3"]').click(); await tick();
+  ok(!row(modalList,'L3') && visible(row(modalList,'deep12')) && visible(row(modalList,added)), 'DELETE retains descendants and expanded tombstone group');
+  ok(visible(group(detailTree,'L3')) && !visible(row(detailTree,'R3')), 'DELETE preserves detail choices');
+  ok(row(modalList,added).closest('article').querySelector('blockquote').textContent.includes('评论已删除'), 'nested reply quotes the tombstone');
+  ok(!detailTree.innerText.includes('三级回复'), 'deep replies stay hidden until the selected branch is expanded');
+  modalList.querySelector('[data-comment-delete="short"]').click(); await tick();
+  {
+    const tree = detailTree;
+    tree.querySelector('[data-thread-toggle]').click();
+    eq([...tree.querySelectorAll('.comment-preview-item')].map(item => item.textContent), ['乙：另一段','读者：当前通知'], 'later withdrawn root does not displace earliest roots');
+    tree.querySelector('[data-thread-toggle]').click();
+    ok(visible(row(tree,'S1')), 'tombstone does not hide its direct child');
+  }
+  el('continuationCommentsModal').close();
+  switchGroup(detailTree,'right',true); row(detailTree,'R3').click(); await tick();
+  ok(visible(row(modalList,'R3')) && el('continuationCommentLabel').textContent.includes('R3'), 'inline reply to a hidden-by-default target opens the correct dialog branch');
+}
+const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-ui-'));
+try {
+  const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(match=>read(match[1])).join('\n');
+  const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '')
+    .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
+      '<style>' + styles + '</style><script>' + before + '</script></head>')
+    .replace('</body>', () => '<script>' + read('wf.js') + '</script><script>window.onload=async()=>{try {await ('+
+      browserTest.toString()+')();parent.postMessage("WF_UI_PASS","*")}catch(e){parent.postMessage("WF_UI_FAIL: "+e.stack,"*")}}</script></body>');
+  const chrome = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
+  for (const width of [360, 1280]) {
+    // Chrome caps its outer window at a minimum width. srcdoc gives the real
+    // page an exact CSS viewport even when the desktop window is wider.
+    const f = path.join(dir, `fixture-${width}.html`);
+    fs.writeFileSync(f, `<script>onmessage=e=>document.body.textContent=e.data</script><iframe width="${width}" height="850" style="border:0" srcdoc="${fixture.replaceAll('&','&amp;').replaceAll('"','&quot;')}"></iframe>`);
+    const result=spawnSync(chrome,['--headless','--disable-gpu','--disable-background-networking','--no-first-run',
+      '--window-size='+width+',850','--user-data-dir='+path.join(dir,'profile-'+width),'--virtual-time-budget=10000',
+      '--dump-dom',pathToFileURL(f).href+'#'+width], {encoding:'utf8', timeout:45000});
+    if(result.error) throw result.error;
+    assert.equal(result.status,0,result.stderr);
+    const body = result.stdout.match(/<body[^>]*>([\s\S]*?)<\/body>/)?.[1];
+    assert.ok(body === 'WF_UI_PASS',(body||'No test result').slice(0,600));
+    console.log(`continuation UI browser test passed (${width}px)`);
+  }
+} finally { fs.rmSync(dir,{recursive:true,force:true}); }

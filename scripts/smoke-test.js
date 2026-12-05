@@ -314,13 +314,6 @@ async function main() {
           opening: `根据${requirement}生成的测试开头。`,
         };
       },
-      async generateContinuationHandoff(input) {
-        return {
-          progress: `已整理：${input.content}`,
-          openThreads: '站台时钟倒走的原因仍未解释。',
-          nextSuggestion: '下一棒从乘客发现时间异常继续。',
-        };
-      },
       async assistWorldbook(input) {
         if (input.mode === 'review') {
           return { mode: 'review', review: '时间线清晰，建议补充阵营之间的资源冲突。' };
@@ -387,19 +380,15 @@ async function main() {
     assert.equal(result.data.collaborationRooms, true);
     assert.equal(result.data.creatorCommunity, true);
     assert.equal(result.data.collaborationTeams, true);
-    assert.equal(result.data.collaborationTasks, true);
+    assert.equal(result.data.collaborationTasks, undefined);
     assert.equal(result.data.creatorWorkspace, true);
     assert.equal(result.data.creatorNotifications, true);
     assert.equal(result.data.collaborationRecruitmentBoard, true);
-    assert.equal(result.data.continuationReviews, true);
+    assert.equal(result.data.paragraphComments, true);
     assert.equal(result.data.continuationRevisions, true);
-    assert.equal(result.data.discussionConsensus, true);
-    assert.equal(result.data.writingContext, true);
-    assert.equal(result.data.continuationHandoffs, true);
-    assert.equal(result.data.collaborativeOutline, true);
+    for (const retired of ['discussionConsensus','writingContext','continuationReviews','continuationHandoffs','collaborativeOutline']) assert.ok(!(retired in result.data));
     assert.equal(result.data.projectSubscriptions, true);
     assert.equal(result.data.projectFeedback, true);
-    assert.equal(result.data.feedbackWorkflow, true);
 
     result = await request(baseUrl, '/wf/api/creator/workspace');
     assert.equal(result.response.status, 401);
@@ -419,12 +408,6 @@ async function main() {
     result = await request(baseUrl, '/wf/api/projects/missing/feedback/missing/response', {
       method: 'POST',
       body: { response: '未登录回应。' },
-    });
-    assert.equal(result.response.status, 401);
-
-    result = await request(baseUrl, '/wf/api/projects/missing/feedback/missing/convert', {
-      method: 'POST',
-      body: { target: 'discussion' },
     });
     assert.equal(result.response.status, 401);
 
@@ -690,92 +673,30 @@ async function main() {
     const firstContinuationContent = result.data.project.continuations[0].content;
     assert.equal(result.data.project.continuations[0].revisionCount, 0);
 
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/brief`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { brief: '保持克制的悬疑气质，下一段推进旧车站的时间异常。' },
-    });
-    assert.equal(result.response.status, 200);
-    assert.ok(result.data.brief.includes('旧车站'));
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/discussions`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        category: 'plot',
-        content: '建议下一位作者让站台时钟倒走，但暂时不要解释原因。',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const adminDiscussionId = result.data.id;
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.canEditBrief, true);
-    assert.equal(result.data.collaboration.discussionCount, 1);
-    assert.equal(result.data.collaboration.openDiscussionCount, 1);
-    assert.equal(result.data.collaboration.adoptedDiscussionCount, 0);
-    assert.equal(result.data.collaboration.discussions[0].categoryLabel, '情节');
-    assert.equal(result.data.collaboration.discussions[0].status, 'open');
-    assert.equal(result.data.collaboration.worldbooks.length, 0);
-    assert.equal(result.data.collaboration.outline.length, 0);
-    assert.equal(result.data.collaboration.canManageOutline, true);
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/outline`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        title: '倒走的站台时钟',
-        description: '让异常第一次被乘客共同察觉，但先不解释成因。',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const firstOutlineNodeId = result.data.id;
-    assert.equal(result.data.node.status, 'planned');
-    assert.equal(result.data.node.canDelete, true);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/support`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-        body: { supported: true },
-      }
-    );
-    assert.equal(result.response.status, 400);
+    for (const [method, route] of [
+      ['POST', 'collaboration/brief'], ['POST', 'collaboration/outline'],
+      ['POST', 'collaboration/outline/old'], ['POST', 'collaboration/outline/old/move'], ['DELETE', 'collaboration/outline/old'],
+      ['POST', 'collaboration/discussions'], ['GET', 'collaboration/discussions/old'], ['DELETE', 'collaboration/discussions/old'],
+      ['POST', 'collaboration/discussions/old/support'], ['POST', 'collaboration/discussions/old/replies'],
+      ['DELETE', 'collaboration/discussions/old/replies/old'], ['POST', 'collaboration/discussions/old/consensus'],
+      ['POST', 'collaboration/tasks'], ['POST', 'collaboration/tasks/old'], ['POST', 'collaboration/tasks/old/claim'],
+      ['POST', 'collaboration/tasks/old/paca'], ['DELETE', 'collaboration/tasks/old'],
+      ['POST', 'collaboration/reviews'], ['DELETE', 'collaboration/reviews/old'], ['POST', 'collaboration/reviews/old/resolve'],
+      ['GET', 'writing-context'], ['POST', 'handoff-draft'], ['POST', 'feedback/old/convert'],
+    ]) {
+      const resp = await fetch(`${baseUrl}/wf/api/projects/${projectId}/${route}`, {method, headers: { Cookie: cookie }});
+      assert.equal(resp.status, 404, `${method} ${route} must be retired`);
+    }
+    const firstOutlineNodeId = 'historical-outline';
+    db.prepare(`INSERT INTO project_outline_nodes(id,project_id,title,created_at,updated_at) VALUES (?,?,'Old','2000','2000')`).run(firstOutlineNodeId,projectId);
+    const historicalOutline = () => db.prepare('SELECT * FROM project_outline_nodes WHERE id=?').get(firstOutlineNodeId);
+    const beforeOutline = historicalOutline();
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/claim`, {
       method: 'POST',
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/writing-context`, {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.context.canWrite, true);
-    assert.ok(result.data.context.brief.includes('旧车站'));
-    assert.equal(result.data.context.latestHandoff.continuationSeq, 1);
-    assert.equal(result.data.context.activeOutlineNode.id, firstOutlineNodeId);
-    assert.equal(result.data.context.counts.outlineOpen, 1);
-    assert.deepEqual(result.data.context.latestHandoff.handoff, {
-      progress: '',
-      openThreads: '',
-      nextSuggestion: '',
-    });
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/handoff-draft`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { content: '一段跨设备续写草稿。' },
-    });
-    assert.equal(result.response.status, 200);
-    assert.ok(result.data.handoff.progress.includes('跨设备续写草稿'));
-    assert.ok(result.data.handoff.openThreads.includes('时钟'));
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/draft`, {
       method: 'POST',
@@ -793,17 +714,22 @@ async function main() {
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.draft.content, '一段跨设备续写草稿。');
-    assert.equal(result.data.draft.handoff.progress, '让站台时钟开始倒走。');
-    assert.equal(result.data.draft.outlineNodeId, firstOutlineNodeId);
-    assert.equal(result.data.draft.completeOutlineNode, true);
+    assert.ok(!('handoff' in result.data.draft) && !('outlineNodeId' in result.data.draft));
     assert.ok(result.data.draft.updatedAtEpochMs > 0);
+    const draftMeta = db.prepare('SELECT handoff_progress,outline_node_id,outline_complete FROM writing_drafts WHERE project_id=?');
+    assert.deepEqual(draftMeta.get(projectId), { handoff_progress:'', outline_node_id:null, outline_complete:0 });
+    db.prepare(`UPDATE writing_drafts SET handoff_progress='old',outline_node_id=?,outline_complete=1 WHERE project_id=?`).run(firstOutlineNodeId,projectId);
+    const savedMeta = draftMeta.get(projectId);
+    result = await request(baseUrl, `/wf/api/projects/${projectId}/draft`, { method:'POST',headers:{Cookie:cookie},
+      body:{content:'一段跨设备续写草稿。',handoff:{progress:'x'.repeat(2000)},outlineNodeId:'missing'} });
+    assert.equal(result.response.status,200);
+    assert.deepEqual(draftMeta.get(projectId),savedMeta);
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/draft`, {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.draft.content, '一段跨设备续写草稿。');
-    assert.equal(result.data.draft.handoff.openThreads, '时间异常的原因未知。');
 
     result = await request(baseUrl, '/wf/api/creator/workspace', {
       headers: { Cookie: cookie },
@@ -853,38 +779,9 @@ async function main() {
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.project.continuations.length, 2);
-    assert.equal(
-      result.data.project.continuations[1].handoff.progress,
-      '站台时钟开始倒走。'
-    );
-    assert.ok(
-      result.data.project.continuations[1].handoff.nextSuggestion.includes('下一棒')
-    );
-    assert.equal(
-      result.data.project.continuations[1].outlineNode.id,
-      firstOutlineNodeId
-    );
-    assert.equal(result.data.project.continuations[1].outlineNode.status, 'drafted');
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.outline[0].status, 'drafted');
-    assert.equal(result.data.collaboration.outline[0].linkedContinuationCount, 1);
-    assert.deepEqual(result.data.collaboration.outline[0].linkedContinuationSeqs, [2]);
-    assert.equal(result.data.collaboration.outline[0].canDelete, false);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/outline/${firstOutlineNodeId}`,
-      {
-        method: 'DELETE',
-        headers: { Cookie: cookie },
-      }
-    );
-    assert.equal(result.response.status, 409);
-
+    assert.ok(!('outlineNode' in result.data.project.continuations[1]));
+    assert.deepEqual(historicalOutline(), beforeOutline);
+    assert.deepEqual(db.prepare('SELECT handoff_progress,outline_node_id FROM continuations WHERE project_id=? AND seq=2').get(projectId), {handoff_progress:'',outline_node_id:null});
     for (const [method, retiredPath] of [
       ['GET', '/wf/api/library/books'], ['POST', '/wf/api/library/books'],
       ['GET', '/wf/api/keeper'], ['POST', '/wf/api/keeper/items'],
@@ -1000,6 +897,7 @@ async function main() {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
+    for (const key of ['brief','tasks','outline','discussions','reviewTargets','taskCounts','reviewCount']) assert.ok(!(key in result.data.collaboration));
     assert.equal(result.data.collaboration.worldbooks.length, 1);
     assert.equal(result.data.collaboration.worldbooks[0].title, '雾港世界书');
     assert.equal(result.data.collaboration.worldbooks[0].entries.length, 2);
@@ -1218,260 +1116,6 @@ async function main() {
     assert.deepEqual(result.data.profile.specialties, ['连续性', '人物弧光']);
     assert.equal(result.data.profile.collaborationStatusLabel, '看项目而定');
 
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}`,
-      { headers: { Cookie: readerCookie } }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.status, 'open');
-    assert.equal(result.data.discussion.supportCount, 0);
-    assert.equal(result.data.discussion.replyCount, 0);
-    assert.equal(result.data.discussion.canSupport, true);
-    assert.equal(result.data.discussion.canManageConsensus, false);
-    assert.deepEqual(result.data.discussion.replies, []);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/support`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { supported: true },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.supportCount, 1);
-    assert.equal(result.data.discussion.isSupported, true);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/support`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { supported: true },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.supportCount, 1);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/replies`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { content: '我支持这个方向，可以先用环境反应表现时钟倒走。' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    const readerReplyId = result.data.id;
-    assert.equal(result.data.reply.authorName, '夜航员');
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const replyNotice = result.data.messages.find(
-      (message) =>
-        message.targetId === adminDiscussionId &&
-        message.title === '项目讨论有新回复'
-    );
-    assert.ok(replyNotice);
-    assert.equal(replyNotice.action, 'discussions');
-    assert.equal(replyNotice.senderName, '夜航员');
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/consensus`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { status: 'adopted', outcome: '普通成员不能直接确认结论。' },
-      }
-    );
-    assert.equal(result.response.status, 403);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/consensus`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-        body: {
-          status: 'adopted',
-          outcome: '采用站台时钟倒走的意象，暂不解释原因，以环境反应强化异常。',
-          createTask: true,
-          taskTitle: '落实倒走时钟共识',
-          dueDate: pacaDate,
-        },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.status, 'adopted');
-    assert.equal(result.data.discussion.statusLabel, '已采纳');
-    assert.ok(result.data.discussion.outcome.includes('环境反应'));
-    assert.equal(result.data.task.title, '落实倒走时钟共识');
-    const consensusTaskId = result.data.task.id;
-    assert.equal(result.data.discussion.linkedTask.id, consensusTaskId);
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.openDiscussionCount, 0);
-    assert.equal(result.data.collaboration.adoptedDiscussionCount, 1);
-    assert.ok(result.data.collaboration.tasks.some(
-      (task) => task.id === consensusTaskId && task.status === 'todo'
-    ));
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/outline`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        title: '地下传来的第二次钟声',
-        description: '承接团队共识，把异常推进到站台地下。',
-        linkedTaskId: consensusTaskId,
-        linkedDiscussionId: adminDiscussionId,
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const secondOutlineNodeId = result.data.id;
-    assert.equal(result.data.node.linkedTask.id, consensusTaskId);
-    assert.equal(result.data.node.linkedDiscussion.id, adminDiscussionId);
-    assert.equal(result.data.node.creatorName, '主编');
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/outline/${secondOutlineNodeId}`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-        body: { status: 'writing' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.node.status, 'writing');
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/outline/${secondOutlineNodeId}/move`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-        body: { direction: 'up' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.outline[0].id, secondOutlineNodeId);
-
-    result = await request(baseUrl, '/wf/api/community/feed', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.ok(result.data.activities.some(
-      (activity) =>
-        activity.type === 'consensus' &&
-        activity.projectId === projectId &&
-        activity.summary.includes('环境反应')
-    ));
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    const consensusNotice = result.data.messages.find(
-      (message) => message.targetId === consensusTaskId
-    );
-    assert.ok(consensusNotice);
-    assert.equal(consensusNotice.action, 'tasks');
-    assert.equal(consensusNotice.kind, 'task');
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}`,
-      { headers: { Cookie: readerCookie } }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.status, 'adopted');
-    assert.equal(result.data.discussion.canReply, true);
-    assert.equal(result.data.discussion.replyCount, 1);
-    assert.equal(result.data.discussion.replies[0].id, readerReplyId);
-    assert.equal(result.data.discussion.replies[0].canDelete, true);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/replies`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { content: '收到，我会按这个结论推进下一段。' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/consensus`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-        body: { status: 'closed', outcome: '结论已经转为任务，讨论暂时关闭。' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.status, 'closed');
-    assert.equal(result.data.discussion.linkedTask.id, consensusTaskId);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/replies`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { content: '关闭后不应继续回复。' },
-      }
-    );
-    assert.equal(result.response.status, 409);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/consensus`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-        body: { status: 'open' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.status, 'open');
-    assert.equal(result.data.discussion.outcome, '');
-    assert.equal(result.data.discussion.linkedTask.id, consensusTaskId);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/support`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { supported: false },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.discussion.supportCount, 0);
-    assert.equal(result.data.discussion.isSupported, false);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}/replies/${readerReplyId}`,
-      {
-        method: 'DELETE',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 200);
-
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/recruitment`, {
       method: 'POST',
       headers: { Cookie: cookie },
@@ -1526,15 +1170,6 @@ async function main() {
     assert.equal(result.data.collaboration.canApply, true);
     assert.equal(result.data.collaboration.team.length, 1);
     assert.equal(result.data.collaboration.team[0].role, '发起人');
-    assert.equal(result.data.collaboration.canCreateTasks, false);
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/tasks`, {
-      method: 'POST',
-      headers: { Cookie: readerCookie },
-      body: { title: '越权创建的任务' },
-    });
-    assert.equal(result.response.status, 403);
-
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/applications`, {
       method: 'POST',
       headers: { Cookie: readerCookie },
@@ -1667,21 +1302,6 @@ async function main() {
     assert.ok(result.data.collaboration.team.some(
       (member) => member.userId === readerUserId && member.role === '续写伙伴'
     ));
-    assert.equal(result.data.collaboration.canCreateTasks, true);
-    assert.equal(result.data.collaboration.canManageOutline, true);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/outline/${secondOutlineNodeId}`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { description: '团队成员已补充：钟声将引出地下站台。' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.ok(result.data.node.description.includes('地下站台'));
-
     result = await request(baseUrl, '/wf/api/community/recruitments', {
       headers: { Cookie: readerCookie },
     });
@@ -1704,10 +1324,32 @@ async function main() {
     assert.equal(result.response.status, 200);
     assert.equal(result.data.addedContent, true);
 
+    const projectAfterHandoff = await request(baseUrl, `/wf/api/projects/${projectId}`, {
+      headers: { Cookie: cookie },
+    });
+    const readerLine = projectAfterHandoff.data.project.continuations.find(line => line.authorId === readerUserId);
+    assert.ok(readerLine);
+    const readerLineHistory = `/wf/api/projects/${projectId}/continuations/${readerLine.id}/revisions`;
+    const adminView = await request(baseUrl, readerLineHistory, { headers: { Cookie: cookie } });
+    assert.equal(adminView.data.revisionContext.canEdit, false);
+    const deniedEdit = await request(baseUrl, readerLineHistory, {
+      method: 'POST', headers: { Cookie: cookie },
+      body: { content: '项目创建者兼管理员不能修改其他作者的续写。', note: '越权修订', baseRevisionCount: 0 },
+    });
+    assert.equal(deniedEdit.response.status, 403);
+    const authorView = await request(baseUrl, readerLineHistory, { headers: { Cookie: readerCookie } });
+    assert.equal(authorView.data.revisionContext.canEdit, true);
+    assert.equal(authorView.data.revisionContext.revisionCount, 0);
+    assert.equal(authorView.data.revisionContext.currentContent, readerLine.content);
+
     result = await request(baseUrl, '/wf/api/messages', {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
+    // Team removal must not rewrite a historical task assignment.
+    db.prepare(`INSERT INTO project_tasks(id,project_id,title,status,assignee_id,created_at,updated_at) VALUES ('old-task',?,'Old','in_progress',?,'2000','2000')`).run(projectId,readerUserId);
+    const oldTask = () => db.prepare("SELECT * FROM project_tasks WHERE id='old-task'").get();
+    const originalTask = oldTask();
     const continuationNotice = result.data.messages.find(
       (message) =>
         message.kind === 'continuation' &&
@@ -1716,158 +1358,6 @@ async function main() {
     );
     assert.ok(continuationNotice);
     assert.equal(continuationNotice.action, 'project');
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/tasks`, {
-      method: 'POST',
-      headers: { Cookie: readerCookie },
-      body: {
-        title: '核对旧车站时间线',
-        description: '整理夜雨、倒走时钟与角色抵达车站的先后顺序。',
-        dueDate: pacaDate,
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const readerCreatedTaskId = result.data.id;
-    assert.equal(result.data.task.canClaim, true);
-    assert.equal(result.data.task.canEditDetails, true);
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/tasks`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        title: '补全时间异常规则',
-        description: '把世界书中的异常规则整理成续写时可直接执行的约束。',
-        assigneeId: readerUserId,
-        dueDate: pacaDate,
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const assignedTaskId = result.data.id;
-    assert.equal(result.data.task.assigneeId, readerUserId);
-    assert.equal(result.data.task.canAddToPaca, false);
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    const taskNotice = result.data.messages.find(
-      (message) => message.targetId === assignedTaskId
-    );
-    assert.ok(taskNotice);
-    assert.equal(taskNotice.kind, 'task');
-    assert.equal(taskNotice.action, 'tasks');
-    assert.equal(taskNotice.actionLabel, '查看任务');
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${assignedTaskId}`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { title: '不应允许成员改写别人创建的任务' },
-      }
-    );
-    assert.equal(result.response.status, 403);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${readerCreatedTaskId}/claim`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.task.status, 'in_progress');
-    assert.equal(result.data.task.assigneeId, readerUserId);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${assignedTaskId}/paca`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { date: pacaDate, plannedScore: 30 },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    const linkedPacaTaskId = result.data.id;
-    assert.equal(result.data.day.tasks[0].sourceProjectTask.id, assignedTaskId);
-    assert.equal(result.data.day.tasks[0].sourceProjectTask.projectId, projectId);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${assignedTaskId}/paca`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { date: pacaDate, plannedScore: 20 },
-      }
-    );
-    assert.equal(result.response.status, 409);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${assignedTaskId}`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { status: 'in_progress' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.task.statusLabel, '进行中');
-    assert.equal(result.data.task.pacaLink.taskId, linkedPacaTaskId);
-
-    result = await request(baseUrl, '/wf/api/community/collaboration', {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.assignedTasks.length, 2);
-    assert.ok(result.data.assignedTasks.some((task) => task.id === assignedTaskId));
-
-    result = await request(baseUrl, '/wf/api/creator/workspace', {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.workspace.assignedTaskCount, 2);
-    assert.ok(result.data.workspace.assignedTasks.some((task) => task.id === assignedTaskId));
-    assert.equal(result.data.workspace.todayPaca.totals.plannedScore, 30);
-    assert.equal(result.data.workspace.todayPaca.tasks[0].sourceProjectTask.id, assignedTaskId);
-    assert.ok(result.data.workspace.unreadCount >= 1);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${assignedTaskId}`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { status: 'done' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.task.status, 'done');
-    assert.ok(result.data.task.completedAt);
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const completedTaskNotice = result.data.messages.find(
-      (message) =>
-        message.targetId === assignedTaskId &&
-        message.title === '任务进度已更新' &&
-        message.content.includes('已完成')
-    );
-    assert.ok(completedTaskNotice);
-    assert.equal(completedTaskNotice.action, 'tasks');
-
-    result = await request(baseUrl, `/wf/api/paca/days/${pacaDate}`, {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.day.tasks[0].id, linkedPacaTaskId);
-    assert.equal(result.data.day.tasks[0].sourceProjectTask.status, 'done');
 
     result = await request(
       baseUrl,
@@ -1883,24 +1373,8 @@ async function main() {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-    const reclaimedTask = result.data.collaboration.tasks.find(
-      (task) => task.id === readerCreatedTaskId
-    );
-    assert.ok(reclaimedTask);
-    assert.equal(reclaimedTask.assigneeId, '');
-    assert.equal(reclaimedTask.status, 'todo');
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${assignedTaskId}`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { status: 'in_progress' },
-      }
-    );
-    assert.equal(result.response.status, 403);
-
+    assert.ok(!result.data.collaboration.team.some(member => member.userId === readerUserId));
+    assert.deepEqual(oldTask(),originalTask);
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/invitations`, {
       method: 'POST',
       headers: { Cookie: cookie },
@@ -1948,27 +1422,6 @@ async function main() {
     ));
     assert.ok(result.data.history.some(
       (requestItem) => requestItem.id === invitationId && requestItem.status === 'accepted'
-    ));
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/tasks/${readerCreatedTaskId}`,
-      {
-        method: 'POST',
-        headers: { Cookie: cookie },
-        body: { assigneeId: readerUserId },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.task.assigneeId, readerUserId);
-    assert.equal(result.data.task.canAssign, true);
-
-    result = await request(baseUrl, '/wf/api/community/collaboration', {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.ok(result.data.assignedTasks.some(
-      (task) => task.id === readerCreatedTaskId && task.canAddToPaca
     ));
 
     result = await request(baseUrl, '/wf/api/projects', {
@@ -2025,7 +1478,7 @@ async function main() {
     assert.equal(result.data.feedback.canDelete, true);
     assert.equal(result.data.feedback.canManage, true);
     assert.equal(result.data.feedback.creatorResponse, null);
-    assert.equal(result.data.feedback.linkedAction, null);
+    assert.ok(!('linkedAction' in result.data.feedback));
 
     result = await request(
       baseUrl,
@@ -2034,17 +1487,6 @@ async function main() {
         method: 'POST',
         headers: { Cookie: observerCookie },
         body: { response: '旁观者不应能够代替创作者回应。' },
-      }
-    );
-    assert.equal(result.response.status, 403);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/convert`,
-      {
-        method: 'POST',
-        headers: { Cookie: observerCookie },
-        body: { target: 'discussion' },
       }
     );
     assert.equal(result.response.status, 403);
@@ -2192,56 +1634,10 @@ async function main() {
     assert.equal(responseNotices[0].action, 'project');
     assert.equal(responseNotices[0].senderName, '夜航员');
 
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/convert`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { target: 'discussion' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    const feedbackDiscussionId = result.data.linkedAction.id;
-    assert.equal(result.data.linkedAction.type, 'discussion');
-    assert.equal(result.data.feedback.creatorResponse.content, creatorResponse);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/convert`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { target: 'task' },
-      }
-    );
-    assert.equal(result.response.status, 409);
-
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/collaboration`, {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    const feedbackDiscussion = result.data.collaboration.discussions.find(
-      (discussion) => discussion.id === feedbackDiscussionId
-    );
-    assert.ok(feedbackDiscussion);
-    assert.equal(feedbackDiscussion.category, 'idea');
-    assert.ok(feedbackDiscussion.content.includes('来自 主编 的喜欢的亮点'));
-    assert.ok(feedbackDiscussion.content.includes(feedbackContent));
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const discussionConversionNotice = result.data.messages.find(
-      (message) =>
-        message.targetId === feedbackDiscussionId &&
-        message.title === '你的回响进入了正式协作'
-    );
-    assert.ok(discussionConversionNotice);
-    assert.equal(discussionConversionNotice.kind, 'discussion');
-    assert.equal(discussionConversionNotice.action, 'discussions');
-
+    for (const target of ['discussion','task']) {
+      const r = await fetch(`${baseUrl}/wf/api/projects/${readerProjectId}/feedback/${projectFeedbackId}/convert`, {method:'POST', headers:{Cookie:readerCookie, 'Content-Type':'application/json'}, body:JSON.stringify({target})});
+      assert.equal(r.status,404);
+    }
     const taskFeedbackContent = '可以把下一段拆成一个明确任务：先揭示潮汐与月亮之间的时间差。';
     result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
       method: 'POST',
@@ -2254,59 +1650,12 @@ async function main() {
     assert.equal(result.response.status, 200);
     const taskProjectFeedbackId = result.data.feedback.id;
 
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${readerProjectId}/feedback/${taskProjectFeedbackId}/convert`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { target: 'task' },
-      }
-    );
-    assert.equal(result.response.status, 200);
-    const feedbackTaskId = result.data.linkedAction.id;
-    assert.equal(result.data.linkedAction.type, 'task');
-    assert.ok(result.data.linkedAction.label.includes('跟进回响'));
-
-    result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/collaboration`, {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    const feedbackTask = result.data.collaboration.tasks.find(
-      (task) => task.id === feedbackTaskId
-    );
-    assert.ok(feedbackTask);
-    assert.equal(feedbackTask.status, 'todo');
-    assert.equal(feedbackTask.assigneeId, '');
-    assert.ok(feedbackTask.description.includes('来源：主编'));
-    assert.ok(feedbackTask.description.includes(taskFeedbackContent));
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const taskConversionNotice = result.data.messages.find(
-      (message) =>
-        message.targetId === feedbackTaskId &&
-        message.title === '你的回响进入了正式协作'
-    );
-    assert.ok(taskConversionNotice);
-    assert.equal(taskConversionNotice.kind, 'task');
-    assert.equal(taskConversionNotice.action, 'tasks');
-
     result = await request(baseUrl, `/wf/api/projects/${readerProjectId}/feedback`, {
       headers: { Cookie: readerCookie },
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.total, 2);
-    const convertedDiscussionFeedback = result.data.feedback.find(
-      (feedback) => feedback.id === projectFeedbackId
-    );
-    const convertedTaskFeedback = result.data.feedback.find(
-      (feedback) => feedback.id === taskProjectFeedbackId
-    );
-    assert.equal(convertedDiscussionFeedback.linkedAction.id, feedbackDiscussionId);
-    assert.equal(convertedTaskFeedback.linkedAction.id, feedbackTaskId);
+    assert.ok(result.data.feedback.every(f => !('linkedAction' in f)));
 
     result = await request(
       baseUrl,
@@ -2464,115 +1813,12 @@ async function main() {
       headers: { Cookie: readerCookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.canEditBrief, false);
-    assert.ok(result.data.collaboration.brief.includes('旧车站'));
     assert.equal(result.data.collaboration.worldbooks[0].title, '雾港世界书');
     assert.equal(result.data.collaboration.worldbooks[0].entries.length, 2);
 
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/brief`, {
-      method: 'POST',
-      headers: { Cookie: readerCookie },
-      body: { brief: '不应允许普通参与者覆盖创作方向。' },
-    });
-    assert.equal(result.response.status, 403);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${adminDiscussionId}`,
-      {
-        method: 'DELETE',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 403);
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/discussions`, {
-      method: 'POST',
-      headers: { Cookie: readerCookie },
-      body: {
-        category: 'continuity',
-        content: '我会接住时钟倒走的细节，并保持上一段的夜雨时间线。',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const readerDiscussionId = result.data.id;
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const discussionNotice = result.data.messages.find(
-      (message) => message.targetId === readerDiscussionId
-    );
-    assert.ok(discussionNotice);
-    assert.equal(discussionNotice.kind, 'discussion');
-    assert.equal(discussionNotice.action, 'discussions');
-    assert.equal(discussionNotice.senderName, '夜航员');
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.discussionCount, 2);
-    const readerDiscussion = result.data.collaboration.discussions.find(
-      (discussion) => discussion.id === readerDiscussionId
-    );
-    assert.ok(readerDiscussion);
-    assert.equal(readerDiscussion.authorName, '夜航员');
-    assert.equal(readerDiscussion.canDelete, true);
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration/reviews`, {
-      method: 'POST',
-      headers: { Cookie: readerCookie },
-      body: {
-        continuationId: firstContinuationId,
-        category: 'style',
-        content: '这一段氛围准确，建议把末句再收短一些，让旧车站的异常更有余韵。',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const continuationReviewId = result.data.id;
-
-    result = await request(baseUrl, '/wf/api/messages', {
-      headers: { Cookie: cookie },
-    });
-    assert.equal(result.response.status, 200);
-    const reviewNotice = result.data.messages.find(
-      (message) => message.targetId === continuationReviewId
-    );
-    assert.ok(reviewNotice);
-    assert.equal(reviewNotice.kind, 'review');
-    assert.equal(reviewNotice.action, 'reviews');
-    assert.equal(reviewNotice.senderName, '夜航员');
-
-    result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
-      headers: { Cookie: readerCookie },
-    });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.reviewCount, 1);
-    assert.equal(result.data.collaboration.openReviewCount, 1);
-    assert.ok(result.data.collaboration.reviewTargets.some(
-      (target) => target.id === firstContinuationId
-    ));
-    assert.equal(result.data.collaboration.reviews[0].id, continuationReviewId);
-    assert.equal(result.data.collaboration.reviews[0].continuationId, firstContinuationId);
-    assert.equal(result.data.collaboration.reviews[0].categoryLabel, '文风');
-    assert.equal(result.data.collaboration.reviews[0].status, 'open');
-    assert.equal(result.data.collaboration.reviews[0].canResolve, false);
-    assert.equal(result.data.collaboration.reviews[0].canDelete, true);
-    assert.deepEqual(result.data.collaboration.reviews[0].linkedRevisionIds, []);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/reviews/${continuationReviewId}/resolve`,
-      {
-        method: 'POST',
-        headers: { Cookie: readerCookie },
-        body: { resolved: true },
-      }
-    );
-    assert.equal(result.response.status, 403);
-
+    const continuationReviewId = 'historical-review';
+    db.prepare(`INSERT INTO continuation_reviews(id,project_id,continuation_id,author_id,category,content,created_at,updated_at)
+      VALUES (?,?,?,?,'style','Old review','2000','2000')`).run(continuationReviewId, projectId, firstContinuationId, readerUserId);
     result = await request(
       baseUrl,
       `/wf/api/projects/${projectId}/continuations/${firstContinuationId}/revisions`,
@@ -2581,8 +1827,8 @@ async function main() {
     assert.equal(result.response.status, 200);
     assert.equal(result.data.revisionContext.canEdit, false);
     assert.equal(result.data.revisionContext.revisionCount, 0);
-    assert.equal(result.data.revisionContext.openReviews.length, 1);
-    assert.equal(result.data.revisionContext.openReviews[0].id, continuationReviewId);
+    assert.equal(Object.hasOwn(result.data.revisionContext, 'openReviews'), false);
+    assert.equal(Object.hasOwn(result.data.revisionContext, 'reviewCount'), false);
 
     result = await request(
       baseUrl,
@@ -2610,7 +1856,7 @@ async function main() {
         headers: { Cookie: cookie },
         body: {
           content: revisedOpening,
-          note: '根据文风评审收紧开篇意象，并强化雨夜车站的视觉锚点。',
+          note: '强化雨夜车站意象。',
           baseRevisionCount: 0,
           reviewIds: [continuationReviewId],
         },
@@ -2619,7 +1865,16 @@ async function main() {
     assert.equal(result.response.status, 200);
     const continuationRevisionId = result.data.revisionId;
     assert.equal(result.data.revisionCount, 1);
-    assert.equal(result.data.resolvedReviewCount, 1);
+    assert.equal(Object.hasOwn(result.data, 'resolvedReviewCount'), false);
+    const legacyLinks = () => db.prepare(
+      'SELECT revision_id, review_id FROM continuation_revision_reviews WHERE review_id = ?'
+    ).all(continuationReviewId);
+    assert.deepEqual(legacyLinks(), []);
+
+    // Existing installations can already contain links. A new revision must leave them untouched.
+    db.prepare('INSERT INTO continuation_revision_reviews (revision_id, review_id, linked_at) VALUES (?, ?, ?)')
+      .run(continuationRevisionId, continuationReviewId, new Date().toISOString());
+    const historicalLinks = legacyLinks();
 
     result = await request(
       baseUrl,
@@ -2637,6 +1892,17 @@ async function main() {
     );
     assert.equal(result.response.status, 409);
 
+    const finalOpening = `${revisedOpening}\n一声汽笛划破长夜。`;
+    const revisionPath = `/wf/api/projects/${projectId}/continuations/${firstContinuationId}/revisions`;
+    const secondSave = await request(baseUrl, revisionPath, {
+      method: 'POST', headers: { Cookie: cookie },
+      body: { content: finalOpening, note: '补入汽笛声。', baseRevisionCount: 1, reviewIds: 'ignored' },
+    });
+    assert.equal(secondSave.response.status, 200);
+    assert.equal(secondSave.data.revisionCount, 2);
+    assert.equal(Object.hasOwn(secondSave.data, 'resolvedReviewCount'), false);
+    assert.deepEqual(legacyLinks(), historicalLinks);
+
     result = await request(baseUrl, `/wf/api/projects/${projectId}`, {
       headers: { Cookie: cookie },
     });
@@ -2644,8 +1910,8 @@ async function main() {
     const revisedLine = result.data.project.continuations.find(
       (line) => line.id === firstContinuationId
     );
-    assert.equal(revisedLine.content, revisedOpening);
-    assert.equal(revisedLine.revisionCount, 1);
+    assert.equal(revisedLine.content, finalOpening);
+    assert.equal(revisedLine.revisionCount, 2);
     assert.ok(revisedLine.revisedAt);
 
     result = await request(
@@ -2654,10 +1920,10 @@ async function main() {
       { headers: { Cookie: readerCookie } }
     );
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.revisionContext.revisionCount, 1);
-    assert.equal(result.data.revisionContext.openReviews.length, 0);
-    assert.equal(result.data.revisionContext.revisions[0].id, continuationRevisionId);
-    assert.equal(result.data.revisionContext.revisions[0].linkedReviews[0].id, continuationReviewId);
+    assert.equal(result.data.revisionContext.revisionCount, 2);
+    assert.equal(Object.hasOwn(result.data.revisionContext, 'openReviews'), false);
+    assert.deepEqual(result.data.revisionContext.revisions.map(rv => rv.id), [secondSave.data.revisionId, continuationRevisionId]);
+    assert.ok(result.data.revisionContext.revisions.every(rv => !Object.hasOwn(rv, 'linkedReviews')));
     assert.ok(result.data.revisionContext.revisions[0].afterPreview.includes('雨幕'));
     assert.equal(
       Object.prototype.hasOwnProperty.call(
@@ -2675,7 +1941,11 @@ async function main() {
     assert.equal(result.response.status, 200);
     assert.equal(result.data.revision.beforeContent, firstContinuationContent);
     assert.equal(result.data.revision.afterContent, revisedOpening);
-    assert.equal(result.data.revision.linkedReviews[0].id, continuationReviewId);
+    assert.equal(Object.hasOwn(result.data.revision, 'linkedReviews'), false);
+    result = await request(baseUrl, `${revisionPath}/${secondSave.data.revisionId}`, { headers: { Cookie: readerCookie } });
+    assert.equal(result.response.status, 200);
+    assert.equal(result.data.revision.beforeContent, revisedOpening);
+    assert.equal(result.data.revision.afterContent, finalOpening);
 
     result = await request(baseUrl, '/wf/api/messages', {
       headers: { Cookie: readerCookie },
@@ -2687,19 +1957,14 @@ async function main() {
     );
     assert.ok(revisionNotice);
     assert.equal(revisionNotice.action, 'revisions');
-    assert.equal(revisionNotice.title, '你的评审已关联修订');
+    assert.equal(revisionNotice.title, '正文段落有新修订');
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.openReviewCount, 0);
-    assert.equal(result.data.collaboration.reviews[0].statusLabel, '已解决');
-    assert.equal(result.data.collaboration.reviews[0].canResolve, true);
-    assert.deepEqual(
-      result.data.collaboration.reviews[0].linkedRevisionIds,
-      [continuationRevisionId]
-    );
+    assert.ok(!('reviews' in result.data.collaboration));
+    assert.equal(db.prepare('SELECT status FROM continuation_reviews WHERE id=?').get(continuationReviewId).status, 'open');
 
     result = await request(baseUrl, '/wf/api/community/feed', {
       headers: { Cookie: cookie },
@@ -2709,12 +1974,12 @@ async function main() {
       (activity) =>
         activity.type === 'revision' &&
         activity.projectId === projectId &&
-        activity.summary.includes('文风评审')
+        activity.summary.includes('雨夜车站意象')
     ));
 
     result = await request(
       baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/reviews/${continuationReviewId}`,
+      `/wf/api/projects/${projectId}/continuations/${firstContinuationId}/comments/${continuationReviewId}`,
       {
         method: 'DELETE',
         headers: { Cookie: readerCookie },
@@ -2728,18 +1993,8 @@ async function main() {
       { headers: { Cookie: cookie } }
     );
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.revisionContext.revisions.length, 1);
-    assert.equal(result.data.revisionContext.revisions[0].linkedReviews.length, 0);
-
-    result = await request(
-      baseUrl,
-      `/wf/api/projects/${projectId}/collaboration/discussions/${readerDiscussionId}`,
-      {
-        method: 'DELETE',
-        headers: { Cookie: readerCookie },
-      }
-    );
-    assert.equal(result.response.status, 200);
+    assert.equal(result.data.revisionContext.revisions.length, 2);
+    assert.ok(result.data.revisionContext.revisions.every(rv => !Object.hasOwn(rv, 'linkedReviews')));
 
     result = await request(baseUrl, `/wf/api/paca/days/${pacaDate}/tasks/${pacaTaskOne}/score`, {
       method: 'POST',
@@ -2829,6 +2084,22 @@ async function main() {
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.total, 0);
+
+    // A long-lived paragraph can still be revised after 100 edits without losing its first version.
+    const longHistoryIds = [];
+    for (let n = 0; n <= 100; n++) {
+      const save = await request(baseUrl, readerLineHistory, {
+        method: 'POST', headers: { Cookie: readerCookie },
+        body: { content: `${readerLine.content}\n${n + 1}`, note: '更新尾句', baseRevisionCount: n },
+      });
+      assert.equal(save.response.status, 200, `revision ${n + 1}: ${JSON.stringify(save.data)}`);
+      longHistoryIds.push(save.data.revisionId);
+    }
+    const longHistory = await request(baseUrl, readerLineHistory, { headers: { Cookie: readerCookie } });
+    assert.equal(longHistory.data.revisionContext.revisionCount, longHistoryIds.length);
+    assert.deepEqual(longHistory.data.revisionContext.revisions.map(rv => rv.id), [...longHistoryIds].reverse());
+    const firstEdit = await request(baseUrl, `${readerLineHistory}/${longHistoryIds[0]}`, { headers: { Cookie: readerCookie } });
+    assert.equal(firstEdit.data.revision.beforeContent, readerLine.content);
 
     console.log('smoke test passed');
   } finally {

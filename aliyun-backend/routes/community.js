@@ -1,9 +1,5 @@
 const { v4: uuidv4 } = require('uuid');
 const {
-  MAX_PROJECT_DISCUSSIONS,
-  MAX_PROJECT_TASKS,
-  MAX_PROJECT_TASK_TITLE_LENGTH,
-  MAX_PROJECT_TASK_DESCRIPTION_LENGTH,
   MAX_CREATOR_DISPLAY_NAME_LENGTH,
   MAX_CREATOR_BIO_LENGTH,
   MAX_CREATOR_SPECIALTIES,
@@ -15,7 +11,6 @@ const {
   CREATOR_COLLABORATION_STATUSES,
   PROJECT_FEEDBACK_CATEGORIES,
   PROJECT_FEEDBACK_LABELS,
-  PROJECT_FEEDBACK_DISCUSSION_CATEGORIES,
   nowIso,
   parseInteger,
   fail,
@@ -351,164 +346,6 @@ function registerCommunityRoutes(app, ctx) {
       const updated = getProjectFeedback(feedback.project_id, req.user)
         .find((item) => item.id === feedback.id);
       return res.json({ ok: true, feedback: updated });
-    }
-  );
-
-  app.post(
-    '/wf/api/projects/:id/feedback/:feedbackId/convert',
-    communityWriteLimiter,
-    requireAuth,
-    (req, res) => {
-      const feedback = getProjectFeedbackContext(
-        req.params.id,
-        req.params.feedbackId
-      );
-      if (!feedback) return fail(res, 404, '回响不存在');
-      const canManage = req.user.role === 'admin' ||
-        feedback.project_creator_id === req.user.id;
-      if (!canManage) {
-        return fail(res, 403, '只有作品创建者或管理员可以转化回响');
-      }
-      const target = String(req.body?.target || '').trim();
-      if (target !== 'discussion' && target !== 'task') {
-        return fail(res, 400, '请选择转为协作讨论或创作任务');
-      }
-      if (feedback.linked_discussion_id || feedback.linked_task_id) {
-        return fail(res, 409, '这条回响已经进入正式协作流程');
-      }
-      if (target === 'task' && feedback.project_status !== 'in_progress') {
-        return fail(res, 409, '已完成项目不能创建新任务');
-      }
-
-      if (target === 'discussion') {
-        const count = Number(
-          db.prepare(
-            'SELECT COUNT(*) AS count FROM project_discussions WHERE project_id = ?'
-          ).get(feedback.project_id).count || 0
-        );
-        if (count >= MAX_PROJECT_DISCUSSIONS) {
-          return fail(res, 409, `每个项目最多保留 ${MAX_PROJECT_DISCUSSIONS} 条讨论`);
-        }
-      } else {
-        const count = Number(
-          db.prepare(
-            'SELECT COUNT(*) AS count FROM project_tasks WHERE project_id = ?'
-          ).get(feedback.project_id).count || 0
-        );
-        if (count >= MAX_PROJECT_TASKS) {
-          return fail(res, 409, `每个项目最多保留 ${MAX_PROJECT_TASKS} 个创作任务`);
-        }
-      }
-
-      const linkedId = uuidv4();
-      const t = nowIso();
-      const authorName = feedback.author_display_name ||
-        feedback.author_username ||
-        '已删除用户';
-      const feedbackLabel = PROJECT_FEEDBACK_LABELS[feedback.category] || '作品回响';
-      const discussionCategory = PROJECT_FEEDBACK_DISCUSSION_CATEGORIES[feedback.category] ||
-        'idea';
-      const discussionContent = [
-        `来自 ${authorName} 的${feedbackLabel}`,
-        feedback.content,
-      ].join('\n');
-      const taskTitle = `跟进回响：${compactTextPreview(feedback.content, 42)}`
-        .slice(0, MAX_PROJECT_TASK_TITLE_LENGTH);
-      const taskDescription = [
-        `来源：${authorName} 为《${feedback.project_name}》留下的${feedbackLabel}`,
-        feedback.content,
-      ].join('\n').slice(0, MAX_PROJECT_TASK_DESCRIPTION_LENGTH);
-
-      db.transaction(() => {
-        if (target === 'discussion') {
-          db.prepare(
-            `INSERT INTO project_discussions
-             (id, project_id, author_id, category, content, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            linkedId,
-            feedback.project_id,
-            req.user.id,
-            discussionCategory,
-            discussionContent,
-            t,
-            t
-          );
-          db.prepare(
-            `UPDATE project_feedback
-             SET linked_discussion_id = ?, updated_at = ?
-             WHERE id = ? AND project_id = ?`
-          ).run(linkedId, t, feedback.id, feedback.project_id);
-        } else {
-          db.prepare(
-            `INSERT INTO project_tasks
-             (id, project_id, title, description, status, assignee_id, due_date,
-              created_by, completed_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 'todo', NULL, NULL, ?, NULL, ?, ?)`
-          ).run(
-            linkedId,
-            feedback.project_id,
-            taskTitle,
-            taskDescription,
-            req.user.id,
-            t,
-            t
-          );
-          db.prepare(
-            `UPDATE project_feedback
-             SET linked_task_id = ?, updated_at = ?
-             WHERE id = ? AND project_id = ?`
-          ).run(linkedId, t, feedback.id, feedback.project_id);
-        }
-      })();
-
-      const action = target === 'discussion' ? 'discussions' : 'tasks';
-      const title = target === 'discussion'
-        ? '作品回响已转为协作讨论'
-        : '作品回响已转为创作任务';
-      const message = target === 'discussion'
-        ? `${req.user.username} 将《${feedback.project_name}》的一条作品回响转为了协作讨论。`
-        : `${req.user.username} 将《${feedback.project_name}》的一条作品回响转为了创作任务。`;
-      notifyProjectParticipants(
-        feedback.project_id,
-        req.user.id,
-        message,
-        {
-          kind: target === 'discussion' ? 'discussion' : 'task',
-          title,
-          action,
-          targetId: linkedId,
-        },
-        [feedback.author_id]
-      );
-      if (feedback.author_id && feedback.author_id !== req.user.id) {
-        notifyUser(
-          feedback.author_id,
-          req.user.id,
-          `${req.user.username} 将你为《${feedback.project_name}》留下的${feedbackLabel}转为了${target === 'discussion' ? '协作讨论' : '创作任务'}。`,
-          {
-            kind: target === 'discussion' ? 'discussion' : 'task',
-            title: '你的回响进入了正式协作',
-            projectId: feedback.project_id,
-            action,
-            targetId: linkedId,
-          }
-        );
-      }
-      if (req.user.role === 'admin' && feedback.project_creator_id !== req.user.id) {
-        writeAudit(req.user.id, 'convert_project_feedback', 'project_feedback', feedback.id, {
-          projectId: feedback.project_id,
-          target,
-          linkedId,
-        });
-      }
-      const updated = getProjectFeedback(feedback.project_id, req.user)
-        .find((item) => item.id === feedback.id);
-      return res.json({
-        ok: true,
-        feedback: updated,
-        linkedAction: updated?.linkedAction || null,
-      });
     }
   );
 

@@ -43,17 +43,6 @@ function pickMockProjectDraft(requirement) {
   };
 }
 
-function pickMockContinuationHandoff(input) {
-  const content = String(input?.content || '').replace(/\s+/g, ' ').trim();
-  const preview = content.slice(0, 90);
-  return {
-    progress: preview
-      ? `本段围绕“${preview}”推进了当前情节。`
-      : '本段完成了当前情节的推进。',
-    openThreads: '保留本段出现的关键线索与人物动机，下一棒需要继续核对其与既有设定的关系。',
-    nextSuggestion: '优先承接最后一个动作或悬念，在推进新情节前确认创作方向、已采纳结论和世界书设定。',
-  };
-}
 
 const WORLD_CATEGORIES = new Set(['character', 'location', 'faction', 'timeline', 'rule']);
 
@@ -112,14 +101,25 @@ function pickMockSiteAssistant(input) {
     return '此功能已下线。现有功能包括流浪小说、流浪世界书和 PACA。';
   }
 
+  if (/沉浸阅读|沉浸模式/.test(question)) return '沉浸阅读只显示正文。如要看评论或回复，请退出沉浸阅读，回到作品详情。';
+  if (/续写|写作参考|查看上文|交接|下一棒/.test(question)) return '领取续写权后进入编辑器。电脑在左侧选择段落查看上文，右侧写正文；手机可以展开上文，选好段落，看完收起继续写。';
   if (/作品回响|读者反馈|有帮助/.test(question)) {
-    return '登录后可在小说正文下方的“作品回响”留下反馈，或把他人的回响标记为“有帮助”。作品创建者或管理员可回应回响，或将它转为协作讨论或任务。';
+    return '登录后可在小说正文下方的“作品回响”留下反馈，或把他人的回响标记为“有帮助”。作品创建者或管理员可回应回响。';
   }
   if (/创作者社区|共创招募|追更|创作者名片/.test(question)) {
     return '在流浪小说中打开“创作者社区”，可查找和关注创作者、查看共创招募和已追更作品，也可在“我的名片”编辑自己的介绍。';
   }
-  if (/协作室|共同大纲|协作讨论|创作评审|创作任务/.test(question)) {
-    return '打开小说详情里的“协作室”，可查看创作方向、共同大纲和共享世界书，也可参与讨论、评审，或查看任务与团队。';
+  if (/修订|版本记录/.test(question)) {
+    return '只有该段的原作者可以在正文下方点击“修订本段”，修改正文、填写修改说明后保存。打开“版本记录”可对照修订前后的正文。段落评论独立保留，保存修订时不用选择或处理评论。';
+  }
+  if (/创作评审|正文评审|评审本段|待(?:处理)?评审|旧(?:版)?评审/.test(question)) {
+    return '旧版评审记录用于历史回溯。要给某一段提建议，请到该段正文下方的评论区，登录后发表评论或回复。';
+  }
+  if (/评论|回复(?:本段|段落|这段)/.test(question)) {
+    return '每段下方直接显示最早两条一级评论，每条下面按发表时间从早到晚显示前两条回复，无需先展开评论。更多一级评论由段落按钮展开；每条评论的回复可以单独展开或收起，不影响其他评论。登录后可发表评论或回复任意留言。你可以删除自己发布的评论或回复；已有的他人回复不会跟着删掉。';
+  }
+  if (/协作室|共同大纲|协作讨论|创作任务/.test(question)) {
+    return '打开小说详情里的“协作室”，只保留世界书和创作团队：前者查看作品设定，后者管理成员、邀请及招募。';
   }
 
   if (mentionsPaca || currentPath.includes('paca')) {
@@ -149,14 +149,6 @@ function pickMockSiteAssistant(input) {
   }
 
   if (mentionsNovel || currentPath.includes('wf.html')) {
-    if (/交接|下一棒|写作上下文|创作上下文/.test(question)) {
-      return [
-        '领取小说续写权后，打开续写编辑器。',
-        '展开“写作参考与交接”，可集中查看创作方向、上一棒交接、已采纳结论、相关任务、本人待处理评审和共享世界书。',
-        '写完正文后填写本段推进、未解线索和下一棒建议；也可点击“AI 整理交接”生成可修改草稿。',
-        '确认正文与交接单后提交，交接会随本段公开保存并交给下一位作者。',
-      ].join('\n');
-    }
     if (/ai|生成|标题|开头/.test(question)) {
       return [
         '在流浪小说的项目大厅点击新建项目，然后选择“AI 生成”。',
@@ -300,38 +292,6 @@ async function callDeepSeekProjectDraft(apiKey, requirement) {
   return parseProjectDraft(text, requirement);
 }
 
-async function callDeepSeekContinuationHandoff(apiKey, input) {
-  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      temperature: 0.35,
-      max_tokens: 650,
-      messages: [
-        {
-          role: 'system',
-          content: '你是接力小说编辑，负责把作者已写内容整理成准确、简洁、可编辑的交接单。',
-        },
-        { role: 'user', content: buildContinuationHandoffPrompt(input) },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('DeepSeek failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content
-    ? String(data.choices[0].message.content).trim()
-    : '';
-  if (!text) throw new Error('DeepSeek empty response');
-  return parseContinuationHandoff(text, input);
-}
 
 async function callDeepSeekWorldbookAssist(apiKey, input) {
   const prompt = buildWorldbookPrompt(input);
@@ -448,35 +408,6 @@ async function callOpenAIProjectDraft(apiKey, requirement) {
   return parseProjectDraft(out, requirement);
 }
 
-async function callOpenAIContinuationHandoff(apiKey, input) {
-  const res = await aiFetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'gpt-4.1-mini',
-      input: [
-        {
-          role: 'system',
-          content: '你是接力小说编辑，负责把作者已写内容整理成准确、简洁、可编辑的交接单。',
-        },
-        { role: 'user', content: buildContinuationHandoffPrompt(input) },
-      ],
-      max_output_tokens: 650,
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('OpenAI failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const out = data?.output_text ? String(data.output_text).trim() : '';
-  if (!out) throw new Error('OpenAI empty response');
-  return parseContinuationHandoff(out, input);
-}
 
 async function callOpenAIWorldbookAssist(apiKey, input) {
   const res = await aiFetch('https://api.openai.com/v1/responses', {
@@ -583,37 +514,7 @@ function parseProjectDraft(raw, requirement) {
   };
 }
 
-function buildContinuationHandoffPrompt(input) {
-  return [
-    '根据本次新写正文和已有创作上下文，整理一份交给下一位作者的接力交接单。',
-    '只输出严格 JSON，不要 Markdown，不要解释。',
-    'JSON 格式：{"progress":"本段实际推进，40-160字","openThreads":"仍未解决的线索或约束，40-180字","nextSuggestion":"下一棒可执行的衔接建议，40-180字"}',
-    '只总结正文和上下文中能确认的事实；不能补写新剧情，不能把建议写成已经发生的事实。',
-    `已有创作上下文：\n${String(input?.context || '').slice(0, 14000)}`,
-    `本次新写正文：\n${String(input?.content || '').slice(0, 12000)}`,
-  ].join('\n');
-}
 
-function parseContinuationHandoff(raw, input) {
-  const direct = tryParseJson(raw);
-  const matched = !direct && String(raw || '').match(/\{[\s\S]*\}/);
-  const parsed = direct || (matched ? tryParseJson(matched[0]) : null);
-  const fallback = pickMockContinuationHandoff(input);
-  return {
-    progress: String(
-      parsed?.progress || parsed?.summary || parsed?.development || fallback.progress
-    ).trim().slice(0, 800),
-    openThreads: String(
-      parsed?.openThreads || parsed?.open_threads || parsed?.threads || fallback.openThreads
-    ).trim().slice(0, 800),
-    nextSuggestion: String(
-      parsed?.nextSuggestion ||
-      parsed?.next_suggestion ||
-      parsed?.suggestion ||
-      fallback.nextSuggestion
-    ).trim().slice(0, 800),
-  };
-}
 
 function buildWorldbookPrompt(input) {
   const mode = input?.mode === 'review' ? 'review' : 'entry';
@@ -716,29 +617,6 @@ function createAIProvider(env) {
         console.error('[WF AI] project draft failed, fallback to mock:', error.message);
       }
       return pickMockProjectDraft(safeRequirement);
-    },
-    async generateContinuationHandoff(input) {
-      const safeInput = {
-        content: String(input?.content || '').trim().slice(0, 12000),
-        context: String(input?.context || '').slice(0, 14000),
-      };
-      try {
-        if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeekContinuationHandoff(
-            runtimeEnv.DEEPSEEK_API_KEY,
-            safeInput
-          );
-        }
-        if (providerName === 'openai' && runtimeEnv.OPENAI_API_KEY) {
-          return await callOpenAIContinuationHandoff(
-            runtimeEnv.OPENAI_API_KEY,
-            safeInput
-          );
-        }
-      } catch (error) {
-        console.error('[WF AI] continuation handoff failed, fallback to mock:', error.message);
-      }
-      return pickMockContinuationHandoff(safeInput);
     },
     async assistWorldbook(input) {
       const safeInput = {

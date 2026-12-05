@@ -25,6 +25,7 @@ function runMigrations(db) {
   ensureWritingDraftTables(db);
   ensureMessageColumns(db);
   ensureProjectCollaborationTables(db);
+  ensureParagraphComments(db);
   ensureProjectFeedbackColumns(db);
   ensureProjectOutlineTables(db);
   ensureContinuationOutlineColumns(db);
@@ -468,6 +469,32 @@ function ensureProjectCollaborationTables(db) {
       ON project_collaboration_requests(requester_id, status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_project_collaboration_requests_project
       ON project_collaboration_requests(project_id, status, created_at DESC);
+  `);
+}
+
+// Legacy reviews remain live roots, including their IDs, status and revision links.
+// Separate parent FKs keep new comments out of the legacy review workflow and quota.
+function ensureParagraphComments(db) {
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_review_paragraph_id
+      ON continuation_reviews(continuation_id, id);
+    CREATE TABLE IF NOT EXISTS paragraph_comments (
+      id TEXT PRIMARY KEY NOT NULL,
+      continuation_id TEXT NOT NULL REFERENCES continuations(id) ON DELETE CASCADE,
+      author_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      parent_comment_id TEXT,
+      parent_review_id TEXT,
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (continuation_id, id),
+      CHECK (parent_comment_id IS NULL OR parent_review_id IS NULL),
+      CHECK (parent_comment_id IS NULL OR parent_comment_id <> id),
+      FOREIGN KEY (continuation_id, parent_comment_id) REFERENCES paragraph_comments(continuation_id, id),
+      FOREIGN KEY (continuation_id, parent_review_id) REFERENCES continuation_reviews(continuation_id, id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_paragraph_comments_created ON paragraph_comments(continuation_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_paragraph_comments_review_parent ON paragraph_comments(continuation_id, parent_review_id);
+    CREATE INDEX IF NOT EXISTS idx_paragraph_comments_comment_parent ON paragraph_comments(continuation_id, parent_comment_id);
   `);
 }
 

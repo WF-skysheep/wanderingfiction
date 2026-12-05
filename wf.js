@@ -179,17 +179,26 @@ function bindCreatorWorkspaceActions(root) {
 }
 
 const PROJECT_SUMMARY_PAGE_SIZE = 50;
+const LOBBY_PREVIEW_SIZE = 7;
+let lobbyExpanded = false;
+let lobbyGeneration = 0;
+let lobbyRetry = false;
 
 function syncLoadMoreProjectsButton() {
   const btn = el('loadMoreProjectsBtn');
   if (!btn) return;
-  btn.hidden = !state.projectsHasMore;
+  btn.hidden = !state.projectsHasMore && state.projects.length <= LOBBY_PREVIEW_SIZE;
+  btn.setAttribute('aria-expanded', String(lobbyExpanded));
   btn.disabled = state.projectsLoadingMore;
-  btn.textContent = state.projectsLoadingMore ? '加载中...' : '加载更多作品';
+  btn.textContent = state.projectsLoadingMore ? '正在展开全部项目…' : lobbyRetry ? '重试加载其余项目' : lobbyExpanded ? '收起项目' : '展开全部项目';
 }
 
 async function refreshProjects() {
+  const generation = ++lobbyGeneration;
   const data = await api(`/projects?summary=1&page=1&limit=${PROJECT_SUMMARY_PAGE_SIZE}`);
+  if (generation !== lobbyGeneration) return;
+  state.projectsLoadingMore = false;
+  lobbyRetry = false;
   state.projects = data.projects || [];
   state.projectsPage = 1;
   state.projectsHasMore = Boolean(data.hasMore);
@@ -204,6 +213,8 @@ async function refreshProjects() {
     return;
   }
 
+  if (lobbyExpanded && state.projectsHasMore) await loadRemainingProjects();
+  if (generation !== lobbyGeneration) return;
   if (!state.selectedProjectId || !state.projects.some((p) => p.id === state.selectedProjectId)) {
     state.selectedProjectId = state.projects[0].id;
   }
@@ -216,29 +227,35 @@ async function refreshProjects() {
   }
 }
 
-async function loadMoreProjects() {
-  if (!state.projectsHasMore || state.projectsLoadingMore) return;
+async function loadRemainingProjects() {
+  const generation = lobbyGeneration;
   state.projectsLoadingMore = true;
+  lobbyRetry = false;
   syncLoadMoreProjectsButton();
   try {
-    const nextPage = state.projectsPage + 1;
-    const data = await api(`/projects?summary=1&page=${nextPage}&limit=${PROJECT_SUMMARY_PAGE_SIZE}`);
-    const existingIds = new Set(state.projects.map((p) => p.id));
-    for (const item of data.projects || []) {
-      if (!existingIds.has(item.id)) {
-        state.projects.push(item);
-        existingIds.add(item.id);
+    const ids = new Set(state.projects.map(p => p.id));
+    while (state.projectsHasMore && lobbyExpanded) {
+      const page = state.projectsPage + 1;
+      const data = await api(`/projects?summary=1&page=${page}&limit=${PROJECT_SUMMARY_PAGE_SIZE}`);
+      if (generation !== lobbyGeneration) return;
+      for (const project of data.projects || []) {
+        if (!ids.has(project.id)) { state.projects.push(project); ids.add(project.id); }
       }
+      state.projectsPage = page;
+      state.projectsHasMore = Boolean(data.hasMore);
     }
-    state.projectsPage = nextPage;
-    state.projectsHasMore = Boolean(data.hasMore);
-    renderProjectBriefList();
   } catch (error) {
-    toast(error.message, true);
+    if (generation === lobbyGeneration) { lobbyRetry = true; toast(error.message, true); }
   } finally {
-    state.projectsLoadingMore = false;
-    syncLoadMoreProjectsButton();
+    if (generation === lobbyGeneration) { state.projectsLoadingMore = false; renderProjectBriefList(); }
   }
+}
+
+function toggleLobby() {
+  if (state.projectsLoadingMore) return;
+  lobbyExpanded = lobbyRetry || !lobbyExpanded;
+  renderProjectBriefList();
+  if (lobbyExpanded && state.projectsHasMore) loadRemainingProjects();
 }
 
 async function refreshProjectsAndWorkspace() {
@@ -248,14 +265,23 @@ async function refreshProjectsAndWorkspace() {
   ]);
 }
 
+let loadingDetail = null;
 async function loadProjectDetail(projectId) {
   if (!projectId) return;
   const requestId = ++state.projectDetailRequest;
   el('projectDetail').innerHTML = '<p class="muted">正在加载故事内容...</p>';
-  const data = await api('/projects/' + encodeURIComponent(projectId));
+  // The comment dialog can still mutate a thread while the detail view is reloading.
+  const request = loadingDetail = {projectId, summaries: new Map()};
+  let data;
+  try { data = await api('/projects/' + encodeURIComponent(projectId)); }
+  finally { if (loadingDetail === request) loadingDetail = null; }
   if (requestId !== state.projectDetailRequest || state.selectedProjectId !== projectId) return;
   const index = state.projects.findIndex((project) => project.id === projectId);
   if (!data.project) return;
+  for (const line of data.project.continuations || []) {
+    const updated = request.summaries.get(line.id);
+    if (updated) Object.assign(line, updated);
+  }
   if (index >= 0) state.projects[index] = data.project;
   else state.projects.push(data.project);
   renderProjectBriefList();
@@ -265,7 +291,11 @@ async function loadProjectDetail(projectId) {
 function renderProjectBriefList() {
   const list = el('projectBriefList');
   const focusedId = document.activeElement?.dataset.projectBriefId;
-  list.innerHTML = state.projects.map((p) => {
+  syncLoadMoreProjectsButton();
+  const visible = lobbyExpanded ? state.projects : state.projects.slice(0, LOBBY_PREVIEW_SIZE);
+  const selected = state.projects.find(p => p.id === state.selectedProjectId);
+  if (!lobbyExpanded && selected && !visible.includes(selected)) visible[visible.length - 1] = selected;
+  list.innerHTML = visible.map((p) => {
     const active = p.id === state.selectedProjectId;
     const st = projectStats(p);
     const parts = [`${st.segs} 段约 ${st.chars} 字`];
@@ -327,146 +357,17 @@ function projectStats(p) {
   return { segs: lines.length, chars, authors };
 }
 
-function hasContinuationHandoff(handoff) {
-  return Boolean(
-    handoff &&
-    (handoff.progress || handoff.openThreads || handoff.nextSuggestion)
-  );
-}
-
-function renderContinuationHandoff(handoff, title = '接力交接') {
-  if (!hasContinuationHandoff(handoff)) return '';
-  return `
-    <div class="handoff-note">
-      <h4>${escapeHtml(title)}</h4>
-      <dl>
-        ${handoff.progress
-          ? `<dt>本段推进</dt><dd>${escapeHtml(handoff.progress)}</dd>`
-          : ''}
-        ${handoff.openThreads
-          ? `<dt>未解线索</dt><dd>${escapeHtml(handoff.openThreads)}</dd>`
-          : ''}
-        ${handoff.nextSuggestion
-          ? `<dt>下一棒建议</dt><dd>${escapeHtml(handoff.nextSuggestion)}</dd>`
-          : ''}
-      </dl>
+function relayReference(lines) {
+  const last = lines.length - 1;
+  return `<aside class="relay-reference" aria-label="上文参考">
+    <button class="ghost relay-reference-toggle" type="button" aria-expanded="false" aria-controls="relayReferenceBody">查看上文</button>
+    <div class="relay-reference-body" id="relayReferenceBody">
+      ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
+        `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(line.authorName || '已删除用户')}</option>`
+      ).join('')}</select></label>` : ''}
+      <p class="relay-reference-text">${last < 0 ? '暂无上文。' : escapeHtml(lines[last].content)}</p>
     </div>
-  `;
-}
-
-function writingContextSection(title, content, tab = '') {
-  return `
-    <section class="writing-context-section">
-      <h4>${escapeHtml(title)}</h4>
-      ${content}
-      ${tab
-        ? `<button class="ghost" type="button" data-writing-context-tab="${tab}">在协作室查看</button>`
-        : ''}
-    </section>
-  `;
-}
-
-function renderWritingContext(context) {
-  const latest = context?.latestHandoff;
-  const latestHandoff = latest?.handoff || {};
-  const latestBody = latest
-    ? (
-      hasContinuationHandoff(latestHandoff)
-        ? renderContinuationHandoff(
-          latestHandoff,
-          `第 ${latest.continuationSeq} 段 · ${latest.authorName}`
-        )
-        : `<p>第 ${Number(latest.continuationSeq || 0)} 段 · ${escapeHtml(latest.authorName || '已删除用户')}</p>
-           <p class="meta">${escapeHtml(latest.contentPreview || '上一段尚未填写交接单。')}</p>`
-    )
-    : '<p class="muted">这是故事的第一棒，还没有上一段交接。</p>';
-  const outline = Array.isArray(context?.outline) ? context.outline : [];
-  const activeOutline = context?.activeOutlineNode || null;
-  const outlineBody = outline.length
-    ? `
-      ${activeOutline
-        ? `<p><strong>当前目标 · ${escapeHtml(activeOutline.title)}</strong><br>
-            ${escapeHtml(activeOutline.description || activeOutline.statusLabel)}
-          </p>`
-        : ''}
-      ${outline
-        .filter((node) => !activeOutline || node.id !== activeOutline.id)
-        .slice(0, 7)
-        .map((node) => `
-        <p>
-          <strong>${escapeHtml(node.statusLabel)} · ${escapeHtml(node.title)}</strong>
-          ${node.description ? `<br>${escapeHtml(node.description)}` : ''}
-        </p>
-      `).join('')}
-    `
-    : '<p class="muted">团队还没有建立共同大纲。</p>';
-  const discussions = Array.isArray(context?.adoptedDiscussions)
-    ? context.adoptedDiscussions
-    : [];
-  const discussionBody = discussions.length
-    ? discussions.map((item) => `
-        <p><strong>${escapeHtml(item.categoryLabel)}</strong> ·
-          ${escapeHtml(item.outcome || item.proposal)}
-        </p>
-      `).join('')
-    : '<p class="muted">还没有已采纳的创作结论。</p>';
-  const tasks = Array.isArray(context?.activeTasks) ? context.activeTasks : [];
-  const taskBody = tasks.length
-    ? tasks.map((task) => `
-        <p><strong>${escapeHtml(task.title)}</strong> ·
-          ${escapeHtml(task.assigneeName || '待认领')}
-          ${task.dueDate ? ` · ${escapeHtml(task.dueDate)}` : ''}
-        </p>
-      `).join('')
-    : '<p class="muted">没有与你当前接棒直接相关的待办。</p>';
-  const reviews = Array.isArray(context?.openReviews) ? context.openReviews : [];
-  const reviewBody = reviews.length
-    ? reviews.map((review) => `
-        <p><strong>第 ${Number(review.continuationSeq || 0)} 段 · ${escapeHtml(review.categoryLabel)}</strong><br>
-          ${escapeHtml(review.content)}
-        </p>
-      `).join('')
-    : '<p class="muted">你在本项目没有待处理评审。</p>';
-  const worldbooks = Array.isArray(context?.worldbooks) ? context.worldbooks : [];
-  const worldbookBody = worldbooks.length
-    ? worldbooks.map((book) => {
-        const entryNames = (book.entries || []).map((entry) => entry.title).filter(Boolean);
-        return `
-          <p><strong>《${escapeHtml(book.title)}》</strong> ·
-            ${escapeHtml(book.premise || book.coreConflict || '查看共享设定')}
-          </p>
-          ${entryNames.length
-            ? `<p class="meta">条目：${escapeHtml(entryNames.join('、'))}</p>`
-            : ''}
-        `;
-      }).join('')
-    : '<p class="muted">该小说还没有关联世界书。</p>';
-  const counts = context?.counts || {};
-
-  return `
-    <div class="writing-context-body">
-      <p class="writing-context-summary">
-        ${Number(counts.adoptedDiscussions || 0)} 条采纳结论 ·
-        ${Number(counts.outlineOpen || 0)} 个待推进大纲节点 ·
-        ${Number(counts.activeTasks || 0)} 项相关待办 ·
-        ${Number(counts.openReviews || 0)} 条本人待处理评审 ·
-        ${Number(counts.worldbooks || 0)} 本共享世界书
-      </p>
-      <div class="writing-context-grid">
-        ${writingContextSection(
-          '创作方向',
-          `<p>${escapeHtml(context?.brief || '项目方尚未填写创作方向。')}</p>`,
-          'brief'
-        )}
-        ${writingContextSection('共同大纲', outlineBody, 'outline')}
-        ${writingContextSection('上一棒交接', latestBody)}
-        ${writingContextSection('已采纳结论', discussionBody, 'discussions')}
-        ${writingContextSection('当前待办', taskBody, 'tasks')}
-        ${writingContextSection('我的待处理评审', reviewBody, 'reviews')}
-        ${writingContextSection('共享世界书', worldbookBody, 'worldbooks')}
-      </div>
-    </div>
-  `;
+  </aside>`;
 }
 
 function renderProjectFeedbackItems(items) {
@@ -479,7 +380,6 @@ function renderProjectFeedbackItems(items) {
       : escapeHtml(item.authorName || '已删除用户');
     const helpfulLabel = `有帮助${Number(item.helpfulCount || 0) ? ` ${Number(item.helpfulCount || 0)}` : ''}`;
     const response = item.creatorResponse;
-    const linkedAction = item.linkedAction;
     return `
       <article class="project-feedback-item" data-feedback-id="${escapeHtml(item.id)}">
         <div class="project-feedback-meta">
@@ -513,19 +413,6 @@ function renderProjectFeedbackItems(items) {
           ${item.canManage
             ? `<button class="ghost js-feedback-response-toggle" type="button">
                 ${response ? '修改回应' : '回应'}
-              </button>`
-            : ''}
-          ${item.canManage && !linkedAction
-            ? '<button class="ghost js-feedback-convert" type="button" data-target="discussion">转为讨论</button>'
-            : ''}
-          ${item.canManage && !linkedAction
-            ? '<button class="ghost js-feedback-convert" type="button" data-target="task">转为任务</button>'
-            : ''}
-          ${linkedAction
-            ? `<button class="soft js-feedback-open-linked" type="button"
-                data-linked-type="${escapeHtml(linkedAction.type)}"
-                data-linked-id="${escapeHtml(linkedAction.id)}">
-                ${escapeHtml(linkedAction.label)}
               </button>`
             : ''}
           ${item.canDelete
@@ -603,7 +490,7 @@ function renderProjectDetail(p) {
     <div>
       ${(p.continuations || []).map((line, i, arr) => {
         const canDeleteLine = isAdmin || (line.authorId === state.user.id && i === arr.length - 1);
-        const canReviseLine = isAdmin || line.authorId === state.user.id;
+        const canReviseLine = line.authorId === state.user.id;
         const revisionCount = Number(line.revisionCount || 0);
         return `
           <div class="line">
@@ -615,17 +502,8 @@ function renderProjectDetail(p) {
               ${revisionCount ? ` · 已修订 ${revisionCount} 次` : ''}
             </div>
             <p class="line-content">${escapeHtml(line.content)}</p>
-            ${line.outlineNode
-              ? `<span class="line-outline">大纲 · ${escapeHtml(line.outlineNode.title)}</span>`
-              : ''}
-            ${renderContinuationHandoff(line.handoff)}
             <section class="line-menu">
               <div class="line-actions">
-              <button
-                class="ghost js-review-line"
-                type="button"
-                data-line-id="${escapeHtml(line.id)}"
-              >评审本段</button>
               ${canReviseLine
                 ? `<button
                     class="soft js-revise-line"
@@ -633,18 +511,14 @@ function renderProjectDetail(p) {
                     data-line-id="${escapeHtml(line.id)}"
                   >修订本段</button>`
                 : ''}
-              ${revisionCount
-                ? `<button
-                    class="ghost js-revision-history"
-                    type="button"
-                    data-line-id="${escapeHtml(line.id)}"
-                  >版本记录 ${revisionCount}</button>`
-                : ''}
+              <button class="ghost js-revision-history" type="button" data-line-id="${escapeHtml(line.id)}">版本历史</button>
+
               ${canDeleteLine
                 ? `<button class="ghost js-del-line" type="button" data-line-id="${escapeHtml(line.id)}">删除这条续写</button>`
                 : ''}
               </div>
             </section>
+            ${paragraphDiscussion(p.id, line, i + 1)}
           </div>
         `;
       }).join('')}
@@ -684,46 +558,20 @@ function renderProjectDetail(p) {
           <h2 id="continuationTitle">${escapeHtml(p.name)}</h2>
           <button class="ghost js-close-write" type="button">返回作品</button>
         </header>
-        <textarea class="js-content" aria-label="续写正文" placeholder="接着上一段写下去…" autofocus></textarea>
-        <div class="focus-editor-actions">
-          <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span> <button class="ghost js-retry-draft" type="button" hidden>重试读取</button></p>
-          <div class="row continuation-buttons">
-            <button class="js-submit" type="button">提交续写</button>
-            <button class="ghost js-release-write" type="button">只移交续写权</button>
+        <div class="relay-layout">
+          ${relayReference(p.continuations || [])}
+          <div class="relay-editor">
+            <label class="relay-editor-label" for="relayContent">续写正文</label>
+            <textarea id="relayContent" class="js-content" placeholder="接着上一段写下去…" autofocus></textarea>
+            <div class="focus-editor-actions">
+              <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span> <button class="ghost js-retry-draft" type="button" hidden>重试读取</button></p>
+              <div class="row continuation-buttons">
+                <button class="js-submit" type="button">提交续写</button>
+                <button class="ghost js-release-write" type="button">只移交续写权</button>
+              </div>
+            </div>
           </div>
         </div>
-        <section class="focus-editor-notes">
-          <strong class="action-heading">写作参考与交接</strong>
-          <section class="writing-context js-writing-context">
-            <strong class="action-heading">创作上下文</strong>
-            <div class="js-writing-context-body">
-              <p class="muted">正在读取创作上下文…</p>
-            </div>
-          </section>
-          <section class="writing-outline-link">
-            <h4>关联共同大纲</h4>
-            <div class="writing-outline-controls">
-              <select class="js-outline-node" aria-label="本段对应的大纲节点">
-                <option value="">正在读取共同大纲…</option>
-              </select>
-              <label class="writing-outline-complete">
-                <input class="js-outline-complete" type="checkbox" disabled />
-                本段完成这个节点
-              </label>
-            </div>
-          </section>
-          <section class="handoff-editor">
-            <div class="handoff-editor-head">
-              <h4>交给下一棒</h4>
-              <button class="ghost js-ai-handoff" type="button">AI 整理交接</button>
-            </div>
-            <div class="handoff-fields">
-              <label>本段推进<textarea class="js-handoff-progress" maxlength="800"></textarea></label>
-              <label>未解线索<textarea class="js-handoff-threads" maxlength="800"></textarea></label>
-              <label>下一棒建议<textarea class="js-handoff-suggestion" maxlength="800"></textarea></label>
-            </div>
-          </section>
-        </section>
       </div>
       <div class="toast js-writing-toast" role="status"></div>
     </dialog>
@@ -743,6 +591,7 @@ function renderSelectedProjectDetail() {
     return;
   }
   box.innerHTML = renderProjectDetail(selected);
+  mountParagraphTrees(box, selected.continuations);
   bindProjectActions(selected.id);
 }
 
@@ -886,42 +735,6 @@ function bindProjectActions(pid) {
             }
           };
         });
-        feedbackList.querySelectorAll('.js-feedback-convert').forEach((button) => {
-          button.onclick = async () => {
-            const item = button.closest('[data-feedback-id]');
-            const feedbackId = item?.dataset.feedbackId || '';
-            const target = button.dataset.target;
-            const targetLabel = target === 'task' ? '创作任务' : '协作讨论';
-            if (!feedbackId || !confirm(`确认将这条回响转为${targetLabel}？转化后不能更改。`)) {
-              return;
-            }
-            setButtonBusy(button, true, '转化中...');
-            try {
-              await api(
-                '/projects/' + encodeURIComponent(pid) +
-                  '/feedback/' + encodeURIComponent(feedbackId) + '/convert',
-                { method: 'POST', body: { target } }
-              );
-              communityLoaded.delete('feed');
-              await loadProjectFeedback();
-              toast(`已转为${targetLabel}`);
-            } catch (error) {
-              setButtonBusy(button, false);
-              toast(error.message, true);
-            }
-          };
-        });
-        feedbackList.querySelectorAll('.js-feedback-open-linked').forEach((button) => {
-          button.onclick = () => {
-            const type = button.dataset.linkedType;
-            const linkedId = button.dataset.linkedId || '';
-            openCollaboration(
-              pid,
-              type === 'task' ? 'tasks' : 'discussions',
-              type === 'discussion' ? { discussionId: linkedId } : {}
-            );
-          };
-        });
         feedbackList.querySelectorAll('.js-feedback-delete').forEach((button) => {
           button.onclick = async () => {
             const item = button.closest('[data-feedback-id]');
@@ -982,63 +795,28 @@ function bindProjectActions(pid) {
     }
     loadProjectFeedback();
 
-    const outlineNodeEl = card.querySelector('.js-outline-node');
-    const outlineCompleteEl = card.querySelector('.js-outline-complete');
-    let pendingOutlineNodeId = '';
-    function applyOutlineSelection(outlineNodeId) {
-      pendingOutlineNodeId = String(outlineNodeId || '');
-      if (!outlineNodeEl) return;
-      const exists = Array.from(outlineNodeEl.options)
-        .some((option) => option.value === pendingOutlineNodeId);
-      outlineNodeEl.value = exists ? pendingOutlineNodeId : '';
-      if (exists) pendingOutlineNodeId = '';
-      if (outlineCompleteEl) {
-        outlineCompleteEl.disabled = !outlineNodeEl.value;
-        if (!outlineNodeEl.value) outlineCompleteEl.checked = false;
-      }
-    }
-    function populateWritingOutline(nodes) {
-      if (!outlineNodeEl) return;
-      const current = pendingOutlineNodeId || outlineNodeEl.value;
-      const writableNodes = (Array.isArray(nodes) ? nodes : [])
-        .filter((node) => node.status !== 'drafted');
-      outlineNodeEl.innerHTML = `
-        <option value="">不关联大纲节点</option>
-        ${writableNodes.map((node) => `
-          <option value="${escapeHtml(node.id)}">
-            ${escapeHtml(node.statusLabel)} · ${escapeHtml(node.title)}
-          </option>
-        `).join('')}
-      `;
-      applyOutlineSelection(current);
+    const reference = card.querySelector('.relay-reference');
+    if (reference) {
+      const toggle = reference.querySelector('.relay-reference-toggle');
+      toggle.onclick = () => {
+        const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? '收起上文' : '查看上文';
+      };
+      const select = reference.querySelector('select');
+      const lines = state.projects.find(project => project.id === pid)?.continuations || [];
+      if (select) select.onchange = () => {
+        const text = reference.querySelector('.relay-reference-text');
+        text.textContent = lines[select.selectedIndex]?.content || '';
+        text.scrollTop = 0;
+      };
     }
 
-    const writingContextBody = card.querySelector('.js-writing-context-body');
-    if (writingContextBody) {
-      api('/projects/' + pid + '/writing-context').then((data) => {
-        const context = data.context || {};
-        writingContextBody.innerHTML = renderWritingContext(context);
-        populateWritingOutline(context.outline);
-        writingContextBody.querySelectorAll('[data-writing-context-tab]').forEach((button) => {
-          button.onclick = () => {
-            writingDialog?.close();
-            openCollaboration(pid, button.dataset.writingContextTab);
-          };
-        });
-      }).catch((error) => {
-        populateWritingOutline([]);
-        writingContextBody.innerHTML =
-          `<p class="muted">${escapeHtml(error.message)}，可直接前往协作室查看。</p>`;
-      });
-    }
-
-    card.querySelectorAll('.js-review-line').forEach((button) => {
-      button.onclick = () => openCollaboration(pid, 'reviews', {
-        continuationId: button.dataset.lineId,
-      });
+    card.querySelectorAll('.js-comment-line').forEach((button) => {
+      button.onclick = () => openComments(pid, button.dataset.lineId, `第 ${button.dataset.seq} 段`);
     });
     card.querySelectorAll('.js-revise-line, .js-revision-history').forEach((button) => {
-      button.onclick = () => openRevision(pid, button.dataset.lineId);
+      button.onclick = () => openRevision(pid, button.dataset.lineId, button.classList.contains('js-revise-line'));
     });
 
     const claimBtn = card.querySelector('.js-claim');
@@ -1055,16 +833,7 @@ function bindProjectActions(pid) {
       }
     };
 
-    // —— 书写区：正文与交接单统一保存、恢复和提交 ——
     const contentEl = card.querySelector('.js-content');
-    const handoffProgressEl = card.querySelector('.js-handoff-progress');
-    const handoffThreadsEl = card.querySelector('.js-handoff-threads');
-    const handoffSuggestionEl = card.querySelector('.js-handoff-suggestion');
-    const handoffInputs = [
-      handoffProgressEl,
-      handoffThreadsEl,
-      handoffSuggestionEl,
-    ].filter(Boolean);
     const wordCountEl = card.querySelector('.js-word-count');
     const draftTipEl = card.querySelector('.js-draft-tip');
     const draftOwnerId = state.user.id;
@@ -1091,13 +860,6 @@ function bindProjectActions(pid) {
     function normalizedContinuationDraft(draft) {
       return {
         content: String(draft?.content || ''),
-        handoff: {
-          progress: String(draft?.handoff?.progress || ''),
-          openThreads: String(draft?.handoff?.openThreads || ''),
-          nextSuggestion: String(draft?.handoff?.nextSuggestion || ''),
-        },
-        outlineNodeId: String(draft?.outlineNodeId || ''),
-        completeOutlineNode: draft?.completeOutlineNode === true,
         updatedAt: draft?.updatedAt || '',
         updatedAtEpochMs: Number(draft?.updatedAtEpochMs || 0),
         pendingSync: draft?.pendingSync === true,
@@ -1107,53 +869,20 @@ function bindProjectActions(pid) {
     function currentContinuationDraft() {
       return normalizedContinuationDraft({
         content: contentEl?.value || '',
-        handoff: {
-          progress: handoffProgressEl?.value || '',
-          openThreads: handoffThreadsEl?.value || '',
-          nextSuggestion: handoffSuggestionEl?.value || '',
-        },
-        outlineNodeId: outlineNodeEl?.value || pendingOutlineNodeId || '',
-        completeOutlineNode: Boolean(
-          (outlineNodeEl?.value || pendingOutlineNodeId) &&
-          outlineCompleteEl?.checked
-        ),
         updatedAtEpochMs: Date.now(),
       });
     }
 
     function hasContinuationDraft(draft) {
-      const record = normalizedContinuationDraft(draft);
-      return Boolean(
-        record.content ||
-        record.handoff.progress ||
-        record.handoff.openThreads ||
-        record.handoff.nextSuggestion ||
-        record.outlineNodeId
-      );
+      return Boolean(draft?.content);
     }
 
     function continuationDraftFingerprint(draft) {
-      const record = normalizedContinuationDraft(draft);
-      return JSON.stringify([
-        record.content,
-        record.handoff,
-        record.outlineNodeId,
-        record.completeOutlineNode,
-      ]);
+      return draft?.content || '';
     }
 
     function applyContinuationDraft(draft) {
-      const record = normalizedContinuationDraft(draft);
-      if (contentEl) contentEl.value = record.content;
-      if (handoffProgressEl) handoffProgressEl.value = record.handoff.progress;
-      if (handoffThreadsEl) handoffThreadsEl.value = record.handoff.openThreads;
-      if (handoffSuggestionEl) handoffSuggestionEl.value = record.handoff.nextSuggestion;
-      applyOutlineSelection(record.outlineNodeId);
-      if (outlineCompleteEl) {
-        outlineCompleteEl.checked = Boolean(
-          record.outlineNodeId && record.completeOutlineNode
-        );
-      }
+      if (contentEl) contentEl.value = draft?.content || '';
       refreshWordCount();
     }
 
@@ -1213,12 +942,7 @@ function bindProjectActions(pid) {
       setContinuationDraftTip('正在同步…');
       cloudDraftPromise = api('/projects/' + pid + '/draft', {
         method: 'POST',
-        body: {
-          content: draft.content,
-          handoff: draft.handoff,
-          outlineNodeId: draft.outlineNodeId,
-          completeOutlineNode: draft.completeOutlineNode,
-        },
+        body: { content: draft.content },
       }).then((data) => {
         if (draftSubmitted || pendingDraft !== draft || !card.isConnected || state.user?.id !== draftOwnerId) return;
         pendingDraft = null;
@@ -1248,7 +972,6 @@ function bindProjectActions(pid) {
     function enableContinuationEditing(ready) {
       draftReady = ready;
       contentEl.readOnly = !ready;
-      card.querySelector('.focus-editor-notes').inert = !ready;
       card.querySelector('.js-submit').disabled = !ready;
       card.querySelector('.js-release-write').disabled = !ready;
     }
@@ -1323,23 +1046,9 @@ function bindProjectActions(pid) {
         refreshWordCount();
         markContinuationDraftChanged();
       });
-      [...handoffInputs, contentEl].forEach((input) => {
-        input.addEventListener('blur', () => {
-          if (pendingDraft && !draftSubmitted) syncContinuationDraft();
-        });
+      contentEl.addEventListener('blur', () => {
+        if (pendingDraft && !draftSubmitted) syncContinuationDraft();
       });
-      handoffInputs.forEach((input) => {
-        input.addEventListener('input', markContinuationDraftChanged);
-      });
-      if (outlineNodeEl) {
-        outlineNodeEl.addEventListener('change', () => {
-          applyOutlineSelection(outlineNodeEl.value);
-          markContinuationDraftChanged();
-        });
-      }
-      if (outlineCompleteEl) {
-        outlineCompleteEl.addEventListener('change', markContinuationDraftChanged);
-      }
       contentEl.addEventListener('keydown', (ev) => {
         if (!ev.isComposing && (ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
           ev.preventDefault();
@@ -1357,34 +1066,6 @@ function bindProjectActions(pid) {
       draftRestoration = restoreContinuationDraft();
     }
     refreshWordCount();
-
-    const aiHandoffBtn = card.querySelector('.js-ai-handoff');
-    if (aiHandoffBtn) aiHandoffBtn.onclick = async () => {
-      const content = contentEl?.value.trim() || '';
-      if (!content) {
-        toast('请先写下本次续写正文，再整理交接单', true);
-        return;
-      }
-      setButtonBusy(aiHandoffBtn, true, '整理中…');
-      try {
-        const data = await api('/projects/' + pid + '/handoff-draft', {
-          method: 'POST',
-          body: { content },
-        });
-        const handoff = data.handoff || {};
-        if (handoffProgressEl) handoffProgressEl.value = handoff.progress || '';
-        if (handoffThreadsEl) handoffThreadsEl.value = handoff.openThreads || '';
-        if (handoffSuggestionEl) {
-          handoffSuggestionEl.value = handoff.nextSuggestion || '';
-        }
-        markContinuationDraftChanged();
-        toast('交接单已整理，可继续修改');
-      } catch (error) {
-        toast(error.message, true);
-      } finally {
-        setButtonBusy(aiHandoffBtn, false);
-      }
-    };
 
     if (writingDialog) {
       const openWriting = () => {
@@ -1413,12 +1094,7 @@ function bindProjectActions(pid) {
       if (releaseOnly) await draftRestoration;
       if (draftSubmitted || !draftReady) return;
       const draft = currentContinuationDraft();
-      const {
-        content,
-        handoff,
-        outlineNodeId,
-        completeOutlineNode,
-      } = draft;
+      const { content } = draft;
       if (content.length > 12000) {
         toast('续写内容超过 12000 字上限，请精简后再提交', true);
         return;
@@ -1433,7 +1109,7 @@ function bindProjectActions(pid) {
         return;
       }
       if (releaseOnly && hasContinuationDraft(draft)) {
-        toast('请先清空正文、交接和大纲关联，再移交续写权', true);
+        toast('请先清空正文，再移交续写权', true);
         return;
       }
       setButtonBusy(submitBtn, true, '正在提交…');
@@ -1447,12 +1123,7 @@ function bindProjectActions(pid) {
         }
         await api('/projects/' + pid + '/continue', {
           method: 'POST',
-          body: {
-            content,
-            handoff,
-            outlineNodeId,
-            completeOutlineNode,
-          },
+          body: { content },
         });
         try { localStorage.removeItem(draftKey); } catch { /* 忽略 */ }
         writingDialog.close();
@@ -1518,254 +1189,505 @@ function bindProjectActions(pid) {
     });
 }
 
-let revisionProjectId = null;
-let revisionContinuationId = null;
-let revisionData = null;
-let revisionRequestId = 0;
-let revisionFocusId = '';
+function continuationPath(projectId, continuationId) {
+  return '/projects/' + encodeURIComponent(projectId) + '/continuations/' + encodeURIComponent(continuationId);
+}
 
-function renderRevisionHistory() {
-  const revisions = Array.isArray(revisionData?.revisions) ? revisionData.revisions : [];
-  el('revisionHistory').innerHTML = revisions.length
-    ? revisions.map((revision, index) => `
-        <article
-          class="revision-history-item ${revision.id === revisionFocusId ? 'focused' : ''}"
-          data-revision-id="${escapeHtml(revision.id)}"
-        >
-          <div class="revision-history-head">
-            <div>
-              <strong>版本 ${revisions.length - index} · ${escapeHtml(revision.editorName)}</strong>
-              <span class="meta"> · ${fmtTime(revision.createdAt)} ·
-                ${Number(revision.beforeLength || 0)} → ${Number(revision.afterLength || 0)} 字
-              </span>
-            </div>
-            <button
-              class="ghost js-view-revision"
-              type="button"
-              data-revision-id="${escapeHtml(revision.id)}"
-            >查看前后版本</button>
-          </div>
-          <p>${escapeHtml(revision.note)}</p>
-          <p class="meta">
-            修改后：${escapeHtml(revision.afterPreview || '')}
-          </p>
-          ${(revision.linkedReviews || []).length
-            ? `<div class="revision-linked-reviews">${
-                revision.linkedReviews.map((review) =>
-                  `<span>${escapeHtml(review.categoryLabel)} · ${escapeHtml(review.authorName)}</span>`
-                ).join('')
-              }</div>`
-            : ''}
-          <div data-revision-detail="${escapeHtml(revision.id)}"></div>
-        </article>
-      `).join('')
-    : '<p class="review-empty">还没有修订记录。</p>';
+let commentView = null;
+const commentsDialog = el('continuationCommentsModal');
+function currentComments(view) { return view === commentView && commentsDialog.open; }
 
-  el('revisionHistory').querySelectorAll('.js-view-revision').forEach((button) => {
-    button.onclick = async () => {
-      const revisionId = button.dataset.revisionId;
-      const detail = el('revisionHistory').querySelector(
-        '[data-revision-detail="' + revisionId + '"]'
-      );
-      if (!detail) return;
-      if (detail.dataset.loaded === 'true') {
-        detail.classList.toggle('hidden');
-        button.textContent = detail.classList.contains('hidden') ? '查看前后版本' : '收起版本';
-        return;
-      }
-      setButtonBusy(button, true, '读取中...');
+function paragraphDiscussion(pid, line, seq) {
+  const id = escapeHtml(line.id);
+  const fullId = `discussion-detail-${id}`;
+  return `<section class="paragraph-discussion" data-thread-project="${escapeHtml(pid)}" data-thread-line="${id}" aria-label="第 ${seq} 段评论">
+    <div class="discussion-bar"><strong data-thread-count>${Number(line.commentCount || 0)} 条评论</strong>
+      <button type="button" class="ghost js-comment-line" data-line-id="${id}" data-seq="${seq}">写评论</button>
+    </div><div id="${fullId}" data-thread-tree></div>
+    <div data-thread-error role="status"></div>
+  </section>`;
+}
+
+function mountParagraphTrees(container, lines) {
+  const byId = new Map(lines.map(line => [line.id,line]));
+  for (const panel of container.querySelectorAll('[data-thread-line]')) {
+    const line = byId.get(panel.dataset.threadLine);
+    const roots = line.commentPreview || [];
+    const tree = indexComments(roots.flatMap(root => [root, ...(root.replyPreview || [])]), true);
+    tree.rootCount = line.rootCommentCount ?? roots.length;
+    renderCommentTree(panel.querySelector('[data-thread-tree]'), tree);
+  }
+}
+
+el('projectDetail').addEventListener('click', event => {
+  const panel = event.target.closest('[data-thread-line]');
+  if (!panel) return;
+  const {threadProject: pid, threadLine: cid} = panel.dataset;
+  if (event.target.closest('[data-thread-retry]')) return refreshThread(pid, cid);
+  const excerpt = event.target.closest('[data-comment-open]');
+  if (excerpt) return openComments(pid, cid, '', '', '', excerpt.dataset.commentOpen);
+  const del = event.target.closest('[data-comment-delete]');
+  if (del) return deleteThreadComment(pid, cid, del, panel.querySelector('[data-thread-error]'));
+  const reply = event.target.closest('[data-comment-reply]');
+  if (reply) openComments(pid, cid, '', '', reply.dataset.commentReply);
+});
+
+function setCommentReply(view, comment) {
+  view.parentId = comment?.id || '';
+  el('continuationCommentLabel').textContent = comment ? '回复 ' + comment.authorName : '写评论';
+  el('cancelCommentReply').hidden = !comment;
+}
+
+// GET stays flat and chronological. Index once per response, including tombstones,
+// but keep disclosure choices on each mounted view, not on the shared thread.
+const commentTrees = new WeakMap();
+const REPLY_PREVIEW_LIMIT = 2;
+function indexComments(comments, partial = false) {
+  const byId = new Map(comments.map(item => [item.id, item]));
+  if (!partial) {
+    // Empty leaves may remain in legacy data. Retain only paths to live rows.
+    const visible = new Set();
+    for (const item of comments) {
+      if (item.deleted) continue;
+      for (let row = item; row && !visible.has(row.id); row = byId.get(row.parentId)) visible.add(row.id);
+    }
+    for (const id of byId.keys()) if (!visible.has(id)) byId.delete(id);
+  }
+  const roots = [], children = new Map();
+  for (const item of byId.values()) {
+    if (!byId.has(item.parentId)) { roots.push(item); continue; }
+    if (!children.has(item.parentId)) children.set(item.parentId, []);
+    children.get(item.parentId).push(item);
+  }
+  return {byId, roots, children, partial};
+}
+
+function summarizeComments(tree) {
+  const excerpt = ({id, parentId, authorName, createdAt, content, deleted}) => ({
+    id, parentId: parentId ?? null, authorName, createdAt, deleted: !!deleted,
+    content: deleted ? '' : Array.from(content).slice(0,80).join(''),
+  });
+  let commentCount = 0;
+  for (const item of tree.byId.values()) if (!item.deleted) commentCount++;
+  return {commentCount, rootCommentCount:tree.roots.length, commentPreview:tree.roots.slice(0,2).map(root => {
+    const children = tree.children.get(root.id) || [];
+    return {...excerpt(root), replyCount:children.length, replyPreview:children.slice(0,2).map(excerpt)};
+  })};
+}
+
+function commentArticle(item, parent, depth, inline) {
+  const article = document.createElement('article');
+  article.className = 'continuation-comment' + (depth ? ' is-reply' : '') + (depth > 1 ? ' deep-reply' : '');
+  const id = escapeHtml(item.id);
+  article.dataset.commentId = item.id;
+  const parentText = parent?.deleted ? '评论已删除' : parent?.content;
+  const content = item.deleted ? '评论已删除' : escapeHtml(item.content);
+  const author = `<strong>${escapeHtml(item.authorName)}</strong>`;
+  // The API stores Beijing wall time; display it directly, independent of browser timezone.
+  const stamp = fmtTime(item.createdAt);
+  const time = stamp ? `<time class="comment-published meta" title="北京时间 ${escapeHtml(stamp)}" datetime="${escapeHtml(stamp.replace(' ', 'T'))}+08:00">${escapeHtml(stamp.slice(0, 16))}</time>` : '';
+  // Excerpts have no permission or grandchild metadata. Open the exact full row
+  // (including a withdrawn reply) to read its descendants and available actions.
+  const body = inline ? `<button type="button" class="comment-excerpt" data-comment-open="${id}" title="查看完整评论和回复"><span class="${depth ? 'reply-preview-item' : 'comment-preview-item'}">${author}：${content}</span></button> ${time}`
+    : `${author} ${time}
+      ${item.parentId ? `<blockquote class="meta">回复 ${escapeHtml(parent?.authorName || '原评论')}${parentText ? '：' + escapeHtml(parentText) : ''}</blockquote>` : ''}<p>${content}</p>`;
+  article.innerHTML = body + (item.deleted ? '' : `<button type="button" class="ghost" data-comment-reply="${id}">回复</button>
+    ${item.canDelete === true ? `<button type="button" class="ghost" data-comment-delete="${id}">删除</button>` : ''}`);
+  return article;
+}
+
+// Worklist, not recursive rendering: a long reply chain starts with a single
+// disclosure, and reopening an already explored branch cannot exhaust the JS stack.
+function appendCommentRows(view, container, items, initialDepth, start = 0) {
+  const {tree, choices} = view;
+  const work = [];
+  const enqueue = (target, rows, depth, from, end) => {
+    for (let i = end - 1; i >= from; --i) work.push({target, item: rows[i], depth});
+  };
+  enqueue(container, items, initialDepth, start, items.length);
+  while (work.length) {
+    const {target, item, depth} = work.pop();
+    const article = commentArticle(item, tree.byId.get(item.parentId), depth, view.inline);
+    target.append(article);
+    const replies = tree.children.get(item.id) || [];
+    const count = tree.partial ? item.replyCount ?? replies.length : replies.length;
+    if (!count) continue;
+    const pinned = depth === 0 ? Math.min(count, REPLY_PREVIEW_LIMIT) : 0;
+    if (pinned) {
+      const preview = document.createElement('div');
+      target.append(preview);
+      enqueue(preview, replies, depth + 1, 0, Math.min(pinned,replies.length));
+    }
+    if (count === pinned) continue;
+    const open = choices.get(item.id) === true;
+    const controlled = document.createElement('div');
+    controlled.id = view.hostId + '-replies-' + item.id;
+    controlled.setAttribute('role', 'group');
+    controlled.setAttribute('aria-label', item.authorName + '的评论收到的回复');
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'ghost reply-disclosure';
+    button.dataset.repliesToggle = item.id;
+    button.setAttribute('aria-controls', controlled.id);
+    const setOpen = value => {
+      controlled.hidden = !value;
+      button.setAttribute('aria-expanded', String(value));
+      button.textContent = value ? '收起回复' : `更多回复（${count - pinned}）`;
+    };
+    setOpen(open);
+    button.onclick = () => {
+      const expand = controlled.hidden;
+      choices.set(item.id, expand);
+      setOpen(expand);
+      if (expand && tree.partial) view.load();
+      else if (expand) appendCommentRows(view, controlled, replies, depth + 1, pinned);
+      else controlled.replaceChildren();
+    };
+    target.append(controlled, button);
+    if (open) enqueue(controlled, replies, depth + 1, pinned, replies.length);
+  }
+}
+
+function renderCommentTree(host, tree, revealId) {
+  const previous = commentTrees.get(host);
+  const choices = previous?.choices ?? new Map();
+  const panel = host.closest('[data-thread-line]');
+  const view = {hostId: host.id, tree, choices, rootsOpen:previous?.rootsOpen ?? false, inline:!!panel,
+    load: () => refreshThread(panel.dataset.threadProject, panel.dataset.threadLine)};
+  // An inline reply may open the dialog at a normally hidden level.
+  let ancestor = tree.byId.get(revealId);
+  while (ancestor?.parentId) {
+    choices.set(ancestor.parentId, true);
+    ancestor = tree.byId.get(ancestor.parentId);
+  }
+  if (ancestor && !tree.roots.slice(0,2).includes(ancestor)) view.rootsOpen = true;
+  commentTrees.set(host, view);
+  const focus = host.contains(document.activeElement) ? document.activeElement.dataset : null;
+  const fragment = document.createDocumentFragment();
+  const count = tree.rootCount ?? tree.roots.length;
+  const extra = Math.max(0, count - 2);
+  appendCommentRows(view, fragment, tree.roots.slice(0,2), 0);
+  if (extra) {
+    const later = document.createElement('div');
+    later.id = host.id + '-later';
+    later.hidden = !view.rootsOpen;
+    if (view.rootsOpen) appendCommentRows(view, later, tree.roots.slice(2), 0);
+    fragment.append(later);
+  }
+  if (extra) {
+    const toggle = document.createElement('button');
+    toggle.type = 'button'; toggle.className = 'ghost root-disclosure'; toggle.dataset.threadToggle = '';
+    toggle.setAttribute('aria-controls',host.id + '-later');
+    toggle.setAttribute('aria-expanded',String(view.rootsOpen));
+    toggle.textContent = view.rootsOpen ? '收起评论' : `更多评论（${extra}）`;
+    toggle.onclick = () => {
+      view.rootsOpen = !view.rootsOpen;
+      renderCommentTree(host,tree);
+      if (view.rootsOpen && tree.partial) view.load();
+    };
+    fragment.append(toggle);
+  }
+  host.replaceChildren(fragment);
+  if (focus?.repliesToggle) host.querySelector(`[data-replies-toggle="${CSS.escape(focus.repliesToggle)}"]`)?.focus({preventScroll:true});
+  else if (focus && 'threadToggle' in focus) host.querySelector('[data-thread-toggle]')?.focus({preventScroll:true});
+}
+
+function renderComments(view, tree, count) {
+  const {byId} = tree;
+  renderCommentTree(el('continuationComments'), tree, view.initialReplyId || view.revealId);
+  if (view.revealId) {
+    el('continuationComments').querySelector(`[data-comment-id="${CSS.escape(view.revealId)}"]`)?.scrollIntoView({block:'nearest'});
+    view.revealId = '';
+  }
+  if (view.parentId && (!byId.has(view.parentId) || byId.get(view.parentId).deleted)) setCommentReply(view, null);
+  if (view.initialReplyId) {
+    const reply = byId.get(view.initialReplyId);
+    setCommentReply(view, reply?.deleted ? null : reply);
+    view.initialReplyId = '';
+  }
+
+  el('continuationCommentsStatus').textContent = count ? `${count} 条评论` : '暂无评论，写下第一条吧。';
+  el('retryContinuationComments').hidden = true;
+  el('continuationCommentForm').hidden = false;
+}
+
+const deletingComments = new Set();
+async function deleteThreadComment(pid, cid, button, status) {
+  const path = continuationPath(pid, cid) + '/comments/' + encodeURIComponent(button.dataset.commentDelete);
+  if (deletingComments.has(path) || !confirm('删除这条评论？已有回复会保留。')) return;
+  deletingComments.add(path);
+  button.disabled = true;
+  try {
+    await api(path, {method: 'DELETE'});
+    await refreshThread(pid, cid, true);
+  } catch (error) {
+    // Never write an old error into a dialog that has since switched paragraphs.
+    if (button.isConnected) status.textContent = '删除失败：' + error.message;
+  } finally {
+    deletingComments.delete(path);
+    button.disabled = false;
+  }
+}
+
+el('continuationComments').addEventListener('click', event => {
+  if (!commentView || !currentComments(commentView) || commentView.saving) return;
+  const reply = event.target.closest('[data-comment-reply]');
+  if (reply) {
+    setCommentReply(commentView, commentTrees.get(event.currentTarget)?.tree.byId.get(reply.dataset.commentReply));
+    el('continuationCommentContent').focus();
+    return;
+  }
+  const button = event.target.closest('[data-comment-delete]');
+  if (button) {
+    deleteThreadComment(commentView.projectId, commentView.continuationId, button, el('continuationCommentsStatus'));
+  }
+});
+
+// Reads are shared per paragraph; a completed mutation supersedes pre-write GETs.
+const pendingThreads = new Map();
+function refreshThread(pid, cid, afterWrite = false) {
+  const url = continuationPath(pid, cid) + '/comments';
+  const pending = pendingThreads.get(url);
+  const user = state.user?.id;
+  if (!afterWrite && pending && pending.user === user) return pending.promise;
+  const job = {user};
+  pendingThreads.set(url, job);
+  const current = () => pendingThreads.get(url) === job && state.user?.id === user;
+  const panels = () => el('projectDetail').querySelectorAll(`[data-thread-project="${CSS.escape(pid)}"][data-thread-line="${CSS.escape(cid)}"]`);
+  const activeDialog = () => commentsDialog.open && commentView?.projectId === pid && commentView.continuationId === cid;
+  job.promise = api(url).then(({comments}) => {
+    if (!current()) return;
+    const tree = indexComments(comments);
+    const summary = summarizeComments(tree);
+    if (loadingDetail?.projectId === pid && (afterWrite || loadingDetail.summaries.has(cid))) {
+      loadingDetail.summaries.set(cid, summary);
+    }
+    const line = state.projects.find(item => item.id === pid)?.continuations?.find(item => item.id === cid);
+    if (line) Object.assign(line, summary);
+    for (const panel of panels()) {
+      panel.querySelector('[data-thread-count]').textContent = `${summary.commentCount} 条评论`;
+      panel.querySelector('[data-thread-error]').replaceChildren();
+      renderCommentTree(panel.querySelector('[data-thread-tree]'), tree);
+    }
+    if (activeDialog()) renderComments(commentView, tree, summary.commentCount);
+  }).catch(error => {
+    if (!current()) return;
+    for (const panel of panels()) {
+      const view = commentTrees.get(panel.querySelector('[data-thread-tree]'));
+      if (!view?.rootsOpen && ![...(view?.choices.values() || [])].includes(true) && !afterWrite) continue;
+      panel.querySelector('[data-thread-error]').innerHTML = '评论刷新失败。<button type="button" class="ghost" data-thread-retry>重试</button>';
+    }
+    if (activeDialog()) showCommentLoadError(error);
+  }).finally(() => { if (pendingThreads.get(url) === job) pendingThreads.delete(url); });
+  return job.promise;
+}
+
+function showCommentLoadError(error) {
+  el('continuationCommentsStatus').textContent = '评论加载失败：' + error.message;
+  el('continuationComments').replaceChildren();
+  el('continuationCommentForm').hidden = true;
+  el('retryContinuationComments').hidden = false;
+}
+
+async function loadComments(view) {
+  el('continuationCommentsStatus').textContent = '正在读取评论…';
+  el('retryContinuationComments').hidden = true;
+  try {
+    if (!view.continuationId && view.legacyId) {
+      const { collaboration } = await api('/projects/' + encodeURIComponent(view.projectId) + '/collaboration');
+      if (!currentComments(view)) return;
+      const target = collaboration.reviews?.find(item => item.id === view.legacyId);
+      if (!target?.continuationId) throw new Error('找不到这条旧通知对应的段落。');
+      view.continuationId = target.continuationId;
+      el('continuationCommentsTitle').textContent = `第 ${target.continuationSeq} 段 · 评论`;
+    }
+    await refreshThread(view.projectId, view.continuationId);
+  } catch (error) {
+    if (currentComments(view)) showCommentLoadError(error);
+  }
+}
+
+function openComments(projectId, continuationId, label = '', legacyId = '', initialReplyId = '', revealId = '') {
+  const view = { projectId, continuationId, legacyId, initialReplyId, revealId, parentId: '', saving: false };
+  commentView = view;
+  commentTrees.delete(el('continuationComments'));
+  el('continuationCommentsTitle').textContent = label ? label + ' · 评论' : '段落评论';
+  el('continuationComments').replaceChildren();
+  el('continuationCommentContent').value = '';
+  el('continuationCommentContent').disabled = false;
+  el('continuationCommentForm').hidden = true;
+  setButtonBusy(el('postContinuationComment'), false);
+  setCommentReply(view, null);
+  if (!commentsDialog.open) commentsDialog.showModal();
+  return loadComments(view);
+}
+commentsDialog.addEventListener('close', () => { if (!commentsDialog.open) commentView = null; });
+el('retryContinuationComments').onclick = () => commentView && loadComments(commentView);
+el('cancelCommentReply').onclick = () => { if (commentView && !commentView.saving) setCommentReply(commentView, null); };
+el('continuationCommentForm').onsubmit = async (event) => {
+  event.preventDefault();
+  const view = commentView;
+  const input = el('continuationCommentContent');
+  const content = input.value.trim();
+  if (!view || !currentComments(view) || view.saving || !view.continuationId) return;
+  if (!content) { input.focus(); el('continuationCommentsStatus').textContent = '请先填写评论内容。'; return; }
+  const button = el('postContinuationComment');
+  view.saving = input.disabled = true;
+  setButtonBusy(button, true, '发布中…');
+  try {
+    const body = view.parentId ? { content, parentId: view.parentId } : { content };
+    await api(continuationPath(view.projectId, view.continuationId) + '/comments', { method: 'POST', body });
+    if (currentComments(view)) {
+      input.value = '';
+      setCommentReply(view, null);
+    }
+    await refreshThread(view.projectId, view.continuationId, true);
+  } catch (error) {
+    if (currentComments(view)) el('continuationCommentsStatus').textContent = '评论发布失败：' + error.message;
+  } finally {
+    if (currentComments(view)) {
+      view.saving = input.disabled = false;
+      setButtonBusy(button, false);
+    }
+  }
+};
+
+let revisionView = null;
+const revisionDialog = el('revisionModal');
+function currentRevision(view) { return view === revisionView && revisionDialog.open; }
+
+function renderRevisionHistory(view, data) {
+  const revisions = data.revisions;
+  // Each saved edit supplies its full after-snapshot; the oldest before-snapshot is the initial text.
+  const versions = revisions.map((rv, index) => ({
+    revisionId: rv.id, field: 'afterContent', number: data.revisionCount - index,
+    author: rv.editorName, time: rv.createdAt, note: rv.note,
+  }));
+  versions.push({ revisionId: revisions.at(-1)?.id, field: 'beforeContent', number: 0,
+    author: data.authorName, time: data.createdAt });
+  el('revisionHistory').innerHTML = versions.map((version, index) => `
+    <details class="revision-history-item" data-version="${index}">
+      <summary>${version.number ? `修订 ${version.number}` : '初稿'} · ${escapeHtml(version.author)}
+        <span class="meta">${escapeHtml(fmtTime(version.time))}</span></summary>
+      ${version.note ? `<p class="meta">修改说明：${escapeHtml(version.note)}</p>` : ''}
+      <p class="revision-snapshot"></p>
+    </details>`).join('');
+  const snapshots = new Map();
+  el('revisionHistory').querySelectorAll('[data-version]').forEach((details, index) => {
+    const version = versions[index];
+    const output = details.querySelector('.revision-snapshot');
+    const isCurrent = index === 0;
+    if (isCurrent) {
+      // Current text is available even when this paragraph has never been edited.
+      output.textContent = data.currentContent;
+      details.open = true;
+      return;
+    }
+    details.ontoggle = async () => {
+      if (!details.open || !currentRevision(view) || details.dataset.loaded) return;
+      details.dataset.loaded = 'loading';
+      output.textContent = '正在读取正文…';
       try {
-        const result = await api(
-          '/projects/' + encodeURIComponent(revisionProjectId) +
-          '/continuations/' + encodeURIComponent(revisionContinuationId) +
-          '/revisions/' + encodeURIComponent(revisionId)
-        );
-        detail.dataset.loaded = 'true';
-        detail.innerHTML = `
-          <div class="revision-comparison">
-            <div class="revision-snapshot">
-              <strong>修改前</strong>
-              <p>${escapeHtml(result.revision.beforeContent)}</p>
-            </div>
-            <div class="revision-snapshot">
-              <strong>修改后</strong>
-              <p>${escapeHtml(result.revision.afterContent)}</p>
-            </div>
-          </div>
-        `;
-        button.dataset.idleText = '收起版本';
+        if (!snapshots.has(version.revisionId)) {
+          snapshots.set(version.revisionId, api(view.path + '/' + encodeURIComponent(version.revisionId)));
+        }
+        const { revision } = await snapshots.get(version.revisionId);
+        if (!currentRevision(view)) return;
+        output.textContent = revision[version.field];
+        details.dataset.loaded = 'true';
       } catch (error) {
-        toast(error.message, true);
-      } finally {
-        setButtonBusy(button, false);
+        snapshots.delete(version.revisionId);
+        if (!currentRevision(view)) return;
+        delete details.dataset.loaded;
+        output.textContent = error.message + '（收起后展开可重试）';
       }
     };
   });
+}
 
-  if (revisionFocusId) {
-    const focusedId = revisionFocusId;
-    revisionFocusId = '';
-    requestAnimationFrame(() => {
-      const item = Array.from(
-        el('revisionHistory').querySelectorAll('[data-revision-id]')
-      ).find((candidate) => candidate.dataset.revisionId === focusedId);
-      item?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
+async function openRevision(projectId, continuationId, editing = false) {
+  const view = { path: continuationPath(projectId, continuationId) + '/revisions', projectId, continuationId, editing };
+  revisionView = view;
+  el('revisionEditor').classList.add('hidden');
+  el('revisionContent').value = el('revisionNote').value = '';
+  el('revisionHistory').replaceChildren();
+  el('revisionTitle').textContent = editing ? '修订正文' : '版本历史';
+  el('revisionMeta').textContent = '';
+  el('revisionLoading').textContent = '正在读取版本…';
+  el('retryRevision').hidden = true;
+  setButtonBusy(el('saveRevision'), false);
+  if (!revisionDialog.open) revisionDialog.showModal();
+  try {
+    const { revisionContext: data } = await api(view.path);
+    if (!currentRevision(view)) return;
+    view.data = data;
+    el('revisionMeta').textContent = `《${data.projectName}》第 ${data.continuationSeq} 段 · ${data.authorName} · ${data.revisionCount} 次修订`;
+    const canEdit = editing && data.canEdit && data.authorId === state.user?.id;
+    el('revisionLoading').textContent = editing && !canEdit ? '只有本段作者可以修订。' : '';
+    el('revisionEditor').classList.toggle('hidden', !canEdit);
+    if (canEdit) {
+      el('revisionContent').value = data.currentContent;
+      el('revisionContentCount').textContent = data.currentContent.length + ' / 12000 字';
+    }
+    renderRevisionHistory(view, data);
+  } catch (error) {
+    if (!currentRevision(view)) return;
+    el('revisionLoading').textContent = '版本加载失败：' + error.message;
+    el('retryRevision').hidden = false;
   }
 }
 
-function renderRevision() {
-  if (!revisionData) return;
-  el('revisionLoading').classList.add('hidden');
-  el('revisionTitle').textContent =
-    '《' + revisionData.projectName + '》第 ' + revisionData.continuationSeq + ' 段';
-  el('revisionMeta').textContent =
-    revisionData.authorName + ' · ' + revisionData.revisionCount + ' 次修订';
-  el('revisionEditor').classList.toggle('hidden', !revisionData.canEdit);
-  if (revisionData.canEdit) {
-    el('revisionContent').value = revisionData.currentContent || '';
-    el('revisionContentCount').textContent =
-      el('revisionContent').value.length + ' / 12000 字';
-    el('revisionNote').value = '';
-    const reviews = Array.isArray(revisionData.openReviews)
-      ? revisionData.openReviews
-      : [];
-    el('revisionOpenReviews').innerHTML = reviews.length
-      ? `
-          <h4>本次处理的待评审</h4>
-          <div class="revision-review-list">
-            ${reviews.map((review) => `
-              <label class="revision-review-option">
-                <input
-                  type="checkbox"
-                  value="${escapeHtml(review.id)}"
-                  data-revision-review
-                />
-                <span>
-                  <strong>${escapeHtml(review.categoryLabel)} · ${escapeHtml(review.authorName)}</strong>
-                  ${escapeHtml(review.content)}
-                </span>
-              </label>
-            `).join('')}
-          </div>
-        `
-      : '<p class="meta">当前没有待处理评审。</p>';
+el('closeRevision').onclick = () => revisionDialog.close();
+revisionDialog.addEventListener('close', () => { if (!revisionDialog.open) revisionView = null; });
+el('retryRevision').onclick = () => {
+  const view = revisionView;
+  if (view && (!view.data || confirm('重新加载将替换编辑框中的内容，是否继续？'))) {
+    openRevision(view.projectId, view.continuationId, view.editing);
   }
-  renderRevisionHistory();
-}
-
-async function loadRevision(projectId, continuationId) {
-  const requestId = ++revisionRequestId;
-  const result = await api(
-    '/projects/' + encodeURIComponent(projectId) +
-    '/continuations/' + encodeURIComponent(continuationId) + '/revisions'
-  );
-  if (
-    requestId !== revisionRequestId ||
-    revisionProjectId !== projectId ||
-    revisionContinuationId !== continuationId
-  ) return;
-  revisionData = result.revisionContext;
-  renderRevision();
-}
-
-function openRevision(projectId, continuationId, focusRevisionId = '') {
-  revisionProjectId = projectId;
-  revisionContinuationId = continuationId;
-  revisionData = null;
-  revisionFocusId = focusRevisionId;
-  el('revisionLoading').classList.remove('hidden');
-  el('revisionLoading').textContent = '正在读取修订记录...';
-  el('revisionModal').classList.add('show');
-  el('revisionModal').setAttribute('aria-hidden', 'false');
-  document.body.style.overflow = 'hidden';
-  loadRevision(projectId, continuationId).catch((error) => {
-    if (revisionProjectId !== projectId || revisionContinuationId !== continuationId) return;
-    el('revisionLoading').textContent = error.message;
-    toast(error.message, true);
-  });
-}
-
-function closeRevision() {
-  revisionRequestId++;
-  revisionProjectId = null;
-  revisionContinuationId = null;
-  revisionData = null;
-  revisionFocusId = '';
-  el('revisionModal').classList.remove('show');
-  el('revisionModal').setAttribute('aria-hidden', 'true');
-  document.body.style.overflow = '';
-}
-
-el('closeRevision').onclick = closeRevision;
-el('revisionModal').addEventListener('click', (event) => {
-  if (event.target === el('revisionModal')) closeRevision();
-});
+};
 el('revisionContent').addEventListener('input', () => {
-  el('revisionContentCount').textContent =
-    el('revisionContent').value.length + ' / 12000 字';
+  el('revisionContentCount').textContent = el('revisionContent').value.length + ' / 12000 字';
 });
 el('saveRevision').onclick = async () => {
-  if (!revisionProjectId || !revisionContinuationId || !revisionData?.canEdit) return;
+  const view = revisionView;
+  if (!view?.editing || !currentRevision(view) || !view.data?.canEdit || view.data.authorId !== state.user?.id || view.saving) return;
   const content = el('revisionContent').value.trim();
   const note = el('revisionNote').value.trim();
-  if (!content) {
-    toast('修订后的正文不能为空', true);
+  if (!content || !note) {
+    el('revisionLoading').textContent = !content ? '修订后的正文不能为空。' : '请填写本次修改说明。';
     return;
   }
-  if (!note) {
-    toast('请填写本次修改说明', true);
-    return;
-  }
-  const reviewIds = Array.from(
-    el('revisionOpenReviews').querySelectorAll('[data-revision-review]:checked')
-  ).map((checkbox) => checkbox.value);
+  view.saving = true;
   const button = el('saveRevision');
-  setButtonBusy(button, true, '保存中...');
+  setButtonBusy(button, true, '保存中…');
   try {
-    const result = await api(
-      '/projects/' + encodeURIComponent(revisionProjectId) +
-      '/continuations/' + encodeURIComponent(revisionContinuationId) + '/revisions',
-      {
-        method: 'POST',
-        body: {
-          content,
-          note,
-          baseRevisionCount: revisionData.revisionCount,
-          reviewIds,
-        },
-      }
-    );
-    revisionFocusId = result.revisionId || '';
+    await api(view.path, { method: 'POST', body: { content, note, baseRevisionCount: view.data.revisionCount } });
     communityLoaded.delete('feed');
     communityDetail = null;
-    toast(
-      result.resolvedReviewCount
-        ? `修订已保存，并处理 ${result.resolvedReviewCount} 条评审`
-        : '修订已保存'
-    );
-    const projectId = revisionProjectId;
-    await Promise.all([
-      loadRevision(revisionProjectId, revisionContinuationId),
-      loadProjectDetail(projectId),
-    ]);
-  } catch (error) {
-    toast(error.message, true);
-    if (error.message.includes('其他设备')) {
-      loadRevision(revisionProjectId, revisionContinuationId).catch(() => {});
+    if (state.selectedProjectId === view.projectId) {
+      loadProjectDetail(view.projectId).catch(error => {
+        if (state.selectedProjectId === view.projectId) toast('项目刷新失败：' + error.message, true);
+      });
     }
+    if (currentRevision(view)) await openRevision(view.projectId, view.continuationId);
+  } catch (error) {
+    if (!currentRevision(view)) return;
+    el('revisionLoading').textContent = '保存失败：' + error.message;
+    el('retryRevision').hidden = false;
   } finally {
-    setButtonBusy(button, false);
+    if (currentRevision(view)) { view.saving = false; setButtonBusy(button, false); }
   }
 };
 
 async function openNotificationTarget(message) {
   if (!message) return;
+  const navigationId = (openNotificationTarget.requestId || 0) + 1;
+  openNotificationTarget.requestId = navigationId;
   if (!message.isRead) {
     await api('/messages/' + encodeURIComponent(message.id) + '/read', {
       method: 'POST',
     });
     message.isRead = true;
+    if (navigationId !== openNotificationTarget.requestId) return;
   }
   refreshUnreadDot().catch(() => {});
   refreshCreatorWorkspace().catch(() => {});
@@ -1773,10 +1695,12 @@ async function openNotificationTarget(message) {
   const action = message.action || '';
   const projectId = message.projectId || '';
   if (!action) {
+    if (navigationId !== openNotificationTarget.requestId) return;
     await openMessageCenter(true, true);
     return;
   }
 
+  if (navigationId !== openNotificationTarget.requestId) return;
   closeMessageModal();
   state.canCloseMessageModal = true;
   if (action === 'community') {
@@ -1788,22 +1712,11 @@ async function openNotificationTarget(message) {
     await openMessageCenter(true, true);
     return;
   }
-  if (
-    action === 'tasks' ||
-    action === 'discussions' ||
-    action === 'reviews' ||
-    action === 'outline'
-  ) {
-    openCollaboration(
-      projectId,
-      action,
-      action === 'reviews'
-        ? { reviewId: message.targetId || '' }
-        : (action === 'discussions'
-          ? { discussionId: message.targetId || '' }
-          : {})
-    );
-    return;
+  if (action === 'comments' || action === 'reviews') {
+    if (!message.targetId) throw new Error('通知缺少段落信息。');
+    return action === 'comments'
+      ? openComments(projectId, message.targetId)
+      : openComments(projectId, '', '', message.targetId);
   }
   if (action === 'revisions' && message.targetId) {
     openRevision(projectId, message.targetId);
@@ -1854,7 +1767,7 @@ async function openMessageCenter(forceOpen) {
     list.innerHTML = state.messages.map((message) => {
       const actionable = message.action === 'community' ||
         (message.projectId &&
-          ['project', 'tasks', 'discussions', 'reviews', 'revisions']
+          ['project', 'comments', 'reviews', 'revisions']
             .includes(message.action));
       return `
       <article class="notification" data-kind="${escapeHtml(message.kind || 'system')}">
@@ -2128,7 +2041,6 @@ function creatorStatsHtml(profile) {
     <div class="creator-stats">
       <span class="creator-stat"><strong>${Number(stats.projects || 0)}</strong>作品</span>
       <span class="creator-stat"><strong>${Number(stats.contributions || 0)}</strong>段落</span>
-      <span class="creator-stat"><strong>${Number(stats.discussions || 0)}</strong>讨论</span>
       <span class="creator-stat"><strong>${Number(stats.feedback || 0)}</strong>回响</span>
       <span class="creator-stat"><strong>${Number(stats.helpfulFeedback || 0)}</strong>有帮助</span>
       <span class="creator-stat"><strong>${Number(stats.followers || 0)}</strong>关注者</span>
@@ -2225,13 +2137,6 @@ function bindCommunityActions(root) {
   });
   root.querySelectorAll('.js-community-project').forEach((button) => {
     button.onclick = () => openCommunityProject(button.dataset.projectId);
-  });
-  root.querySelectorAll('.js-community-task').forEach((button) => {
-    button.onclick = () => {
-      const projectId = button.dataset.projectId;
-      closeCommunity();
-      openCollaboration(projectId, 'tasks');
-    };
   });
   root.querySelectorAll('.js-community-recruitment-room').forEach((button) => {
     button.onclick = () => {
@@ -2553,7 +2458,6 @@ function renderCommunityCollaboration() {
   const root = el('communityCollaboration');
   const data = communityCollaboration;
   if (!data) return;
-  const assignedTasks = Array.isArray(data.assignedTasks) ? data.assignedTasks : [];
   const memberships = Array.isArray(data.memberships) ? data.memberships : [];
   const incoming = Array.isArray(data.incomingRequests) ? data.incomingRequests : [];
   const outgoing = Array.isArray(data.outgoingRequests)
@@ -2563,23 +2467,6 @@ function renderCommunityCollaboration() {
   root.innerHTML = `
     <div class="community-collaboration-layout">
       <div>
-        <section class="collaboration-section">
-          <div class="collaboration-section-head">
-            <h3>我的创作任务</h3>
-            <span class="meta">${assignedTasks.length} 项待推进</span>
-          </div>
-          ${assignedTasks.length
-            ? `<div class="assigned-task-list">${assignedTasks.map((task) => `
-                <div class="assigned-task">
-                  <div>
-                    <strong>${escapeHtml(task.title)}</strong>
-                    <p class="meta">《${escapeHtml(task.projectName)}》 · ${escapeHtml(task.statusLabel)}${task.dueDate ? ` · 截止 ${escapeHtml(task.dueDate)}` : ''}</p>
-                  </div>
-                  <button class="ghost js-community-task" type="button" data-project-id="${escapeHtml(task.projectId)}">打开任务</button>
-                </div>
-              `).join('')}</div>`
-            : '<p class="community-empty">当前没有分配给你的待办任务。</p>'}
-        </section>
         <section class="collaboration-section">
           <div class="collaboration-section-head">
             <h3>我的创作团队</h3>
@@ -2907,15 +2794,7 @@ el('saveCommunityProfile').onclick = async () => {
 };
 
 // ===== 项目协作室 =====
-const COLLABORATION_TABS = new Set([
-  'brief',
-  'outline',
-  'worldbooks',
-  'discussions',
-  'reviews',
-  'tasks',
-  'team',
-]);
+const COLLABORATION_TABS = new Set(['worldbooks', 'team']);
 const WORLD_ENTRY_LABELS = {
   character: '人物',
   location: '地点',
@@ -2925,15 +2804,11 @@ const WORLD_ENTRY_LABELS = {
 };
 let collaborationProjectId = null;
 let collaborationData = null;
-let collaborationTab = 'brief';
+let collaborationTab = 'worldbooks';
 let collaborationRequestId = 0;
-let collaborationReviewFilter = 'open';
-let collaborationReviewTargetId = '';
-let collaborationFocusReviewId = '';
-let collaborationFocusDiscussionId = '';
 
 function setCollaborationTab(tab) {
-  collaborationTab = COLLABORATION_TABS.has(tab) ? tab : 'brief';
+  collaborationTab = COLLABORATION_TABS.has(tab) ? tab : 'worldbooks';
   document.querySelectorAll('[data-collaboration-tab]').forEach((button) => {
     const active = button.dataset.collaborationTab === collaborationTab;
     button.classList.toggle('active', active);
@@ -3002,483 +2877,6 @@ function renderSharedWorldbook(book, index) {
       </div>
     </section>
   `;
-}
-
-const PROJECT_TASK_LANES = [
-  { status: 'todo', label: '待开始' },
-  { status: 'in_progress', label: '进行中' },
-  { status: 'done', label: '已完成' },
-];
-
-function projectTaskAssigneeOptions(selectedId, managersOnly = false) {
-  const team = Array.isArray(collaborationData?.team) ? collaborationData.team : [];
-  const members = managersOnly || collaborationData?.canManageTeam
-    ? team
-    : team.filter((member) => member.userId === state.user?.id);
-  return [
-    `<option value="" ${selectedId ? '' : 'selected'}>暂不分配</option>`,
-    ...members.map((member) => `
-      <option value="${escapeHtml(member.userId)}" ${member.userId === selectedId ? 'selected' : ''}>
-        ${escapeHtml(member.displayName)} · ${escapeHtml(member.role)}
-      </option>
-    `),
-  ].join('');
-}
-
-function renderProjectTaskCard(task) {
-  const statusAction = task.canChangeStatus
-    ? task.status === 'done'
-      ? `<button class="ghost js-project-task-status" type="button" data-task-id="${escapeHtml(task.id)}" data-status="todo">重新打开</button>`
-      : task.status === 'in_progress'
-        ? `<button class="js-project-task-status" type="button" data-task-id="${escapeHtml(task.id)}" data-status="done">标记完成</button>`
-        : `<button class="js-project-task-status" type="button" data-task-id="${escapeHtml(task.id)}" data-status="in_progress">开始</button>`
-    : '';
-  const edit = task.canEditDetails
-    ? `
-      <section class="project-task-details">
-        <strong class="action-heading">编辑任务</strong>
-        <div class="project-task-edit" data-task-id="${escapeHtml(task.id)}">
-          <input class="js-project-task-title" maxlength="120" value="${escapeHtml(task.title)}" aria-label="任务名称" />
-          <textarea class="js-project-task-description" maxlength="2000" aria-label="任务说明">${escapeHtml(task.description || '')}</textarea>
-          <input class="js-project-task-due" type="date" value="${escapeHtml(task.dueDate || '')}" aria-label="截止日期" />
-          ${task.canAssign
-            ? `<select class="js-project-task-assignee" aria-label="任务负责人">${projectTaskAssigneeOptions(task.assigneeId, true)}</select>`
-            : ''}
-          <button class="js-project-task-save" type="button">保存任务</button>
-        </div>
-      </section>
-    `
-    : '';
-  return `
-    <article class="project-task-card" data-task-id="${escapeHtml(task.id)}">
-      <h4>${escapeHtml(task.title)}</h4>
-      <p class="project-task-meta">
-        ${task.assigneeName ? `负责人 ${escapeHtml(task.assigneeName)}` : '暂未分配'}
-        ${task.dueDate ? ` · 截止 ${escapeHtml(task.dueDate)}` : ''}
-      </p>
-      ${task.description ? `<p>${escapeHtml(task.description)}</p>` : ''}
-      <p class="project-task-meta">由 ${escapeHtml(task.creatorName)} 创建 · ${fmtTime(task.updatedAt)}</p>
-      <div class="project-task-actions">
-        ${task.canClaim
-          ? `<button class="js-project-task-claim" type="button" data-task-id="${escapeHtml(task.id)}">认领并开始</button>`
-          : ''}
-        ${statusAction}
-        ${task.canDelete
-          ? `<button class="danger js-project-task-delete" type="button" data-task-id="${escapeHtml(task.id)}">删除</button>`
-          : ''}
-      </div>
-      ${edit}
-    </article>
-  `;
-}
-
-function bindProjectTaskActions(root) {
-  root.querySelectorAll('.js-project-task-claim').forEach((button) => {
-    button.onclick = async () => {
-      setButtonBusy(button, true, '认领中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/tasks/' + encodeURIComponent(button.dataset.taskId) + '/claim',
-          { method: 'POST' }
-        );
-        invalidateCommunityCollaboration();
-        toast('任务已认领并开始');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-
-  root.querySelectorAll('.js-project-task-status').forEach((button) => {
-    button.onclick = async () => {
-      setButtonBusy(button, true, '更新中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/tasks/' + encodeURIComponent(button.dataset.taskId),
-          { method: 'POST', body: { status: button.dataset.status } }
-        );
-        invalidateCommunityCollaboration();
-        toast(button.dataset.status === 'done' ? '任务已完成' : '任务状态已更新');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-
-  root.querySelectorAll('.js-project-task-save').forEach((button) => {
-    button.onclick = async () => {
-      const form = button.closest('.project-task-edit');
-      const title = form.querySelector('.js-project-task-title').value.trim();
-      if (!title) return toast('请填写任务名称', true);
-      const body = {
-        title,
-        description: form.querySelector('.js-project-task-description').value.trim(),
-        dueDate: form.querySelector('.js-project-task-due').value,
-      };
-      const assignee = form.querySelector('.js-project-task-assignee');
-      if (assignee) body.assigneeId = assignee.value;
-      setButtonBusy(button, true, '保存中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/tasks/' + encodeURIComponent(form.dataset.taskId),
-          { method: 'POST', body }
-        );
-        invalidateCommunityCollaboration();
-        toast('创作任务已保存');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-
-  root.querySelectorAll('.js-project-task-delete').forEach((button) => {
-    button.onclick = async () => {
-      if (!confirm('确认删除这个创作任务？')) return;
-      setButtonBusy(button, true, '删除中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/tasks/' + encodeURIComponent(button.dataset.taskId),
-          { method: 'DELETE' }
-        );
-        invalidateCommunityCollaboration();
-        toast('创作任务已删除');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-
-
-}
-
-function renderCollaborationTasks() {
-  const root = el('collaborationTasks');
-  const data = collaborationData;
-  if (!data) return;
-  const tasks = Array.isArray(data.tasks) ? data.tasks : [];
-  const createForm = data.canCreateTasks
-    ? `
-      <div class="project-task-compose">
-        <input id="projectTaskTitle" maxlength="120" placeholder="明确、可执行的创作任务" aria-label="任务名称" />
-        <select id="projectTaskAssignee" aria-label="任务负责人">${projectTaskAssigneeOptions('', false)}</select>
-        <input id="projectTaskDue" type="date" aria-label="截止日期" />
-        <textarea id="projectTaskDescription" maxlength="2000" placeholder="完成标准、关联设定或交付内容"></textarea>
-        <div class="collaboration-actions">
-          <button id="createProjectTask" type="button">创建任务</button>
-        </div>
-      </div>
-    `
-    : '';
-  root.innerHTML = `
-    ${createForm}
-    <div class="collaboration-section-head">
-      <h3>创作任务</h3>
-      <span class="meta">${tasks.filter((task) => task.status !== 'done').length} 项待推进 · ${tasks.length} 项全部</span>
-    </div>
-    <div class="project-task-board">
-      ${PROJECT_TASK_LANES.map((lane) => {
-        const laneTasks = tasks.filter((task) => task.status === lane.status);
-        return `
-          <section class="project-task-lane">
-            <div class="project-task-lane-head">
-              <h3>${lane.label}</h3>
-              <span class="meta">${laneTasks.length}</span>
-            </div>
-            ${laneTasks.length
-              ? laneTasks.map(renderProjectTaskCard).join('')
-              : '<p class="community-empty">暂无任务</p>'}
-          </section>
-        `;
-      }).join('')}
-    </div>
-  `;
-  const create = el('createProjectTask');
-  if (create) {
-    create.onclick = async () => {
-      const title = el('projectTaskTitle').value.trim();
-      if (!title) return toast('请填写任务名称', true);
-      setButtonBusy(create, true, '创建中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) + '/collaboration/tasks',
-          {
-            method: 'POST',
-            body: {
-              title,
-              description: el('projectTaskDescription').value.trim(),
-              assigneeId: el('projectTaskAssignee').value,
-              dueDate: el('projectTaskDue').value,
-            },
-          }
-        );
-        invalidateCommunityCollaboration();
-        toast('创作任务已创建');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(create, false);
-        toast(error.message, true);
-      }
-    };
-  }
-  bindProjectTaskActions(root);
-}
-
-function outlineTaskOptions(selectedId = '') {
-  const tasks = Array.isArray(collaborationData?.tasks)
-    ? collaborationData.tasks
-    : [];
-  return `
-    <option value="">不关联创作任务</option>
-    ${tasks.map((task) => `
-      <option value="${escapeHtml(task.id)}" ${task.id === selectedId ? 'selected' : ''}>
-        ${escapeHtml(task.statusLabel)} · ${escapeHtml(task.title)}
-      </option>
-    `).join('')}
-  `;
-}
-
-function outlineDiscussionOptions(selectedId = '') {
-  const discussions = Array.isArray(collaborationData?.discussions)
-    ? collaborationData.discussions.filter((item) => item.status === 'adopted')
-    : [];
-  const selected = collaborationData?.outline
-    ?.map((node) => node.linkedDiscussion)
-    .find((discussion) => discussion?.id === selectedId);
-  const options = [...discussions];
-  if (selected && !options.some((discussion) => discussion.id === selected.id)) {
-    options.push({
-      id: selected.id,
-      outcome: selected.outcome,
-      content: selected.proposal,
-    });
-  }
-  return `
-    <option value="">不关联已采纳结论</option>
-    ${options.map((discussion) => `
-      <option value="${escapeHtml(discussion.id)}" ${discussion.id === selectedId ? 'selected' : ''}>
-        ${escapeHtml(
-          String(discussion.outcome || discussion.content || discussion.proposal || '创作结论')
-            .replace(/\s+/g, ' ')
-            .slice(0, 54)
-        )}
-      </option>
-    `).join('')}
-  `;
-}
-
-function renderCollaborationOutline() {
-  const root = el('collaborationOutline');
-  const data = collaborationData;
-  if (!root || !data) return;
-  const outline = Array.isArray(data.outline) ? data.outline : [];
-  const compose = data.canManageOutline
-    ? `
-      <div class="outline-compose">
-        <input id="outlineNodeTitle" maxlength="120" placeholder="剧情节点标题" aria-label="剧情节点标题" />
-        <select id="outlineNodeTask" aria-label="关联创作任务">${outlineTaskOptions()}</select>
-        <textarea id="outlineNodeDescription" class="outline-compose-wide" maxlength="2000" placeholder="这一节点要发生什么、解决什么或留下什么悬念"></textarea>
-        <select id="outlineNodeDiscussion" aria-label="关联已采纳结论">${outlineDiscussionOptions()}</select>
-        <button id="createOutlineNode" type="button">添加剧情节点</button>
-      </div>
-    `
-    : '';
-  root.innerHTML = `
-    ${compose}
-    <div class="collaboration-section-head">
-      <h3>共同大纲</h3>
-      <span class="meta">
-        ${outline.filter((node) => node.status !== 'drafted').length} 个待推进 ·
-        ${outline.filter((node) => node.status === 'drafted').length} 个已落稿
-      </span>
-    </div>
-    ${outline.length
-      ? `
-        <div class="outline-list">
-          ${outline.map((node, index) => `
-            <article class="outline-node" data-outline-node-id="${escapeHtml(node.id)}">
-              <div class="outline-node-head">
-                <h4>${escapeHtml(node.title)}</h4>
-                <span class="outline-status ${escapeHtml(node.status)}">${escapeHtml(node.statusLabel)}</span>
-              </div>
-              ${node.description
-                ? `<p>${escapeHtml(node.description)}</p>`
-                : '<p class="muted">尚未补充节点说明。</p>'}
-              <div class="outline-links">
-                ${node.linkedDiscussion
-                  ? `<button class="creator-link js-outline-discussion" type="button" data-discussion-id="${escapeHtml(node.linkedDiscussion.id)}">共识 · ${escapeHtml(
-                    String(node.linkedDiscussion.outcome || node.linkedDiscussion.proposal || '查看结论')
-                      .replace(/\s+/g, ' ')
-                      .slice(0, 42)
-                  )}</button>`
-                  : ''}
-                ${node.linkedTask
-                  ? `<button class="creator-link js-outline-task" type="button">任务 · ${escapeHtml(node.linkedTask.title)}</button>`
-                  : ''}
-                ${node.linkedContinuationCount
-                  ? `<span>已回填第 ${node.linkedContinuationSeqs.map(Number).join('、')} 段</span>`
-                  : '<span>尚未回填正文</span>'}
-                <span>由 ${escapeHtml(node.creatorName)} 创建</span>
-              </div>
-              ${node.canMove || node.canEdit || node.canDelete
-                ? `
-                  <div class="outline-node-actions">
-                    ${node.canMove
-                      ? `
-                        <button class="ghost js-outline-move" type="button" data-direction="up" ${index === 0 ? 'disabled' : ''}>上移</button>
-                        <button class="ghost js-outline-move" type="button" data-direction="down" ${index === outline.length - 1 ? 'disabled' : ''}>下移</button>
-                      `
-                      : ''}
-                    ${node.canDelete
-                      ? '<button class="danger js-outline-delete" type="button">删除</button>'
-                      : ''}
-                  </div>
-                  ${node.canEdit
-                    ? `
-                      <section class="outline-node-editor">
-                        <strong class="action-heading">编辑节点</strong>
-                        <div class="outline-node-editor-fields">
-                          <input class="js-outline-title" maxlength="120" value="${escapeHtml(node.title)}" aria-label="剧情节点标题" />
-                          <select class="js-outline-status" aria-label="剧情节点状态">
-                            <option value="planned" ${node.status === 'planned' ? 'selected' : ''}>待写</option>
-                            <option value="writing" ${node.status === 'writing' ? 'selected' : ''}>创作中</option>
-                            <option value="drafted" ${node.status === 'drafted' ? 'selected' : ''}>已落稿</option>
-                          </select>
-                          <textarea class="js-outline-description outline-editor-wide" maxlength="2000" aria-label="剧情节点说明">${escapeHtml(node.description || '')}</textarea>
-                          <select class="js-outline-task-select" aria-label="关联创作任务">${outlineTaskOptions(node.linkedTask?.id || '')}</select>
-                          <select class="js-outline-discussion-select" aria-label="关联已采纳结论">${outlineDiscussionOptions(node.linkedDiscussion?.id || '')}</select>
-                          <button class="js-outline-save outline-editor-wide" type="button">保存节点</button>
-                        </div>
-                      </section>
-                    `
-                    : ''}
-                `
-                : ''}
-            </article>
-          `).join('')}
-        </div>
-      `
-      : '<p class="community-empty">还没有共同大纲。团队可先把已采纳结论整理成第一个剧情节点。</p>'}
-  `;
-
-  const create = el('createOutlineNode');
-  if (create) {
-    create.onclick = async () => {
-      const title = el('outlineNodeTitle').value.trim();
-      if (!title) return toast('请填写剧情节点标题', true);
-      setButtonBusy(create, true, '添加中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/outline',
-          {
-            method: 'POST',
-            body: {
-              title,
-              description: el('outlineNodeDescription').value.trim(),
-              linkedTaskId: el('outlineNodeTask').value,
-              linkedDiscussionId: el('outlineNodeDiscussion').value,
-            },
-          }
-        );
-        toast('剧情节点已加入共同大纲');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(create, false);
-        toast(error.message, true);
-      }
-    };
-  }
-
-  root.querySelectorAll('.outline-node').forEach((item) => {
-    const nodeId = item.dataset.outlineNodeId;
-    item.querySelector('.js-outline-task')?.addEventListener('click', () => {
-      setCollaborationTab('tasks');
-    });
-    item.querySelector('.js-outline-discussion')?.addEventListener('click', (event) => {
-      const discussionId = event.currentTarget.dataset.discussionId;
-      setCollaborationTab('discussions');
-      requestAnimationFrame(() => loadDiscussionThread(discussionId, true));
-    });
-    item.querySelectorAll('.js-outline-move').forEach((button) => {
-      button.onclick = async () => {
-        setButtonBusy(button, true, '移动中...');
-        try {
-          await api(
-            '/projects/' + encodeURIComponent(collaborationProjectId) +
-            '/collaboration/outline/' + encodeURIComponent(nodeId) + '/move',
-            {
-              method: 'POST',
-              body: { direction: button.dataset.direction },
-            }
-          );
-          await loadCollaboration(collaborationProjectId);
-        } catch (error) {
-          setButtonBusy(button, false);
-          toast(error.message, true);
-        }
-      };
-    });
-    const save = item.querySelector('.js-outline-save');
-    if (save) {
-      save.onclick = async () => {
-        const title = item.querySelector('.js-outline-title').value.trim();
-        if (!title) return toast('请填写剧情节点标题', true);
-        setButtonBusy(save, true, '保存中...');
-        try {
-          await api(
-            '/projects/' + encodeURIComponent(collaborationProjectId) +
-            '/collaboration/outline/' + encodeURIComponent(nodeId),
-            {
-              method: 'POST',
-              body: {
-                title,
-                description: item.querySelector('.js-outline-description').value.trim(),
-                status: item.querySelector('.js-outline-status').value,
-                linkedTaskId: item.querySelector('.js-outline-task-select').value,
-                linkedDiscussionId: item.querySelector('.js-outline-discussion-select').value,
-              },
-            }
-          );
-          toast('大纲节点已保存');
-          await loadCollaboration(collaborationProjectId);
-        } catch (error) {
-          setButtonBusy(save, false);
-          toast(error.message, true);
-        }
-      };
-    }
-    const remove = item.querySelector('.js-outline-delete');
-    if (remove) {
-      remove.onclick = async () => {
-        if (!confirm('确认删除这个大纲节点？')) return;
-        setButtonBusy(remove, true, '删除中...');
-        try {
-          await api(
-            '/projects/' + encodeURIComponent(collaborationProjectId) +
-            '/collaboration/outline/' + encodeURIComponent(nodeId),
-            { method: 'DELETE' }
-          );
-          toast('大纲节点已删除');
-          await loadCollaboration(collaborationProjectId);
-        } catch (error) {
-          setButtonBusy(remove, false);
-          toast(error.message, true);
-        }
-      };
-    }
-  });
 }
 
 function renderCollaborationTeam() {
@@ -3660,508 +3058,20 @@ function renderCollaborationTeam() {
   }
 }
 
-function renderCollaborationReviews() {
-  const targets = Array.isArray(collaborationData?.reviewTargets)
-    ? collaborationData.reviewTargets
-    : [];
-  const targetSelect = el('collaborationReviewTarget');
-  const previousTarget = collaborationReviewTargetId || targetSelect.value;
-  targetSelect.innerHTML = targets.length
-    ? targets.map((target) => `
-        <option value="${escapeHtml(target.id)}">
-          第 ${Number(target.seq || 0)} 段 · ${escapeHtml(target.authorName)} ·
-          ${escapeHtml(String(target.preview || '').slice(0, 48))}
-        </option>
-      `).join('')
-    : '<option value="">暂无可评审段落</option>';
-  const availableTarget = targets.some((target) => target.id === previousTarget)
-    ? previousTarget
-    : (targets[0]?.id || '');
-  targetSelect.value = availableTarget;
-  collaborationReviewTargetId = availableTarget;
-  targetSelect.disabled = !targets.length;
-  el('postCollaborationReview').disabled = !targets.length;
-  targetSelect.onchange = () => {
-    collaborationReviewTargetId = targetSelect.value;
-  };
-
-  const reviews = Array.isArray(collaborationData?.reviews)
-    ? collaborationData.reviews
-    : [];
-  const openCount = Number(collaborationData?.openReviewCount || 0);
-  el('collaborationReviewSummary').textContent =
-    openCount + ' 条待处理 · ' + Number(collaborationData?.reviewCount || 0) + ' 条全部';
-  el('collaborationReviewFilter').value = collaborationReviewFilter;
-  const visibleReviews = reviews.filter((review) =>
-    collaborationReviewFilter === 'all' || review.status === collaborationReviewFilter
-  );
-  el('collaborationReviews').innerHTML = visibleReviews.length
-    ? visibleReviews.map((item) => `
-        <article class="review-item" data-review-id="${escapeHtml(item.id)}">
-          <div class="review-head">
-            <div>
-              <strong>第 ${Number(item.continuationSeq || 0)} 段 · ${escapeHtml(item.categoryLabel)}</strong>
-              <span class="review-status ${item.status === 'resolved' ? 'resolved' : ''}">
-                ${escapeHtml(item.statusLabel)}
-              </span>
-              <span class="meta"> · ${escapeHtml(item.authorName)} · ${fmtTime(item.createdAt)}</span>
-            </div>
-            <div class="row">
-              ${item.canResolve
-                ? `<button
-                    class="soft js-toggle-review"
-                    type="button"
-                    data-review-id="${escapeHtml(item.id)}"
-                    data-resolved="${item.status === 'resolved' ? 'false' : 'true'}"
-                  >${item.status === 'resolved' ? '重新打开' : '标记解决'}</button>`
-                : ''}
-              ${item.canDelete
-                ? `<button
-                    class="danger js-delete-review"
-                    type="button"
-                    data-review-id="${escapeHtml(item.id)}"
-                  >删除</button>`
-                : ''}
-            </div>
-          </div>
-          <p class="review-target">
-            评审对象：第 ${Number(item.continuationSeq || 0)} 段 ·
-            ${escapeHtml(item.targetAuthorName)} · ${escapeHtml(item.targetPreview)}
-          </p>
-          <p>${escapeHtml(item.content)}</p>
-          ${item.status === 'resolved' && item.resolvedByName
-            ? `<p class="meta">由 ${escapeHtml(item.resolvedByName)} 于 ${fmtTime(item.resolvedAt)} 处理</p>`
-            : ''}
-          ${(item.linkedRevisionIds || []).length
-            ? `<div class="collaboration-actions">
-                <button
-                  class="ghost js-open-linked-revision"
-                  type="button"
-                  data-continuation-id="${escapeHtml(item.continuationId)}"
-                  data-revision-id="${escapeHtml(item.linkedRevisionIds[0])}"
-                >查看关联修订</button>
-              </div>`
-            : ''}
-        </article>
-      `).join('')
-    : `<p class="review-empty">${
-        collaborationReviewFilter === 'open'
-          ? '目前没有待处理评审。'
-          : (collaborationReviewFilter === 'resolved'
-            ? '还没有已解决评审。'
-            : '还没有正文评审。')
-      }</p>`;
-
-  el('collaborationReviews').querySelectorAll('.js-toggle-review').forEach((button) => {
-    button.onclick = async () => {
-      const reviewId = button.dataset.reviewId;
-      const resolved = button.dataset.resolved === 'true';
-      setButtonBusy(button, true, resolved ? '处理中...' : '打开中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/reviews/' + encodeURIComponent(reviewId) + '/resolve',
-          { method: 'POST', body: { resolved } }
-        );
-        collaborationFocusReviewId = reviewId;
-        toast(resolved ? '评审已标记为解决' : '评审已重新打开');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-  el('collaborationReviews').querySelectorAll('.js-delete-review').forEach((button) => {
-    button.onclick = async () => {
-      if (!confirm('确认删除这条评审？')) return;
-      const reviewId = button.dataset.reviewId;
-      setButtonBusy(button, true, '删除中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/reviews/' + encodeURIComponent(reviewId),
-          { method: 'DELETE' }
-        );
-        toast('评审已删除');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-  el('collaborationReviews').querySelectorAll('.js-open-linked-revision').forEach((button) => {
-    button.onclick = () => {
-      const projectId = collaborationProjectId;
-      const continuationId = button.dataset.continuationId;
-      const revisionId = button.dataset.revisionId;
-      closeCollaboration();
-      openRevision(projectId, continuationId, revisionId);
-    };
-  });
-
-  if (collaborationFocusReviewId) {
-    const reviewId = collaborationFocusReviewId;
-    collaborationFocusReviewId = '';
-    requestAnimationFrame(() => {
-      const item = Array.from(
-        el('collaborationReviews').querySelectorAll('[data-review-id]')
-      ).find((candidate) => candidate.dataset.reviewId === reviewId);
-      if (!item) return;
-      item.classList.add('focused');
-      item.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      window.setTimeout(() => item.classList.remove('focused'), 1800);
-    });
-  }
-}
-
-function discussionStatusClass(status) {
-  return ['open', 'adopted', 'closed'].includes(status) ? status : 'open';
-}
-
-function discussionElement(discussionId) {
-  return Array.from(
-    el('collaborationDiscussions').querySelectorAll('article.discussion-item[data-discussion-id]')
-  ).find((item) => item.dataset.discussionId === discussionId) || null;
-}
-
-function renderDiscussionThread(root, discussion) {
-  const replies = Array.isArray(discussion.replies) ? discussion.replies : [];
-  const linkedTask = discussion.linkedTask;
-  root.innerHTML = `
-    <div class="discussion-thread">
-      ${discussion.outcome
-        ? `<div class="discussion-outcome">
-            <strong>${discussion.status === 'adopted' ? '采纳结论' : '处理结论'}</strong>
-            <p>${escapeHtml(discussion.outcome)}</p>
-            ${discussion.resolvedByName
-              ? `<span class="meta">${escapeHtml(discussion.resolvedByName)} · ${fmtTime(discussion.resolvedAt)}</span>`
-              : ''}
-          </div>`
-        : ''}
-      ${linkedTask
-        ? `<div class="discussion-actions">
-            <span class="meta">已转为任务：${escapeHtml(linkedTask.title)} · ${escapeHtml(linkedTask.statusLabel)}</span>
-            <button class="ghost js-open-discussion-task" type="button">查看任务</button>
-          </div>`
-        : ''}
-      <div class="discussion-replies">
-        <strong>回复（${replies.length}）</strong>
-        ${replies.length
-          ? replies.map((reply) => `
-              <div class="discussion-reply" data-discussion-reply-id="${escapeHtml(reply.id)}">
-                <div class="discussion-reply-head">
-                  <span class="meta">${escapeHtml(reply.authorName)} · ${fmtTime(reply.createdAt)}</span>
-                  ${reply.canDelete
-                    ? `<button class="danger js-delete-discussion-reply" type="button" data-reply-id="${escapeHtml(reply.id)}">删除</button>`
-                    : ''}
-                </div>
-                <p>${escapeHtml(reply.content)}</p>
-              </div>
-            `).join('')
-          : '<p class="meta">还没有回复。</p>'}
-      </div>
-      ${discussion.canReply
-        ? `<div class="discussion-reply-compose">
-            <textarea maxlength="800" placeholder="回应观点、补充依据或说明接力计划" data-discussion-reply-input></textarea>
-            <button type="button" class="js-post-discussion-reply">回复</button>
-          </div>`
-        : '<p class="meta">讨论已关闭，历史回复仍可查看。</p>'}
-      ${discussion.canManageConsensus
-        ? `<div class="discussion-consensus">
-            <h4>形成创作共识</h4>
-            <div class="discussion-consensus-grid">
-              <select aria-label="讨论状态" data-discussion-consensus-status>
-                <option value="open" ${discussion.status === 'open' ? 'selected' : ''}>讨论中</option>
-                <option value="adopted" ${discussion.status === 'adopted' ? 'selected' : ''}>已采纳</option>
-                <option value="closed" ${discussion.status === 'closed' ? 'selected' : ''}>已关闭</option>
-              </select>
-              <span class="meta">采纳时写明团队将执行的结论；关闭用于结束暂不采用的讨论。</span>
-              <textarea maxlength="1200" placeholder="写下采纳结论或关闭原因" data-discussion-consensus-outcome>${escapeHtml(discussion.outcome)}</textarea>
-              ${linkedTask
-                ? `<span class="meta discussion-task-option">已关联任务“${escapeHtml(linkedTask.title)}”，再次更新结论不会重复创建。</span>`
-                : `<label class="discussion-task-option">
-                    <input type="checkbox" data-discussion-create-task>
-                    同时生成创作任务
-                  </label>
-                  <div class="discussion-task-fields hidden" data-discussion-task-fields>
-                    <input maxlength="120" placeholder="任务名称（可选）" data-discussion-task-title>
-                    <input type="date" aria-label="任务截止日期" data-discussion-task-date>
-                  </div>`}
-              <div class="discussion-consensus-actions">
-                <button type="button" class="js-save-discussion-consensus">保存结论</button>
-              </div>
-            </div>
-          </div>`
-        : ''}
-    </div>
-  `;
-
-  root.querySelectorAll('.js-open-discussion-task').forEach((button) => {
-    button.onclick = () => setCollaborationTab('tasks');
-  });
-
-  const replyButton = root.querySelector('.js-post-discussion-reply');
-  if (replyButton) {
-    replyButton.onclick = async () => {
-      const input = root.querySelector('[data-discussion-reply-input]');
-      const content = input.value.trim();
-      if (!content) {
-        toast('请先写下回复内容', true);
-        return;
-      }
-      setButtonBusy(replyButton, true, '回复中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/discussions/' + encodeURIComponent(discussion.id) + '/replies',
-          { method: 'POST', body: { content } }
-        );
-        collaborationFocusDiscussionId = discussion.id;
-        toast('回复已发布');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(replyButton, false);
-        toast(error.message, true);
-      }
-    };
-  }
-
-  root.querySelectorAll('.js-delete-discussion-reply').forEach((button) => {
-    button.onclick = async () => {
-      if (!confirm('确认删除这条回复？')) return;
-      setButtonBusy(button, true, '删除中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/discussions/' + encodeURIComponent(discussion.id) +
-          '/replies/' + encodeURIComponent(button.dataset.replyId),
-          { method: 'DELETE' }
-        );
-        collaborationFocusDiscussionId = discussion.id;
-        toast('回复已删除');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-
-  const status = root.querySelector('[data-discussion-consensus-status]');
-  const createTask = root.querySelector('[data-discussion-create-task]');
-  const taskFields = root.querySelector('[data-discussion-task-fields]');
-  const syncTaskFields = () => {
-    if (!createTask || !taskFields || !status) return;
-    const canCreate = status.value === 'adopted';
-    createTask.disabled = !canCreate;
-    if (!canCreate) createTask.checked = false;
-    taskFields.classList.toggle('hidden', !canCreate || !createTask.checked);
-  };
-  if (status) status.onchange = syncTaskFields;
-  if (createTask) createTask.onchange = syncTaskFields;
-  syncTaskFields();
-
-  const consensusButton = root.querySelector('.js-save-discussion-consensus');
-  if (consensusButton) {
-    consensusButton.onclick = async () => {
-      const nextStatus = status.value;
-      const outcome = root
-        .querySelector('[data-discussion-consensus-outcome]')
-        .value
-        .trim();
-      if (nextStatus === 'adopted' && !outcome) {
-        toast('采纳讨论时需要写明结论', true);
-        return;
-      }
-      const shouldCreateTask = Boolean(createTask?.checked);
-      const body = {
-        status: nextStatus,
-        outcome,
-        createTask: shouldCreateTask,
-      };
-      if (shouldCreateTask) {
-        body.taskTitle = root
-          .querySelector('[data-discussion-task-title]')
-          .value
-          .trim();
-        body.dueDate = root
-          .querySelector('[data-discussion-task-date]')
-          .value;
-      }
-      setButtonBusy(consensusButton, true, '保存中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/discussions/' + encodeURIComponent(discussion.id) + '/consensus',
-          { method: 'POST', body }
-        );
-        collaborationFocusDiscussionId = discussion.id;
-        toast(shouldCreateTask ? '共识已转为创作任务' : '讨论结论已保存');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(consensusButton, false);
-        toast(error.message, true);
-      }
-    };
-  }
-}
-
-async function loadDiscussionThread(discussionId, focus = false) {
-  const item = discussionElement(discussionId);
-  if (!item) return;
-  const root = item.querySelector('[data-discussion-thread-root]');
-  const toggle = item.querySelector('.js-open-discussion');
-  if (!root) return;
-  if (root.childElementCount && !focus) {
-    root.innerHTML = '';
-    if (toggle) toggle.textContent = '查看讨论';
-    return;
-  }
-  root.innerHTML = '<p class="discussion-thread-loading">正在读取回复与结论...</p>';
-  if (toggle) toggle.textContent = '收起讨论';
-  try {
-    const data = await api(
-      '/projects/' + encodeURIComponent(collaborationProjectId) +
-      '/collaboration/discussions/' + encodeURIComponent(discussionId)
-    );
-    if (discussionElement(discussionId) !== item) return;
-    renderDiscussionThread(root, data.discussion);
-    if (focus) {
-      item.classList.add('focused');
-      item.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      window.setTimeout(() => item.classList.remove('focused'), 1800);
-    }
-  } catch (error) {
-    root.innerHTML = `<p class="discussion-thread-error">${escapeHtml(error.message)}</p>`;
-    if (toggle) toggle.textContent = '重试';
-  }
-}
-
 function renderCollaboration() {
   const data = collaborationData;
   if (!data) return;
-  const projectTasks = Array.isArray(data.tasks) ? data.tasks : [];
-  const outlineNodes = Array.isArray(data.outline) ? data.outline : [];
   el('collaborationLoading').classList.add('hidden');
   el('collaborationTitle').textContent = '《' + data.projectName + '》协作室';
   el('collaborationMeta').textContent =
     (data.team?.length || 0) + ' 位团队成员 · ' +
-    (data.worldbooks?.length || 0) + ' 本共享世界书 · ' +
-    (data.discussionCount || 0) + ' 条讨论 · ' +
-    (data.openReviewCount || 0) + ' 条评审待处理 · ' +
-    outlineNodes.filter((node) => node.status !== 'drafted').length + ' 个大纲节点待推进 · ' +
-    projectTasks.filter((task) => task.status !== 'done').length + ' 项任务待推进';
-
-  const brief = el('collaborationBrief');
-  brief.value = data.brief || '';
-  brief.readOnly = !data.canEditBrief;
-  brief.placeholder = data.canEditBrief ? '尚未设定创作方向' : '创建者尚未设定创作方向';
-  el('saveCollaborationBrief').classList.toggle('hidden', !data.canEditBrief);
-  el('collaborationBriefCount').textContent = brief.value.length + ' / 2000 字';
+    (data.worldbooks?.length || 0) + ' 本共享世界书';
 
   const worldbooks = Array.isArray(data.worldbooks) ? data.worldbooks : [];
   el('collaborationWorldbooks').innerHTML = worldbooks.length
     ? worldbooks.map(renderSharedWorldbook).join('')
     : '<p class="worldbook-empty">暂时没有与这部小说关联的世界书。</p>';
 
-  const discussions = Array.isArray(data.discussions) ? data.discussions : [];
-  el('collaborationDiscussions').innerHTML = discussions.length
-    ? discussions.map((item) => `
-        <article class="discussion-item" data-discussion-id="${escapeHtml(item.id)}">
-          <div class="discussion-head">
-            <div class="discussion-title">
-              <strong>${escapeHtml(item.categoryLabel)}</strong>
-              <span class="discussion-status ${discussionStatusClass(item.status)}">
-                ${escapeHtml(item.statusLabel)}
-              </span>
-              <span class="meta"> · ${escapeHtml(item.authorName)} · ${fmtTime(item.createdAt)}</span>
-            </div>
-          </div>
-          <p>${escapeHtml(item.content)}</p>
-          ${item.outcome
-            ? `<p class="meta">结论：${escapeHtml(item.outcome)}</p>`
-            : ''}
-          <div class="discussion-actions">
-            ${item.canSupport
-              ? `<button
-                  class="${item.isSupported ? 'soft' : 'ghost'} js-support-discussion"
-                  type="button"
-                  data-discussion-id="${escapeHtml(item.id)}"
-                  data-supported="${item.isSupported ? 'true' : 'false'}"
-                >${item.isSupported ? '已支持' : '支持'} ${Number(item.supportCount || 0)}</button>`
-              : `<span class="meta">支持 ${Number(item.supportCount || 0)}</span>`}
-            <button class="ghost js-open-discussion" type="button" data-discussion-id="${escapeHtml(item.id)}">
-              查看讨论 · ${Number(item.replyCount || 0)} 回复
-            </button>
-            ${item.linkedTask
-              ? `<button class="ghost js-open-discussion-task" type="button">任务 · ${escapeHtml(item.linkedTask.statusLabel)}</button>`
-              : ''}
-            ${item.canDelete
-              ? `<button class="danger js-delete-discussion" type="button" data-discussion-id="${escapeHtml(item.id)}">删除</button>`
-              : ''}
-          </div>
-          <div data-discussion-thread-root="${escapeHtml(item.id)}"></div>
-        </article>
-      `).join('')
-    : '<p class="discussion-empty">还没有协作讨论。</p>';
-
-  el('collaborationDiscussions').querySelectorAll('.js-support-discussion').forEach((button) => {
-    button.onclick = async () => {
-      const id = button.dataset.discussionId;
-      setButtonBusy(button, true, '处理中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/discussions/' + encodeURIComponent(id) + '/support',
-          {
-            method: 'POST',
-            body: { supported: button.dataset.supported !== 'true' },
-          }
-        );
-        collaborationFocusDiscussionId = id;
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-  el('collaborationDiscussions').querySelectorAll('.js-open-discussion').forEach((button) => {
-    button.onclick = () => loadDiscussionThread(button.dataset.discussionId);
-  });
-  el('collaborationDiscussions').querySelectorAll('.js-open-discussion-task').forEach((button) => {
-    button.onclick = () => setCollaborationTab('tasks');
-  });
-  el('collaborationDiscussions').querySelectorAll('.js-delete-discussion').forEach((button) => {
-    button.onclick = async () => {
-      if (!confirm('确认删除这条讨论？')) return;
-      const id = button.dataset.discussionId;
-      setButtonBusy(button, true, '删除中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(collaborationProjectId) +
-          '/collaboration/discussions/' + encodeURIComponent(id),
-          { method: 'DELETE' }
-        );
-        if (collaborationFocusDiscussionId === id) collaborationFocusDiscussionId = '';
-        toast('讨论已删除');
-        await loadCollaboration(collaborationProjectId);
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(error.message, true);
-      }
-    };
-  });
-  if (collaborationFocusDiscussionId) {
-    const discussionId = collaborationFocusDiscussionId;
-    collaborationFocusDiscussionId = '';
-    requestAnimationFrame(() => loadDiscussionThread(discussionId, true));
-  }
-  renderCollaborationReviews();
-  renderCollaborationOutline();
-  renderCollaborationTasks();
   renderCollaborationTeam();
   setCollaborationTab(collaborationTab);
 }
@@ -4174,14 +3084,10 @@ async function loadCollaboration(projectId) {
   renderCollaboration();
 }
 
-function openCollaboration(projectId, initialTab = 'brief', options = {}) {
+function openCollaboration(projectId, initialTab = 'worldbooks') {
   collaborationProjectId = projectId;
   collaborationData = null;
-  collaborationTab = COLLABORATION_TABS.has(initialTab) ? initialTab : 'brief';
-  collaborationReviewTargetId = String(options.continuationId || '');
-  collaborationFocusReviewId = String(options.reviewId || '');
-  collaborationFocusDiscussionId = String(options.discussionId || '');
-  if (collaborationFocusReviewId) collaborationReviewFilter = 'all';
+  collaborationTab = COLLABORATION_TABS.has(initialTab) ? initialTab : 'worldbooks';
   el('collaborationLoading').classList.remove('hidden');
   el('collaborationLoading').textContent = '正在读取协作内容...';
   el('collaborationModal').classList.add('show');
@@ -4199,9 +3105,6 @@ function closeCollaboration() {
   collaborationRequestId++;
   collaborationProjectId = null;
   collaborationData = null;
-  collaborationReviewTargetId = '';
-  collaborationFocusReviewId = '';
-  collaborationFocusDiscussionId = '';
   el('collaborationModal').classList.remove('show');
   el('collaborationModal').setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
@@ -4214,104 +3117,6 @@ el('closeCollaboration').onclick = closeCollaboration;
 el('collaborationModal').addEventListener('click', (event) => {
   if (event.target === el('collaborationModal')) closeCollaboration();
 });
-el('collaborationBrief').addEventListener('input', () => {
-  el('collaborationBriefCount').textContent = el('collaborationBrief').value.length + ' / 2000 字';
-});
-el('collaborationReviewFilter').onchange = () => {
-  collaborationReviewFilter = el('collaborationReviewFilter').value;
-  if (collaborationData) renderCollaborationReviews();
-};
-el('saveCollaborationBrief').onclick = async () => {
-  if (!collaborationProjectId || !collaborationData?.canEditBrief) return;
-  const button = el('saveCollaborationBrief');
-  const brief = el('collaborationBrief').value.trim();
-  setButtonBusy(button, true, '保存中...');
-  try {
-    const result = await api(
-      '/projects/' + encodeURIComponent(collaborationProjectId) + '/collaboration/brief',
-      { method: 'POST', body: { brief } }
-    );
-    collaborationData.brief = result.brief || '';
-    el('collaborationBrief').value = collaborationData.brief;
-    el('collaborationBriefCount').textContent = collaborationData.brief.length + ' / 2000 字';
-    toast('创作方向已保存');
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    setButtonBusy(button, false);
-  }
-};
-el('postCollaborationDiscussion').onclick = async () => {
-  if (!collaborationProjectId) return;
-  const content = el('collaborationDiscussionContent').value.trim();
-  if (!content) {
-    toast('请先写下讨论内容', true);
-    return;
-  }
-  const button = el('postCollaborationDiscussion');
-  setButtonBusy(button, true, '发布中...');
-  try {
-    const result = await api(
-      '/projects/' + encodeURIComponent(collaborationProjectId) + '/collaboration/discussions',
-      {
-        method: 'POST',
-        body: {
-          category: el('collaborationDiscussionCategory').value,
-          content,
-        },
-      }
-    );
-    el('collaborationDiscussionContent').value = '';
-    collaborationFocusDiscussionId = result.id || '';
-    collaborationTab = 'discussions';
-    toast('讨论已发布');
-    await loadCollaboration(collaborationProjectId);
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    setButtonBusy(button, false);
-  }
-};
-el('postCollaborationReview').onclick = async () => {
-  if (!collaborationProjectId) return;
-  const continuationId = el('collaborationReviewTarget').value;
-  const content = el('collaborationReviewContent').value.trim();
-  if (!continuationId) {
-    toast('请选择要评审的正文段落', true);
-    return;
-  }
-  if (!content) {
-    toast('请先写下评审内容', true);
-    return;
-  }
-  const button = el('postCollaborationReview');
-  setButtonBusy(button, true, '提交中...');
-  try {
-    const result = await api(
-      '/projects/' + encodeURIComponent(collaborationProjectId) + '/collaboration/reviews',
-      {
-        method: 'POST',
-        body: {
-          continuationId,
-          category: el('collaborationReviewCategory').value,
-          content,
-        },
-      }
-    );
-    el('collaborationReviewContent').value = '';
-    collaborationReviewTargetId = continuationId;
-    collaborationFocusReviewId = result.id || '';
-    collaborationReviewFilter = 'open';
-    collaborationTab = 'reviews';
-    toast('评审已提交');
-    await loadCollaboration(collaborationProjectId);
-  } catch (error) {
-    toast(error.message, true);
-  } finally {
-    setButtonBusy(button, false);
-  }
-};
-
 // ===== 沉浸阅读 =====
 const READER_FONT_KEY = 'wf_reader_font';
 const READER_AUTHOR_KEY = 'wf_reader_authors';
@@ -4343,7 +3148,7 @@ function renderReaderBody() {
   if (!p) return;
   const showAuthors = localStorage.getItem(READER_AUTHOR_KEY) === '1';
   el('readerAuthorToggle').classList.toggle('on', showAuthors);
-  const html = (p.continuations || []).map((line) => {
+  const html = (p.continuations || []).map(line => {
     const paras = String(line.content || '')
       .split(/\n+/)
       .map((t) => t.trim())
@@ -4405,10 +3210,10 @@ el('readerMask').addEventListener('cancel', (event) => {
 });
 el('readerShell').addEventListener('scroll', scheduleReaderProgress, { passive: true });
 window.addEventListener('keydown', (ev) => {
-  if (ev.key !== 'Escape') return;
+  if (ev.key !== 'Escape' || revisionDialog.open || commentsDialog.open) return;
   if (el('msgModal').classList.contains('show') && state.canCloseMessageModal) closeMessageModal();
   else if (el('communityModal').classList.contains('show')) closeCommunity();
-  else if (el('revisionModal').classList.contains('show')) closeRevision();
+
   else if (el('collaborationModal').classList.contains('show')) closeCollaboration();
 });
 el('readerFontUp').onclick = () => {
@@ -4934,6 +3739,6 @@ el('sendMsg').onclick = async () => {
 el('msgTarget').addEventListener('change', () => {
   state.selectedTargetUserId = el('msgTarget').value;
 });
-el('loadMoreProjectsBtn').addEventListener('click', loadMoreProjects);
+el('loadMoreProjectsBtn').addEventListener('click', toggleLobby);
 
 bootstrap();

@@ -5,43 +5,27 @@ const path = require('path');
 const { createAIProvider } = require('./ai-provider');
 const { createRateLimiter } = require('./rate-limit');
 const {
-  MAX_CONTINUATION_REVISIONS,
-  MAX_REVISION_LINKED_REVIEWS,
-  MAX_PROJECT_DISCUSSION_REPLIES,
   MAX_PROJECT_TEAM_MEMBERS,
-  MAX_PROJECT_TASKS,
-  MAX_PROJECT_OUTLINE_NODES,
   MAX_MESSAGE_LENGTH,
   SITE_ASSISTANT_CACHE_TTL_MS,
   SITE_ASSISTANT_CACHE_MAX_ENTRIES,
   PACA_REWARD_THRESHOLDS,
-  PROJECT_DISCUSSION_LABELS,
-  PROJECT_DISCUSSION_STATUSES,
-  PROJECT_DISCUSSION_STATUS_LABELS,
-  CONTINUATION_REVIEW_LABELS,
   CREATOR_COLLABORATION_STATUSES,
   CREATOR_COLLABORATION_LABELS,
   PROJECT_FEEDBACK_CATEGORIES,
   PROJECT_FEEDBACK_LABELS,
   COLLABORATION_REQUEST_LABELS,
   COLLABORATION_REQUEST_STATUS_LABELS,
-  PROJECT_TASK_STATUS_LABELS,
-  PROJECT_OUTLINE_STATUSES,
-  PROJECT_OUTLINE_STATUS_LABELS,
   NOTIFICATION_KINDS,
   NOTIFICATION_KIND_LABELS,
   NOTIFICATION_ACTIONS,
   NOTIFICATION_ACTION_LABELS,
   WORLD_CATEGORY_LABELS,
-  CONTINUATION_REVISION_STATS,
   nowIso,
   beijingEpochMs,
   beijingDateKey,
   fail,
   compactTextPreview,
-  normalizeHandoff,
-  hasHandoffContent,
-  mapContinuationHandoff,
   cleanExpiredSessions,
   normalizeCreatorSpecialties,
   normalizeRecruitmentRoles,
@@ -187,9 +171,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       title: row.title || '',
       content: row.content || '',
       aiRequirement: row.ai_requirement || '',
-      handoff: mapContinuationHandoff(row),
-      outlineNodeId: row.outline_node_id || '',
-      completeOutlineNode: Number(row.outline_complete || 0) === 1,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       updatedAtEpochMs: beijingEpochMs(row.updated_at),
@@ -223,19 +204,13 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     title = '',
     content = '',
     aiRequirement = '',
-    handoff = {},
-    outlineNodeId = null,
-    completeOutlineNode = false,
   }) {
-    const safeHandoff = normalizeHandoff(handoff, false);
     const existing = getWritingDraft(ownerId, type, projectId || '');
     const t = nowIso();
     if (existing) {
       db.prepare(
         `UPDATE writing_drafts
          SET opening_mode = ?, title = ?, content = ?, ai_requirement = ?,
-             handoff_progress = ?, handoff_threads = ?, handoff_suggestion = ?,
-             outline_node_id = ?, outline_complete = ?,
              updated_at = ?
          WHERE id = ?`
       ).run(
@@ -243,11 +218,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         title,
         content,
         aiRequirement,
-        safeHandoff.progress,
-        safeHandoff.openThreads,
-        safeHandoff.nextSuggestion,
-        outlineNodeId || null,
-        completeOutlineNode ? 1 : 0,
         t,
         existing.id
       );
@@ -257,9 +227,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     db.prepare(
       `INSERT INTO writing_drafts
        (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement,
-        handoff_progress, handoff_threads, handoff_suggestion, outline_node_id,
-        outline_complete, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       ownerId,
@@ -269,11 +237,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       title,
       content,
       aiRequirement,
-      safeHandoff.progress,
-      safeHandoff.openThreads,
-      safeHandoff.nextSuggestion,
-      outlineNodeId || null,
-      completeOutlineNode ? 1 : 0,
       t,
       t
     );
@@ -312,7 +275,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       stats: {
         projects: Number(row.project_count || 0),
         contributions: Number(row.contribution_count || 0),
-        discussions: Number(row.discussion_count || 0),
         feedback: Number(row.feedback_count || 0),
         helpfulFeedback: Number(row.feedback_helpful_count || 0),
         followers: Number(row.follower_count || 0),
@@ -338,7 +300,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
                 ) AS is_following,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count,
                 (SELECT COUNT(*) FROM continuations c WHERE c.author_id = u.id) AS contribution_count,
-                (SELECT COUNT(*) FROM project_discussions d WHERE d.author_id = u.id) AS discussion_count,
                 (SELECT COUNT(*) FROM project_feedback f WHERE f.author_id = u.id) AS feedback_count,
                 (SELECT COUNT(*) FROM project_feedback_supports support
                  JOIN project_feedback f ON f.id = support.feedback_id
@@ -404,26 +365,11 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
            JOIN projects p ON p.id = c.project_id
            WHERE c.author_id IS NOT NULL
            UNION ALL
-           SELECT 'discussion', d.author_id, d.project_id, p.name,
-                  SUBSTR(d.content, 1, 180), d.category, d.created_at
-           FROM project_discussions d
-           JOIN projects p ON p.id = d.project_id
-           WHERE d.author_id IS NOT NULL
-           UNION ALL
            SELECT 'feedback', f.author_id, f.project_id, p.name,
                   SUBSTR(f.content, 1, 180), f.category, f.created_at
            FROM project_feedback f
            JOIN projects p ON p.id = f.project_id
            WHERE f.author_id IS NOT NULL
-           UNION ALL
-           SELECT 'consensus', consensus.resolved_by, discussion.project_id, p.name,
-                  SUBSTR(consensus.outcome, 1, 180), '', consensus.resolved_at
-           FROM project_discussion_consensus consensus
-           JOIN project_discussions discussion ON discussion.id = consensus.discussion_id
-           JOIN projects p ON p.id = discussion.project_id
-           WHERE consensus.status = 'adopted'
-             AND consensus.resolved_by IS NOT NULL
-             AND consensus.resolved_at IS NOT NULL
            UNION ALL
            SELECT 'revision', rv.editor_id, rv.project_id, p.name,
                   SUBSTR(rv.note, 1, 180), '', rv.created_at
@@ -454,11 +400,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         let verb = `开启了《${row.project_name}》`;
         if (row.type === 'continuation') verb = `续写了《${row.project_name}》`;
         if (row.type === 'revision') verb = `修订了《${row.project_name}》的正文`;
-        if (row.type === 'consensus') verb = `为《${row.project_name}》确认了创作共识`;
-        if (row.type === 'discussion') {
-          const label = PROJECT_DISCUSSION_LABELS[row.category] || '创作';
-          verb = `在《${row.project_name}》发起了${label}讨论`;
-        }
         if (row.type === 'feedback') {
           const label = PROJECT_FEEDBACK_LABELS[row.category] || '作品回响';
           verb = `为《${row.project_name}》留下了${label}`;
@@ -502,7 +443,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
                 ) AS is_following,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count,
                 (SELECT COUNT(*) FROM continuations c WHERE c.author_id = u.id) AS contribution_count,
-                (SELECT COUNT(*) FROM project_discussions d WHERE d.author_id = u.id) AS discussion_count,
                 (SELECT COUNT(*) FROM project_feedback f WHERE f.author_id = u.id) AS feedback_count,
                 (SELECT COUNT(*) FROM project_feedback_supports support
                  JOIN project_feedback f ON f.id = support.feedback_id
@@ -693,7 +633,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         `SELECT feedback.id, feedback.project_id, feedback.author_id,
                 feedback.category, feedback.content, feedback.creator_response,
                 feedback.responded_by, feedback.responded_at,
-                feedback.linked_discussion_id, feedback.linked_task_id,
                 feedback.created_at,
                 feedback.updated_at, project.creator_id AS project_creator_id,
                 author.username AS author_username,
@@ -702,7 +641,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
                 responder.username AS responder_username,
                 COALESCE(NULLIF(TRIM(responder_profile.display_name), ''), responder.username)
                   AS responder_display_name,
-                task.title AS linked_task_title,
                 (SELECT COUNT(*) FROM project_feedback_supports support
                  WHERE support.feedback_id = feedback.id) AS helpful_count,
                 EXISTS(
@@ -718,7 +656,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
            ON responder.id = feedback.responded_by AND responder.deleted_at IS NULL
          LEFT JOIN creator_profiles responder_profile
            ON responder_profile.user_id = responder.id
-         LEFT JOIN project_tasks task ON task.id = feedback.linked_task_id
          WHERE feedback.project_id = ?
          ORDER BY feedback.created_at DESC, feedback.id ASC
          LIMIT ${safeLimit}`
@@ -742,17 +679,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
             '已删除用户',
           respondedAt: row.responded_at || '',
         } : null,
-        linkedAction: row.linked_discussion_id ? {
-          type: 'discussion',
-          id: row.linked_discussion_id,
-          label: '已转为协作讨论',
-        } : (row.linked_task_id ? {
-          type: 'task',
-          id: row.linked_task_id,
-          label: row.linked_task_title
-            ? `已转为任务：${row.linked_task_title}`
-            : '已转为创作任务',
-        } : null),
         helpfulCount: Number(row.helpful_count || 0),
         isHelpful: Number(row.is_helpful) === 1,
         canMarkHelpful: Boolean(row.author_id) && row.author_id !== user.id,
@@ -901,381 +827,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     );
   }
 
-  function projectTaskSelect(whereClause) {
-    return `
-      SELECT t.*, p.name AS project_name, p.status AS project_status,
-             p.creator_id AS project_creator_id,
-             au.username AS assignee_username,
-             COALESCE(NULLIF(TRIM(acp.display_name), ''), au.username) AS assignee_display_name,
-             cu.username AS task_creator_username,
-             COALESCE(NULLIF(TRIM(ccp.display_name), ''), cu.username) AS task_creator_display_name,
-             link.paca_task_id, link.plan_date AS paca_plan_date
-      FROM project_tasks t
-      JOIN projects p ON p.id = t.project_id
-      LEFT JOIN users au ON au.id = t.assignee_id AND au.deleted_at IS NULL
-      LEFT JOIN creator_profiles acp ON acp.user_id = au.id
-      LEFT JOIN users cu ON cu.id = t.created_by AND cu.deleted_at IS NULL
-      LEFT JOIN creator_profiles ccp ON ccp.user_id = cu.id
-      LEFT JOIN project_task_paca_links link
-        ON link.project_task_id = t.id AND link.user_id = ?
-      WHERE ${whereClause}
-    `;
-  }
-
-  function mapProjectTask(row, user, isTeamMember) {
-    const project = {
-      id: row.project_id,
-      creator_id: row.project_creator_id,
-    };
-    const canManage = canManageProject(project, user);
-    const assignedToViewer = row.assignee_id === user.id;
-    const open = row.status !== 'done';
-    return {
-      id: row.id,
-      projectId: row.project_id,
-      projectName: row.project_name,
-      projectStatus: row.project_status,
-      title: row.title,
-      description: row.description || '',
-      status: row.status,
-      statusLabel: PROJECT_TASK_STATUS_LABELS[row.status] || row.status,
-      assigneeId: row.assignee_id || '',
-      assigneeName: row.assignee_display_name || row.assignee_username || '',
-      createdBy: row.created_by || '',
-      creatorName: row.task_creator_display_name || row.task_creator_username || '已删除用户',
-      dueDate: row.due_date || '',
-      completedAt: row.completed_at || '',
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      pacaLink: row.paca_task_id ? {
-        taskId: row.paca_task_id,
-        date: row.paca_plan_date,
-      } : null,
-      canAssign: canManage,
-      canClaim: Boolean(isTeamMember && open && !row.assignee_id),
-      canEditDetails: Boolean(canManage || (isTeamMember && row.created_by === user.id)),
-      canChangeStatus: Boolean(canManage || (isTeamMember && assignedToViewer)),
-      canDelete: Boolean(canManage || (isTeamMember && row.created_by === user.id)),
-      canAddToPaca: Boolean(isTeamMember && open && assignedToViewer && !row.paca_task_id),
-    };
-  }
-
-  function getProjectTasks(project, user, teamMember) {
-    return db
-      .prepare(
-        `${projectTaskSelect('t.project_id = ?')}
-         ORDER BY CASE t.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END,
-                  CASE WHEN t.due_date IS NULL OR t.due_date = '' THEN 1 ELSE 0 END,
-                  t.due_date ASC, t.updated_at DESC
-         LIMIT ${MAX_PROJECT_TASKS}`
-      )
-      .all(user.id, project.id)
-      .map((row) => mapProjectTask(row, user, teamMember));
-  }
-
-  function getProjectTask(projectId, taskId, user) {
-    const row = db
-      .prepare(projectTaskSelect('t.project_id = ? AND t.id = ?'))
-      .get(user.id, projectId, taskId);
-    if (!row) return null;
-    const project = {
-      id: row.project_id,
-      name: row.project_name,
-      status: row.project_status,
-      creator_id: row.project_creator_id,
-    };
-    return {
-      row,
-      project,
-      isTeamMember: isProjectTeamMember(project, user.id),
-    };
-  }
-
-  function projectOutlineSelect(whereClause) {
-    return `
-      SELECT outline.*, p.name AS project_name, p.status AS project_status,
-             p.creator_id AS project_creator_id,
-             creator.username AS creator_username,
-             COALESCE(NULLIF(TRIM(profile.display_name), ''), creator.username)
-               AS creator_display_name,
-             task.title AS linked_task_title, task.status AS linked_task_status,
-             discussion.content AS linked_discussion_content,
-             consensus.status AS linked_discussion_status,
-             consensus.outcome AS linked_discussion_outcome,
-             (SELECT COUNT(*) FROM continuations continuation
-              WHERE continuation.outline_node_id = outline.id) AS linked_continuation_count,
-             (SELECT GROUP_CONCAT(continuation.seq, ',')
-              FROM continuations continuation
-              WHERE continuation.outline_node_id = outline.id) AS linked_continuation_seqs
-      FROM project_outline_nodes outline
-      JOIN projects p ON p.id = outline.project_id
-      LEFT JOIN users creator
-        ON creator.id = outline.created_by AND creator.deleted_at IS NULL
-      LEFT JOIN creator_profiles profile ON profile.user_id = creator.id
-      LEFT JOIN project_tasks task ON task.id = outline.linked_task_id
-      LEFT JOIN project_discussions discussion ON discussion.id = outline.linked_discussion_id
-      LEFT JOIN project_discussion_consensus consensus
-        ON consensus.discussion_id = outline.linked_discussion_id
-      WHERE ${whereClause}
-    `;
-  }
-
-  function mapProjectOutlineNode(row, canManageOutline) {
-    const status = PROJECT_OUTLINE_STATUSES.has(row.status) ? row.status : 'planned';
-    const continuationSeqs = String(row.linked_continuation_seqs || '')
-      .split(',')
-      .map((value) => Number(value))
-      .filter((value) => Number.isInteger(value) && value > 0);
-    return {
-      id: row.id,
-      projectId: row.project_id,
-      title: row.title,
-      description: row.description || '',
-      status,
-      statusLabel: PROJECT_OUTLINE_STATUS_LABELS[status],
-      sortOrder: Number(row.sort_order || 0),
-      linkedTask: row.linked_task_id ? {
-        id: row.linked_task_id,
-        title: row.linked_task_title || '创作任务',
-        status: row.linked_task_status || '',
-        statusLabel: PROJECT_TASK_STATUS_LABELS[row.linked_task_status] || '',
-      } : null,
-      linkedDiscussion: row.linked_discussion_id ? {
-        id: row.linked_discussion_id,
-        status: row.linked_discussion_status || '',
-        outcome: row.linked_discussion_outcome || '',
-        proposal: row.linked_discussion_content || '',
-      } : null,
-      linkedContinuationCount: Number(row.linked_continuation_count || 0),
-      linkedContinuationSeqs: continuationSeqs,
-      createdBy: row.created_by || '',
-      creatorName: row.creator_display_name || row.creator_username || '已删除用户',
-      canEdit: canManageOutline,
-      canMove: canManageOutline,
-      canDelete: canManageOutline && continuationSeqs.length === 0,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-  }
-
-  function getProjectOutline(project, user, teamMember = null) {
-    const isTeamMember = teamMember === null
-      ? isProjectTeamMember(project, user.id)
-      : teamMember;
-    const canManageOutline = project.status === 'in_progress' &&
-      (canManageProject(project, user) || isTeamMember);
-    return db
-      .prepare(
-        `${projectOutlineSelect('outline.project_id = ?')}
-         ORDER BY outline.sort_order ASC, outline.created_at ASC
-         LIMIT ${MAX_PROJECT_OUTLINE_NODES}`
-      )
-      .all(project.id)
-      .map((row) => mapProjectOutlineNode(row, canManageOutline));
-  }
-
-  function getProjectOutlineNode(projectId, outlineNodeId, user) {
-    const row = db
-      .prepare(projectOutlineSelect('outline.project_id = ? AND outline.id = ?'))
-      .get(projectId, outlineNodeId);
-    if (!row) return null;
-    const project = {
-      id: row.project_id,
-      name: row.project_name,
-      status: row.project_status,
-      creator_id: row.project_creator_id,
-    };
-    const isTeamMember = isProjectTeamMember(project, user.id);
-    const canManageOutline = project.status === 'in_progress' &&
-      (canManageProject(project, user) || isTeamMember);
-    return {
-      row,
-      project,
-      isTeamMember,
-      canManageOutline,
-      node: mapProjectOutlineNode(row, canManageOutline),
-    };
-  }
-
-  function validateProjectOutlineLinks(projectId, linkedTaskId, linkedDiscussionId) {
-    if (linkedTaskId) {
-      const task = db
-        .prepare('SELECT id FROM project_tasks WHERE id = ? AND project_id = ?')
-        .get(linkedTaskId, projectId);
-      if (!task) return { ok: false, error: '关联的创作任务不存在' };
-    }
-    if (linkedDiscussionId) {
-      const discussion = db
-        .prepare(
-          `SELECT discussion.id
-           FROM project_discussions discussion
-           JOIN project_discussion_consensus consensus
-             ON consensus.discussion_id = discussion.id
-            AND consensus.status = 'adopted'
-           WHERE discussion.id = ? AND discussion.project_id = ?`
-        )
-        .get(linkedDiscussionId, projectId);
-      if (!discussion) return { ok: false, error: '只能关联本项目已采纳的讨论结论' };
-    }
-    return { ok: true };
-  }
-
-  function validateWritableOutlineNode(projectId, outlineNodeId, completeOutlineNode) {
-    if (!outlineNodeId) {
-      return completeOutlineNode
-        ? { ok: false, error: '请先选择要完成的大纲节点' }
-        : { ok: true, node: null };
-    }
-    const node = db
-      .prepare(
-        `SELECT id, project_id, title, status
-         FROM project_outline_nodes
-         WHERE id = ? AND project_id = ?`
-      )
-      .get(outlineNodeId, projectId);
-    if (!node) return { ok: false, error: '选择的大纲节点不存在' };
-    if (node.status === 'drafted') {
-      return { ok: false, error: '该大纲节点已经落稿，请选择待写或创作中的节点' };
-    }
-    return { ok: true, node };
-  }
-
-  function projectDiscussionSelect(whereClause) {
-    return `
-      SELECT d.id, d.project_id, d.author_id, d.category, d.content,
-             d.created_at, d.updated_at,
-             p.name AS project_name, p.status AS project_status,
-             p.creator_id AS project_creator_id,
-             au.username AS author_username,
-             COALESCE(NULLIF(TRIM(acp.display_name), ''), au.username) AS author_display_name,
-             COALESCE(dc.status, 'open') AS consensus_status,
-             COALESCE(dc.outcome, '') AS consensus_outcome,
-             dc.resolved_by, dc.resolved_at, dc.updated_at AS consensus_updated_at,
-             dc.linked_task_id,
-             ru.username AS resolver_username,
-             COALESCE(NULLIF(TRIM(rcp.display_name), ''), ru.username) AS resolver_display_name,
-             task.title AS linked_task_title, task.status AS linked_task_status,
-             (SELECT COUNT(*) FROM project_discussion_supports support
-              WHERE support.discussion_id = d.id) AS support_count,
-             EXISTS(
-               SELECT 1 FROM project_discussion_supports support
-               WHERE support.discussion_id = d.id AND support.user_id = ?
-             ) AS viewer_supported,
-             (SELECT COUNT(*) FROM project_discussion_replies reply
-              WHERE reply.discussion_id = d.id) AS reply_count
-      FROM project_discussions d
-      JOIN projects p ON p.id = d.project_id
-      LEFT JOIN users au ON au.id = d.author_id AND au.deleted_at IS NULL
-      LEFT JOIN creator_profiles acp ON acp.user_id = au.id
-      LEFT JOIN project_discussion_consensus dc ON dc.discussion_id = d.id
-      LEFT JOIN users ru ON ru.id = dc.resolved_by AND ru.deleted_at IS NULL
-      LEFT JOIN creator_profiles rcp ON rcp.user_id = ru.id
-      LEFT JOIN project_tasks task ON task.id = dc.linked_task_id
-      WHERE ${whereClause}
-    `;
-  }
-
-  function mapProjectDiscussion(row, user) {
-    const status = PROJECT_DISCUSSION_STATUSES.has(row.consensus_status)
-      ? row.consensus_status
-      : 'open';
-    const canManageConsensus = canManageProject({
-      id: row.project_id,
-      creator_id: row.project_creator_id,
-    }, user);
-    return {
-      id: row.id,
-      projectId: row.project_id,
-      projectName: row.project_name,
-      authorId: row.author_id || '',
-      authorName: row.author_display_name || row.author_username || '已删除用户',
-      category: row.category,
-      categoryLabel: PROJECT_DISCUSSION_LABELS[row.category] || '讨论',
-      content: row.content,
-      status,
-      statusLabel: PROJECT_DISCUSSION_STATUS_LABELS[status],
-      outcome: row.consensus_outcome || '',
-      resolvedBy: row.resolved_by || '',
-      resolvedByName: row.resolver_display_name || row.resolver_username || '',
-      resolvedAt: row.resolved_at || '',
-      supportCount: Number(row.support_count || 0),
-      replyCount: Number(row.reply_count || 0),
-      isSupported: row.viewer_supported === 1,
-      linkedTask: row.linked_task_id ? {
-        id: row.linked_task_id,
-        title: row.linked_task_title || '创作任务',
-        status: row.linked_task_status || '',
-        statusLabel: PROJECT_TASK_STATUS_LABELS[row.linked_task_status] || '',
-      } : null,
-      canSupport: Boolean(row.author_id && row.author_id !== user.id),
-      canReply: status !== 'closed',
-      canManageConsensus,
-      canDelete: user.role === 'admin' || row.author_id === user.id,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-  }
-
-  function getProjectDiscussion(projectId, discussionId, user) {
-    const row = db
-      .prepare(projectDiscussionSelect('d.project_id = ? AND d.id = ?'))
-      .get(user.id, projectId, discussionId);
-    return row ? { row, discussion: mapProjectDiscussion(row, user) } : null;
-  }
-
-  function getProjectDiscussionReplies(discussionId, user) {
-    return db
-      .prepare(
-        `SELECT reply.id, reply.discussion_id, reply.author_id, reply.content,
-                reply.created_at, reply.updated_at,
-                u.username AS author_username,
-                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name
-         FROM project_discussion_replies reply
-         LEFT JOIN users u ON u.id = reply.author_id AND u.deleted_at IS NULL
-         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         WHERE reply.discussion_id = ?
-         ORDER BY reply.created_at ASC, reply.rowid ASC
-         LIMIT ${MAX_PROJECT_DISCUSSION_REPLIES}`
-      )
-      .all(discussionId)
-      .map((row) => ({
-        id: row.id,
-        discussionId: row.discussion_id,
-        authorId: row.author_id || '',
-        authorName: row.author_display_name || row.author_username || '已删除用户',
-        content: row.content,
-        canDelete: user.role === 'admin' || row.author_id === user.id,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }));
-  }
-
-  function getProjectDiscussions(projectId, user) {
-    return db
-      .prepare(
-        `${projectDiscussionSelect('d.project_id = ?')}
-         ORDER BY CASE COALESCE(dc.status, 'open')
-                    WHEN 'open' THEN 0 WHEN 'adopted' THEN 1 ELSE 2 END,
-                  d.updated_at DESC, d.created_at DESC
-         LIMIT 100`
-      )
-      .all(user.id, projectId)
-      .map((row) => mapProjectDiscussion(row, user));
-  }
-
-  function getAssignedProjectTasks(user) {
-    return db
-      .prepare(
-        `${projectTaskSelect("t.assignee_id = ? AND t.status <> 'done'")}
-         ORDER BY CASE t.status WHEN 'in_progress' THEN 0 ELSE 1 END,
-                  CASE WHEN t.due_date IS NULL OR t.due_date = '' THEN 1 ELSE 0 END,
-                  t.due_date ASC, t.updated_at DESC
-         LIMIT 50`
-      )
-      .all(user.id, user.id)
-      .map((row) => mapProjectTask(row, user, true));
-  }
-
   function getProjectCollaborationRequests(project, user) {
     const canManage = user.role === 'admin' || project.creator_id === user.id;
     const where = canManage
@@ -1336,7 +887,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         recruitmentOpen: row.recruitment_open === 1,
       }));
     return {
-      assignedTasks: getAssignedProjectTasks(user),
       memberships,
       incomingRequests: requests.filter(
         (request) => request.recipientId === user.id && request.status === 'pending'
@@ -1414,46 +964,12 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     }
   }
 
-  function discussionAudienceIds(projectId, discussionId) {
-    return db
-      .prepare(
-        `SELECT creator_id AS user_id
-         FROM projects
-         WHERE id = ? AND creator_id IS NOT NULL
-         UNION
-         SELECT user_id
-         FROM project_team_members
-         WHERE project_id = ?
-         UNION
-         SELECT author_id
-         FROM project_discussions
-         WHERE id = ? AND author_id IS NOT NULL
-         UNION
-         SELECT author_id
-         FROM project_discussion_replies
-         WHERE discussion_id = ? AND author_id IS NOT NULL`
-      )
-      .all(projectId, projectId, discussionId, discussionId)
-      .map((row) => row.user_id)
-      .filter(Boolean);
-  }
-
-  function notifyDiscussionAudience(
-    projectId,
-    discussionId,
-    senderId,
-    content,
-    metadata = {}
-  ) {
-    for (const userId of discussionAudienceIds(projectId, discussionId)) {
-      if (userId === senderId) continue;
-      notifyUser(userId, senderId, content, { ...metadata, projectId });
-    }
-  }
-
   function mapMessage(row) {
-    const kind = NOTIFICATION_KINDS.has(row.kind) ? row.kind : 'system';
-    const action = NOTIFICATION_ACTIONS.has(row.action) ? row.action : '';
+    const legacyReview = row.action === 'reviews';
+    const kind = legacyReview && row.review_paragraph ? 'comments' :
+      NOTIFICATION_KINDS.has(row.kind) ? row.kind : 'system';
+    const action = legacyReview && row.review_paragraph ? 'comments' :
+      NOTIFICATION_ACTIONS.has(row.action) ? row.action : row.project_name ? 'project' : '';
     const senderName = row.sender_display_name || row.sender_username ||
       (row.from_admin_id ? '已删除用户' : '系统');
     return {
@@ -1466,7 +982,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       projectName: row.project_name || '',
       action,
       actionLabel: NOTIFICATION_ACTION_LABELS[action] || '',
-      targetId: row.target_id || '',
+      targetId: legacyReview && row.review_paragraph ? row.review_paragraph :
+        NOTIFICATION_ACTIONS.has(row.action) ? row.target_id || '' : '',
       isRead: row.is_read === 1,
       createdAt: row.created_at,
       readAt: row.read_at,
@@ -1483,11 +1000,12 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
                 m.action, m.target_id, m.is_read, m.created_at, m.read_at,
                 u.username AS sender_username,
                 cp.display_name AS sender_display_name,
-                p.name AS project_name
+                p.name AS project_name, review.continuation_id AS review_paragraph
          FROM messages m
          LEFT JOIN users u ON u.id = m.from_admin_id
          LEFT JOIN creator_profiles cp ON cp.user_id = m.from_admin_id
          LEFT JOIN projects p ON p.id = m.project_id
+         LEFT JOIN continuation_reviews review ON m.action='reviews' AND review.id=m.target_id AND review.project_id=p.id AND review.content <> ''
          WHERE m.user_id = ? ${unreadOnly ? 'AND m.is_read = 0' : ''}
          ORDER BY m.created_at DESC
          LIMIT ${safeLimit}`
@@ -1587,106 +1105,14 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       }));
   }
 
-  function getContinuationReviews(project, user) {
-    return db
-      .prepare(
-        `SELECT r.id, r.project_id, r.continuation_id, r.author_id, r.category,
-                r.content, r.status, r.resolved_by, r.resolved_at,
-                r.created_at, r.updated_at,
-                c.seq AS continuation_seq, c.content AS continuation_content,
-                c.author_id AS continuation_author_id,
-                (SELECT GROUP_CONCAT(rr.revision_id)
-                 FROM continuation_revision_reviews rr
-                 WHERE rr.review_id = r.id) AS linked_revision_ids,
-                au.username AS author_username,
-                COALESCE(NULLIF(TRIM(acp.display_name), ''), au.username) AS author_display_name,
-                tu.username AS target_author_username,
-                COALESCE(NULLIF(TRIM(tcp.display_name), ''), tu.username) AS target_author_display_name,
-                ru.username AS resolver_username,
-                COALESCE(NULLIF(TRIM(rcp.display_name), ''), ru.username) AS resolver_display_name
-         FROM continuation_reviews r
-         JOIN continuations c
-           ON c.id = r.continuation_id AND c.project_id = r.project_id
-         LEFT JOIN users au ON au.id = r.author_id AND au.deleted_at IS NULL
-         LEFT JOIN creator_profiles acp ON acp.user_id = au.id
-         LEFT JOIN users tu ON tu.id = c.author_id AND tu.deleted_at IS NULL
-         LEFT JOIN creator_profiles tcp ON tcp.user_id = tu.id
-         LEFT JOIN users ru ON ru.id = r.resolved_by AND ru.deleted_at IS NULL
-         LEFT JOIN creator_profiles rcp ON rcp.user_id = ru.id
-         WHERE r.project_id = ?
-         ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END,
-                  r.created_at DESC, r.rowid DESC
-         LIMIT 200`
-      )
-      .all(project.id)
-      .map((row) => {
-        const status = row.status === 'resolved' ? 'resolved' : 'open';
-        return {
-          id: row.id,
-          continuationId: row.continuation_id,
-          continuationSeq: Number(row.continuation_seq || 0),
-          targetAuthorId: row.continuation_author_id || '',
-          targetAuthorName: row.target_author_display_name ||
-            row.target_author_username ||
-            '已删除用户',
-          targetPreview: compactTextPreview(row.continuation_content, 160),
-          authorId: row.author_id || '',
-          authorName: row.author_display_name || row.author_username || '已删除用户',
-          category: row.category,
-          categoryLabel: CONTINUATION_REVIEW_LABELS[row.category] || '评审',
-          content: row.content,
-          status,
-          statusLabel: status === 'resolved' ? '已解决' : '待处理',
-          resolvedByName: row.resolver_display_name || row.resolver_username || '',
-          canResolve: user.role === 'admin' ||
-            project.creator_id === user.id ||
-            row.continuation_author_id === user.id,
-          canDelete: user.role === 'admin' || row.author_id === user.id,
-          linkedRevisionIds: String(row.linked_revision_ids || '')
-            .split(',')
-            .map((id) => id.trim())
-            .filter(Boolean),
-          resolvedAt: row.resolved_at || '',
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-        };
-      });
-  }
-
-  function getContinuationReviewTargets(projectId) {
-    return db
-      .prepare(
-        `SELECT c.id, c.seq, c.author_id, c.content,
-                ${CONTINUATION_REVISION_STATS},
-                u.username AS author_username,
-                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name
-         FROM continuations c
-         LEFT JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
-         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         WHERE c.project_id = ?
-         ORDER BY c.seq ASC`
-      )
-      .all(projectId)
-      .map((row) => ({
-        id: row.id,
-        seq: Number(row.seq || 0),
-        authorId: row.author_id || '',
-        authorName: row.author_display_name || row.author_username || '已删除用户',
-        preview: compactTextPreview(row.content, 100),
-        revisionCount: Number(row.revision_count || 0),
-        revisedAt: row.revised_at || '',
-      }));
-  }
-
-  function getContinuationRevisionContext(projectId, continuationId, user) {
+  // Return the working text and its optimistic version token from the same SQLite snapshot.
+  const getContinuationRevisionContext = db.transaction((projectId, continuationId, user) => {
     const continuation = db
       .prepare(
         `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at,
-                p.name AS project_name, p.creator_id,
+                p.name AS project_name,
                 u.username AS author_username,
-                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name,
-                (SELECT COUNT(*) FROM continuation_revisions rv
-                 WHERE rv.continuation_id = c.id) AS revision_count
+                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name
          FROM continuations c
          JOIN projects p ON p.id = c.project_id
          LEFT JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
@@ -1709,36 +1135,9 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
          LEFT JOIN users u ON u.id = rv.editor_id AND u.deleted_at IS NULL
          LEFT JOIN creator_profiles cp ON cp.user_id = u.id
          WHERE rv.project_id = ? AND rv.continuation_id = ?
-         ORDER BY rv.created_at DESC, rv.rowid DESC
-         LIMIT ${MAX_CONTINUATION_REVISIONS}`
+         ORDER BY rv.created_at DESC, rv.rowid DESC`
       )
       .all(projectId, continuationId);
-    const linkedRows = db
-      .prepare(
-        `SELECT link.revision_id, r.id, r.category, r.content, r.author_id,
-                u.username AS author_username,
-                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name
-         FROM continuation_revision_reviews link
-         JOIN continuation_revisions rv ON rv.id = link.revision_id
-         JOIN continuation_reviews r ON r.id = link.review_id
-         LEFT JOIN users u ON u.id = r.author_id AND u.deleted_at IS NULL
-         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         WHERE rv.project_id = ? AND rv.continuation_id = ?
-         ORDER BY link.linked_at ASC`
-      )
-      .all(projectId, continuationId);
-    const linkedByRevision = new Map();
-    for (const row of linkedRows) {
-      if (!linkedByRevision.has(row.revision_id)) linkedByRevision.set(row.revision_id, []);
-      linkedByRevision.get(row.revision_id).push({
-        id: row.id,
-        category: row.category,
-        categoryLabel: CONTINUATION_REVIEW_LABELS[row.category] || '评审',
-        content: row.content,
-        authorId: row.author_id || '',
-        authorName: row.author_display_name || row.author_username || '已删除用户',
-      });
-    }
     const revisions = revisionRows.map((row) => ({
       id: row.id,
       editorId: row.editor_id || '',
@@ -1748,31 +1147,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       afterLength: Number(row.after_length || 0),
       beforePreview: compactTextPreview(row.before_preview, 180),
       afterPreview: compactTextPreview(row.after_preview, 180),
-      linkedReviews: linkedByRevision.get(row.id) || [],
       createdAt: row.created_at,
     }));
-    const openReviews = db
-      .prepare(
-        `SELECT r.id, r.category, r.content, r.author_id, r.created_at,
-                u.username AS author_username,
-                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name
-         FROM continuation_reviews r
-         LEFT JOIN users u ON u.id = r.author_id AND u.deleted_at IS NULL
-         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         WHERE r.project_id = ? AND r.continuation_id = ? AND r.status = 'open'
-         ORDER BY r.created_at ASC, r.rowid ASC
-         LIMIT ${MAX_REVISION_LINKED_REVIEWS}`
-      )
-      .all(projectId, continuationId)
-      .map((row) => ({
-        id: row.id,
-        category: row.category,
-        categoryLabel: CONTINUATION_REVIEW_LABELS[row.category] || '评审',
-        content: row.content,
-        authorId: row.author_id || '',
-        authorName: row.author_display_name || row.author_username || '已删除用户',
-        createdAt: row.created_at,
-      }));
     return {
       projectId: continuation.project_id,
       projectName: continuation.project_name,
@@ -1783,18 +1159,17 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         continuation.author_username ||
         '已删除用户',
       currentContent: continuation.content,
-      revisionCount: Number(continuation.revision_count || 0),
-      canEdit: user.role === 'admin' || continuation.author_id === user.id,
+      revisionCount: revisions.length,
+      canEdit: continuation.author_id === user.id,
       createdAt: continuation.created_at,
-      openReviews,
       revisions,
     };
-  }
+  });
 
   function getProjectCollaboration(projectId, user) {
     const project = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id, p.collaboration_brief,
+        `SELECT p.id, p.name, p.status, p.creator_id,
                 p.created_at, u.username AS creator_name,
                 COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS creator_display_name
          FROM projects p
@@ -1804,31 +1179,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       )
       .get(projectId);
     if (!project) return null;
-
-    const discussionStats = db
-      .prepare(
-        `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN COALESCE(consensus.status, 'open') = 'open'
-                    THEN 1 ELSE 0 END) AS open_count,
-                SUM(CASE WHEN consensus.status = 'adopted'
-                    THEN 1 ELSE 0 END) AS adopted_count
-         FROM project_discussions discussion
-         LEFT JOIN project_discussion_consensus consensus
-           ON consensus.discussion_id = discussion.id
-         WHERE discussion.project_id = ?`
-      )
-      .get(project.id);
-    const discussions = getProjectDiscussions(project.id, user);
-    const reviewCountRow = db
-      .prepare(
-        `SELECT COUNT(*) AS total,
-                SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count
-         FROM continuation_reviews
-         WHERE project_id = ?`
-      )
-      .get(project.id);
-    const reviews = getContinuationReviews(project, user);
-    const reviewTargets = getContinuationReviewTargets(project.id);
 
     const worldbooks = db
       .prepare(
@@ -1854,8 +1204,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     const team = getProjectTeam(project);
     const requests = getProjectCollaborationRequests(project, user);
     const isTeamMember = team.some((member) => member.userId === user.id);
-    const tasks = getProjectTasks(project, user, isTeamMember);
-    const outline = getProjectOutline(project, user, isTeamMember);
     const pendingApplication = requests.find(
       (request) =>
         request.requestType === 'application' &&
@@ -1863,46 +1211,15 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         request.status === 'pending'
     ) || null;
     const canManageTeam = user.role === 'admin' || project.creator_id === user.id;
-    const taskCounts = tasks.reduce(
-      (counts, task) => {
-        counts[task.status] += 1;
-        return counts;
-      },
-      { todo: 0, in_progress: 0, done: 0 }
-    );
-
     return {
       projectId: project.id,
       projectName: project.name,
-      brief: String(project.collaboration_brief || ''),
-      canEditBrief: canManageTeam,
       canManageTeam,
-      discussionCount: Number(discussionStats.total || 0),
-      openDiscussionCount: Number(discussionStats.open_count || 0),
-      adoptedDiscussionCount: Number(discussionStats.adopted_count || 0),
-      discussions,
-      reviewCount: Number(reviewCountRow.total || 0),
-      openReviewCount: Number(reviewCountRow.open_count || 0),
-      reviews,
-      reviewTargets,
       worldbooks,
       recruitment,
       team,
-      tasks,
-      taskCounts,
-      outline,
-      outlineCounts: outline.reduce(
-        (counts, node) => {
-          counts[node.status] += 1;
-          return counts;
-        },
-        { planned: 0, writing: 0, drafted: 0 }
-      ),
       requests,
       isTeamMember,
-      canCreateTasks: project.status === 'in_progress' && (canManageTeam || isTeamMember),
-      canManageOutline: project.status === 'in_progress' &&
-        (canManageTeam || isTeamMember),
       pendingApplication,
       canApply: project.status === 'in_progress' &&
         recruitment.isOpen &&
@@ -1911,247 +1228,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         !pendingApplication &&
         team.length < MAX_PROJECT_TEAM_MEMBERS,
     };
-  }
-
-  function getProjectWritingContext(projectId, user) {
-    const project = db
-      .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id,
-                p.collaboration_brief, p.created_at,
-                u.username AS creator_name,
-                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS creator_display_name
-         FROM projects p
-         LEFT JOIN users u ON u.id = p.creator_id AND u.deleted_at IS NULL
-         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         WHERE p.id = ?`
-      )
-      .get(projectId);
-    if (!project) return null;
-
-    const latest = db
-      .prepare(
-        `SELECT c.id, c.author_id, c.content, c.handoff_progress, c.handoff_threads,
-                c.handoff_suggestion, c.outline_node_id,
-                outline.title AS outline_node_title,
-                outline.status AS outline_node_status,
-                c.seq, c.created_at,
-                u.username AS author_username,
-                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_display_name
-         FROM continuations c
-         LEFT JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
-         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         LEFT JOIN project_outline_nodes outline ON outline.id = c.outline_node_id
-         WHERE c.project_id = ?
-         ORDER BY c.seq DESC
-         LIMIT 1`
-      )
-      .get(project.id);
-    const adoptedDiscussions = db
-      .prepare(
-        `SELECT d.id, d.category, d.content, consensus.outcome, consensus.resolved_at,
-                consensus.linked_task_id, task.title AS linked_task_title,
-                task.status AS linked_task_status
-         FROM project_discussions d
-         JOIN project_discussion_consensus consensus
-           ON consensus.discussion_id = d.id AND consensus.status = 'adopted'
-         LEFT JOIN project_tasks task ON task.id = consensus.linked_task_id
-         WHERE d.project_id = ?
-         ORDER BY consensus.resolved_at DESC, consensus.updated_at DESC
-         LIMIT 8`
-      )
-      .all(project.id)
-      .map((row) => ({
-        id: row.id,
-        category: row.category,
-        categoryLabel: PROJECT_DISCUSSION_LABELS[row.category] || '讨论',
-        proposal: row.content,
-        outcome: row.outcome || '',
-        linkedTask: row.linked_task_id ? {
-          id: row.linked_task_id,
-          title: row.linked_task_title || '创作任务',
-          status: row.linked_task_status || '',
-          statusLabel: PROJECT_TASK_STATUS_LABELS[row.linked_task_status] || '',
-        } : null,
-        resolvedAt: row.resolved_at || '',
-      }));
-    const isTeamMember = isProjectTeamMember(project, user.id);
-    const activeTasks = getProjectTasks(project, user, isTeamMember)
-      .filter((task) =>
-        task.status !== 'done' &&
-        (!task.assigneeId || task.assigneeId === user.id)
-      )
-      .slice(0, 8);
-    const outline = getProjectOutline(project, user, isTeamMember);
-    const activeOutlineNode = outline.find((node) => node.status === 'writing') ||
-      outline.find((node) => node.status === 'planned') ||
-      null;
-    const openReviews = db
-      .prepare(
-        `SELECT review.id, review.category, review.content, review.created_at,
-                continuation.id AS continuation_id, continuation.seq AS continuation_seq,
-                author.username AS author_username,
-                COALESCE(NULLIF(TRIM(profile.display_name), ''), author.username)
-                  AS author_display_name
-         FROM continuation_reviews review
-         JOIN continuations continuation
-           ON continuation.id = review.continuation_id
-          AND continuation.project_id = review.project_id
-         LEFT JOIN users author
-           ON author.id = review.author_id AND author.deleted_at IS NULL
-         LEFT JOIN creator_profiles profile ON profile.user_id = author.id
-         WHERE review.project_id = ?
-           AND continuation.author_id = ?
-           AND review.status = 'open'
-         ORDER BY review.created_at DESC
-         LIMIT 8`
-      )
-      .all(project.id, user.id)
-      .map((row) => ({
-        id: row.id,
-        continuationId: row.continuation_id,
-        continuationSeq: Number(row.continuation_seq || 0),
-        category: row.category,
-        categoryLabel: CONTINUATION_REVIEW_LABELS[row.category] || '评审',
-        content: row.content,
-        authorName: row.author_display_name || row.author_username || '已删除用户',
-        createdAt: row.created_at,
-      }));
-    const entryStatement = db.prepare(
-      `SELECT id, category, title, content, keywords, sort_order, created_at, updated_at
-       FROM worldbook_entries
-       WHERE worldbook_id = ?
-       ORDER BY CASE category
-         WHEN 'character' THEN 1
-         WHEN 'location' THEN 2
-         WHEN 'faction' THEN 3
-         WHEN 'timeline' THEN 4
-         WHEN 'rule' THEN 5
-         ELSE 6 END,
-         sort_order ASC, created_at ASC
-       LIMIT 12`
-    );
-    const worldbooks = db
-      .prepare(
-        `SELECT w.id, w.title, w.genre, w.tone, w.premise, w.core_conflict,
-                w.world_rules, w.linked_project_id, w.created_at, w.updated_at,
-                p.name AS linked_project_name,
-                (SELECT COUNT(*) FROM worldbook_entries entry
-                 WHERE entry.worldbook_id = w.id) AS entry_count
-         FROM worldbooks w
-         LEFT JOIN projects p ON p.id = w.linked_project_id
-         WHERE w.linked_project_id = ?
-         ORDER BY w.updated_at DESC
-         LIMIT 4`
-      )
-      .all(project.id)
-      .map((row) => ({
-        ...mapWorldbook(row),
-        entryCount: Number(row.entry_count || 0),
-        entries: entryStatement.all(row.id).map((entry) => ({
-          id: entry.id,
-          category: entry.category,
-          categoryLabel: WORLD_CATEGORY_LABELS[entry.category] || '设定',
-          title: entry.title,
-          contentPreview: compactTextPreview(entry.content, 240),
-        })),
-      }));
-    const latestHandoff = latest ? {
-      continuationId: latest.id,
-      continuationSeq: Number(latest.seq || 0),
-      authorId: latest.author_id || '',
-      authorName: latest.author_display_name ||
-        latest.author_username ||
-        '已删除用户',
-      contentPreview: compactTextPreview(latest.content, 240),
-      handoff: mapContinuationHandoff(latest),
-      outlineNode: latest.outline_node_id ? {
-        id: latest.outline_node_id,
-        title: latest.outline_node_title || '共同大纲节点',
-        status: latest.outline_node_status || '',
-        statusLabel: PROJECT_OUTLINE_STATUS_LABELS[latest.outline_node_status] || '',
-      } : null,
-      createdAt: latest.created_at,
-    } : null;
-
-    return {
-      projectId: project.id,
-      projectName: project.name,
-      status: project.status,
-      canWrite: project.status === 'in_progress' && project.current_writer_id === user.id,
-      brief: String(project.collaboration_brief || ''),
-      latestHandoff,
-      adoptedDiscussions,
-      activeTasks,
-      outline,
-      activeOutlineNode,
-      openReviews,
-      worldbooks,
-      counts: {
-        adoptedDiscussions: adoptedDiscussions.length,
-        activeTasks: activeTasks.length,
-        outlineOpen: outline.filter((node) => node.status !== 'drafted').length,
-        openReviews: openReviews.length,
-        worldbooks: worldbooks.length,
-      },
-    };
-  }
-
-  function buildWritingContextAIText(context) {
-    const lines = [
-      `小说：${context.projectName}`,
-      `创作方向：${context.brief || '未填写'}`,
-    ];
-    if (context.latestHandoff) {
-      const latest = context.latestHandoff;
-      lines.push(
-        `最近正文：第 ${latest.continuationSeq} 段，${latest.authorName}，${latest.contentPreview}`
-      );
-      if (hasHandoffContent(latest.handoff)) {
-        lines.push(
-          `上一棒推进：${latest.handoff.progress || '未填写'}`,
-          `上一棒未解线索：${latest.handoff.openThreads || '未填写'}`,
-          `上一棒建议：${latest.handoff.nextSuggestion || '未填写'}`
-        );
-      }
-    }
-    if (context.activeOutlineNode) {
-      lines.push(
-        `当前大纲节点：${context.activeOutlineNode.title}` +
-        `${context.activeOutlineNode.description
-          ? `；${context.activeOutlineNode.description}`
-          : ''}`
-      );
-    }
-    for (const node of context.outline.slice(0, 12)) {
-      lines.push(
-        `共同大纲${node.statusLabel}：${node.title}` +
-        `${node.description ? `；${node.description}` : ''}`
-      );
-    }
-    for (const discussion of context.adoptedDiscussions) {
-      lines.push(
-        `已采纳${discussion.categoryLabel}：${discussion.outcome || discussion.proposal}`
-      );
-    }
-    for (const task of context.activeTasks) {
-      lines.push(
-        `待办任务：${task.title}${task.description ? `；${task.description}` : ''}`
-      );
-    }
-    for (const review of context.openReviews) {
-      lines.push(
-        `本人第 ${review.continuationSeq} 段待处理${review.categoryLabel}：${review.content}`
-      );
-    }
-    for (const worldbook of context.worldbooks) {
-      lines.push(
-        `世界书《${worldbook.title}》：${worldbook.premise || worldbook.coreConflict || '未填写总览'}`
-      );
-      for (const entry of worldbook.entries) {
-        lines.push(`${entry.categoryLabel}“${entry.title}”：${entry.contentPreview}`);
-      }
-    }
-    return lines.join('\n').slice(0, 14000);
   }
 
   function touchWorldbook(worldbookId) {
@@ -2252,15 +1328,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
                   FROM paca_action_sessions s
                   WHERE s.task_id = t.id AND s.ended_at IS NULL
                   LIMIT 1
-                ) AS active_started_at,
-                link.project_task_id AS source_project_task_id,
-                pt.project_id AS source_project_id,
-                p.name AS source_project_name,
-                pt.status AS source_project_task_status
+                ) AS active_started_at
          FROM paca_tasks t
-         LEFT JOIN project_task_paca_links link ON link.paca_task_id = t.id
-         LEFT JOIN project_tasks pt ON pt.id = link.project_task_id
-         LEFT JOIN projects p ON p.id = pt.project_id
          WHERE t.day_id = ?
          ORDER BY t.sort_order ASC, t.created_at ASC`
       )
@@ -2280,14 +1349,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         actionSessionCount: Number(row.action_session_count || 0),
         activeSessionId: row.active_session_id || '',
         activeStartedAt: row.active_started_at || '',
-        sourceProjectTask: row.source_project_task_id ? {
-          id: row.source_project_task_id,
-          projectId: row.source_project_id,
-          projectName: row.source_project_name,
-          status: row.source_project_task_status,
-          statusLabel: PROJECT_TASK_STATUS_LABELS[row.source_project_task_status] ||
-            row.source_project_task_status,
-        } : null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       }));
@@ -2394,7 +1455,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         draftUpdatedAt: row.draft_updated_at || '',
         draftUpdatedAtEpochMs: beijingEpochMs(row.draft_updated_at),
       }));
-    const assignedTasks = getAssignedProjectTasks(user);
     const pacaDay = buildPacaDayPayload(getOwnedPacaDay(date, user.id), date);
     const unreadCount = Number(
       db.prepare(
@@ -2415,8 +1475,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         updatedAtEpochMs: beijingEpochMs(openingDraft.updated_at),
       } : null,
       activeWriting,
-      assignedTaskCount: assignedTasks.length,
-      assignedTasks: assignedTasks.slice(0, 5),
       todayPaca: {
         date,
         totals: pacaDay.totals,
@@ -2429,7 +1487,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
           actualScore: task.actualScore,
           elapsedSeconds: task.elapsedSeconds,
           activeSessionId: task.activeSessionId,
-          sourceProjectTask: task.sourceProjectTask,
         })),
       },
       unreadCount,
@@ -2458,34 +1515,15 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
            WHERE owner_id = ? AND linked_project_id = ?`
         )
         .get(user.id, project.projectId).c;
-      const openTaskCount = db
-        .prepare(
-          `SELECT COUNT(*) AS c
-           FROM project_tasks
-           WHERE project_id = ? AND status <> 'done'`
-        )
-        .get(project.projectId).c;
-      const pacaTaskCount = db
-        .prepare(
-          `SELECT COUNT(*) AS c
-           FROM project_task_paca_links link
-           JOIN project_tasks task ON task.id = link.project_task_id
-           WHERE link.user_id = ? AND link.plan_date = ? AND task.project_id = ?`
-        )
-        .get(user.id, date, project.projectId).c;
       return {
         id: project.projectId,
         name: project.projectName,
         role: project.role,
         status: project.projectStatus,
         worldbookCount: Number(worldbookCount || 0),
-        openTaskCount: Number(openTaskCount || 0),
-        pacaTaskCount: Number(pacaTaskCount || 0),
       };
     });
     const focusId = workspace.activeWriting[0]?.projectId ||
-      workspace.assignedTasks[0]?.projectId ||
-      pacaDay.tasks.find((task) => task.sourceProjectTask)?.sourceProjectTask?.projectId ||
       projectStats[0]?.id || '';
     const focusProject = projectStats.find((project) => project.id === focusId) || null;
 
@@ -2493,11 +1531,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       date,
       next: worldbooks.total === 0
         ? 'worldbook'
-        : focusProject?.openTaskCount > 0 && pacaDay.totals.taskCount === 0
-          ? 'paca'
-          : focusProject
-            ? 'novel'
-            : 'paca',
+        : focusProject ? 'novel' : 'paca',
       steps: [
         {
           id: 'worldbook',
@@ -2594,14 +1628,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     return { ok: true };
   });
 
-  const continueProjectTx = db.transaction((
-    projectId,
-    userId,
-    content,
-    handoff,
-    outlineNodeId,
-    completeOutlineNode
-  ) => {
+  const continueProjectTx = db.transaction((projectId, userId, content) => {
     const project = db.prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?').get(projectId);
     if (!project) return { ok: false, code: 404, error: '项目不存在' };
     if (project.status === 'completed') return { ok: false, code: 409, error: '项目已完成，不可续写' };
@@ -2609,45 +1636,18 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
 
     const safe = String(content || '').trim();
     if (safe) {
-      const outlineValidation = validateWritableOutlineNode(
-        projectId,
-        outlineNodeId,
-        completeOutlineNode
-      );
-      if (!outlineValidation.ok) {
-        return { ok: false, code: 400, error: outlineValidation.error };
-      }
-      const safeHandoff = normalizeHandoff(handoff);
       const nextSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM continuations WHERE project_id = ?').get(projectId);
       db.prepare(
         `INSERT INTO continuations
-         (id, project_id, author_id, content, handoff_progress, handoff_threads,
-          handoff_suggestion, outline_node_id, seq, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, project_id, author_id, content, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`
       ).run(
         uuidv4(),
         projectId,
         userId,
         safe,
-        safeHandoff.progress,
-        safeHandoff.openThreads,
-        safeHandoff.nextSuggestion,
-        outlineValidation.node?.id || null,
         nextSeqRow.nextSeq,
         nowIso()
       );
-      if (outlineValidation.node) {
-        db.prepare(
-          `UPDATE project_outline_nodes
-           SET status = ?, updated_at = ?
-           WHERE id = ? AND project_id = ?`
-        ).run(
-          completeOutlineNode ? 'drafted' : 'writing',
-          nowIso(),
-          outlineValidation.node.id,
-          projectId
-        );
-      }
       deleteWritingDraft(userId, 'continuation', projectId);
     }
 
@@ -2655,8 +1655,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     return {
       ok: true,
       added: Boolean(safe),
-      outlineNodeId: safe && outlineNodeId ? outlineNodeId : '',
-      completedOutlineNode: Boolean(safe && outlineNodeId && completeOutlineNode),
     };
   });
 
@@ -2667,7 +1665,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     content,
     note,
     baseRevisionCount,
-    reviewIds,
   }) => {
     const continuation = db
       .prepare(
@@ -2679,7 +1676,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       )
       .get(continuationId, projectId);
     if (!continuation) return { ok: false, code: 404, error: '正文段落不存在' };
-    if (editor.role !== 'admin' && continuation.author_id !== editor.id) {
+    if (continuation.author_id !== editor.id) {
       return { ok: false, code: 403, error: '只能修订自己创作的段落' };
     }
     const currentRevisionCount = Number(
@@ -2694,31 +1691,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
         error: '该段落已在其他设备完成修订，请刷新后重新编辑',
       };
     }
-    if (currentRevisionCount >= MAX_CONTINUATION_REVISIONS) {
-      return {
-        ok: false,
-        code: 409,
-        error: `每段正文最多保留 ${MAX_CONTINUATION_REVISIONS} 次修订`,
-      };
-    }
     if (continuation.content === content) {
       return { ok: false, code: 409, error: '正文内容没有发生变化' };
-    }
-
-    let reviews = [];
-    if (reviewIds.length) {
-      const placeholders = reviewIds.map(() => '?').join(', ');
-      reviews = db
-        .prepare(
-          `SELECT id, author_id, status, category, content
-           FROM continuation_reviews
-           WHERE project_id = ? AND continuation_id = ?
-             AND id IN (${placeholders})`
-        )
-        .all(projectId, continuation.id, ...reviewIds);
-      if (reviews.length !== reviewIds.length) {
-        return { ok: false, code: 400, error: '关联评审中包含无效项目' };
-      }
     }
 
     const revisionId = uuidv4();
@@ -2737,24 +1711,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       note,
       t
     );
-    const insertLink = db.prepare(
-      `INSERT INTO continuation_revision_reviews (revision_id, review_id, linked_at)
-       VALUES (?, ?, ?)`
-    );
-    for (const review of reviews) {
-      insertLink.run(revisionId, review.id, t);
-    }
-    const resolvedReviewIds = reviews
-      .filter((review) => review.status === 'open')
-      .map((review) => review.id);
-    if (resolvedReviewIds.length) {
-      const placeholders = resolvedReviewIds.map(() => '?').join(', ');
-      db.prepare(
-        `UPDATE continuation_reviews
-         SET status = 'resolved', resolved_by = ?, resolved_at = ?, updated_at = ?
-         WHERE id IN (${placeholders}) AND status = 'open'`
-      ).run(editor.id, t, t, ...resolvedReviewIds);
-    }
     db.prepare('UPDATE continuations SET content = ? WHERE id = ?')
       .run(content, continuation.id);
     db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(t, projectId);
@@ -2762,9 +1718,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
       ok: true,
       revisionId,
       revisionCount: currentRevisionCount + 1,
-      resolvedReviewCount: resolvedReviewIds.length,
       continuation,
-      reviews,
       createdAt: t,
     };
   });
@@ -2810,30 +1764,12 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     getProjectTeam,
     canManageProject,
     isProjectTeamMember,
-    projectTaskSelect,
-    mapProjectTask,
-    getProjectTasks,
-    getProjectTask,
-    projectOutlineSelect,
-    mapProjectOutlineNode,
-    getProjectOutline,
-    getProjectOutlineNode,
-    validateProjectOutlineLinks,
-    validateWritableOutlineNode,
-    projectDiscussionSelect,
-    mapProjectDiscussion,
-    getProjectDiscussion,
-    getProjectDiscussionReplies,
-    getProjectDiscussions,
-    getAssignedProjectTasks,
     getProjectCollaborationRequests,
     getCollaborationCenter,
     notifyUser,
     projectParticipantIds,
     notifyProjectParticipants,
     notifyProjectSubscribers,
-    discussionAudienceIds,
-    notifyDiscussionAudience,
     mapMessage,
     getUserMessages,
     writeAudit,
@@ -2842,12 +1778,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot } = {}) {
     mapWorldbook,
     getWorldbookEntries,
     getWorldbookRelations,
-    getContinuationReviews,
-    getContinuationReviewTargets,
     getContinuationRevisionContext,
     getProjectCollaboration,
-    getProjectWritingContext,
-    buildWritingContextAIText,
     touchWorldbook,
     validateLinkedProject,
     getOwnedWorldEntry,

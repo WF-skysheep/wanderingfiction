@@ -2,8 +2,12 @@
 
 ## Git & Deployment
 
-- **不要推送到 GitHub**：禁止执行 `git push`（不要推送代码到 GitHub 远程仓库）。
-- 代码版本管理仅保留本地 `git commit`，线上发布直接部署到阿里云服务器（`tianyang@39.97.40.93`，`/var/www/wanderingfiction`）。
+- **每次代码修改都要先 Git 推送**：每次代码修改后，需先执行 `git commit` 并 `git push` 推送到 GitHub 远程仓库。
+- 线上发布部署到阿里云服务器（`tianyang@39.97.40.93`，`/var/www/wanderingfiction`），部署前需确保代码已先推送到 Git 远程仓库。
+
+## 验收账号
+
+- 网站涉及登录的流程，发布后使用真实登录账号验收；使用专属临时测试作品和测试评论，只清理本轮创建的内容，再回读确认。不要操作既有作品，不复制凭据。若没有可用登录，说明未验收，不以匿名 401 或模拟会话代替。
 
 ## 强制变更交接文档（Agent Change Log）
 

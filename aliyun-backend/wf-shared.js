@@ -9,16 +9,7 @@ const MAX_PASSWORD_LENGTH = 128;
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync('wf-nonexistent-user-timing-guard', 12);
 const MAX_PROJECT_NAME_LENGTH = 80;
 const MAX_CONTINUATION_LENGTH = 12000;
-const MAX_HANDOFF_FIELD_LENGTH = 800;
 const MAX_CONTINUATION_REVISION_NOTE_LENGTH = 500;
-const MAX_CONTINUATION_REVISIONS = 100;
-const MAX_REVISION_LINKED_REVIEWS = 50;
-const MAX_COLLABORATION_BRIEF_LENGTH = 2000;
-const MAX_PROJECT_DISCUSSION_LENGTH = 1200;
-const MAX_PROJECT_DISCUSSIONS = 1000;
-const MAX_PROJECT_DISCUSSION_REPLY_LENGTH = 800;
-const MAX_PROJECT_DISCUSSION_REPLIES = 200;
-const MAX_PROJECT_DISCUSSION_OUTCOME_LENGTH = 1200;
 const MAX_CONTINUATION_REVIEW_LENGTH = 1200;
 const MAX_CONTINUATION_REVIEWS = 2000;
 const MAX_RECRUITMENT_PITCH_LENGTH = 1200;
@@ -26,12 +17,6 @@ const MAX_RECRUITMENT_ROLES = 8;
 const MAX_RECRUITMENT_ROLE_LENGTH = 30;
 const MAX_COLLABORATION_REQUEST_MESSAGE_LENGTH = 800;
 const MAX_PROJECT_TEAM_MEMBERS = 20;
-const MAX_PROJECT_TASKS = 200;
-const MAX_PROJECT_TASK_TITLE_LENGTH = 120;
-const MAX_PROJECT_TASK_DESCRIPTION_LENGTH = 2000;
-const MAX_PROJECT_OUTLINE_NODES = 200;
-const MAX_PROJECT_OUTLINE_TITLE_LENGTH = 120;
-const MAX_PROJECT_OUTLINE_DESCRIPTION_LENGTH = 2000;
 const MAX_CREATOR_DISPLAY_NAME_LENGTH = 40;
 const MAX_CREATOR_BIO_LENGTH = 500;
 const MAX_CREATOR_SPECIALTIES = 8;
@@ -64,36 +49,6 @@ const SITE_ASSISTANT_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const SITE_ASSISTANT_CACHE_MAX_ENTRIES = 200;
 const PACA_REWARD_THRESHOLDS = [60, 80, 100];
 const WORLD_ENTRY_CATEGORIES = new Set(['character', 'location', 'faction', 'timeline', 'rule']);
-const PROJECT_DISCUSSION_CATEGORIES = new Set(['idea', 'plot', 'character', 'continuity', 'world']);
-const PROJECT_DISCUSSION_LABELS = {
-  idea: '灵感',
-  plot: '情节',
-  character: '人物',
-  continuity: '衔接',
-  world: '世界设定',
-};
-const PROJECT_DISCUSSION_STATUSES = new Set(['open', 'adopted', 'closed']);
-const PROJECT_DISCUSSION_STATUS_LABELS = {
-  open: '讨论中',
-  adopted: '已采纳',
-  closed: '已关闭',
-};
-const CONTINUATION_REVIEW_CATEGORIES = new Set([
-  'continuity',
-  'character',
-  'plot',
-  'world',
-  'style',
-  'highlight',
-]);
-const CONTINUATION_REVIEW_LABELS = {
-  continuity: '衔接',
-  character: '人物',
-  plot: '情节',
-  world: '世界设定',
-  style: '文风',
-  highlight: '亮点',
-};
 const CREATOR_COLLABORATION_STATUSES = new Set(['open', 'selective', 'unavailable']);
 const CREATOR_COLLABORATION_LABELS = {
   open: '欢迎合作',
@@ -112,12 +67,6 @@ const PROJECT_FEEDBACK_LABELS = {
   inspiration: '联想到的灵感',
   suggestion: '建设性建议',
 };
-const PROJECT_FEEDBACK_DISCUSSION_CATEGORIES = {
-  highlight: 'idea',
-  question: 'plot',
-  inspiration: 'idea',
-  suggestion: 'idea',
-};
 const COLLABORATION_REQUEST_LABELS = {
   application: '加入申请',
   invitation: '合作邀请',
@@ -128,24 +77,10 @@ const COLLABORATION_REQUEST_STATUS_LABELS = {
   declined: '已拒绝',
   withdrawn: '已撤回',
 };
-const PROJECT_TASK_STATUSES = new Set(['todo', 'in_progress', 'done']);
-const PROJECT_TASK_STATUS_LABELS = {
-  todo: '待开始',
-  in_progress: '进行中',
-  done: '已完成',
-};
-const PROJECT_OUTLINE_STATUSES = new Set(['planned', 'writing', 'drafted']);
-const PROJECT_OUTLINE_STATUS_LABELS = {
-  planned: '待写',
-  writing: '创作中',
-  drafted: '已落稿',
-};
 const NOTIFICATION_KINDS = new Set([
   'system',
   'collaboration',
-  'task',
-  'discussion',
-  'review',
+  'comments',
   'revision',
   'continuation',
   'project',
@@ -154,9 +89,7 @@ const NOTIFICATION_KINDS = new Set([
 const NOTIFICATION_KIND_LABELS = {
   system: '系统通知',
   collaboration: '协作通知',
-  task: '任务通知',
-  discussion: '讨论通知',
-  review: '评审通知',
+  comments: '段落评论',
   revision: '修订通知',
   continuation: '续写通知',
   project: '项目通知',
@@ -166,20 +99,14 @@ const NOTIFICATION_ACTIONS = new Set([
   '',
   'community',
   'project',
-  'discussions',
-  'reviews',
+  'comments',
   'revisions',
-  'tasks',
-  'outline',
 ]);
 const NOTIFICATION_ACTION_LABELS = {
   community: '处理协作',
   project: '打开项目',
-  discussions: '查看讨论',
-  reviews: '查看评审',
+  comments: '查看段落评论',
   revisions: '查看修订',
-  tasks: '查看任务',
-  outline: '查看大纲',
 };
 const WORLD_CATEGORY_LABELS = {
   character: '人物',
@@ -284,34 +211,6 @@ function compactTextPreview(value, maxLength = 90) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLength);
-}
-
-function normalizeHandoff(value, trim = true) {
-  const source = value && typeof value === 'object' ? value : {};
-  const normalize = (field) => {
-    const text = String(field || '');
-    return trim ? text.trim() : text;
-  };
-  return {
-    progress: normalize(source.progress),
-    openThreads: normalize(source.openThreads),
-    nextSuggestion: normalize(source.nextSuggestion),
-  };
-}
-
-function hasHandoffContent(handoff) {
-  return Boolean(
-    handoff &&
-    (handoff.progress || handoff.openThreads || handoff.nextSuggestion)
-  );
-}
-
-function mapContinuationHandoff(row) {
-  return normalizeHandoff({
-    progress: row?.handoff_progress,
-    openThreads: row?.handoff_threads,
-    nextSuggestion: row?.handoff_suggestion,
-  });
 }
 
 function cleanMessageData(db, force = false) {
@@ -477,16 +376,7 @@ module.exports = {
   DUMMY_PASSWORD_HASH,
   MAX_PROJECT_NAME_LENGTH,
   MAX_CONTINUATION_LENGTH,
-  MAX_HANDOFF_FIELD_LENGTH,
   MAX_CONTINUATION_REVISION_NOTE_LENGTH,
-  MAX_CONTINUATION_REVISIONS,
-  MAX_REVISION_LINKED_REVIEWS,
-  MAX_COLLABORATION_BRIEF_LENGTH,
-  MAX_PROJECT_DISCUSSION_LENGTH,
-  MAX_PROJECT_DISCUSSIONS,
-  MAX_PROJECT_DISCUSSION_REPLY_LENGTH,
-  MAX_PROJECT_DISCUSSION_REPLIES,
-  MAX_PROJECT_DISCUSSION_OUTCOME_LENGTH,
   MAX_CONTINUATION_REVIEW_LENGTH,
   MAX_CONTINUATION_REVIEWS,
   MAX_RECRUITMENT_PITCH_LENGTH,
@@ -494,12 +384,6 @@ module.exports = {
   MAX_RECRUITMENT_ROLE_LENGTH,
   MAX_COLLABORATION_REQUEST_MESSAGE_LENGTH,
   MAX_PROJECT_TEAM_MEMBERS,
-  MAX_PROJECT_TASKS,
-  MAX_PROJECT_TASK_TITLE_LENGTH,
-  MAX_PROJECT_TASK_DESCRIPTION_LENGTH,
-  MAX_PROJECT_OUTLINE_NODES,
-  MAX_PROJECT_OUTLINE_TITLE_LENGTH,
-  MAX_PROJECT_OUTLINE_DESCRIPTION_LENGTH,
   MAX_CREATOR_DISPLAY_NAME_LENGTH,
   MAX_CREATOR_BIO_LENGTH,
   MAX_CREATOR_SPECIALTIES,
@@ -532,23 +416,12 @@ module.exports = {
   SITE_ASSISTANT_CACHE_MAX_ENTRIES,
   PACA_REWARD_THRESHOLDS,
   WORLD_ENTRY_CATEGORIES,
-  PROJECT_DISCUSSION_CATEGORIES,
-  PROJECT_DISCUSSION_LABELS,
-  PROJECT_DISCUSSION_STATUSES,
-  PROJECT_DISCUSSION_STATUS_LABELS,
-  CONTINUATION_REVIEW_CATEGORIES,
-  CONTINUATION_REVIEW_LABELS,
   CREATOR_COLLABORATION_STATUSES,
   CREATOR_COLLABORATION_LABELS,
   PROJECT_FEEDBACK_CATEGORIES,
   PROJECT_FEEDBACK_LABELS,
-  PROJECT_FEEDBACK_DISCUSSION_CATEGORIES,
   COLLABORATION_REQUEST_LABELS,
   COLLABORATION_REQUEST_STATUS_LABELS,
-  PROJECT_TASK_STATUSES,
-  PROJECT_TASK_STATUS_LABELS,
-  PROJECT_OUTLINE_STATUSES,
-  PROJECT_OUTLINE_STATUS_LABELS,
   NOTIFICATION_KINDS,
   NOTIFICATION_KIND_LABELS,
   NOTIFICATION_ACTIONS,
@@ -569,9 +442,6 @@ module.exports = {
   checkMaxLength,
   normalizeAssistantAnswer,
   compactTextPreview,
-  normalizeHandoff,
-  hasHandoffContent,
-  mapContinuationHandoff,
   cleanMessageData,
   cleanExpiredSessions,
   visibleName,

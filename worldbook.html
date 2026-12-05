@@ -2,11 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <link rel="stylesheet" href="./scroll-hint.css?v=1">
+  <script defer src="./scroll-hint.js?v=1"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>WF · 流浪世界书</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%230f766e' d='M6 5h9a5 5 0 0 1 5 5v17h-9a5 5 0 0 1-5-5z'/%3E%3Cpath fill='%23115e59' d='M19 7h7v20h-7z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site-assistant.css?v=paper3">
-  <link rel="stylesheet" href="./worldbook.css?v=1">
+  <link rel="stylesheet" href="./worldbook.css?v=5">
   <link rel="stylesheet" href="./site-ui.css?v=20260730-perf2">
   <link rel="stylesheet" href="./site-writing.css?v=notices1">
   <script src="./site-config.js?v=1"></script>
@@ -31,10 +33,12 @@
         <h1>流浪世界书</h1>
         <p id="whoami" class="muted">正在检查登录状态...</p>
       </div>
-      <div class="actions">
-        <a class="btn ghost" href="#publicLibrary">公开世界书</a>
-      </div>
     </header>
+
+    <nav class="shelf-nav" aria-label="世界书书架">
+      <a href="#myWorldbooks" id="myShelfLink">我的世界书</a>
+      <a href="#publicLibrary" id="publicShelfLink">公开世界书</a>
+    </nav>
 
     <section id="publicLibrary" class="public-library panel" aria-labelledby="publicLibraryTitle">
       <div class="rail-head actions">
@@ -52,20 +56,24 @@
       </div>
     </section>
 
+    <div id="myWorldbooks" class="hidden">
     <section id="authGate" class="auth-gate panel hidden">
       <h2>登录后管理我的世界书</h2>
-      <p class="muted">WF 账号全站通用。</p>
+      <p class="muted">使用流浪小说的账号即可创建世界书、整理设定。</p>
       <a class="btn" href="wf.html">前往登录</a>
     </section>
 
     <section id="appShell" class="shell hidden">
       <aside class="rail panel">
         <div class="rail-head">
-          <h2>我的世界</h2>
-          <button id="newWorldbookBtn" type="button">新建</button>
+          <h2>我的书架</h2>
+          <button id="newWorldbookBtn" type="button">新建世界书</button>
         </div>
-        <input id="worldbookSearch" type="search" placeholder="搜索世界书">
-        <div id="worldbookList" class="worldbook-list"></div>
+        <button id="shelfToggle" class="ghost shelf-toggle" type="button" aria-expanded="false" aria-controls="shelfContents">选择世界书</button>
+        <div id="shelfContents" class="shelf-contents">
+          <input id="worldbookSearch" type="search" aria-label="搜索我的世界书" placeholder="搜索书名或题材">
+          <div id="worldbookList" class="worldbook-list"></div>
+        </div>
       </aside>
 
       <section class="editor panel">
@@ -78,27 +86,31 @@
         <div id="detailView" class="detail hidden">
           <div class="detail-head">
             <div>
-              <h2 id="detailTitle">世界书</h2>
+              <h2 id="detailTitle" tabindex="-1">世界书</h2>
               <div class="stats">
                 <span id="entryStat" class="stat">0 条设定</span>
                 <span id="relationStat" class="stat">0 条关系</span>
                 <span id="projectStat" class="stat">未关联小说</span>
               </div>
             </div>
-            <div class="actions">
-              <button id="exportBtn" class="soft" type="button">导出设定 JSON</button>
-              <button id="deleteWorldbookBtn" class="danger" type="button">删除世界书</button>
+            <div class="book-tools">
+              <button id="bookToolsToggle" class="ghost" type="button" aria-expanded="false" aria-controls="bookToolsMenu">更多操作</button>
+              <div id="bookToolsMenu" class="book-tools-menu hidden">
+                <button id="exportBtn" class="soft" type="button">导出设定 JSON</button>
+                <button id="deleteWorldbookBtn" class="danger" type="button">删除世界书</button>
+              </div>
             </div>
           </div>
 
           <nav class="tabs" role="tablist" aria-label="世界书编辑区">
-            <button class="tab active" type="button" role="tab" data-tab="overview">总览</button>
-            <button class="tab" type="button" role="tab" data-tab="entries">设定条目</button>
-            <button class="tab" type="button" role="tab" data-tab="relations">关系</button>
-            <button class="tab" type="button" role="tab" data-tab="ai">AI 助手</button>
+            <button class="tab active" type="button" role="tab" id="edit-overview" aria-controls="tab-overview" data-tab="overview">总览</button>
+            <button class="tab" type="button" role="tab" id="edit-entries" aria-controls="tab-entries" data-tab="entries">设定条目</button>
+            <button class="tab" type="button" role="tab" id="edit-relations" aria-controls="tab-relations" data-tab="relations">关系</button>
+            <button class="tab" type="button" role="tab" id="edit-ai" aria-controls="tab-ai" data-tab="ai">AI 助手</button>
           </nav>
 
-          <section id="tab-overview" class="tab-panel">
+          <section role="tabpanel" aria-labelledby="edit-overview" id="tab-overview" class="tab-panel">
+            <h3 class="form-heading">基本信息</h3>
             <div class="form-grid">
               <label>
                 世界书名称
@@ -116,6 +128,9 @@
                 故事气质
                 <input id="bookTone" maxlength="120" placeholder="例如：克制、悬疑">
               </label>
+            </div>
+            <h3 class="form-heading">背景设定</h3>
+            <div class="form-grid">
               <label class="wide">
                 <span class="field-head"><span>世界前提</span><span id="premiseCount" class="count">0 / 8000</span></span>
                 <textarea id="bookPremise" maxlength="8000" placeholder="这个世界最重要的背景与现状"></textarea>
@@ -129,14 +144,19 @@
                 <textarea id="bookRules" maxlength="8000" placeholder="不能被随意打破的规律、限制与代价"></textarea>
               </label>
             </div>
-            <div class="section-actions">
-              <span id="publicationStatus" class="stat">未公开</span>
-              <button id="publicationBtn" class="ghost" type="button">公开世界书</button>
-              <button id="saveOverviewBtn" type="button">保存总览</button>
+            <div class="overview-footer">
+              <div class="actions">
+                <span id="publicationStatus" class="stat">未公开</span>
+                <button id="publicationBtn" class="ghost" type="button">公开世界书</button>
+              </div>
+              <div class="actions">
+                <span id="saveStatus" role="status"></span>
+                <button id="saveOverviewBtn" type="button">保存总览</button>
+              </div>
             </div>
           </section>
 
-          <section id="tab-entries" class="tab-panel hidden">
+          <section role="tabpanel" aria-labelledby="edit-entries" id="tab-entries" class="tab-panel hidden">
             <div id="categoryTabs" class="segmented" aria-label="设定分类">
               <button class="active" type="button" data-category="character">人物</button>
               <button type="button" data-category="location">地点</button>
@@ -177,7 +197,7 @@
                   <textarea id="entryContent" maxlength="8000" placeholder="身份、目标、限制、历史或与剧情有关的细节"></textarea>
                 </label>
                 <label>
-                  排序
+                  排序值
                   <input id="entryOrder" type="number" min="-10000" max="10000" value="0">
                 </label>
                 <div class="section-actions">
@@ -188,7 +208,7 @@
             </div>
           </section>
 
-          <section id="tab-relations" class="tab-panel hidden">
+          <section role="tabpanel" aria-labelledby="edit-relations" id="tab-relations" class="tab-panel hidden">
             <div class="relation-layout">
               <form id="relationForm" class="relation-form">
                 <h3 id="relationFormTitle">新建关系</h3>
@@ -220,7 +240,7 @@
             </div>
           </section>
 
-          <section id="tab-ai" class="tab-panel hidden">
+          <section role="tabpanel" aria-labelledby="edit-ai" id="tab-ai" class="tab-panel hidden">
             <div class="ai-layout">
               <form id="aiForm" class="ai-panel">
                 <h3>AI 设定助手</h3>
@@ -259,19 +279,20 @@
         </div>
       </section>
     </section>
+    </div>
   </main>
 
   <dialog id="publicReader" class="public-reader panel" aria-labelledby="publicReaderTitle">
+    <header class="detail-head">
+      <div>
+        <h2 id="publicReaderTitle">公开世界书</h2>
+        <p id="publicReaderMeta" class="muted"></p>
+      </div>
+      <form method="dialog"><button class="ghost" type="submit" autofocus>关闭</button></form>
+    </header>
     <div class="public-reader-body" tabindex="0" role="region" aria-label="世界书正文">
-      <header class="detail-head">
-        <div>
-          <h2 id="publicReaderTitle">公开世界书</h2>
-          <p id="publicReaderMeta" class="muted"></p>
-        </div>
-      </header>
       <div id="publicReaderContent" aria-live="polite"></div>
     </div>
-    <form method="dialog"><button class="ghost" type="submit" autofocus>关闭</button></form>
   </dialog>
 
   <div id="createMask" class="modal-mask" aria-hidden="true">
@@ -314,7 +335,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./worldbook.js?v=1"></script>
+  <script src="./worldbook.js?v=2"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>
