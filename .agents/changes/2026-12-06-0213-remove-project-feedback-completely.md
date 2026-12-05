@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 02:13:03 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "8701de5"
 summary: "彻底删除历史作品回响数据、归档展示与写入接口，清理相关样式与查询，保留空读接口兼容旧版安卓"
 files_changed:
@@ -60,8 +60,11 @@ files_changed:
   - `npm run check`：通过（46 JS files, 1 inline HTML scripts）
   - `npm test`：全部 8 项自动化测试通过（含 `smoke-test.js`、`test-paragraph-comments.js`、`test-paragraph-previews.js`、`test-writer-lock-timeout.js`、`test-worldbook-canon.js`、`test-writing-guide.js`、`test-city-cache.js`、`test-trade.js`）
   - Chrome 无头 UI 测试：`test-collaboration-room.js`、`test-relay-reference.js`、`test-continuation-ui.js`（360px & 1280px）全部通过
-- **Git 状态**：基准提交 `8701de5`（待随本交接文档一并提交并 `git push origin main` 后再部署阿里云）。
-- **线上部署状态**：`committed-local`（推送 GitHub 后立即热备线上 SQLite 并部署至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，随后更新为 `deployed-aliyun`）。
+- **Git 状态**：基准提交 `8701de5`，代码提交 `4c8f256` 已先推送至 `origin/main` 后再执行阿里云部署。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，并完成 `pm2 reload wanderingfiction-api`）：
+  - **部署前热备份**：`/home/tianyang/wf-remove-feedback.72CgTr/`（含原代码文件与 SQLite 热备 `wf.db.backup`，清空前记录：`project_feedback=2`、`project_feedback_supports=2`、`messages(kind='feedback')=8`）。
+  - **线上清空与接口校验**：重载后线上 SQLite 验证为 `project_feedback=0`、`project_feedback_supports=0`、`messages(kind='feedback')=0`；`https://api.wanderingfiction.xyz/wf/api/health` 返回 `200` 且不再包含 `projectFeedback`；`wf.html`、`wf.css?v=14`、`wf.js?v=15` 线上响应与本地 SHA-256 逐字节一致。
+  - **线上登录态验收说明**：本轮未提供线上真实登录账号凭据，故未执行线上真实登录态操作回读（未以匿名 401 或模拟会话替代）；所有登录态接口契约与前端渲染均已在本地完整冒烟测试与 Chrome 浏览器测试中覆盖通过。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
