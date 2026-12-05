@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-06 01:56 | `fullstack` | `committed-local` | 落地阶段一世界书×流浪小说强关联：1对多宇宙挂载、正典防篡改锁与修订留痕、续写者词条提案审批、全站登录门禁、小说顶部铭牌与正文词条点查、续写实时设定参考栏 | [2026-12-06-0156-worldbook-novel-strong-link-canon-lock.md](./2026-12-06-0156-worldbook-novel-strong-link-canon-lock.md) |
+| 2026-12-06 01:56 | `fullstack` | `deployed-aliyun` | 落地阶段一世界书×流浪小说强关联：1对多宇宙挂载、正典防篡改锁与修订留痕、续写者词条提案审批、全站登录门禁、小说顶部铭牌与正文词条点查、续写实时设定参考栏 | [2026-12-06-0156-worldbook-novel-strong-link-canon-lock.md](./2026-12-06-0156-worldbook-novel-strong-link-canon-lock.md) |
 | 2026-12-06 00:36 | `frontend` | `deployed-aliyun` | 首页主视觉文字块垂直居中，并将下方三栏功能卡片整合为主横幅内三个入口按钮（流浪小说 / 流浪世界书 / PACA） | [2026-12-06-0036-home-hero-lift-three-buttons.md](./2026-12-06-0036-home-hero-lift-three-buttons.md) |
 | 2026-12-05 23:24 | `fullstack` | `deployed-aliyun` | 公开 PACA 全站导航与首页三栏布局、实现接力 24 小时无编辑防死锁自动释放、归档作品回响并精简三栏社区，同步发布 Android v1.1.24 | [2026-12-05-2324-paca-public-lock-timeout-community-slim-android.md](./2026-12-05-2324-paca-public-lock-timeout-community-slim-android.md) |
 | 2026-12-05 22:37 | `frontend` | `deployed-aliyun` | 全站视觉颠覆性重构为暗夜活字（Nocturne Atelier · 墨玉与朱砂）体系，交互与操作体感保持不变 | [2026-12-05-2237-nocturne-atelier-ui-redesign.md](./2026-12-05-2237-nocturne-atelier-ui-redesign.md) |

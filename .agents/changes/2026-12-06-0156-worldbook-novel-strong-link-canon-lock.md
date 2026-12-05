@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 01:56:05 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "1a2d0d5"
 summary: "落地阶段一世界书×流浪小说强关联：1对多宇宙挂载、正典防篡改锁与修订留痕、续写者词条提案审批、全站登录门禁、小说顶部铭牌与正文词条点查、续写实时设定参考栏"
 files_changed:
@@ -74,8 +74,12 @@ files_changed:
   - `npm test`：全部 8 项后端与契约测试通过（含新增 `scripts/test-worldbook-canon.js`）。
   - 浏览器 UI 回归测试：`test-collaboration-room.js`、`test-relay-reference.js`、`test-continuation-ui.js` 在 `360px` 与 `1280px` 视口全部通过。
   - 桌面端（1440px）与移动端（390px）视觉实拍审查：已复核小说铭牌与正文词条高亮、词条悬浮卡、四视图世界书抽屉、续写世界书实时命中栏、世界书游客登录门禁与正典保护编辑页，并修复了 `site-ui.css` 按钮样式覆盖正文 `.wb-term` 边距与 `.relay-ref-tab` 切换瞬态延迟。
-- **Git 状态**：基准提交 `1a2d0d5`，待提交并推送至 `origin/main` 后部署阿里云。
-- **线上部署状态**：`committed-local`（推送 GitHub 后立即备份线上 SQLite 数据库与文件并部署至阿里云 `39.97.40.93:/var/www/wanderingfiction`，完成后回写 `deployed-aliyun`）。
+- **Git 状态**：基准提交 `1a2d0d5`，主变更提交 `037ee7b` 已推送至 `origin/main`。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，备份目录 `/home/tianyang/wf-wb-canon.MZ6TTb`，含 SQLite 线上库热备份）：
+  - PM2 进程 `wanderingfiction-api` 已无中断 reload 在线，`projects.worldbook_id`、`worldbook_revisions`、`worldbook_proposals` 迁移确认就绪，存量 2 条历史关联自动回填完成。
+  - `https://api.wanderingfiction.xyz/health` 返回 `worldbookCanonLock: true`；匿名访问 `GET /wf/api/public/worldbooks` 实测返回 `401`。
+  - `wf.html`、`wf.css?v=13`、`wf.js?v=14`、`worldbook.html`、`worldbook.css?v=7`、`worldbook.js?v=7` 全部通过公网 HTTPS SHA-256 逐字节一致校验，并实拍确认 `https://wanderingfiction.xyz/worldbook.html` 游客登录门禁正常渲染。
+  - **线上登录态验收说明**：本次环境未持有线上真实账号凭据，按规则未对线上登录态链路（建书挂载、正典锁阻断/修订通知、词条提案采纳、正文点查与续写设定栏）进行伪造会话或 401 替代验收，上述登录态链路已由本地全量 API（`test-worldbook-canon.js`、`smoke-test.js`）及真实 Chrome 浏览器回归测试覆盖。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
