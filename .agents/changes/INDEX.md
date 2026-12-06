@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-06 12:39 | `fullstack` | `committed-local` | 上线写作字数奖励与称号系统：500至50万有效字（9档）+ 3至365天连更（7档）、历史追溯静默补发、一次性防刷解锁、称号佩戴与社区/段落展示 | [2026-12-06-1239-writing-word-count-awards-system.md](./2026-12-06-1239-writing-word-count-awards-system.md) |
+| 2026-12-06 12:39 | `fullstack` | `deployed-aliyun` | 上线写作字数奖励与称号系统：500至50万有效字（9档）+ 3至365天连更（7档）、历史追溯静默补发、一次性防刷解锁、称号佩戴与社区/段落展示 | [2026-12-06-1239-writing-word-count-awards-system.md](./2026-12-06-1239-writing-word-count-awards-system.md) |
 | 2026-12-06 10:28 | `fullstack` | `deployed-aliyun` | 全站写作字数统计与 12000 字上限统一改为不含空白字符的有效字数，前后端与 SQLite 口径完全一致 | [2026-12-06-1028-effective-non-whitespace-word-count.md](./2026-12-06-1028-effective-non-whitespace-word-count.md) |
 | 2026-12-06 10:17 | `frontend` | `deployed-aliyun` | 评论数为 0 时隐藏空评论区且不显示 0 条评论，并将写评论按钮并入每段操作按钮排 | [2026-12-06-1017-inline-write-comment-hide-zero-count.md](./2026-12-06-1017-inline-write-comment-hide-zero-count.md) |
 | 2026-12-06 10:06 | `frontend` | `deployed-aliyun` | 移除文本域与续写全屏弹窗的底部渐隐遮罩，解决续写超框自动下拉时底行文字虚化，并增加续写框底部滚动留白 | [2026-12-06-1006-no-fade-overflowing-relay-textarea.md](./2026-12-06-1006-no-fade-overflowing-relay-textarea.md) |

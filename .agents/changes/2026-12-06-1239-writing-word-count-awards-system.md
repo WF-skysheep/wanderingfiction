@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 12:39:43 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "6842493"
 summary: "上线写作字数奖励与称号系统：500至50万有效字（9档）+ 3至365天连更（7档）、历史追溯静默补发、一次性防刷解锁、称号佩戴与社区/段落展示"
 files_changed:
@@ -61,8 +61,11 @@ files_changed:
   - `npm run check`：通过（47 JS files, 1 inline HTML scripts）
   - `npm test`：全部 9 项自动化测试通过（含新增 `scripts/test-writing-awards.js`）
   - Chrome 无头 UI 套件：`test-collaboration-room.js`、`test-relay-reference.js`、`test-continuation-ui.js`（360px & 1280px）全部通过
-- **Git 状态**：基准提交 `6842493`（待随本交接文档一并提交并 `git push origin main` 后再部署阿里云）。
-- **线上部署状态**：`committed-local`（推送 GitHub 后立即热备线上 SQLite 并同步部署至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，随后更新为 `deployed-aliyun`）。
+- **Git 状态**：基准提交 `6842493`，代码提交 `ccf506a` 已先推送至 `origin/main` 后再执行阿里云部署。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，并完成 `pm2 reload wanderingfiction-api`）：
+  - **部署前热备份**：`/home/tianyang/wf-writing-awards.4Kde7c/`（含原代码文件与 SQLite 热备 `wf.db.backup`）。
+  - **线上历史追溯与健康校验**：`wanderingfiction-api` 在线，`https://api.wanderingfiction.xyz/wf/api/health` 返回 `200 writingAwards: true`；生产库自动静默追溯补发 3 位作者共 5 枚历史徽章（`words_500`: 3、`words_2000`: 2，零历史消息刷屏）；线上 `wf.html`、`wf.css?v=16`、`wf.js?v=18` 与本地 SHA-256 逐字节一致。
+  - **线上登录态验收说明**：本轮未提供线上真实登录账号凭据，未执行线上真实登录态佩戴/发布回读（未以匿名 401 或模拟会话替代）；所有登录态解锁、防刷、佩戴与渲染交互均已在本地 `test-writing-awards.js` 与 Chrome 浏览器测试套件（360px & 1280px）中完整验证通过。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
