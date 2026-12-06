@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 10:17:39 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "954ef90"
 summary: "评论数为 0 时隐藏空评论区且不显示 0 条评论，并将写评论按钮并入每段操作按钮排"
 files_changed:
@@ -40,8 +40,11 @@ files_changed:
   - `npm run check`：通过（46 JS files, 1 inline HTML scripts）
   - `npm test`：全部 8 项自动化测试通过
   - Chrome 无头 UI 套件：`test-collaboration-room.js`、`test-relay-reference.js`、`test-continuation-ui.js`（360px & 1280px，含 0 评论布局与动态显隐断言）全部通过
-- **Git 状态**：基准提交 `954ef90`（待随本交接文档一并提交并 `git push origin main` 后再部署阿里云）。
-- **线上部署状态**：`committed-local`（推送 GitHub 后立即备份并同步至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，随后更新为 `deployed-aliyun`）。
+- **Git 状态**：基准提交 `954ef90`，代码提交 `3123493` 已先推送至 `origin/main` 后再执行阿里云部署。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，纯前端静态资源改动无需重启后端 PM2）：
+  - **部署前备份**：`/home/tianyang/wf-inline-comment.88nWll/old/`。
+  - **线上逐字节校验**：`wf.html`、`wf.css?v=15`、`wf.js?v=16` 线上 HTTPS 响应与本地 SHA-256 逐字节一致。
+  - **线上登录态验收说明**：本轮未提供线上真实登录账号凭据，未执行线上登录态评论增删回读；0 评论隐藏、按钮同行排布与 `0 -> 1 -> 0` 显隐切换均已在本地真实无头 Chrome 套件 `scripts/test-continuation-ui.js`（360px & 1280px）验证通过。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
