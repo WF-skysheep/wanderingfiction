@@ -1,6 +1,14 @@
 const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
+const {
+  WRITING_AWARD_CATALOG,
+  nowIso,
+  beijingDateKey,
+  beijingDateKeyFromTimestamp,
+  computeWritingStreaks,
+  countEffectiveChars,
+} = require('./wf-shared');
 
 function openDatabase(dbPath) {
   const absPath = path.resolve(dbPath || path.join(process.cwd(), 'aliyun-backend', 'data', 'wf.db'));
@@ -42,6 +50,7 @@ function runMigrations(db) {
     DELETE FROM project_feedback;
     DELETE FROM messages WHERE kind = 'feedback';
   `);
+  backfillHistoricalWritingAwards(db);
 }
 
 function ensureCreatorCommunityTables(db) {
@@ -53,11 +62,24 @@ function ensureCreatorCommunityTables(db) {
       specialties TEXT NOT NULL DEFAULT '[]',
       collaboration_status TEXT NOT NULL DEFAULT 'open'
         CHECK (collaboration_status IN ('open', 'selective', 'unavailable')),
+      equipped_award_key TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_creator_profiles_status
       ON creator_profiles(collaboration_status, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS creator_writing_awards (
+      user_id TEXT NOT NULL,
+      award_key TEXT NOT NULL,
+      unlocked_at TEXT NOT NULL,
+      unlocked_words INTEGER NOT NULL DEFAULT 0,
+      unlocked_streak INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (user_id, award_key),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_creator_writing_awards_user_unlocked
+      ON creator_writing_awards(user_id, unlocked_at DESC);
 
     CREATE TABLE IF NOT EXISTS creator_follows (
       follower_id TEXT NOT NULL,
@@ -123,6 +145,64 @@ function ensureCreatorCommunityTables(db) {
     CREATE INDEX IF NOT EXISTS idx_project_feedback_supports_user
       ON project_feedback_supports(user_id, created_at DESC);
   `);
+
+  const profileCols = new Set(
+    db.prepare('PRAGMA table_info(creator_profiles)').all().map((column) => column.name)
+  );
+  if (!profileCols.has('equipped_award_key')) {
+    db.exec("ALTER TABLE creator_profiles ADD COLUMN equipped_award_key TEXT NOT NULL DEFAULT ''");
+  }
+}
+
+function backfillHistoricalWritingAwards(db) {
+  const rows = db
+    .prepare(
+      `SELECT c.author_id, c.content, c.created_at
+       FROM continuations c
+       JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
+       WHERE c.author_id IS NOT NULL`
+    )
+    .all();
+  if (!rows.length) return;
+  const byUser = new Map();
+  for (const row of rows) {
+    const words = countEffectiveChars(row.content);
+    if (!byUser.has(row.author_id)) {
+      byUser.set(row.author_id, { totalWords: 0, dateKeys: [], latestAt: '' });
+    }
+    const bucket = byUser.get(row.author_id);
+    bucket.totalWords += words;
+    if (words > 0) {
+      const dateKey = beijingDateKeyFromTimestamp(row.created_at);
+      if (dateKey) bucket.dateKeys.push(dateKey);
+    }
+    if (row.created_at && row.created_at > bucket.latestAt) {
+      bucket.latestAt = row.created_at;
+    }
+  }
+  const insertAward = db.prepare(
+    `INSERT OR IGNORE INTO creator_writing_awards
+     (user_id, award_key, unlocked_at, unlocked_words, unlocked_streak)
+     VALUES (?, ?, ?, ?, ?)`
+  );
+  const todayKey = beijingDateKey();
+  const fallbackNow = nowIso();
+  const tx = db.transaction(() => {
+    for (const [userId, bucket] of byUser.entries()) {
+      const { longestStreak } = computeWritingStreaks(bucket.dateKeys, todayKey);
+      const unlockedAt = bucket.latestAt || fallbackNow;
+      for (const award of WRITING_AWARD_CATALOG) {
+        const hit =
+          award.track === 'words'
+            ? bucket.totalWords >= award.threshold
+            : longestStreak >= award.threshold;
+        if (hit) {
+          insertAward.run(userId, award.key, unlockedAt, bucket.totalWords, longestStreak);
+        }
+      }
+    }
+  });
+  tx();
 }
 
 function ensureProjectFeedbackColumns(db) {

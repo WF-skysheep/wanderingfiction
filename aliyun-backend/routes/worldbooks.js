@@ -51,6 +51,7 @@ function registerWorldbookRoutes(app, ctx) {
     getOwnedWorldEntry,
     getOwnedWorldRelation,
     buildWorldbookAIContext,
+    syncUserWritingAwards,
   } = ctx;
 
   app.post('/wf/api/projects', requireAuth, asyncHandler(async (req, res) => {
@@ -147,11 +148,13 @@ function registerWorldbookRoutes(app, ctx) {
     });
 
     tx();
+    const awardSync = syncUserWritingAwards(req.user.id, { notify: true });
     res.json({
       ok: true,
       projectId,
       worldbookId: finalWorldbookId || '',
       opening: String(firstParagraph).trim(),
+      newlyUnlockedAwards: awardSync.newlyUnlocked,
     });
   }));
 

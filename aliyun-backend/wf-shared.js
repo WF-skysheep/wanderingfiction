@@ -91,6 +91,7 @@ const NOTIFICATION_KINDS = new Set([
   'feedback',
   'worldbook',
   'worldbook_proposal',
+  'award',
 ]);
 const NOTIFICATION_KIND_LABELS = {
   system: '系统通知',
@@ -102,6 +103,7 @@ const NOTIFICATION_KIND_LABELS = {
   feedback: '回响通知',
   worldbook: '世界书正典',
   worldbook_proposal: '词条建议',
+  award: '写作勋章',
 };
 const NOTIFICATION_ACTIONS = new Set([
   '',
@@ -110,6 +112,7 @@ const NOTIFICATION_ACTIONS = new Set([
   'comments',
   'revisions',
   'worldbook',
+  'awards',
 ]);
 const NOTIFICATION_ACTION_LABELS = {
   community: '处理协作',
@@ -117,7 +120,155 @@ const NOTIFICATION_ACTION_LABELS = {
   comments: '查看段落评论',
   revisions: '查看修订',
   worldbook: '查看世界书',
+  awards: '查看勋章',
 };
+const WRITING_AWARD_CATALOG = Object.freeze([
+  {
+    key: 'words_500',
+    track: 'words',
+    threshold: 500,
+    unit: '字',
+    title: '初试锋芒',
+    tier: 'bronze',
+    description: '落笔成章，点燃第一盏故事之灯。',
+  },
+  {
+    key: 'words_2000',
+    track: 'words',
+    threshold: 2000,
+    unit: '字',
+    title: '夜航执笔',
+    tier: 'bronze',
+    description: '两千字成篇，航线已在墨迹间展开。',
+  },
+  {
+    key: 'words_5000',
+    track: 'words',
+    threshold: 5000,
+    unit: '字',
+    title: '行文成卷',
+    tier: 'silver',
+    description: '五千字积微成著，世界初具回声。',
+  },
+  {
+    key: 'words_10000',
+    track: 'words',
+    threshold: 10000,
+    unit: '字',
+    title: '万字灯塔',
+    tier: 'gold',
+    description: '跨越万字长阶，字句自成星图。',
+  },
+  {
+    key: 'words_30000',
+    track: 'words',
+    threshold: 30000,
+    unit: '字',
+    title: '长夜织梦',
+    tier: 'gold',
+    description: '三万字绵延不绝，已筑一座文字孤岛。',
+  },
+  {
+    key: 'words_50000',
+    track: 'words',
+    threshold: 50000,
+    unit: '字',
+    title: '五万星轨',
+    tier: 'vermilion',
+    description: '五万字成书气象，接力宇宙因你辽阔。',
+  },
+  {
+    key: 'words_100000',
+    track: 'words',
+    threshold: 100000,
+    unit: '字',
+    title: '十万史官',
+    tier: 'vermilion',
+    description: '十万字铭刻正典，铸就流浪地厚重编年。',
+  },
+  {
+    key: 'words_250000',
+    track: 'words',
+    threshold: 250000,
+    unit: '字',
+    title: '长河铸典',
+    tier: 'obsidian',
+    description: '二十五万字如大河奔涌，自成一部长卷巨著。',
+  },
+  {
+    key: 'words_500000',
+    track: 'words',
+    threshold: 500000,
+    unit: '字',
+    title: '半百传世',
+    tier: 'obsidian',
+    description: '五十万字终成不朽史诗，流浪地星空永志其名。',
+  },
+  {
+    key: 'streak_3',
+    track: 'streak',
+    threshold: 3,
+    unit: '天',
+    title: '三日不辍',
+    tier: 'bronze',
+    description: '连续三日落笔，让灵感成为习惯。',
+  },
+  {
+    key: 'streak_7',
+    track: 'streak',
+    threshold: 7,
+    unit: '天',
+    title: '七夜长明',
+    tier: 'silver',
+    description: '一周日日有声，案头之灯未曾熄灭。',
+  },
+  {
+    key: 'streak_14',
+    track: 'streak',
+    threshold: 14,
+    unit: '天',
+    title: '双周巡航',
+    tier: 'gold',
+    description: '十四日恒常创作，步履稳健如潮汐。',
+  },
+  {
+    key: 'streak_30',
+    track: 'streak',
+    threshold: 30,
+    unit: '天',
+    title: '月轮守笔',
+    tier: 'gold',
+    description: '三十日笔耕不歇，以恒心写就长篇。',
+  },
+  {
+    key: 'streak_90',
+    track: 'streak',
+    threshold: 90,
+    unit: '天',
+    title: '一季长灯',
+    tier: 'vermilion',
+    description: '连续九十日伏案不移，四季流转墨色不褪。',
+  },
+  {
+    key: 'streak_180',
+    track: 'streak',
+    threshold: 180,
+    unit: '天',
+    title: '半载星霜',
+    tier: 'vermilion',
+    description: '一百八十日昼夜相续，已把写作活成呼吸。',
+  },
+  {
+    key: 'streak_365',
+    track: 'streak',
+    threshold: 365,
+    unit: '天',
+    title: '周岁恒星',
+    tier: 'obsidian',
+    description: '整整三百六十五日从未断笔，你是流浪地永不落幕的恒星。',
+  },
+]);
+const WRITING_AWARD_MAP = new Map(WRITING_AWARD_CATALOG.map((item) => [item.key, item]));
 const WORLD_CATEGORY_LABELS = {
   character: '人物',
   location: '地点',
@@ -168,6 +319,71 @@ function plusDays(days) {
 
 function beijingDateKey() {
   return nowIso().slice(0, 10);
+}
+
+function beijingDateKeyFromTimestamp(value) {
+  const ms = beijingEpochMs(value);
+  if (!ms) return '';
+  return formatBeijingTime(new Date(ms)).slice(0, 10);
+}
+
+function dateKeyToDayNumber(dateKey) {
+  if (!isValidDateKey(dateKey)) return null;
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return Math.floor(Date.UTC(year, month - 1, day) / (24 * 60 * 60 * 1000));
+}
+
+function computeWritingStreaks(dateKeys, todayKey = beijingDateKey()) {
+  const uniqueDays = Array.from(
+    new Set(
+      (dateKeys || [])
+        .map((key) => dateKeyToDayNumber(key))
+        .filter((num) => Number.isInteger(num))
+    )
+  ).sort((a, b) => a - b);
+  if (!uniqueDays.length) {
+    return { currentStreak: 0, longestStreak: 0, activeDaysCount: 0 };
+  }
+  let longestStreak = 1;
+  let run = 1;
+  for (let i = 1; i < uniqueDays.length; i += 1) {
+    if (uniqueDays[i] === uniqueDays[i - 1] + 1) {
+      run += 1;
+      if (run > longestStreak) longestStreak = run;
+    } else {
+      run = 1;
+    }
+  }
+  const todayNum = dateKeyToDayNumber(todayKey);
+  const lastDay = uniqueDays[uniqueDays.length - 1];
+  let currentStreak = 0;
+  if (todayNum !== null && (lastDay === todayNum || lastDay === todayNum - 1)) {
+    currentStreak = 1;
+    for (let i = uniqueDays.length - 2; i >= 0; i -= 1) {
+      if (uniqueDays[i] === uniqueDays[i + 1] - 1) currentStreak += 1;
+      else break;
+    }
+  }
+  return {
+    currentStreak,
+    longestStreak,
+    activeDaysCount: uniqueDays.length,
+  };
+}
+
+function getWritingAwardMeta(awardKey) {
+  const key = String(awardKey || '').trim();
+  const item = WRITING_AWARD_MAP.get(key);
+  if (!item) return null;
+  return {
+    key: item.key,
+    track: item.track,
+    threshold: item.threshold,
+    unit: item.unit,
+    title: item.title,
+    tier: item.tier,
+    description: item.description,
+  };
 }
 
 function isValidDateKey(value) {
@@ -475,12 +691,17 @@ module.exports = {
   NOTIFICATION_KIND_LABELS,
   NOTIFICATION_ACTIONS,
   NOTIFICATION_ACTION_LABELS,
+  WRITING_AWARD_CATALOG,
+  WRITING_AWARD_MAP,
   WORLD_CATEGORY_LABELS,
   CONTINUATION_REVISION_STATS,
   nowIso,
   beijingEpochMs,
   plusDays,
   beijingDateKey,
+  beijingDateKeyFromTimestamp,
+  computeWritingStreaks,
+  getWritingAwardMeta,
   isValidDateKey,
   isValidMonthKey,
   parseInteger,

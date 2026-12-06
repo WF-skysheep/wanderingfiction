@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WF · 流浪小说</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=15">
+  <link rel="stylesheet" href="./wf.css?v=16">
   <link rel="stylesheet" href="./site-ui.css?v=20261205-nocturne1">
   <link rel="stylesheet" href="./site-writing.css?v=nocturne2">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne1">
@@ -38,6 +38,7 @@
         </div>
         <section id="mainNav" class="writing-menu hidden">
           <div class="btn-row">
+            <button class="soft" id="btnAwards" type="button">写作勋章</button>
             <button class="soft" id="btnCommunity" type="button">创作者社区</button>
             <button class="soft" id="btnMessages" type="button">消息中心<span id="msgDot" class="dot" aria-hidden="true"></span></button>
             <button class="soft hidden" id="btnAdmin" type="button">管理员台</button>
@@ -71,6 +72,7 @@
     </section>
 
     <section id="appArea" class="grid hidden">
+      <section id="writingAwardStrip" class="award-strip hidden" aria-label="写作字数与勋章进度"></section>
       <section id="creatorWorkspace" class="creator-workspace hidden" aria-labelledby="creatorWorkspaceTitle">
         <h2 id="creatorWorkspaceTitle">继续写作</h2>
         <div id="creatorWorkspaceContent" class="workspace-grid"></div>
@@ -281,6 +283,7 @@
         </section>
 
         <section id="communityProfilePanel" class="hidden" data-community-panel="profile">
+          <div id="communityProfileAwards" class="community-profile-awards"></div>
           <div class="community-profile-form">
             <label for="communityDisplayName">显示名</label>
             <input id="communityDisplayName" maxlength="40" placeholder="未填写时使用登录用户名" />
@@ -306,6 +309,22 @@
         <button id="closeMsg" class="ghost" type="button">关闭</button>
       </div>
       <div id="msgList"></div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="awardsModal" aria-hidden="true">
+    <div class="modal collaboration-modal awards-modal" role="dialog" aria-modal="true" aria-labelledby="awardsModalTitle">
+      <div class="collaboration-head">
+        <div>
+          <h2 id="awardsModalTitle">写作勋章与称号</h2>
+          <p class="meta" id="awardsModalMeta">按已发布小说正文的不含空白有效字数与连续创作天数解锁，自动追溯历史正文，每档永久解锁一次。</p>
+        </div>
+        <button id="closeAwardsModal" class="ghost" type="button">关闭</button>
+      </div>
+      <div class="collaboration-body">
+        <p class="muted" id="awardsLoading">正在读取写作字数与勋章...</p>
+        <div id="awardsModalBody"></div>
+      </div>
     </div>
   </div>
 
@@ -393,6 +412,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="./wf.js?v=17"></script>
+  <script src="./wf.js?v=18"></script>
 </body>
 </html>

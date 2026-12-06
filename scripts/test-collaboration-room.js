@@ -54,10 +54,61 @@ async function browserTest() {
       entries:[{id:'e1', category:'character', title:'顾闻', keywords:['守夜人','铜摆'], content:'第七任守夜人。'}],
       relations:[{id:'r1', sourceEntryId:'e1', sourceTitle:'顾闻', targetEntryId:'e2', targetTitle:'周伯', label:'暗中托付', description:'交付火漆印章'}],
     },
-    continuations:[{id:'c1', seq:1, authorId:'owner', authorName:'林叙', content:'顾闻提灯走过钟楼，听见铜摆闷响。', createdAt:'2026-12-06 01:00:00'}],
+    continuations:[{id:'c1', seq:1, authorId:'owner', authorName:'林叙', authorAward:{key:'words_10000', title:'万字灯塔', tier:'gold'}, content:'顾闻提灯走过钟楼，听见铜摆闷响。', createdAt:'2026-12-06 01:00:00'}],
   };
   state.projects = [wbProj]; state.selectedProjectId = 'wb-demo';
   renderSelectedProjectDetail();
+  check(document.querySelector('.line-head .author-award-pill')?.textContent === '万字灯塔', 'paragraph author equipped award pill rendered');
+  // Verify writing award strip, awards modal (up to 500k words / 365 days), equip flow, and community badge wall.
+  const mockAwardsPayload = {
+    summary: {
+      totalWords: 2400, todayWords: 600, currentStreak: 4, longestStreak: 4, unlockedCount: 3, totalCount: 16,
+      equippedAward: { key: 'words_2000', title: '夜航执笔', tier: 'bronze', description: '两千字成篇' },
+      nextWordAward: { key: 'words_5000', title: '行文成卷', threshold: 5000, remaining: 2600, progressPct: 48 },
+    },
+    awards: [
+      { key:'words_500', track:'words', threshold:500, unit:'字', title:'初试锋芒', tier:'bronze', description:'初试锋芒', unlocked:true, unlockedAt:'2026-12-01 10:00:00', equipped:false, currentValue:2400, remaining:0, progressPct:100 },
+      { key:'words_2000', track:'words', threshold:2000, unit:'字', title:'夜航执笔', tier:'bronze', description:'夜航执笔', unlocked:true, unlockedAt:'2026-12-06 10:00:00', equipped:true, currentValue:2400, remaining:0, progressPct:100 },
+      { key:'words_500000', track:'words', threshold:500000, unit:'字', title:'半百传世', tier:'obsidian', description:'五十万字', unlocked:false, unlockedAt:'', equipped:false, currentValue:2400, remaining:497600, progressPct:0 },
+      { key:'streak_3', track:'streak', threshold:3, unit:'天', title:'三日不辍', tier:'bronze', description:'连续三日', unlocked:true, unlockedAt:'2026-12-06 10:00:00', equipped:false, currentValue:4, remaining:0, progressPct:100 },
+      { key:'streak_365', track:'streak', threshold:365, unit:'天', title:'周岁恒星', tier:'obsidian', description:'整整一年', unlocked:false, unlockedAt:'', equipped:false, currentValue:4, remaining:361, progressPct:1 },
+    ],
+  };
+  state.workspace = { activeWriting: [], writingAwards: mockAwardsPayload.summary };
+  renderCreatorWorkspace();
+  const strip = el('writingAwardStrip');
+  check(!strip.classList.contains('hidden') && strip.textContent.includes('2,400') && strip.textContent.includes('夜航执笔') && strip.textContent.includes('行文成卷'), 'writing award progress strip renders metrics, equipped pill, and next goal');
+  api = async (url, opts) => {
+    if (url === '/writing-awards/me') return structuredClone(mockAwardsPayload);
+    if (url === '/writing-awards/equip') {
+      const key = opts?.body?.awardKey || '';
+      const next = structuredClone(mockAwardsPayload);
+      next.awards.forEach((a) => { a.equipped = a.key === key; });
+      next.summary.equippedAward = next.awards.find((a) => a.equipped) || null;
+      return { ok: true, equippedAward: next.summary.equippedAward, summary: next.summary, awards: next.awards };
+    }
+    if (url === '/projects/wb-demo') return { project: wbProj };
+    throw Error(url);
+  };
+  strip.querySelector('.js-open-awards').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(el('awardsModal').classList.contains('show') && el('awardsModalBody').textContent.includes('半百传世') && el('awardsModalBody').textContent.includes('周岁恒星'), 'awards modal renders word (500k) and streak (365d) milestones');
+  el('awardsModalBody').querySelector('[data-award-key="words_500"]').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(el('writingAwardStrip').textContent.includes('初试锋芒'), 'equipping award updates strip live');
+  closeWritingAwardsModal();
+  const sampleCreator = {
+    id:'owner', username:'linxu', displayName:'林叙', bio:'海岸悬疑作者', specialties:['悬疑'],
+    equippedAward:{key:'words_10000', title:'万字灯塔', tier:'gold'},
+    stats:{projects:2, contributions:9, words:12500, currentStreak:5, longestStreak:7, followers:3, following:1},
+    awards:[{key:'words_500', title:'初试锋芒', tier:'bronze', threshold:500, unit:'字', unlockedAt:'2026-12-01 10:00:00'}],
+    isSelf:false, isFollowing:false,
+  };
+  communityDetail = { profile: sampleCreator, projects: [], activities: [] };
+  renderCommunityCreatorDetail();
+  check(el('communityCreatorDetail').textContent.includes('12,500') && el('communityCreatorDetail').textContent.includes('万字灯塔') && el('communityCreatorDetail').textContent.includes('写作勋章墙（1）'), 'community creator detail displays words, equipped pill, and badge wall');
+  fillCommunityProfile({ ...sampleCreator, isSelf: true });
+  check(el('communityProfileAwards').textContent.includes('12,500') && el('communityProfileAwards').textContent.includes('管理写作勋章'), 'community self profile renders awards summary box');
   check(document.querySelector('.wb-nameplate')?.textContent.includes('雾港编年史'), 'worldbook nameplate rendered at top of project');
   check(document.querySelector('.wb-nameplate')?.textContent.includes('正典保护已生效'), 'canon lock pill rendered');
   const terms = [...document.querySelectorAll('.line-content button.wb-term')];

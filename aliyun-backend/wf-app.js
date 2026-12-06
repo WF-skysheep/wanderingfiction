@@ -20,12 +20,17 @@ const {
   NOTIFICATION_KIND_LABELS,
   NOTIFICATION_ACTIONS,
   NOTIFICATION_ACTION_LABELS,
+  WRITING_AWARD_CATALOG,
+  WRITING_AWARD_MAP,
   WORLD_CATEGORY_LABELS,
   WRITER_LOCK_TIMEOUT_HOURS,
   resolveWriterLockTimeoutMs,
   nowIso,
   beijingEpochMs,
   beijingDateKey,
+  beijingDateKeyFromTimestamp,
+  computeWritingStreaks,
+  getWritingAwardMeta,
   formatBeijingTime,
   fail,
   countEffectiveChars,
@@ -274,12 +279,184 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     ).run(ownerId, projectId);
   }
 
-  function mapCreatorProfile(row, viewerId) {
+  function formatAwardBadge(awardKey) {
+    const meta = getWritingAwardMeta(awardKey);
+    if (!meta) return null;
+    return {
+      key: meta.key,
+      track: meta.track,
+      threshold: meta.threshold,
+      unit: meta.unit,
+      title: meta.title,
+      tier: meta.tier,
+      description: meta.description,
+    };
+  }
+
+  function getUserWritingMetrics(userId) {
+    const rows = db
+      .prepare(
+        `SELECT effective_char_count(content) AS words, created_at
+         FROM continuations
+         WHERE author_id = ?`
+      )
+      .all(userId);
+    const todayKey = beijingDateKey();
+    let totalWords = 0;
+    let todayWords = 0;
+    const dateKeys = [];
+    for (const row of rows) {
+      const words = Number(row.words || 0);
+      totalWords += words;
+      if (words > 0) {
+        const dayKey = beijingDateKeyFromTimestamp(row.created_at);
+        if (dayKey) {
+          dateKeys.push(dayKey);
+          if (dayKey === todayKey) todayWords += words;
+        }
+      }
+    }
+    const streaks = computeWritingStreaks(dateKeys, todayKey);
+    return {
+      totalWords,
+      todayWords,
+      paragraphCount: rows.length,
+      activeDaysCount: streaks.activeDaysCount,
+      currentStreak: streaks.currentStreak,
+      longestStreak: streaks.longestStreak,
+    };
+  }
+
+  function syncUserWritingAwards(userId, { notify = true } = {}) {
+    if (!userId) {
+      return {
+        metrics: {
+          totalWords: 0,
+          todayWords: 0,
+          paragraphCount: 0,
+          activeDaysCount: 0,
+          currentStreak: 0,
+          longestStreak: 0,
+        },
+        newlyUnlocked: [],
+      };
+    }
+    const metrics = getUserWritingMetrics(userId);
+    const insertAward = db.prepare(
+      `INSERT OR IGNORE INTO creator_writing_awards
+       (user_id, award_key, unlocked_at, unlocked_words, unlocked_streak)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+    const unlockedAt = nowIso();
+    const newlyUnlocked = [];
+    for (const award of WRITING_AWARD_CATALOG) {
+      const hit =
+        award.track === 'words'
+          ? metrics.totalWords >= award.threshold
+          : metrics.longestStreak >= award.threshold;
+      if (!hit) continue;
+      const info = insertAward.run(
+        userId,
+        award.key,
+        unlockedAt,
+        metrics.totalWords,
+        metrics.longestStreak
+      );
+      if (info.changes > 0) {
+        newlyUnlocked.push({
+          ...formatAwardBadge(award.key),
+          unlockedAt,
+          unlockedWords: metrics.totalWords,
+          unlockedStreak: metrics.longestStreak,
+        });
+      }
+    }
+    if (notify && newlyUnlocked.length) {
+      const names = newlyUnlocked.map((item) => `「${item.title}」`).join('、');
+      notifyUser(
+        userId,
+        null,
+        `恭喜解锁写作勋章${names}，现已可在「写作勋章」中佩戴展示。`,
+        {
+          kind: 'award',
+          title: newlyUnlocked.length === 1 ? `解锁写作称号：${newlyUnlocked[0].title}` : `解锁 ${newlyUnlocked.length} 枚写作勋章`,
+          action: 'awards',
+          targetId: newlyUnlocked[0].key,
+        }
+      );
+    }
+    return { metrics, newlyUnlocked };
+  }
+
+  function getUserWritingAwardsPayload(userId) {
+    const { metrics } = syncUserWritingAwards(userId, { notify: false });
+    const unlockedRows = db
+      .prepare(
+        `SELECT award_key, unlocked_at, unlocked_words, unlocked_streak
+         FROM creator_writing_awards
+         WHERE user_id = ?`
+      )
+      .all(userId);
+    const unlockedMap = new Map(unlockedRows.map((row) => [row.award_key, row]));
+    const profileRow = db
+      .prepare('SELECT equipped_award_key FROM creator_profiles WHERE user_id = ?')
+      .get(userId);
+    const rawEquipped = String(profileRow?.equipped_award_key || '').trim();
+    const equippedKey = rawEquipped && unlockedMap.has(rawEquipped) && WRITING_AWARD_MAP.has(rawEquipped)
+      ? rawEquipped
+      : '';
+    const awards = WRITING_AWARD_CATALOG.map((item) => {
+      const unlockedRow = unlockedMap.get(item.key);
+      const currentValue = item.track === 'words' ? metrics.totalWords : metrics.longestStreak;
+      const progressPct = unlockedRow
+        ? 100
+        : Math.max(0, Math.min(99, Math.floor((currentValue / item.threshold) * 100)));
+      return {
+        key: item.key,
+        track: item.track,
+        threshold: item.threshold,
+        unit: item.unit,
+        title: item.title,
+        tier: item.tier,
+        description: item.description,
+        unlocked: Boolean(unlockedRow),
+        unlockedAt: unlockedRow?.unlocked_at || '',
+        unlockedWords: Number(unlockedRow?.unlocked_words || 0),
+        unlockedStreak: Number(unlockedRow?.unlocked_streak || 0),
+        equipped: equippedKey === item.key,
+        currentValue,
+        remaining: unlockedRow ? 0 : Math.max(0, item.threshold - currentValue),
+        progressPct,
+      };
+    });
+    const nextWordAward = awards.find((item) => item.track === 'words' && !item.unlocked) || null;
+    const nextStreakAward = awards.find((item) => item.track === 'streak' && !item.unlocked) || null;
+    const unlockedCount = awards.filter((item) => item.unlocked).length;
+    return {
+      summary: {
+        ...metrics,
+        unlockedCount,
+        totalCount: WRITING_AWARD_CATALOG.length,
+        equippedAward: equippedKey ? formatAwardBadge(equippedKey) : null,
+        nextWordAward,
+        nextStreakAward,
+      },
+      awards,
+    };
+  }
+
+  function mapCreatorProfile(row, viewerId, extra = {}) {
     if (!row) return null;
     const collaborationStatus = CREATOR_COLLABORATION_STATUSES.has(row.collaboration_status)
       ? row.collaboration_status
       : 'open';
-    return {
+    const equippedAward = extra.equippedAward !== undefined
+      ? extra.equippedAward
+      : (row.equipped_award_key ? formatAwardBadge(row.equipped_award_key) : null);
+    const words = extra.metrics ? extra.metrics.totalWords : Number(row.word_count || 0);
+    const currentStreak = extra.metrics ? extra.metrics.currentStreak : 0;
+    const longestStreak = extra.metrics ? extra.metrics.longestStreak : 0;
+    const profile = {
       id: row.id,
       username: row.username,
       displayName: row.display_name || row.username,
@@ -287,11 +464,18 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       specialties: normalizeCreatorSpecialties(row.specialties),
       collaborationStatus,
       collaborationStatusLabel: CREATOR_COLLABORATION_LABELS[collaborationStatus],
+      equippedAward,
+      unlockedAwardCount: extra.unlockedAwardCount !== undefined
+        ? extra.unlockedAwardCount
+        : Number(row.unlocked_award_count || 0),
       isSelf: row.id === viewerId,
       isFollowing: Boolean(row.is_following),
       stats: {
         projects: Number(row.project_count || 0),
         contributions: Number(row.contribution_count || 0),
+        words,
+        currentStreak,
+        longestStreak,
         feedback: 0,
         helpfulFeedback: 0,
         followers: Number(row.follower_count || 0),
@@ -300,6 +484,10 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       createdAt: row.created_at,
       updatedAt: row.profile_updated_at || '',
     };
+    if (Array.isArray(extra.awards)) {
+      profile.awards = extra.awards;
+    }
+    return profile;
   }
 
   function getCreatorProfile(userId, viewerId) {
@@ -324,7 +512,15 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
          WHERE u.id = ? AND u.deleted_at IS NULL`
       )
       .get(viewerId, userId);
-    return mapCreatorProfile(row, viewerId);
+    if (!row) return null;
+    const awardData = getUserWritingAwardsPayload(row.id);
+    const unlockedAwards = awardData.awards.filter((item) => item.unlocked);
+    return mapCreatorProfile(row, viewerId, {
+      metrics: awardData.summary,
+      equippedAward: awardData.summary.equippedAward,
+      unlockedAwardCount: unlockedAwards.length,
+      awards: unlockedAwards,
+    });
   }
 
   function getCreatorProjects(userId) {
@@ -446,6 +642,17 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                 ) AS is_following,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count,
                 (SELECT COUNT(*) FROM continuations c WHERE c.author_id = u.id) AS contribution_count,
+                COALESCE((SELECT SUM(effective_char_count(c.content)) FROM continuations c WHERE c.author_id = u.id), 0) AS word_count,
+                (SELECT COUNT(*) FROM creator_writing_awards a WHERE a.user_id = u.id) AS unlocked_award_count,
+                CASE
+                  WHEN COALESCE(cp.equipped_award_key, '') <> ''
+                    AND EXISTS(
+                      SELECT 1 FROM creator_writing_awards a
+                      WHERE a.user_id = u.id AND a.award_key = cp.equipped_award_key
+                    )
+                  THEN cp.equipped_award_key
+                  ELSE ''
+                END AS equipped_award_key,
                 (SELECT COUNT(*) FROM creator_follows cf WHERE cf.followed_id = u.id) AS follower_count,
                 (SELECT COUNT(*) FROM creator_follows cf WHERE cf.follower_id = u.id) AS following_count
          FROM users u
@@ -1792,10 +1999,12 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       ).get(user.id).c || 0
     );
     const unreadMessages = getUserMessages(user.id, { unreadOnly: true, limit: 3 });
+    const writingAwards = getUserWritingAwardsPayload(user.id).summary;
 
     return {
       date,
       generatedAt: nowIso(),
+      writingAwards,
       openingDraft: openingDraft ? {
         title: openingDraft.title || '',
         openingMode: openingDraft.opening_mode || 'manual',
@@ -2133,6 +2342,9 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     pacaReadiness,
     buildPacaDayPayload,
     getCreatorWorkspace,
+    getUserWritingMetrics,
+    syncUserWritingAwards,
+    getUserWritingAwardsPayload,
     getFlowSummary,
     getOwnedPacaTask,
     invalidatePacaReport,

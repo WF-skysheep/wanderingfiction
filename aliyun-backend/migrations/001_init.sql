@@ -16,11 +16,24 @@ CREATE TABLE IF NOT EXISTS creator_profiles (
   specialties TEXT NOT NULL DEFAULT '[]',
   collaboration_status TEXT NOT NULL DEFAULT 'open'
     CHECK (collaboration_status IN ('open', 'selective', 'unavailable')),
+  equipped_award_key TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_creator_profiles_status
   ON creator_profiles(collaboration_status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS creator_writing_awards (
+  user_id TEXT NOT NULL,
+  award_key TEXT NOT NULL,
+  unlocked_at TEXT NOT NULL,
+  unlocked_words INTEGER NOT NULL DEFAULT 0,
+  unlocked_streak INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, award_key),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_creator_writing_awards_user_unlocked
+  ON creator_writing_awards(user_id, unlocked_at DESC);
 
 CREATE TABLE IF NOT EXISTS creator_follows (
   follower_id TEXT NOT NULL,

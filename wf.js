@@ -134,8 +134,202 @@ async function refreshUnreadDot() {
   el('msgDot').classList.toggle('show', r.unreadCount > 0);
 }
 
+const AWARD_TIER_CLASSES = new Set(['bronze', 'silver', 'gold', 'vermilion', 'obsidian']);
+let writingAwardsData = null;
+let writingAwardsRequestId = 0;
+
+function formatWordNumber(value) {
+  return Number(value || 0).toLocaleString('zh-CN');
+}
+
+function awardTierClass(tier) {
+  return AWARD_TIER_CLASSES.has(tier) ? `tier-${tier}` : 'tier-gold';
+}
+
+function awardPillHtml(award, extraClass = '') {
+  if (!award || !award.title) return '';
+  const cls = ['award-pill', awardTierClass(award.tier), extraClass].filter(Boolean).join(' ');
+  return `<span class="${cls}" title="${escapeHtml(award.description || award.title)}">${escapeHtml(award.title)}</span>`;
+}
+
+function announceUnlockedAwards(awards) {
+  if (!Array.isArray(awards) || !awards.length) return;
+  const titles = awards.map((item) => `「${item.title}」`).join('、');
+  toast(`恭喜解锁写作称号${titles}！可在「写作勋章」中佩戴展示`);
+  refreshUnreadDot().catch(() => {});
+}
+
+function renderWritingAwardStrip(summary) {
+  const strip = el('writingAwardStrip');
+  if (!strip) return;
+  if (!state.user || !summary) {
+    strip.classList.add('hidden');
+    strip.innerHTML = '';
+    return;
+  }
+  const nextWord = summary.nextWordAward;
+  const pct = nextWord ? Math.max(0, Math.min(100, Number(nextWord.progressPct || 0))) : 100;
+  const nextHint = nextWord
+    ? `距离「${escapeHtml(nextWord.title)}」(${formatWordNumber(nextWord.threshold)} 字) 还差 ${formatWordNumber(nextWord.remaining)} 字`
+    : '已达成最高字数荣誉「半百传世」';
+  strip.classList.remove('hidden');
+  strip.innerHTML = `
+    <div class="award-strip-main">
+      <div class="award-strip-metrics">
+        <span class="award-strip-stat"><strong>${formatWordNumber(summary.totalWords)}</strong> 累计有效字</span>
+        <span class="award-strip-sep" aria-hidden="true">·</span>
+        <span class="award-strip-stat">今日 <strong>${formatWordNumber(summary.todayWords)}</strong> 字</span>
+        <span class="award-strip-sep" aria-hidden="true">·</span>
+        <span class="award-strip-stat">连更 <strong>${Number(summary.currentStreak || 0)}</strong> 天</span>
+        <span class="award-strip-sep" aria-hidden="true">·</span>
+        <span class="award-strip-stat">勋章 <strong>${Number(summary.unlockedCount || 0)} / ${Number(summary.totalCount || 16)}</strong></span>
+        ${summary.equippedAward ? awardPillHtml(summary.equippedAward) : ''}
+      </div>
+      <div class="award-strip-progress">
+        <div class="award-progress-track" aria-hidden="true">
+          <div class="award-progress-fill" style="width:${pct}%"></div>
+        </div>
+        <span class="award-strip-next">${nextHint}</span>
+      </div>
+    </div>
+    <button type="button" class="soft js-open-awards">写作勋章</button>
+  `;
+  const openBtn = strip.querySelector('.js-open-awards');
+  if (openBtn) openBtn.onclick = () => openWritingAwardsModal();
+}
+
+function renderWritingAwardsModal(data) {
+  const body = el('awardsModalBody');
+  if (!body || !data?.summary) return;
+  const { summary } = data;
+  const awards = Array.isArray(data.awards) ? data.awards : [];
+  const wordAwards = awards.filter((item) => item.track === 'words');
+  const streakAwards = awards.filter((item) => item.track === 'streak');
+
+  const renderCards = (items) => items.map((item) => {
+    const thresholdText = `${formatWordNumber(item.threshold)} ${item.unit}`;
+    const progressText = item.unlocked
+      ? `已解锁${item.unlockedAt ? ' · ' + fmtTime(item.unlockedAt).slice(0, 10) : ''}`
+      : `${formatWordNumber(item.currentValue)} / ${thresholdText}`;
+    return `
+      <article class="award-card ${item.unlocked ? 'unlocked' : 'locked'} ${item.equipped ? 'equipped' : ''} ${awardTierClass(item.tier)}">
+        <div class="award-card-head">
+          ${awardPillHtml(item)}
+          <span class="award-threshold">${escapeHtml(thresholdText)}</span>
+        </div>
+        <p class="award-desc">${escapeHtml(item.description)}</p>
+        <div class="award-progress-track" aria-hidden="true">
+          <div class="award-progress-fill" style="width:${item.unlocked ? 100 : item.progressPct}%"></div>
+        </div>
+        <div class="award-card-foot">
+          <span class="meta">${escapeHtml(progressText)}</span>
+          ${item.unlocked
+            ? `<button type="button" class="${item.equipped ? 'ghost' : 'soft'} js-equip-award" data-award-key="${escapeHtml(item.equipped ? '' : item.key)}">${item.equipped ? '卸下称号' : '佩戴称号'}</button>`
+            : '<span class="award-lock-label">未解锁</span>'}
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="awards-summary-grid">
+      <div class="awards-stat-box"><span>累计有效字数</span><strong>${formatWordNumber(summary.totalWords)}</strong></div>
+      <div class="awards-stat-box"><span>今日有效字数</span><strong>${formatWordNumber(summary.todayWords)}</strong></div>
+      <div class="awards-stat-box"><span>当前连续创作</span><strong>${Number(summary.currentStreak || 0)} 天</strong></div>
+      <div class="awards-stat-box"><span>历史最长连更</span><strong>${Number(summary.longestStreak || 0)} 天</strong></div>
+    </div>
+    <div class="awards-equipped-bar">
+      <div class="awards-equipped-info">
+        <span class="meta">当前佩戴称号：</span>
+        ${summary.equippedAward ? awardPillHtml(summary.equippedAward) : '<span class="meta">未佩戴（可在下方已解锁勋章中选择佩戴）</span>'}
+      </div>
+      ${summary.equippedAward ? '<button type="button" class="ghost js-equip-award" data-award-key="">卸下当前称号</button>' : ''}
+    </div>
+    <section class="awards-section">
+      <div class="awards-section-head">
+        <h3>字数里程碑</h3>
+        <span class="meta">${wordAwards.filter((x) => x.unlocked).length} / ${wordAwards.length} 已解锁 · 最高 50 万字</span>
+      </div>
+      <div class="awards-grid">${renderCards(wordAwards)}</div>
+    </section>
+    <section class="awards-section">
+      <div class="awards-section-head">
+        <h3>连续创作里程碑</h3>
+        <span class="meta">${streakAwards.filter((x) => x.unlocked).length} / ${streakAwards.length} 已解锁 · 最高 365 天</span>
+      </div>
+      <div class="awards-grid">${renderCards(streakAwards)}</div>
+    </section>
+  `;
+
+  body.querySelectorAll('.js-equip-award').forEach((button) => {
+    button.onclick = () => equipWritingAward(button.dataset.awardKey || '', button);
+  });
+}
+
+async function openWritingAwardsModal() {
+  const modal = el('awardsModal');
+  if (!modal) return;
+  modal.classList.add('show');
+  modal.setAttribute('aria-hidden', 'false');
+  const loading = el('awardsLoading');
+  const body = el('awardsModalBody');
+  const reqId = ++writingAwardsRequestId;
+  if (loading) {
+    loading.textContent = '正在读取写作字数与勋章...';
+    loading.classList.remove('hidden');
+  }
+  if (writingAwardsData) renderWritingAwardsModal(writingAwardsData);
+  try {
+    const data = await api('/writing-awards/me');
+    if (reqId !== writingAwardsRequestId) return;
+    writingAwardsData = data;
+    if (state.workspace) state.workspace.writingAwards = data.summary;
+    renderWritingAwardStrip(data.summary);
+    renderWritingAwardsModal(data);
+    if (loading) loading.classList.add('hidden');
+  } catch (error) {
+    if (reqId !== writingAwardsRequestId) return;
+    if (loading) {
+      loading.textContent = '读取写作勋章失败：' + error.message;
+      loading.classList.remove('hidden');
+    }
+    if (body && !writingAwardsData) body.innerHTML = '';
+  }
+}
+
+function closeWritingAwardsModal() {
+  const modal = el('awardsModal');
+  if (!modal) return;
+  modal.classList.remove('show');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+async function equipWritingAward(awardKey, trigger) {
+  setButtonBusy(trigger, true, awardKey ? '佩戴中…' : '卸下中…');
+  try {
+    const data = await api('/writing-awards/equip', {
+      method: 'POST',
+      body: { awardKey },
+    });
+    writingAwardsData = { summary: data.summary, awards: data.awards };
+    if (state.workspace) state.workspace.writingAwards = data.summary;
+    renderWritingAwardStrip(data.summary);
+    renderWritingAwardsModal(writingAwardsData);
+    communityLoaded.clear();
+    communityDetail = null;
+    toast(data.equippedAward ? `已佩戴写作称号「${data.equippedAward.title}」` : '已卸下写作称号');
+    if (state.selectedProjectId) {
+      loadProjectDetail(state.selectedProjectId).catch(() => {});
+    }
+  } catch (error) {
+    setButtonBusy(trigger, false);
+    toast(error.message, true);
+  }
+}
+
 function renderCreatorWorkspace() {
   const workspace = state.workspace;
+  renderWritingAwardStrip(workspace?.writingAwards || null);
   const root = el('creatorWorkspaceContent');
   const activeWriting = workspace?.activeWriting || [];
   let opening = workspace?.openingDraft;
@@ -682,6 +876,7 @@ function renderProjectDetail(p) {
               ${line.authorId
                 ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(line.authorId)}">${escapeHtml(line.authorName)}</button>`
                 : escapeHtml(line.authorName)}
+              ${line.authorAward ? awardPillHtml(line.authorAward, 'author-award-pill') : ''}
               · ${fmtTime(line.createdAt)}
               ${revisionCount ? ` · 已修订 ${revisionCount} 次` : ''}
             </div>
@@ -1265,14 +1460,16 @@ function bindProjectActions(pid) {
         if (releaseOnly && pendingDraft) {
           await api('/projects/' + pid + '/draft', { method: 'POST', body: { content: '' } });
         }
-        await api('/projects/' + pid + '/continue', {
+        const contRes = await api('/projects/' + pid + '/continue', {
           method: 'POST',
           body: { content },
         });
         try { localStorage.removeItem(draftKey); } catch { /* 忽略 */ }
         writingDialog.close();
         const submittedProj = state.projects.find((item) => item.id === pid);
-        if (!releaseOnly && submittedProj?.worldbook && !submittedProj.worldbook.canEdit) {
+        if (Array.isArray(contRes?.newlyUnlockedAwards) && contRes.newlyUnlockedAwards.length) {
+          announceUnlockedAwards(contRes.newlyUnlockedAwards);
+        } else if (!releaseOnly && submittedProj?.worldbook && !submittedProj.worldbook.canEdit) {
           toast('续写已提交！若新写了关键设定，可在顶部铭牌提交词条补充建议');
         } else {
           toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
@@ -1818,7 +2015,11 @@ el('saveRevision').onclick = async () => {
   const button = el('saveRevision');
   setButtonBusy(button, true, '保存中…');
   try {
-    await api(view.path, { method: 'POST', body: { content, note, baseRevisionCount: view.data.revisionCount } });
+    const revRes = await api(view.path, { method: 'POST', body: { content, note, baseRevisionCount: view.data.revisionCount } });
+    if (Array.isArray(revRes?.newlyUnlockedAwards) && revRes.newlyUnlockedAwards.length) {
+      announceUnlockedAwards(revRes.newlyUnlockedAwards);
+    }
+    refreshCreatorWorkspace().catch(() => {});
     communityLoaded.delete('activity');
     communityDetail = null;
     if (state.selectedProjectId === view.projectId) {
@@ -1864,6 +2065,10 @@ async function openNotificationTarget(message) {
   if (action === 'community') {
     communityLoaded.delete('activity');
     openCommunity('activity');
+    return;
+  }
+  if (action === 'awards') {
+    openWritingAwardsModal();
     return;
   }
   if (action === 'worldbook') {
@@ -2210,10 +2415,15 @@ function creatorInitial(profile) {
 
 function creatorStatsHtml(profile) {
   const stats = profile?.stats || {};
+  const streakPart = Number(stats.currentStreak || 0) > 0
+    ? `<span class="creator-stat"><strong>${Number(stats.currentStreak)}</strong>天连更</span>`
+    : '';
   return `
     <div class="creator-stats">
+      <span class="creator-stat"><strong>${formatWordNumber(stats.words || 0)}</strong>字</span>
       <span class="creator-stat"><strong>${Number(stats.projects || 0)}</strong>作品</span>
       <span class="creator-stat"><strong>${Number(stats.contributions || 0)}</strong>段落</span>
+      ${streakPart}
       <span class="creator-stat"><strong>${Number(stats.followers || 0)}</strong>关注者</span>
     </div>
   `;
@@ -2249,7 +2459,10 @@ function creatorCardHtml(profile, options = {}) {
         <div class="creator-identity">
           <span class="creator-avatar" aria-hidden="true">${escapeHtml(creatorInitial(profile))}</span>
           <div>
-            <h3 class="creator-name">${escapeHtml(profile.displayName || profile.username)}</h3>
+            <div class="creator-name-row">
+              <h3 class="creator-name">${escapeHtml(profile.displayName || profile.username)}</h3>
+              ${profile.equippedAward ? awardPillHtml(profile.equippedAward) : ''}
+            </div>
             <p class="meta creator-handle">@${escapeHtml(profile.username)}</p>
           </div>
         </div>
@@ -2597,6 +2810,34 @@ function fillCommunityProfile(profile) {
     : '';
   const statusEl = el('communityCollaborationStatus');
   if (statusEl) statusEl.value = creatorStatusClass(profile?.collaborationStatus);
+  const awardsBox = el('communityProfileAwards');
+  if (awardsBox) {
+    const stats = profile?.stats || {};
+    const unlocked = Array.isArray(profile?.awards) ? profile.awards : [];
+    awardsBox.innerHTML = `
+      <div class="community-profile-awards-head">
+        <div>
+          <strong>写作里程碑与称号</strong>
+          <p class="meta">累计 ${formatWordNumber(stats.words || 0)} 有效字 · 连更 ${Number(stats.currentStreak || 0)} 天（最长 ${Number(stats.longestStreak || 0)} 天）· 已解锁 ${unlocked.length} 枚勋章</p>
+        </div>
+        <button type="button" class="soft" id="openAwardsFromProfile">管理写作勋章</button>
+      </div>
+      <div class="community-profile-awards-row">
+        <span class="meta">当前佩戴：</span>
+        ${profile?.equippedAward ? awardPillHtml(profile.equippedAward) : '<span class="meta">暂未佩戴称号</span>'}
+      </div>
+      ${unlocked.length
+        ? `<div class="community-awards-wall compact">${unlocked.map((award) => awardPillHtml(award)).join('')}</div>`
+        : ''}
+    `;
+    const btn = el('openAwardsFromProfile');
+    if (btn) {
+      btn.onclick = () => {
+        closeCommunity();
+        openWritingAwardsModal();
+      };
+    }
+  }
 }
 
 async function loadCommunityProfile() {
@@ -2766,10 +3007,22 @@ function renderCommunityCreatorDetail() {
   const data = communityDetail;
   if (!data?.profile) return;
   const projects = Array.isArray(data.projects) ? data.projects : [];
+  const awards = Array.isArray(data.profile.awards) ? data.profile.awards : [];
   root.innerHTML = `
     <button class="ghost" id="backToCommunityCreators" type="button">返回创作者列表</button>
     <div style="margin-top:12px;">${creatorCardHtml(data.profile, { detail: true })}</div>
     <div id="communityInviteComposer"></div>
+    <h3>写作勋章墙（${awards.length}）</h3>
+    <div class="community-awards-wall">
+      ${awards.length
+        ? awards.map((award) => `
+            <div class="community-award-chip ${awardTierClass(award.tier)}">
+              ${awardPillHtml(award)}
+              <span class="meta">${formatWordNumber(award.threshold)} ${escapeHtml(award.unit || '')}${award.unlockedAt ? ' · ' + escapeHtml(fmtTime(award.unlockedAt).slice(0, 10)) : ''}</span>
+            </div>
+          `).join('')
+        : '<p class="community-empty">还没有解锁写作勋章。</p>'}
+    </div>
     <h3>最近作品</h3>
     <div class="community-detail-projects">
       ${projects.length
@@ -3827,6 +4080,7 @@ el('readerShell').addEventListener('scroll', scheduleReaderProgress, { passive: 
 window.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape' || revisionDialog.open || commentsDialog.open) return;
   if (el('msgModal').classList.contains('show') && state.canCloseMessageModal) closeMessageModal();
+  else if (el('awardsModal')?.classList.contains('show')) closeWritingAwardsModal();
   else if (el('worldbookDrawerModal')?.classList.contains('show')) closeWorldbookDrawer();
   else if (el('communityModal').classList.contains('show')) closeCommunity();
   else if (el('collaborationModal').classList.contains('show')) closeCollaboration();
@@ -4364,7 +4618,11 @@ el('createProject').onclick = async () => {
     state.selectedProjectId = result.projectId;
     clearCreateFields();
     closeComposer();
-    toast('故事创建成功，等人来接力吧');
+    if (Array.isArray(result?.newlyUnlockedAwards) && result.newlyUnlockedAwards.length) {
+      announceUnlockedAwards(result.newlyUnlockedAwards);
+    } else {
+      toast('故事创建成功，等人来接力吧');
+    }
   } catch (e) {
     openingDraftSubmitted = false;
     if (openingDraftHasContent(currentOpeningDraft()) || pendingOpeningDraft) scheduleOpeningDraft();
@@ -4396,6 +4654,18 @@ el('btnMessages').onclick = async () => {
     await openMessageCenter(true);
   } catch (e) { toast(e.message, true); }
 };
+
+if (el('btnAwards')) {
+  el('btnAwards').onclick = () => openWritingAwardsModal();
+}
+if (el('closeAwardsModal')) {
+  el('closeAwardsModal').onclick = () => closeWritingAwardsModal();
+}
+if (el('awardsModal')) {
+  el('awardsModal').addEventListener('click', (event) => {
+    if (event.target === el('awardsModal')) closeWritingAwardsModal();
+  });
+}
 
 el('markAllRead').onclick = async () => {
   try {

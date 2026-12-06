@@ -4,6 +4,7 @@ const {
   MAX_CREATOR_SPECIALTIES,
   MAX_CREATOR_SPECIALTY_LENGTH,
   CREATOR_COLLABORATION_STATUSES,
+  WRITING_AWARD_MAP,
   nowIso,
   parseInteger,
   fail,
@@ -22,7 +23,44 @@ function registerCommunityRoutes(app, ctx) {
     listRecruitments,
     listProjectSubscriptions,
     getCollaborationCenter,
+    getUserWritingAwardsPayload,
   } = ctx;
+
+  app.get('/wf/api/writing-awards/me', requireAuth, (req, res) => {
+    res.json(getUserWritingAwardsPayload(req.user.id));
+  });
+
+  app.post('/wf/api/writing-awards/equip', requireAuth, (req, res) => {
+    const awardKey = String(req.body?.awardKey || '').trim();
+    if (awardKey) {
+      if (!WRITING_AWARD_MAP.has(awardKey)) {
+        return fail(res, 400, '未知的写作称号');
+      }
+      // Ensure latest metrics are synced before verifying unlock eligibility.
+      getUserWritingAwardsPayload(req.user.id);
+      const owned = db
+        .prepare('SELECT 1 FROM creator_writing_awards WHERE user_id = ? AND award_key = ?')
+        .get(req.user.id, awardKey);
+      if (!owned) {
+        return fail(res, 403, '尚未解锁该写作称号，达成里程碑后即可佩戴');
+      }
+    }
+    const t = nowIso();
+    db.prepare(
+      `INSERT INTO creator_profiles (user_id, equipped_award_key, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         equipped_award_key = excluded.equipped_award_key,
+         updated_at = excluded.updated_at`
+    ).run(req.user.id, awardKey, t);
+    const payload = getUserWritingAwardsPayload(req.user.id);
+    return res.json({
+      ok: true,
+      equippedAward: payload.summary.equippedAward,
+      summary: payload.summary,
+      awards: payload.awards,
+    });
+  });
 
   app.get('/wf/api/community/profile', requireAuth, (req, res) => {
     res.json({ profile: getCreatorProfile(req.user.id, req.user.id) });

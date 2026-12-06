@@ -26,6 +26,7 @@ function registerWritingAdminRoutes(app, ctx) {
     claimProjectTx,
     continueProjectTx,
     releaseExpiredWriterLocks,
+    syncUserWritingAwards,
   } = ctx;
 
   app.get('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
@@ -78,7 +79,9 @@ function registerWritingAdminRoutes(app, ctx) {
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
     const result = continueProjectTx(req.params.id, req.user.id, content);
     if (!result.ok) return fail(res, result.code, result.error);
+    let newlyUnlockedAwards = [];
     if (result.added) {
+      newlyUnlockedAwards = syncUserWritingAwards(req.user.id, { notify: true }).newlyUnlocked;
       const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
       if (project) {
         const updateText = `${req.user.username} 为《${project.name}》提交了新的续写，接力笔已经释放。`;
@@ -107,6 +110,7 @@ function registerWritingAdminRoutes(app, ctx) {
     return res.json({
       ok: true,
       addedContent: result.added,
+      newlyUnlockedAwards,
     });
   });
 

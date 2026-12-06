@@ -13,6 +13,7 @@ const {
   nowIso,
   parseInteger,
   fail,
+  getWritingAwardMeta,
   checkMaxLength,
   checkMaxEffectiveLength,
   compactTextPreview,
@@ -40,13 +41,18 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     projectHasOtherAuthors,
     getProjectWorldbookPayload,
     attachProjectWorldbookTx,
+    syncUserWritingAwards,
   } = ctx;
 
   function mapContinuationRow(line) {
+    const awardMeta = line.author_award_key ? getWritingAwardMeta(line.author_award_key) : null;
     return {
       id: line.id,
       authorId: line.author_id,
       authorName: visibleName(line),
+      authorAward: awardMeta
+        ? { key: awardMeta.key, title: awardMeta.title, tier: awardMeta.tier }
+        : null,
       content: line.content,
       seq: line.seq,
       revisionCount: Number(line.revision_count || 0),
@@ -187,9 +193,19 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       allLines = db.prepare(
           `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
-                u.username AS author_name
+                u.username AS author_name,
+                CASE
+                  WHEN COALESCE(cp.equipped_award_key, '') <> ''
+                    AND EXISTS(
+                      SELECT 1 FROM creator_writing_awards a
+                      WHERE a.user_id = c.author_id AND a.award_key = cp.equipped_award_key
+                    )
+                  THEN cp.equipped_award_key
+                  ELSE ''
+                END AS author_award_key
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id
+         LEFT JOIN creator_profiles cp ON cp.user_id = c.author_id
          LEFT JOIN (
            SELECT continuation_id, COUNT(*) AS revision_count, MAX(created_at) AS revised_at
            FROM continuation_revisions
@@ -287,9 +303,19 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       .prepare(
           `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at,
                 ${CONTINUATION_REVISION_STATS},
-                u.username AS author_name
+                u.username AS author_name,
+                CASE
+                  WHEN COALESCE(cp.equipped_award_key, '') <> ''
+                    AND EXISTS(
+                      SELECT 1 FROM creator_writing_awards a
+                      WHERE a.user_id = c.author_id AND a.award_key = cp.equipped_award_key
+                    )
+                  THEN cp.equipped_award_key
+                  ELSE ''
+                END AS author_award_key
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id
+         LEFT JOIN creator_profiles cp ON cp.user_id = c.author_id
          WHERE c.project_id = ?
          ORDER BY c.seq ASC`
       )
@@ -412,11 +438,13 @@ function registerProjectsCollaborationRoutes(app, ctx) {
         `${req.user.username} 修订了《${result.continuation.project_name}》第 ${result.continuation.seq} 段：${compactTextPreview(note, 80)}`,
         { kind: 'revision', title: '正文段落有新修订', action: 'revisions', targetId: result.continuation.id }
       );
+      const awardSync = syncUserWritingAwards(req.user.id, { notify: true });
       return res.json({
         ok: true,
         revisionId: result.revisionId,
         revisionCount: result.revisionCount,
         createdAt: result.createdAt,
+        newlyUnlockedAwards: awardSync.newlyUnlocked,
       });
     }
   );
