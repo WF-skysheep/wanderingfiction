@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 15:07:08 +08:00"
 scope: "backend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "fe39a33"
 summary: "全量后端四阶段安全、并发事务、数据库/查询性能、AI 助手与交易引擎加固，并新增 17 项服务端加固回归测试"
 files_changed:
@@ -84,11 +84,12 @@ files_changed:
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - **已执行检查**：
-  - `git diff --check` 通过（无行尾空白或冲突标记）。
-  - `npm run check` 通过（49 JS files, 1 inline HTML scripts）。
-  - `npm test` 全部 10 组测试通过：`smoke-test.js`、`test-paragraph-comments.js`、`test-paragraph-previews.js`、`test-writer-lock-timeout.js`、`test-worldbook-canon.js`、`test-writing-awards.js`、`test-writing-guide.js`、`test-city-cache.js`、`test-trade.js`、`test-server-hardening.js`。
-- **Git 状态**：基准提交 `fe39a33`，即将提交并推送至 GitHub `origin/main` 后再执行阿里云发布。
-- **线上部署状态**：`committed-local`（待推送 Git 后同步至阿里云 `39.97.40.93:/var/www/wanderingfiction` 并更新为 `deployed-aliyun`）。
+  - 本地 `git diff --check`、`npm run check`（49 JS files, 1 inline HTML scripts）、`npm test` 全部 10 组测试通过（含新增 `scripts/test-server-hardening.js` 17 项回归测试）。
+  - 线上（`tianyang@39.97.40.93:/var/www/wanderingfiction`）：执行了部署前备份（`wf-20261206-150835.db`）、代码同步、`npm run aliyun:migrate`、`pm2 restart wanderingfiction-api`（实测 1 秒内优雅停机重启，无 5s 超时强杀）、部署后校验备份 `node aliyun-backend/backup-db.js`（通过 `PRAGMA quick_check`）、Nginx 生产配置更新与重载（`nginx -t` + `systemctl reload nginx`）。
+  - 公网实测：`https://api.wanderingfiction.xyz/health` 返回 200 且含 `writingAwards: true` 与 `X-Frame-Options: DENY`；`/wf/api/auth/me` 返回 `Cache-Control: no-store`；跨站 `Sec-Fetch-Site: cross-site` POST 返回 403；非 JSON `Content-Type` POST 返回 415；`/trade/api/briefs` 返回 200。
+  - **真机/真实登录账号线上验收说明**：本轮未持有生产环境真实登录账号凭据，故涉及登录态的线上端到端写操作未在生产账号下执行（不以匿名 401 或模拟会话替代）。
+- **Git 状态**：核心代码已提交并推送至 `origin/main`（`0b63d7f`），随后更新变更记录发布状态为 `deployed-aliyun` 并推送。
+- **线上部署状态**：`deployed-aliyun`（已同步至 `39.97.40.93:/var/www/wanderingfiction`，PM2 与 Nginx 均已重启/重载生效）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
@@ -96,4 +97,5 @@ files_changed:
 - **保持 Android 客户端 CSRF 兼容**：`wf-app.js` CSRF 中间件拦截跨站 `Origin`/`Sec-Fetch-Site`/`Referer` 及非 JSON `Content-Type`（415），但必须继续放行无 `Origin` 的 `application/json` POST 和无 `Content-Type` 的 DELETE，否则会破坏 Android `ApiClient.java`。
 - **写限流分桶约束**：`communityWriteLimiter`（45/min）仅用于社交互动/通知类写接口，`writingWriteLimiter`（120/min）用于草稿/正文/世界书编辑，勿合并为同一窄桶以免影响正常写作及 `smoke-test.js` 101 次连续修订测试。
 - **只读 GET 禁止静默写入写作勋章**：`getUserWritingAwardsPayload` 必须保持纯只读，勋章持久化与解锁通知统一由 `syncUserWritingAwards(..., { notify: true })` 在写作/修订/开新项目写操作路径触发。
-- **Nginx 生产配置**：仓库内 `aliyun-backend/deploy/wanderingfiction.production.nginx.conf` 已补齐 `X-Frame-Options: DENY` 与代理超时参数，线上生效需以具有权限的管理员账户同步至 `/etc/nginx/sites-enabled/` 并 `nginx -t && systemctl reload nginx`。
+- **Nginx 生产配置**：仓库内 `aliyun-backend/deploy/wanderingfiction.production.nginx.conf` 已同步至线上 `/etc/nginx/sites-enabled/wanderingfiction` 并重载生效，后续若修改代理头或超时参数请继续保持仓库与线上一致。
+- **财联社（CLS）新闻源观察**：新增的 `trade-news.js` 错误日志在线上启动后立即观测到 `cls` 解析报 `Unexpected non-whitespace character after JSON`（该上游页面结构变动，此前被静默吞掉）；不影响主站和其余新闻源，后续如需要可专门跟进调整 `telegraph()` 的 JSON 提取逻辑。

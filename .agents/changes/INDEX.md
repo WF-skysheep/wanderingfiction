@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-06 15:07 | `backend` | `committed-local` | 全量后端四阶段安全、并发事务、数据库/查询性能、AI 助手与交易引擎加固，并新增 17 项服务端加固回归测试 | [2026-12-06-1507-server-security-concurrency-perf-hardening.md](./2026-12-06-1507-server-security-concurrency-perf-hardening.md) |
+| 2026-12-06 15:07 | `backend` | `deployed-aliyun` | 全量后端四阶段安全、并发事务、数据库/查询性能、AI 助手与交易引擎加固，并新增 17 项服务端加固回归测试 | [2026-12-06-1507-server-security-concurrency-perf-hardening.md](./2026-12-06-1507-server-security-concurrency-perf-hardening.md) |
 | 2026-12-06 13:01 | `android` | `deployed-aliyun` | 同步全量 Web/后端新特性至 Android v1.1.25（世界书×小说强关联与正典保护、16档写作字数/连更勋章称号、不含空白有效字数及段落交互优化） | [2026-12-06-1301-android-v1-1-25-worldbook-awards-sync.md](./2026-12-06-1301-android-v1-1-25-worldbook-awards-sync.md) |
 | 2026-12-06 12:39 | `fullstack` | `deployed-aliyun` | 上线写作字数奖励与称号系统：500至50万有效字（9档）+ 3至365天连更（7档）、历史追溯静默补发、一次性防刷解锁、称号佩戴与社区/段落展示 | [2026-12-06-1239-writing-word-count-awards-system.md](./2026-12-06-1239-writing-word-count-awards-system.md) |
 | 2026-12-06 10:28 | `fullstack` | `deployed-aliyun` | 全站写作字数统计与 12000 字上限统一改为不含空白字符的有效字数，前后端与 SQLite 口径完全一致 | [2026-12-06-1028-effective-non-whitespace-word-count.md](./2026-12-06-1028-effective-non-whitespace-word-count.md) |
