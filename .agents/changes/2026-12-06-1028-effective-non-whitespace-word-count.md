@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 10:28:26 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "cb70e2e"
 summary: "全站写作字数统计与 12000 字上限统一改为不含空白字符的有效字数，前后端与 SQLite 口径完全一致"
 files_changed:
@@ -54,8 +54,11 @@ files_changed:
   - `npm run check`：通过（46 JS files, 1 inline HTML scripts）
   - `npm test`：全部 8 项自动化测试通过（含 `smoke-test.js` 有效字数及 12000/12001 边界断言、`test-paragraph-previews.js` 内存库自定义函数验证）
   - Chrome 无头 UI 套件：`test-collaboration-room.js`、`test-relay-reference.js`、`test-continuation-ui.js`（360px & 1280px）全部通过
-- **Git 状态**：基准提交 `cb70e2e`（待随本交接文档一并提交并 `git push origin main` 后再部署阿里云）。
-- **线上部署状态**：`committed-local`（推送 GitHub 后立即备份并同步至 `tianyang@39.97.40.93:/var/www/wanderingfiction`、重载 PM2 并校验线上服务，随后更新为 `deployed-aliyun`）。
+- **Git 状态**：基准提交 `cb70e2e`，代码提交 `826b8ce` 已先推送至 `origin/main` 后再执行阿里云部署。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，并完成 `pm2 reload wanderingfiction-api`）：
+  - **部署前备份**：`/home/tianyang/wf-effective-count.hK4ZrF/old/`。
+  - **线上校验**：`wanderingfiction-api` 在线，`https://api.wanderingfiction.xyz/wf/api/health` 返回 `200 ok: true`；线上 `wf.html`、`wf.js?v=17` 与本地 SHA-256 逐字节一致；生产 SQLite 实测 `effective_char_count` 正常运行（全站 `continuations` 原始 6868 字符 → 有效 6691 字）。
+  - **线上登录态验收说明**：本轮未提供线上真实登录账号凭据，未执行线上真实登录态提交回读；有效字数统计与 12000/12001 边界校验均已在本地完整自动化冒烟测试及 Chrome UI 套件（360px & 1280px）中覆盖通过。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
