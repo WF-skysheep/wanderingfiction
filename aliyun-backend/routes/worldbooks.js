@@ -18,6 +18,7 @@ const {
   fail,
   asyncHandler,
   checkMaxLength,
+  checkMaxEffectiveLength,
   parseKeywords,
   buildWorldInfoEntry,
 } = require('../wf-shared');
@@ -102,7 +103,7 @@ function registerWorldbookRoutes(app, ctx) {
     if (!name) return fail(res, 400, '项目名不能为空');
     if (checkMaxLength(res, name, MAX_PROJECT_NAME_LENGTH, '项目名')) return;
     if (!String(firstParagraph || '').trim()) return fail(res, 400, '开头内容不能为空');
-    if (checkMaxLength(res, firstParagraph, MAX_CONTINUATION_LENGTH, '开头内容')) return;
+    if (checkMaxEffectiveLength(res, firstParagraph, MAX_CONTINUATION_LENGTH, '开头内容')) return;
 
     const projectId = uuidv4();
     const t = nowIso();
@@ -186,7 +187,7 @@ function registerWorldbookRoutes(app, ctx) {
       return fail(res, 400, 'openingMode 必须是 ai 或 manual');
     }
     if (checkMaxLength(res, title, MAX_PROJECT_NAME_LENGTH, '项目名')) return;
-    if (checkMaxLength(res, content, MAX_CONTINUATION_LENGTH, '开头内容')) return;
+    if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '开头内容')) return;
     if (checkMaxLength(res, aiRequirement, MAX_AI_REQUIREMENT_LENGTH, '创作要求')) return;
     if (!title && !content && !aiRequirement) {
       deleteWritingDraft(req.user.id, 'opening');

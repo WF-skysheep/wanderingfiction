@@ -12,6 +12,9 @@ function openDatabase(dbPath) {
   db.pragma('busy_timeout = 5000');
   db.pragma('temp_store = MEMORY');
   db.pragma('cache_size = -8192');
+  db.function('effective_char_count', { deterministic: true }, (text) =>
+    text == null ? 0 : String(text).replace(/\s+/g, '').length
+  );
   return db;
 }
 

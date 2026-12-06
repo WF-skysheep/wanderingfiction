@@ -68,6 +68,9 @@ async function exercise() {
     check(preview.scrollHeight > preview.clientHeight && preview.hasAttribute('data-scroll-more') && getComputedStyle(preview).maskImage.includes('linear-gradient'), 'read-only reference pane keeps scroll hint');
     preview.textContent = lines[0].content;
   }
+  editor.value = '　第一行 \n 第二行';
+  editor.dispatchEvent(new Event('input', {bubbles: true}));
+  check(q('.js-word-count').firstChild.textContent === '6 / 12000 字', 'relay word count excludes whitespace and newlines');
   editor.value = savedValue;
   editor.dispatchEvent(new Event('input', {bubbles: true}));
   await tick(); await q('.js-release-write').onclick();

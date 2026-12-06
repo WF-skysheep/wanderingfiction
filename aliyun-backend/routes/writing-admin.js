@@ -4,6 +4,7 @@ const {
   nowIso,
   fail,
   checkMaxLength,
+  checkMaxEffectiveLength,
   cleanMessageData,
 } = require('../wf-shared');
 
@@ -47,7 +48,7 @@ function registerWritingAdminRoutes(app, ctx) {
       return fail(res, 409, '只有当前执笔者可以同步这份续写草稿');
     }
     const content = String(req.body?.content || '');
-    if (checkMaxLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
+    if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
     if (!content) {
       deleteWritingDraft(req.user.id, 'continuation', project.id);
       return res.json({ ok: true, draft: null });
@@ -74,7 +75,7 @@ function registerWritingAdminRoutes(app, ctx) {
 
   app.post('/wf/api/projects/:id/continue', requireAuth, (req, res) => {
     const content = String(req.body?.content || '').trim();
-    if (checkMaxLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
+    if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
     const result = continueProjectTx(req.params.id, req.user.id, content);
     if (!result.ok) return fail(res, result.code, result.error);
     if (result.added) {

@@ -14,6 +14,7 @@ const {
   parseInteger,
   fail,
   checkMaxLength,
+  checkMaxEffectiveLength,
   compactTextPreview,
   visibleName,
   normalizeRecruitmentRoles,
@@ -126,7 +127,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                    WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
                    LIMIT 1) AS writer_draft_updated_at,
                   COUNT(c.id) AS continuation_count,
-                  COALESCE(SUM(LENGTH(c.content)), 0) AS character_count,
+                  COALESCE(SUM(effective_char_count(c.content)), 0) AS character_count,
                   (SELECT COUNT(*) FROM project_subscriptions ps
                    WHERE ps.project_id = p.id) AS subscriber_count,
                   EXISTS(
@@ -349,8 +350,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       const revision = db
         .prepare(
           `SELECT rv.id, rv.editor_id, rv.before_content, rv.after_content,
-                  rv.note, rv.created_at, LENGTH(rv.before_content) AS before_length,
-                  LENGTH(rv.after_content) AS after_length,
+                  rv.note, rv.created_at, effective_char_count(rv.before_content) AS before_length,
+                  effective_char_count(rv.after_content) AS after_length,
                   u.username AS editor_username,
                   COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS editor_display_name
            FROM continuation_revisions rv
@@ -388,7 +389,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       const note = String(req.body?.note || '').trim();
       const baseRevisionCount = Number(req.body?.baseRevisionCount);
       if (!content) return fail(res, 400, '修订后的正文不能为空');
-      if (checkMaxLength(res, content, MAX_CONTINUATION_LENGTH, '正文内容')) return;
+      if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '正文内容')) return;
       if (!note) return fail(res, 400, '请填写本次修改说明');
       if (checkMaxLength(res, note, MAX_CONTINUATION_REVISION_NOTE_LENGTH, '修改说明')) return;
       if (!Number.isInteger(baseRevisionCount) || baseRevisionCount < 0) {

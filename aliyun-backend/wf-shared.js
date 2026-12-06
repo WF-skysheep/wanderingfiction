@@ -10,6 +10,7 @@ const MAX_PASSWORD_LENGTH = 128;
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync('wf-nonexistent-user-timing-guard', 12);
 const MAX_PROJECT_NAME_LENGTH = 80;
 const MAX_CONTINUATION_LENGTH = 12000;
+const MAX_CONTINUATION_RAW_LENGTH = 24000;
 const MAX_CONTINUATION_REVISION_NOTE_LENGTH = 500;
 const MAX_CONTINUATION_REVIEW_LENGTH = 1200;
 const MAX_CONTINUATION_REVIEWS = 2000;
@@ -210,10 +211,33 @@ function isUniqueConstraintError(error) {
   return code === 'SQLITE_CONSTRAINT_UNIQUE' || /UNIQUE constraint failed/i.test(message);
 }
 
+function countEffectiveChars(value) {
+  return String(value || '').replace(/\s+/g, '').length;
+}
+
 function checkMaxLength(res, value, maxLength, label) {
   if (String(value || '').length <= maxLength) return false;
   fail(res, 400, `${label}不能超过 ${maxLength} 个字符`);
   return true;
+}
+
+function checkMaxEffectiveLength(
+  res,
+  value,
+  maxLength,
+  label,
+  maxRawLength = MAX_CONTINUATION_RAW_LENGTH
+) {
+  const raw = String(value || '');
+  if (countEffectiveChars(raw) > maxLength) {
+    fail(res, 400, `${label}有效字数不能超过 ${maxLength} 字`);
+    return true;
+  }
+  if (raw.length > maxRawLength) {
+    fail(res, 400, `${label}总长度不能超过 ${maxRawLength} 个字符`);
+    return true;
+  }
+  return false;
 }
 
 function normalizeAssistantAnswer(value) {
@@ -398,6 +422,7 @@ module.exports = {
   DUMMY_PASSWORD_HASH,
   MAX_PROJECT_NAME_LENGTH,
   MAX_CONTINUATION_LENGTH,
+  MAX_CONTINUATION_RAW_LENGTH,
   MAX_CONTINUATION_REVISION_NOTE_LENGTH,
   MAX_CONTINUATION_REVIEW_LENGTH,
   MAX_CONTINUATION_REVIEWS,
@@ -463,7 +488,9 @@ module.exports = {
   fail,
   asyncHandler,
   isUniqueConstraintError,
+  countEffectiveChars,
   checkMaxLength,
+  checkMaxEffectiveLength,
   normalizeAssistantAnswer,
   compactTextPreview,
   cleanMessageData,

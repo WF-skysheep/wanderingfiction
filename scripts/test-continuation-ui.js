@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=15','wf.js?v=16']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=15','wf.js?v=17']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -371,6 +371,8 @@ async function browserTest() {
   el('continuationComments').querySelector(`[data-comment-delete="${firstId}"]`).click(); await tick();
   ok(zeroPanel.hidden && !zeroLine.textContent.includes('0 条评论'), 'deleting last comment hides discussion and removes zero count');
   el('continuationCommentsModal').close();
+  eq(countEffectiveChars('　第一 行\n第二行\t！ '), 7, 'effective char count ignores all whitespace');
+  eq(projectStats({continuations:[{authorId:'a',content:'　甲 乙\n'},{authorId:'b',content:'丙丁！'}]}).chars, 5, 'projectStats uses non-whitespace effective chars');
 }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-ui-'));
 try {

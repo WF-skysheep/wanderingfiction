@@ -370,6 +370,10 @@ el('returnProjectList').onclick = () => {
   selected?.scrollIntoView({ block: 'center', behavior: 'instant' });
 };
 
+function countEffectiveChars(text) {
+  return String(text || '').replace(/\s+/g, '').length;
+}
+
 function projectStats(p) {
   if (!Array.isArray(p.continuations)) {
     return {
@@ -379,7 +383,7 @@ function projectStats(p) {
     };
   }
   const lines = p.continuations || [];
-  const chars = lines.reduce((sum, x) => sum + String(x.content || '').length, 0);
+  const chars = lines.reduce((sum, x) => sum + countEffectiveChars(x.content), 0);
   const authors = new Set(lines.map((x) => x.authorId || x.authorName)).size;
   return { segs: lines.length, chars, authors };
 }
@@ -1161,7 +1165,7 @@ function bindProjectActions(pid) {
 
     function refreshWordCount() {
       if (!wordCountEl || !contentEl) return;
-      const n = contentEl.value.length;
+      const n = countEffectiveChars(contentEl.value);
       wordCountEl.firstChild.textContent = n + ' / 12000 字';
       wordCountEl.classList.toggle('warn', n > 10000 && n <= 12000);
       wordCountEl.classList.toggle('over', n > 12000);
@@ -1231,8 +1235,12 @@ function bindProjectActions(pid) {
       if (draftSubmitted || !draftReady) return;
       const draft = currentContinuationDraft();
       const { content } = draft;
-      if (content.length > 12000) {
-        toast('续写内容超过 12000 字上限，请精简后再提交', true);
+      if (countEffectiveChars(content) > 12000) {
+        toast('续写有效字数超过 12000 字上限，请精简后再提交', true);
+        return;
+      }
+      if (content.length > 24000) {
+        toast('续写内容包含过多空白字符，请精简后再提交', true);
         return;
       }
       if (!releaseOnly && !content.trim()) {
@@ -1769,7 +1777,10 @@ async function openRevision(projectId, continuationId, editing = false) {
     el('revisionEditor').classList.toggle('hidden', !canEdit);
     if (canEdit) {
       el('revisionContent').value = data.currentContent;
-      el('revisionContentCount').textContent = data.currentContent.length + ' / 12000 字';
+      const revLen = countEffectiveChars(data.currentContent);
+      el('revisionContentCount').textContent = revLen + ' / 12000 字';
+      el('revisionContentCount').classList.toggle('warn', revLen > 10000 && revLen <= 12000);
+      el('revisionContentCount').classList.toggle('over', revLen > 12000);
     }
     renderRevisionHistory(view, data);
   } catch (error) {
@@ -1788,7 +1799,11 @@ el('retryRevision').onclick = () => {
   }
 };
 el('revisionContent').addEventListener('input', () => {
-  el('revisionContentCount').textContent = el('revisionContent').value.length + ' / 12000 字';
+  const revLen = countEffectiveChars(el('revisionContent').value);
+  const node = el('revisionContentCount');
+  node.textContent = revLen + ' / 12000 字';
+  node.classList.toggle('warn', revLen > 10000 && revLen <= 12000);
+  node.classList.toggle('over', revLen > 12000);
 });
 el('saveRevision').onclick = async () => {
   const view = revisionView;
@@ -3866,7 +3881,7 @@ let openingDraftSubmitted = false;
 let openingLoadToken = 0;
 
 function openingCountRefresh() {
-  const n = el('openingText').value.length;
+  const n = countEffectiveChars(el('openingText').value);
   const node = el('openingCount');
   node.textContent = n + ' / 12000 字';
   node.classList.toggle('warn', n > 10000 && n <= 12000);

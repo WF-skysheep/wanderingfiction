@@ -28,6 +28,7 @@ const {
   beijingDateKey,
   formatBeijingTime,
   fail,
+  countEffectiveChars,
   compactTextPreview,
   cleanExpiredSessions,
   normalizeCreatorSpecialties,
@@ -43,6 +44,11 @@ const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 
 function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs } = {}) {
   if (!db) throw new Error('db is required');
+  if (typeof db.function === 'function') {
+    db.function('effective_char_count', { deterministic: true }, (text) =>
+      text == null ? 0 : countEffectiveChars(text)
+    );
+  }
   const app = express();
   app.disable('x-powered-by');
   const provider = aiProvider || createAIProvider(process.env);
@@ -587,7 +593,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                   AS creator_name,
                 COUNT(DISTINCT c.id) AS continuation_count,
                 COUNT(DISTINCT c.author_id) AS author_count,
-                COALESCE(SUM(LENGTH(c.content)), 0) AS character_count,
+                COALESCE(SUM(effective_char_count(c.content)), 0) AS character_count,
                 (SELECT COUNT(*) FROM project_subscriptions project_stats
                  WHERE project_stats.project_id = p.id) AS subscriber_count,
                 (SELECT content FROM continuations latest
@@ -1355,8 +1361,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     const revisionRows = db
       .prepare(
         `SELECT rv.id, rv.editor_id, rv.note, rv.created_at,
-                LENGTH(rv.before_content) AS before_length,
-                LENGTH(rv.after_content) AS after_length,
+                effective_char_count(rv.before_content) AS before_length,
+                effective_char_count(rv.after_content) AS after_length,
                 SUBSTR(rv.before_content, 1, 180) AS before_preview,
                 SUBSTR(rv.after_content, 1, 180) AS after_preview,
                 u.username AS editor_username,
@@ -1743,7 +1749,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                 p.updated_at AS project_updated_at,
                 d.content AS draft_content, d.updated_at AS draft_updated_at,
                 COUNT(c.id) AS continuation_count,
-                COALESCE(SUM(LENGTH(c.content)), 0) AS character_count
+                COALESCE(SUM(effective_char_count(c.content)), 0) AS character_count
          FROM projects p
          LEFT JOIN writing_drafts d
            ON d.owner_id = ?
@@ -1773,7 +1779,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
           lockExpiresAt: lockInfo.lockExpiresAt,
           continuationCount: Number(row.continuation_count || 0),
           characterCount: Number(row.character_count || 0),
-          draftCharacterCount: String(row.draft_content || '').length,
+          draftCharacterCount: countEffectiveChars(row.draft_content),
           draftPreview: compactTextPreview(row.draft_content),
           draftUpdatedAt: row.draft_updated_at || '',
           draftUpdatedAtEpochMs: beijingEpochMs(row.draft_updated_at),
@@ -1793,7 +1799,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       openingDraft: openingDraft ? {
         title: openingDraft.title || '',
         openingMode: openingDraft.opening_mode || 'manual',
-        characterCount: String(openingDraft.content || '').length,
+        characterCount: countEffectiveChars(openingDraft.content),
         preview: compactTextPreview(openingDraft.content),
         updatedAt: openingDraft.updated_at,
         updatedAtEpochMs: beijingEpochMs(openingDraft.updated_at),

@@ -557,7 +557,7 @@ async function main() {
       body: {
         openingMode: 'manual',
         title: '云端开篇',
-        content: '跨设备保存的故事开头。',
+        content: '　跨设备 保存的\n故事开头。 ',
         aiRequirement: '',
       },
     });
@@ -565,13 +565,48 @@ async function main() {
     assert.equal(result.data.draft.title, '云端开篇');
     assert.ok(result.data.draft.updatedAtEpochMs > 0);
 
+    // 12000 effective chars with extra whitespace must be accepted; 12001 effective chars rejected.
+    const validLongDraft = await request(baseUrl, '/wf/api/writing-drafts/opening', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: {
+        openingMode: 'manual',
+        title: '长稿上限校验',
+        content: `${'文'.repeat(6000)}\n　 ${'字'.repeat(6000)}`,
+        aiRequirement: '',
+      },
+    });
+    assert.equal(validLongDraft.response.status, 200);
+    const overLongDraft = await request(baseUrl, '/wf/api/writing-drafts/opening', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: {
+        openingMode: 'manual',
+        title: '超长校验',
+        content: '字'.repeat(12001),
+        aiRequirement: '',
+      },
+    });
+    assert.equal(overLongDraft.response.status, 400);
+    result = await request(baseUrl, '/wf/api/writing-drafts/opening', {
+      method: 'POST',
+      headers: { Cookie: cookie },
+      body: {
+        openingMode: 'manual',
+        title: '云端开篇',
+        content: '　跨设备 保存的\n故事开头。 ',
+        aiRequirement: '',
+      },
+    });
+    assert.equal(result.response.status, 200);
+
     result = await request(baseUrl, '/wf/api/creator/workspace', {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.workspace.openingDraft.title, '云端开篇');
     assert.equal(result.data.workspace.openingDraft.characterCount, 11);
-    assert.equal(result.data.workspace.openingDraft.preview, '跨设备保存的故事开头。');
+    assert.equal(result.data.workspace.openingDraft.preview, '跨设备 保存的 故事开头。');
     assert.equal(
       Object.prototype.hasOwnProperty.call(result.data.workspace.openingDraft, 'content'),
       false
@@ -594,12 +629,12 @@ async function main() {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.draft.content, '跨设备保存的故事开头。');
+    assert.equal(result.data.draft.content, '　跨设备 保存的\n故事开头。 ');
 
     result = await request(baseUrl, '/wf/api/projects', {
       method: 'POST',
       headers: { Cookie: cookie },
-      body: { name: '冒烟测试', openingMode: 'manual', openingText: '第一段。' },
+      body: { name: '冒烟测试', openingMode: 'manual', openingText: '　第一 段。\n ' },
     });
     assert.equal(result.response.status, 200);
     assert.ok(result.data.projectId);
@@ -646,6 +681,8 @@ async function main() {
     assert.equal(result.data.projects.length, 2);
     assert.equal(result.data.projects[0].continuationCount, 1);
     assert.ok(result.data.projects[0].characterCount > 0);
+    const smokeProjSummary = result.data.projects.find((item) => item.id === projectId);
+    assert.equal(smokeProjSummary.characterCount, 4);
     assert.equal(result.data.projects[0].authorCount, 1);
     assert.equal(
       Object.prototype.hasOwnProperty.call(result.data.projects[0], 'continuations'),
