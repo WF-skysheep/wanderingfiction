@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=14','wf.js?v=15']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=15','wf.js?v=16']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -133,7 +133,7 @@ async function browserTest() {
   ok(!fresh.has('C') && fresh.has('A3') && !fresh.has('B3'), 'paragraph collapse also preserves branches');
   branchButton().click(); await tick(); firstPaint(el('projectDetail'));
   eq(reads.length,1,'repeated local toggles reuse the fetched thread');
-  fresh.tree.querySelector('.js-comment-line').click(); await tick();
+  fresh.tree.closest('.line').querySelector('.line-actions .js-comment-line').click(); await tick();
   const gridModal = el('continuationComments');
   const modalIds = () => [...gridModal.querySelectorAll('article')].map(article => article.dataset.commentId);
   eq(modalIds(),['A','A1','A2','B','B1','B2'],'dialog starts with the same two layers');
@@ -349,6 +349,28 @@ async function browserTest() {
   el('continuationCommentsModal').close();
   switchGroup(detailTree,'right',true); row(detailTree,'R3').click(); await tick();
   ok(visible(row(modalList,'R3')) && el('continuationCommentLabel').textContent.includes('R3'), 'inline reply to a hidden-by-default target opens the correct dialog branch');
+  el('continuationCommentsModal').close();
+
+  // Zero-comment paragraph: hide "0 条评论" and empty discussion card, keep "写评论" inline with paragraph buttons.
+  threads.zero = [];
+  const zeroProject = {...p, id:'zproj', continuations:[{id:'zero', authorId:'reader', content:'无评论段落', authorName:'乙', commentCount:0, rootCommentCount:0, commentPreview:[]}]};
+  state.projects = [zeroProject]; state.selectedProjectId = 'zproj'; renderSelectedProjectDetail();
+  const zeroLine = el('projectDetail').querySelector('.line');
+  const zeroActions = zeroLine.querySelector('.line-actions');
+  const zeroCommentBtn = zeroActions.querySelector('.js-comment-line');
+  const zeroHistoryBtn = zeroActions.querySelector('.js-revision-history');
+  const zeroPanel = zeroLine.querySelector('[data-thread-line="zero"]');
+  ok(zeroCommentBtn && zeroHistoryBtn, 'comment button sits inside paragraph .line-actions');
+  ok(Math.abs(zeroCommentBtn.getBoundingClientRect().top - zeroHistoryBtn.getBoundingClientRect().top) < 8, 'comment button shares row with paragraph buttons');
+  ok(zeroPanel.hidden && zeroPanel.getBoundingClientRect().height === 0, 'empty discussion section is hidden at zero comments');
+  ok(!zeroLine.textContent.includes('0 条评论'), 'never display "0 条评论" when count is zero');
+  zeroCommentBtn.click(); await tick();
+  await send('第一条评论');
+  ok(!zeroPanel.hidden && zeroPanel.textContent.includes('1 条评论') && zeroPanel.innerText.includes('第一条评论'), 'posting first comment reveals discussion with count');
+  const firstId = threads.zero[0].id;
+  el('continuationComments').querySelector(`[data-comment-delete="${firstId}"]`).click(); await tick();
+  ok(zeroPanel.hidden && !zeroLine.textContent.includes('0 条评论'), 'deleting last comment hides discussion and removes zero count');
+  el('continuationCommentsModal').close();
 }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-ui-'));
 try {

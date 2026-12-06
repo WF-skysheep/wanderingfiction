@@ -684,6 +684,7 @@ function renderProjectDetail(p) {
             <p class="line-content">${escapeHtml(line.content)}</p>
             <section class="line-menu">
               <div class="line-actions">
+              <button class="ghost js-comment-line" type="button" data-line-id="${escapeHtml(line.id)}" data-seq="${i + 1}">写评论</button>
               ${canReviseLine
                 ? `<button
                     class="soft js-revise-line"
@@ -1340,10 +1341,10 @@ function currentComments(view) { return view === commentView && commentsDialog.o
 function paragraphDiscussion(pid, line, seq) {
   const id = escapeHtml(line.id);
   const fullId = `discussion-detail-${id}`;
-  return `<section class="paragraph-discussion" data-thread-project="${escapeHtml(pid)}" data-thread-line="${id}" aria-label="第 ${seq} 段评论">
-    <div class="discussion-bar"><strong data-thread-count>${Number(line.commentCount || 0)} 条评论</strong>
-      <button type="button" class="ghost js-comment-line" data-line-id="${id}" data-seq="${seq}">写评论</button>
-    </div><div id="${fullId}" data-thread-tree></div>
+  const count = Number(line.commentCount || 0);
+  const hasVisibleRoots = Array.isArray(line.commentPreview) && line.commentPreview.length > 0;
+  return `<section class="paragraph-discussion" data-thread-project="${escapeHtml(pid)}" data-thread-line="${id}" aria-label="第 ${seq} 段评论"${count || hasVisibleRoots ? '' : ' hidden'}>
+    <div class="discussion-bar"><strong data-thread-count>${count ? `${count} 条评论` : ''}</strong></div><div id="${fullId}" data-thread-tree></div>
     <div data-thread-error role="status"></div>
   </section>`;
 }
@@ -1604,9 +1605,10 @@ function refreshThread(pid, cid, afterWrite = false) {
     const line = state.projects.find(item => item.id === pid)?.continuations?.find(item => item.id === cid);
     if (line) Object.assign(line, summary);
     for (const panel of panels()) {
-      panel.querySelector('[data-thread-count]').textContent = `${summary.commentCount} 条评论`;
+      panel.querySelector('[data-thread-count]').textContent = summary.commentCount ? `${summary.commentCount} 条评论` : '';
       panel.querySelector('[data-thread-error]').replaceChildren();
       renderCommentTree(panel.querySelector('[data-thread-tree]'), tree);
+      panel.hidden = summary.commentCount === 0 && tree.roots.length === 0;
     }
     if (activeDialog()) renderComments(commentView, tree, summary.commentCount);
   }).catch(error => {
@@ -1614,6 +1616,7 @@ function refreshThread(pid, cid, afterWrite = false) {
     for (const panel of panels()) {
       const view = commentTrees.get(panel.querySelector('[data-thread-tree]'));
       if (!view?.rootsOpen && ![...(view?.choices.values() || [])].includes(true) && !afterWrite) continue;
+      panel.hidden = false;
       panel.querySelector('[data-thread-error]').innerHTML = '评论刷新失败。<button type="button" class="ghost" data-thread-retry>重试</button>';
     }
     if (activeDialog()) showCommentLoadError(error);

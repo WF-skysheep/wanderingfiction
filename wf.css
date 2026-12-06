@@ -632,7 +632,8 @@ button.ghost.root-disclosure:hover {
   color: var(--wf-text);
   overflow-wrap: anywhere;
 }
-.discussion-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.paragraph-discussion[hidden] { display: none; }
+.discussion-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
 .discussion-bar button, .paragraph-discussion .continuation-comment button {
   padding: 3px 8px;
   min-height: 32px;
