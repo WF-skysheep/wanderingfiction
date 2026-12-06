@@ -1,7 +1,17 @@
 const { v4: uuidv4 } = require('uuid');
-const { checkMaxLength, compactTextPreview, fail, MAX_CONTINUATION_REVIEW_LENGTH, nowIso } = require('../wf-shared');
+const {
+  checkMaxLength,
+  compactTextPreview,
+  fail,
+  MAX_CONTINUATION_REVIEW_LENGTH,
+  MAX_CONTINUATION_REVIEWS,
+  nowIso,
+} = require('../wf-shared');
 
-function registerParagraphCommentsRoutes(app, { db, requireAuth, notifyUser }) {
+const MAX_COMMENT_REPLY_DEPTH = 20;
+
+function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteLimiter, notifyUser }) {
+  const writeLimit = communityWriteLimiter || ((_req, _res, next) => next());
   const path = '/wf/api/projects/:id/continuations/:continuationId/comments';
   const paragraph = db.prepare(`SELECT c.id, c.project_id, c.author_id, c.seq, p.name
     FROM continuations c JOIN projects p ON p.id = c.project_id WHERE c.project_id = ? AND c.id = ?`);
@@ -19,14 +29,36 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, notifyUser }) {
     FROM (${sources}) c LEFT JOIN users u ON u.id = c.author_id
     WHERE c.source = 1 OR c.content <> '' OR ${reviewHasReplies}
     ORDER BY c.created_at, c.source, c.pos`);
+  const countComments = db.prepare('SELECT COUNT(*) AS c FROM paragraph_comments WHERE continuation_id = ?');
   const lookup = db.prepare(`SELECT id, parentId, author_id, content, source FROM (${sources}) WHERE id = @id`);
   const insert = db.prepare(`INSERT INTO paragraph_comments
     (id, continuation_id, author_id, parent_comment_id, parent_review_id, content, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`);
 
-  const saveComment = db.transaction((line, user, content, parentId) => {
+  const saveComment = db.transaction((projectId, continuationId, user, content, parentId) => {
+    const line = paragraph.get(projectId, continuationId);
+    if (!line) return { ok: false, code: 404, error: '正文段落不存在' };
+    if (Number(countComments.get(line.id).c || 0) >= MAX_CONTINUATION_REVIEWS) {
+      return { ok: false, code: 409, error: `单段最多保存 ${MAX_CONTINUATION_REVIEWS} 条评论` };
+    }
     const parent = parentId == null ? null : lookup.get({ project: line.project_id, paragraph: line.id, id: parentId });
-    if (parentId != null && !parent?.content) return null;
+    if (parentId != null && !parent?.content) {
+      return { ok: false, code: 404, error: '段落内未找到要回复的评论' };
+    }
+    if (parent) {
+      let depth = 1;
+      let cursor = parent.parentId;
+      while (cursor && depth <= MAX_COMMENT_REPLY_DEPTH) {
+        const ancestor = lookup.get({ project: line.project_id, paragraph: line.id, id: cursor });
+        if (!ancestor) break;
+        depth += 1;
+        cursor = ancestor.parentId;
+      }
+      if (depth > MAX_COMMENT_REPLY_DEPTH) {
+        return { ok: false, code: 400, error: '评论回复层级过深，请在更早楼层下回复' };
+      }
+    }
+
     const id = uuidv4();
     insert.run(id, line.id, user.id, parent?.source === 1 ? parent.id : null,
       parent?.source === 0 ? parent.id : null, content, nowIso());
@@ -36,7 +68,7 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, notifyUser }) {
         `${user.username} 在《${line.name}》第 ${line.seq} 段${parent ? '回复了你的评论' : '发表了评论'}：${compactTextPreview(content, 80)}`,
         { kind: 'comments', title: parent ? '段落评论有新回复' : '段落有新评论', projectId: line.project_id, action: 'comments', targetId: line.id });
     }
-    return id;
+    return { ok: true, id };
   });
 
   // Children use different foreign keys for legacy reviews and new comments.
@@ -49,19 +81,36 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, notifyUser }) {
   const linked = db.prepare('SELECT 1 FROM continuation_revision_reviews WHERE review_id=? LIMIT 1');
   const redactReview = db.prepare(`UPDATE messages SET content='这条评审已撤回。'
     WHERE kind='review' AND action='reviews' AND project_id=? AND target_id=? AND from_admin_id=?`);
-  // Historical comment notifications target the paragraph, not the comment. Match the
-  // literal excerpt, even after the project or author has been renamed.
-  const redactComment = db.prepare(`UPDATE messages SET content='这条段落评论已撤回。'
-    WHERE kind='comments' AND action='comments' AND project_id=@project AND target_id=@paragraph
-      AND from_admin_id=@author AND substr(CAST(content AS BLOB), -length(@ending))=@ending`);
+  // Redact only the single matching notification for the specific recipient so identical comments aren't over-redacted.
+  const redactCommentScoped = db.prepare(`UPDATE messages SET content='这条段落评论已撤回。'
+    WHERE id = (
+      SELECT id FROM messages
+      WHERE kind='comments' AND action='comments' AND project_id=@project AND target_id=@paragraph
+        AND from_admin_id=@author AND (@recipient IS NULL OR user_id=@recipient)
+        AND substr(CAST(content AS BLOB), -length(@ending))=@ending
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT 1
+    )`);
   const withdraw = db.transaction((project, paragraphId, id, userId) => {
+    const line = paragraph.get(project, paragraphId);
+    if (!line) return { ok: false, code: 404, error: '正文段落不存在' };
     const key = { project, paragraph: paragraphId, id };
     let item = lookup.get(key);
-    if (!item?.content) return 404;
-    if (item.author_id !== userId) return 403;
-    if (item.source === 0) redactReview.run(project, id, userId);
-    else redactComment.run({ project, paragraph: paragraphId, author: userId,
-      ending: Buffer.from(`${item.parentId ? '回复了你的评论' : '发表了评论'}：${compactTextPreview(item.content, 80)}`) });
+    if (!item?.content) return { ok: false, code: 404, error: '评论不存在或已撤回' };
+    if (item.author_id !== userId) return { ok: false, code: 403, error: '只能删除自己发表的评论' };
+    if (item.source === 0) {
+      redactReview.run(project, id, userId);
+    } else {
+      const parent = item.parentId ? lookup.get({ ...key, id: item.parentId }) : null;
+      const recipient = parent ? parent.author_id : line.author_id;
+      redactCommentScoped.run({
+        project,
+        paragraph: paragraphId,
+        author: userId,
+        recipient: recipient || null,
+        ending: Buffer.from(`${item.parentId ? '回复了你的评论' : '发表了评论'}：${compactTextPreview(item.content, 80)}`),
+      });
+    }
 
     // Prune empty ancestors only after their final child goes away.
     while (item) {
@@ -74,20 +123,14 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, notifyUser }) {
       item = item.parentId && lookup.get({ ...key, id: item.parentId });
       if (item?.content) break;
     }
-    return 200;
+    return { ok: true };
   });
 
-  function withdrawComment(res, project, paragraphId, id, userId) {
-    const status = withdraw.immediate(project, paragraphId, id, userId);
-    if (status === 404) return fail(res, status, '评论不存在或已撤回');
-    if (status === 403) return fail(res, status, '只能删除自己发表的评论');
-    return res.json({ ok: true });
-  }
-
-  app.delete(`${path}/:commentId`, requireAuth, (req, res) => {
+  app.delete(`${path}/:commentId`, requireAuth, writeLimit, (req, res) => {
     const { id, continuationId, commentId } = req.params;
-    if (!paragraph.get(id, continuationId)) return fail(res, 404, '正文段落不存在');
-    return withdrawComment(res, id, continuationId, commentId, req.user.id);
+    const result = withdraw.immediate(id, continuationId, commentId, req.user.id);
+    if (!result.ok) return fail(res, result.code, result.error);
+    return res.json({ ok: true });
   });
 
   app.get(path, requireAuth, (req, res) => {
@@ -98,20 +141,19 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, notifyUser }) {
     })) });
   });
 
-  app.post(path, requireAuth, (req, res) => {
+  app.post(path, requireAuth, writeLimit, (req, res) => {
     const { id, continuationId } = req.params;
-    const line = paragraph.get(id, continuationId);
-    if (!line) return fail(res, 404, '正文段落不存在');
     const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
     if (!content) return fail(res, 400, '评论内容不能为空');
     if (checkMaxLength(res, content, MAX_CONTINUATION_REVIEW_LENGTH, '评论内容')) return;
-    const parentId = req.body?.parentId;
-    if (parentId != null && (typeof parentId !== 'string' || !parentId.trim())) {
+    const rawParentId = req.body?.parentId;
+    if (rawParentId != null && (typeof rawParentId !== 'string' || !rawParentId.trim())) {
       return fail(res, 400, '回复目标无效');
     }
-    const commentId = saveComment.immediate(line, req.user, content, parentId);
-    if (!commentId) return fail(res, 404, '段落内未找到要回复的评论');
-    return res.json({ id: commentId });
+    const parentId = rawParentId == null ? null : rawParentId.trim();
+    const result = saveComment.immediate(id, continuationId, req.user, content, parentId);
+    if (!result.ok) return fail(res, result.code, result.error);
+    return res.json({ ok: true, id: result.id });
   });
 }
 

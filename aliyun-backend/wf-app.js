@@ -12,8 +12,6 @@ const {
   PACA_REWARD_THRESHOLDS,
   CREATOR_COLLABORATION_STATUSES,
   CREATOR_COLLABORATION_LABELS,
-  PROJECT_FEEDBACK_CATEGORIES,
-  PROJECT_FEEDBACK_LABELS,
   COLLABORATION_REQUEST_LABELS,
   COLLABORATION_REQUEST_STATUS_LABELS,
   NOTIFICATION_KINDS,
@@ -23,7 +21,6 @@ const {
   WRITING_AWARD_CATALOG,
   WRITING_AWARD_MAP,
   WORLD_CATEGORY_LABELS,
-  WRITER_LOCK_TIMEOUT_HOURS,
   resolveWriterLockTimeoutMs,
   nowIso,
   beijingEpochMs,
@@ -56,6 +53,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   }
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 'loopback');
   const provider = aiProvider || createAIProvider(process.env);
   const resolvedSiteRoot = path.resolve(siteRoot || process.env.WF_SITE_ROOT || path.join(__dirname, '..'));
   const resolvedWriterLockTimeoutMs =
@@ -67,27 +65,35 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     Math.round((resolvedWriterLockTimeoutMs / (60 * 60 * 1000)) * 10) / 10
   );
 
-  // 限流：认证接口防暴力破解；AI 生成接口防刷（会消耗上游 API 额度）。
+  // 限流：认证接口按 IP 防暴力破解；登录后写接口与 AI 接口优先按用户 ID 限流避免共享 NAT 误伤。
+  const userOrIpKey = (req) => (req.user?.id ? `u:${req.user.id}` : '');
   const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40, message: '登录尝试过于频繁，请稍后再试' });
-  const aiLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 15, message: 'AI 请求过于频繁，请稍后再试' });
+  const aiLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 15, keyGenerator: userOrIpKey, message: 'AI 请求过于频繁，请稍后再试' });
   const assistantLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'AI 助手请求过于频繁，请稍后再试' });
   const communityWriteLimiter = createRateLimiter({
     windowMs: 60 * 1000,
-    max: 30,
+    max: 45,
+    keyGenerator: userOrIpKey,
     message: '社区互动过于频繁，请稍后再试',
+  });
+  const writingWriteLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 120,
+    keyGenerator: userOrIpKey,
+    message: '写作与编辑操作过于频繁，请稍后再试',
   });
   const assistantResponseCache = new Map();
   const assistantInFlight = new Map();
   const sessionById = db.prepare(
     `SELECT s.id, s.user_id, s.expires_at, u.username, u.role
      FROM sessions s
-     JOIN users u ON u.id = s.user_id
+     JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL
      WHERE s.id = ?`
   );
   const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ?');
-  function assistantCacheKey(knowledgeVersion, currentPath, question) {
+  function assistantCacheKey(knowledgeVersion, currentPath, currentTitle, android, question) {
     const normalizedQuestion = String(question || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('zh-CN');
-    return `${provider.name}\n${knowledgeVersion}\n${currentPath}\n${normalizedQuestion}`;
+    return `${provider.name}\n${knowledgeVersion}\n${android ? 'android' : 'web'}\n${currentPath}\n${currentTitle}\n${normalizedQuestion}`;
   }
 
   function getCachedAssistantAnswer(key) {
@@ -116,14 +122,20 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
 
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.header('X-Content-Type-Options', 'nosniff');
     res.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (req.path.startsWith('/wf/api')) {
+      res.header('Cache-Control', 'no-store');
+    }
     next();
   });
   const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
-  const cookieSameSite = String(process.env.WF_COOKIE_SAMESITE || 'lax').toLowerCase();
-  const cookieSecure = String(process.env.WF_COOKIE_SECURE || (isProd ? 'true' : 'false')).toLowerCase() !== 'false';
+  const rawSameSite = String(process.env.WF_COOKIE_SAMESITE || 'lax').trim().toLowerCase();
+  const cookieSameSite = ['lax', 'strict', 'none'].includes(rawSameSite) ? rawSameSite : 'lax';
+  const cookieSecure = cookieSameSite === 'none'
+    ? true
+    : String(process.env.WF_COOKIE_SECURE || (isProd ? 'true' : 'false')).trim().toLowerCase() !== 'false';
   const cookieDomain = String(process.env.WF_COOKIE_DOMAIN || '').trim() || undefined;
 
   const corsOrigins = new Set(String(corsOrigin || '').split(',').map(value => value.trim())
@@ -139,13 +151,29 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       res.header('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
     }
     if (req.method === 'OPTIONS') return res.status(allowed ? 204 : 403).end();
-    if (origin && !['GET', 'HEAD'].includes(req.method) && !allowed) {
-      const forwardedProto = String(req.get('X-Forwarded-Proto') || '').split(',')[0].trim();
-      const proto = forwardedProto || req.protocol;
+    if (!['GET', 'HEAD'].includes(req.method)) {
       const host = req.get('Host');
-      const sameOrigin = Boolean(host && origin === `${proto}://${host}`);
-      if (!sameOrigin) {
+      const selfOrigin = host ? `${req.protocol}://${host}` : '';
+      if (origin && !allowed && origin !== selfOrigin) {
         return fail(res, 403, '跨域请求来源未授权');
+      }
+      const secFetchSite = String(req.get('Sec-Fetch-Site') || '').trim().toLowerCase();
+      if (secFetchSite === 'cross-site' && !allowed) {
+        return fail(res, 403, '跨域请求来源未授权');
+      }
+      if (!origin) {
+        const referer = req.get('Referer');
+        if (referer) {
+          let refOrigin = '';
+          try { refOrigin = new URL(referer).origin; } catch { refOrigin = ''; }
+          if (!refOrigin || (!corsOrigins.has(refOrigin) && refOrigin !== selfOrigin)) {
+            return fail(res, 403, '跨域请求来源未授权');
+          }
+        }
+      }
+      const contentType = String(req.get('Content-Type') || '').trim().toLowerCase();
+      if (contentType && !contentType.startsWith('application/json')) {
+        return fail(res, 415, '请求内容类型必须为 application/json');
       }
     }
     next();
@@ -218,7 +246,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       .get(ownerId, projectId);
   }
 
-  function saveWritingDraft({
+  const saveWritingDraftTx = db.transaction(({
     ownerId,
     type,
     projectId = null,
@@ -226,43 +254,38 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     title = '',
     content = '',
     aiRequirement = '',
-  }) {
-    const existing = getWritingDraft(ownerId, type, projectId || '');
+  }) => {
     const t = nowIso();
-    if (existing) {
+    if (type === 'opening') {
       db.prepare(
-        `UPDATE writing_drafts
-         SET opening_mode = ?, title = ?, content = ?, ai_requirement = ?,
-             updated_at = ?
-         WHERE id = ?`
-      ).run(
-        openingMode,
-        title,
-        content,
-        aiRequirement,
-        t,
-        existing.id
-      );
-      return getWritingDraft(ownerId, type, projectId || '');
+        `INSERT INTO writing_drafts
+         (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at)
+         VALUES (?, ?, 'opening', NULL, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(owner_id) WHERE draft_type = 'opening' DO UPDATE SET
+           opening_mode = excluded.opening_mode,
+           title = excluded.title,
+           content = excluded.content,
+           ai_requirement = excluded.ai_requirement,
+           updated_at = excluded.updated_at`
+      ).run(uuidv4(), ownerId, openingMode, title, content, aiRequirement, t, t);
+      return getWritingDraft(ownerId, 'opening', '');
     }
-    const id = uuidv4();
     db.prepare(
       `INSERT INTO writing_drafts
-       (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement,
-        created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id,
-      ownerId,
-      type,
-      projectId,
-      openingMode,
-      title,
-      content,
-      aiRequirement,
-      t,
-      t
-    );
-    return getWritingDraft(ownerId, type, projectId || '');
+       (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at)
+       VALUES (?, ?, 'continuation', ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(owner_id, project_id) WHERE draft_type = 'continuation' DO UPDATE SET
+         opening_mode = excluded.opening_mode,
+         title = excluded.title,
+         content = excluded.content,
+         ai_requirement = excluded.ai_requirement,
+         updated_at = excluded.updated_at`
+    ).run(uuidv4(), ownerId, projectId, openingMode, title, content, aiRequirement, t, t);
+    return getWritingDraft(ownerId, 'continuation', projectId || '');
+  });
+
+  function saveWritingDraft(params) {
+    return saveWritingDraftTx.immediate(params);
   }
 
   function deleteWritingDraft(ownerId, type, projectId = '') {
@@ -296,7 +319,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   function getUserWritingMetrics(userId) {
     const rows = db
       .prepare(
-        `SELECT effective_char_count(content) AS words, created_at
+        `SELECT COALESCE(effective_chars, effective_char_count(content)) AS words, created_at
          FROM continuations
          WHERE author_id = ?`
       )
@@ -327,35 +350,28 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     };
   }
 
-  function syncUserWritingAwards(userId, { notify = true } = {}) {
-    if (!userId) {
-      return {
-        metrics: {
-          totalWords: 0,
-          todayWords: 0,
-          paragraphCount: 0,
-          activeDaysCount: 0,
-          currentStreak: 0,
-          longestStreak: 0,
-        },
-        newlyUnlocked: [],
-      };
-    }
+  const insertAwardStmt = db.prepare(
+    `INSERT OR IGNORE INTO creator_writing_awards
+     (user_id, award_key, unlocked_at, unlocked_words, unlocked_streak)
+     VALUES (?, ?, ?, ?, ?)`
+  );
+  const existingAwardKeysStmt = db.prepare(
+    'SELECT award_key FROM creator_writing_awards WHERE user_id = ?'
+  );
+
+  const syncUserWritingAwardsTx = db.transaction((userId, notify) => {
     const metrics = getUserWritingMetrics(userId);
-    const insertAward = db.prepare(
-      `INSERT OR IGNORE INTO creator_writing_awards
-       (user_id, award_key, unlocked_at, unlocked_words, unlocked_streak)
-       VALUES (?, ?, ?, ?, ?)`
-    );
+    const existingKeys = new Set(existingAwardKeysStmt.all(userId).map((r) => r.award_key));
     const unlockedAt = nowIso();
     const newlyUnlocked = [];
     for (const award of WRITING_AWARD_CATALOG) {
+      if (existingKeys.has(award.key)) continue;
       const hit =
         award.track === 'words'
           ? metrics.totalWords >= award.threshold
           : metrics.longestStreak >= award.threshold;
       if (!hit) continue;
-      const info = insertAward.run(
+      const info = insertAwardStmt.run(
         userId,
         award.key,
         unlockedAt,
@@ -386,10 +402,27 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       );
     }
     return { metrics, newlyUnlocked };
+  });
+
+  function syncUserWritingAwards(userId, { notify = true } = {}) {
+    if (!userId) {
+      return {
+        metrics: {
+          totalWords: 0,
+          todayWords: 0,
+          paragraphCount: 0,
+          activeDaysCount: 0,
+          currentStreak: 0,
+          longestStreak: 0,
+        },
+        newlyUnlocked: [],
+      };
+    }
+    return syncUserWritingAwardsTx.immediate(userId, notify);
   }
 
   function getUserWritingAwardsPayload(userId) {
-    const { metrics } = syncUserWritingAwards(userId, { notify: false });
+    const metrics = getUserWritingMetrics(userId);
     const unlockedRows = db
       .prepare(
         `SELECT award_key, unlocked_at, unlocked_words, unlocked_streak
@@ -642,7 +675,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                 ) AS is_following,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count,
                 (SELECT COUNT(*) FROM continuations c WHERE c.author_id = u.id) AS contribution_count,
-                COALESCE((SELECT SUM(effective_char_count(c.content)) FROM continuations c WHERE c.author_id = u.id), 0) AS word_count,
+                COALESCE((SELECT SUM(COALESCE(c.effective_chars, effective_char_count(c.content))) FROM continuations c WHERE c.author_id = u.id), 0) AS word_count,
                 (SELECT COUNT(*) FROM creator_writing_awards a WHERE a.user_id = u.id) AS unlocked_award_count,
                 CASE
                   WHEN COALESCE(cp.equipped_award_key, '') <> ''
@@ -800,10 +833,10 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                   AS creator_name,
                 COUNT(DISTINCT c.id) AS continuation_count,
                 COUNT(DISTINCT c.author_id) AS author_count,
-                COALESCE(SUM(effective_char_count(c.content)), 0) AS character_count,
+                COALESCE(SUM(COALESCE(c.effective_chars, effective_char_count(c.content))), 0) AS character_count,
                 (SELECT COUNT(*) FROM project_subscriptions project_stats
                  WHERE project_stats.project_id = p.id) AS subscriber_count,
-                (SELECT content FROM continuations latest
+                (SELECT SUBSTR(latest.content, 1, 400) FROM continuations latest
                  WHERE latest.project_id = p.id
                  ORDER BY latest.seq DESC LIMIT 1) AS latest_content
          FROM project_subscriptions ps
@@ -813,7 +846,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
          LEFT JOIN continuations c ON c.project_id = p.id
          WHERE ps.subscriber_id = ?
          GROUP BY p.id, ps.subscriber_id
-         ORDER BY p.updated_at DESC, ps.created_at DESC, p.id ASC`
+         ORDER BY p.updated_at DESC, ps.created_at DESC, p.id ASC
+         LIMIT 200`
       )
       .all(userId)
       .map((row) => ({
@@ -936,19 +970,6 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     return members;
   }
 
-  function canManageProject(project, user) {
-    return user.role === 'admin' || project.creator_id === user.id;
-  }
-
-  function isProjectTeamMember(project, userId) {
-    if (!project || !userId) return false;
-    if (project.creator_id === userId) return true;
-    return Boolean(
-      db.prepare('SELECT 1 FROM project_team_members WHERE project_id = ? AND user_id = ?')
-        .get(project.id, userId)
-    );
-  }
-
   function getProjectCollaborationRequests(project, user) {
     const canManage = user.role === 'admin' || project.creator_id === user.id;
     const where = canManage
@@ -974,7 +995,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
          SELECT p.id, p.name, p.status, tm.role, 0, tm.joined_at
          FROM project_team_members tm
          JOIN projects p ON p.id = tm.project_id
-         WHERE tm.user_id = ? AND p.creator_id <> ?
+         WHERE tm.user_id = ? AND p.creator_id IS NOT ?
          ORDER BY joined_at DESC`
       )
       .all(user.id, user.id, user.id)
@@ -1019,16 +1040,18 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     };
   }
 
+  const insertMessageStmt = db.prepare(
+    `INSERT INTO messages
+     (id, user_id, from_admin_id, content, kind, title, project_id, action, target_id,
+      is_read, created_at, read_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`
+  );
+
   function notifyUser(userId, senderId, content, metadata = {}) {
     if (!userId || !content) return;
     const kind = NOTIFICATION_KINDS.has(metadata.kind) ? metadata.kind : 'system';
     const action = NOTIFICATION_ACTIONS.has(metadata.action) ? metadata.action : '';
-    db.prepare(
-      `INSERT INTO messages
-       (id, user_id, from_admin_id, content, kind, title, project_id, action, target_id,
-        is_read, created_at, read_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`
-    ).run(
+    insertMessageStmt.run(
       uuidv4(),
       userId,
       senderId || null,
@@ -1040,6 +1063,22 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       String(metadata.targetId || '').trim().slice(0, 120),
       nowIso()
     );
+  }
+
+  const notifyUsersBatchTx = db.transaction((recipientIds, senderId, content, metadata) => {
+    for (const userId of recipientIds) {
+      notifyUser(userId, senderId, content, metadata);
+    }
+  });
+
+  function notifyUsersBatch(recipientIds, senderId, content, metadata = {}) {
+    const ids = Array.from(new Set((recipientIds || []).filter(Boolean)));
+    if (!ids.length || !content) return;
+    if (db.inTransaction) {
+      for (const userId of ids) notifyUser(userId, senderId, content, metadata);
+      return;
+    }
+    notifyUsersBatchTx.immediate(ids, senderId, content, metadata);
   }
 
   function projectParticipantIds(projectId) {
@@ -1060,10 +1099,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
 
   function notifyProjectParticipants(projectId, senderId, content, metadata = {}, excluded = []) {
     const skipped = new Set([senderId, ...excluded].filter(Boolean));
-    for (const userId of projectParticipantIds(projectId)) {
-      if (skipped.has(userId)) continue;
-      notifyUser(userId, senderId, content, { ...metadata, projectId });
-    }
+    const recipients = projectParticipantIds(projectId).filter((userId) => !skipped.has(userId));
+    notifyUsersBatch(recipients, senderId, content, { ...metadata, projectId });
   }
 
   function notifyProjectSubscribers(projectId, senderId, content, metadata = {}, excluded = []) {
@@ -1079,11 +1116,10 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
          WHERE project_id = ?
          ORDER BY created_at ASC`
       )
-      .all(projectId);
-    for (const row of subscribers) {
-      if (skipped.has(row.subscriber_id)) continue;
-      notifyUser(row.subscriber_id, senderId, content, { ...metadata, projectId });
-    }
+      .all(projectId)
+      .map((row) => row.subscriber_id)
+      .filter((userId) => !skipped.has(userId));
+    notifyUsersBatch(subscribers, senderId, content, { ...metadata, projectId });
   }
 
   function mapMessage(row) {
@@ -1115,7 +1151,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   }
 
   function getUserMessages(userId, { unreadOnly = false, limit = 200 } = {}) {
-    const safeLimit = Math.max(1, Math.min(200, Number(limit) || 200));
+    const safeLimit = Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 200));
     return db
       .prepare(
         `SELECT m.id, m.from_admin_id, m.content, m.kind, m.title, m.project_id,
@@ -1130,9 +1166,9 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
          LEFT JOIN continuation_reviews review ON m.action='reviews' AND review.id=m.target_id AND review.project_id=p.id AND review.content <> ''
          WHERE m.user_id = ? ${unreadOnly ? 'AND m.is_read = 0' : ''}
          ORDER BY m.created_at DESC
-         LIMIT ${safeLimit}`
+         LIMIT ?`
       )
-      .all(userId)
+      .all(userId, safeLimit)
       .map(mapMessage);
   }
 
@@ -1203,7 +1239,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
            JOIN projects p ON p.id = c.project_id
            WHERE c.project_id = ?
              AND c.author_id IS NOT NULL
-             AND c.author_id <> p.creator_id
+             AND c.author_id IS NOT p.creator_id
          ) AS has_others`
       )
       .get(projectId);
@@ -1219,7 +1255,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                   SELECT 1 FROM continuations c
                   WHERE c.project_id = p.id
                     AND c.author_id IS NOT NULL
-                    AND c.author_id <> p.creator_id
+                    AND c.author_id IS NOT p.creator_id
                 ) AS has_other_authors
          FROM projects p
          WHERE p.worldbook_id = ?
@@ -1252,6 +1288,90 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       revisionsCount: Number(counts?.revisions_count || 0),
       pendingProposalCount: Number(counts?.pending_proposal_count || 0),
     };
+  }
+
+  function getWorldbookCanonStatesBatch(worldbookIds, { includeCounts = true } = {}) {
+    const ids = Array.from(new Set((worldbookIds || []).filter(Boolean)));
+    const result = new Map();
+    for (const id of ids) {
+      result.set(id, {
+        linkedProjects: [],
+        locked: false,
+        lockedProjectIds: [],
+        lockedProjectNames: [],
+        revisionsCount: 0,
+        pendingProposalCount: 0,
+      });
+    }
+    if (!ids.length) return result;
+
+    const placeholders = ids.map(() => '?').join(', ');
+    const projectRows = db
+      .prepare(
+        `SELECT p.id, p.worldbook_id, p.name, p.status, p.creator_id, p.created_at, p.updated_at,
+                (SELECT COUNT(*) FROM continuations c WHERE c.project_id = p.id) AS continuation_count,
+                EXISTS(
+                  SELECT 1 FROM continuations c
+                  WHERE c.project_id = p.id
+                    AND c.author_id IS NOT NULL
+                    AND c.author_id IS NOT p.creator_id
+                ) AS has_other_authors
+         FROM projects p
+         WHERE p.worldbook_id IN (${placeholders})
+         ORDER BY p.updated_at DESC, p.id DESC`
+      )
+      .all(...ids);
+
+    for (const row of projectRows) {
+      const bucket = result.get(row.worldbook_id);
+      if (!bucket) continue;
+      const hasOtherAuthors = Number(row.has_other_authors || 0) === 1;
+      bucket.linkedProjects.push({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        creatorId: row.creator_id || '',
+        continuationCount: Number(row.continuation_count || 0),
+        hasOtherAuthors,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      });
+      if (hasOtherAuthors) {
+        bucket.locked = true;
+        bucket.lockedProjectIds.push(row.id);
+        bucket.lockedProjectNames.push(row.name);
+      }
+    }
+
+    if (includeCounts) {
+      const revRows = db
+        .prepare(
+          `SELECT worldbook_id, COUNT(*) AS c
+           FROM worldbook_revisions
+           WHERE worldbook_id IN (${placeholders})
+           GROUP BY worldbook_id`
+        )
+        .all(...ids);
+      for (const row of revRows) {
+        const bucket = result.get(row.worldbook_id);
+        if (bucket) bucket.revisionsCount = Number(row.c || 0);
+      }
+
+      const propRows = db
+        .prepare(
+          `SELECT worldbook_id, COUNT(*) AS c
+           FROM worldbook_proposals
+           WHERE worldbook_id IN (${placeholders}) AND status = 'pending'
+           GROUP BY worldbook_id`
+        )
+        .all(...ids);
+      for (const row of propRows) {
+        const bucket = result.get(row.worldbook_id);
+        if (bucket) bucket.pendingProposalCount = Number(row.c || 0);
+      }
+    }
+
+    return result;
   }
 
   function syncWorldbookLegacyLinkedProject(worldbookId) {
@@ -1295,26 +1415,26 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     return id;
   }
 
-  function notifyWorldbookCollaborators(worldbookId, actorId, text, meta = {}) {
+  function notifyWorldbookCollaborators(worldbookId, actorId, text, meta = {}, excluded = []) {
+    const skipped = new Set([actorId, ...excluded].filter(Boolean));
     const recipients = db
       .prepare(
         `SELECT DISTINCT c.author_id AS user_id
          FROM continuations c
          JOIN projects p ON p.id = c.project_id
          WHERE p.worldbook_id = ?
-           AND c.author_id IS NOT NULL
-           AND c.author_id <> ?`
+           AND c.author_id IS NOT NULL`
       )
-      .all(worldbookId, actorId || '');
-    for (const row of recipients) {
-      notifyUser(row.user_id, actorId, text, {
-        kind: meta.kind || 'worldbook',
-        title: meta.title || '正典世界书已修订',
-        projectId: meta.projectId || null,
-        action: meta.action || 'worldbook',
-        targetId: meta.targetId || worldbookId,
-      });
-    }
+      .all(worldbookId)
+      .map((row) => row.user_id)
+      .filter((userId) => !skipped.has(userId));
+    notifyUsersBatch(recipients, actorId, text, {
+      kind: meta.kind || 'worldbook',
+      title: meta.title || '正典世界书已修订',
+      projectId: meta.projectId || null,
+      action: meta.action || 'worldbook',
+      targetId: meta.targetId || worldbookId,
+    });
   }
 
   function getWorldbookRevisions(worldbookId, limit = 60) {
@@ -1432,7 +1552,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     };
   }
 
-  const attachProjectWorldbookTx = db.transaction((projectId, user, worldbookId) => {
+  const attachProjectWorldbookTxInner = db.transaction((projectId, user, worldbookId) => {
     const project = db
       .prepare('SELECT id, name, creator_id, worldbook_id FROM projects WHERE id = ?')
       .get(projectId);
@@ -1484,13 +1604,20 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
         after: { projectId: project.id, worldbookId: targetBook.id, worldbookTitle: targetBook.title },
         note: `为已有续写作品《${project.name}》补挂正典世界书《${targetBook.title}》`,
       });
-      notifyProjectParticipants(
-        project.id,
+      const relayAuthorIds = db
+        .prepare('SELECT DISTINCT author_id FROM continuations WHERE project_id = ? AND author_id IS NOT NULL')
+        .all(project.id)
+        .map((r) => r.author_id);
+      const recipients = Array.from(new Set([...projectParticipantIds(project.id), ...relayAuthorIds]))
+        .filter((uid) => uid && uid !== user.id);
+      notifyUsersBatch(
+        recipients,
         user.id,
         `${user.username} 为《${project.name}》补挂了正典世界书《${targetBook.title}》，后续续写可参考其中设定，该世界书已进入正典防篡改保护。`,
         {
           kind: 'worldbook',
           title: '作品已补挂正典世界书',
+          projectId: project.id,
           action: 'worldbook',
           targetId: targetBook.id,
         }
@@ -1503,6 +1630,12 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       canonLocked: hasOthers && Boolean(targetId),
     };
   });
+
+  function attachProjectWorldbookTx(projectId, user, worldbookId) {
+    return db.inTransaction
+      ? attachProjectWorldbookTxInner(projectId, user, worldbookId)
+      : attachProjectWorldbookTxInner.immediate(projectId, user, worldbookId);
+  }
 
   function getWorldbookEntries(worldbookId) {
     return db
@@ -1745,56 +1878,87 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     return getOwnedPacaDay(date, userId);
   }
 
+  function mapPacaTaskRow(row) {
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description || '',
+      plannedScore: Number(row.planned_score || 0),
+      actualScore: row.actual_score === null ? null : Number(row.actual_score),
+      completedAt: row.completed_at || '',
+      evaluation: row.evaluation || '',
+      reflection: row.reflection || '',
+      improvement: row.improvement || '',
+      sortOrder: Number(row.sort_order || 0),
+      elapsedSeconds: Number(row.elapsed_seconds || 0),
+      actionSessionCount: Number(row.action_session_count || 0),
+      activeSessionId: row.active_session_id || '',
+      activeStartedAt: row.active_started_at || '',
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
   function getPacaTasks(dayId) {
     if (!dayId) return [];
     return db
       .prepare(
         `SELECT t.*,
-                COALESCE((
-                  SELECT SUM(s.duration_seconds)
-                  FROM paca_action_sessions s
-                  WHERE s.task_id = t.id AND s.ended_at IS NOT NULL
-                ), 0) AS elapsed_seconds,
-                (
-                  SELECT COUNT(*)
-                  FROM paca_action_sessions s
-                  WHERE s.task_id = t.id AND s.ended_at IS NOT NULL
-                ) AS action_session_count,
-                (
-                  SELECT s.id
-                  FROM paca_action_sessions s
-                  WHERE s.task_id = t.id AND s.ended_at IS NULL
-                  LIMIT 1
-                ) AS active_session_id,
-                (
-                  SELECT s.started_at
-                  FROM paca_action_sessions s
-                  WHERE s.task_id = t.id AND s.ended_at IS NULL
-                  LIMIT 1
-                ) AS active_started_at
+                COALESCE(agg.elapsed_seconds, 0) AS elapsed_seconds,
+                COALESCE(agg.action_session_count, 0) AS action_session_count,
+                agg.active_session_id,
+                agg.active_started_at
          FROM paca_tasks t
+         LEFT JOIN (
+           SELECT task_id,
+                  SUM(CASE WHEN ended_at IS NOT NULL THEN duration_seconds ELSE 0 END) AS elapsed_seconds,
+                  SUM(CASE WHEN ended_at IS NOT NULL THEN 1 ELSE 0 END) AS action_session_count,
+                  MAX(CASE WHEN ended_at IS NULL THEN id END) AS active_session_id,
+                  MAX(CASE WHEN ended_at IS NULL THEN started_at END) AS active_started_at
+           FROM paca_action_sessions
+           WHERE task_id IN (SELECT id FROM paca_tasks WHERE day_id = ?)
+           GROUP BY task_id
+         ) agg ON agg.task_id = t.id
          WHERE t.day_id = ?
          ORDER BY t.sort_order ASC, t.created_at ASC`
       )
-      .all(dayId)
-      .map((row) => ({
-        id: row.id,
-        title: row.title,
-        description: row.description || '',
-        plannedScore: Number(row.planned_score || 0),
-        actualScore: row.actual_score === null ? null : Number(row.actual_score),
-        completedAt: row.completed_at || '',
-        evaluation: row.evaluation || '',
-        reflection: row.reflection || '',
-        improvement: row.improvement || '',
-        sortOrder: Number(row.sort_order || 0),
-        elapsedSeconds: Number(row.elapsed_seconds || 0),
-        actionSessionCount: Number(row.action_session_count || 0),
-        activeSessionId: row.active_session_id || '',
-        activeStartedAt: row.active_started_at || '',
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }));
+      .all(dayId, dayId)
+      .map(mapPacaTaskRow);
+  }
+
+  function getPacaTasksBatch(dayIds) {
+    const ids = Array.from(new Set((dayIds || []).filter(Boolean)));
+    const map = new Map();
+    for (const id of ids) map.set(id, []);
+    if (!ids.length) return map;
+    const placeholders = ids.map(() => '?').join(', ');
+    const rows = db
+      .prepare(
+        `SELECT t.*,
+                COALESCE(agg.elapsed_seconds, 0) AS elapsed_seconds,
+                COALESCE(agg.action_session_count, 0) AS action_session_count,
+                agg.active_session_id,
+                agg.active_started_at
+         FROM paca_tasks t
+         LEFT JOIN (
+           SELECT task_id,
+                  SUM(CASE WHEN ended_at IS NOT NULL THEN duration_seconds ELSE 0 END) AS elapsed_seconds,
+                  SUM(CASE WHEN ended_at IS NOT NULL THEN 1 ELSE 0 END) AS action_session_count,
+                  MAX(CASE WHEN ended_at IS NULL THEN id END) AS active_session_id,
+                  MAX(CASE WHEN ended_at IS NULL THEN started_at END) AS active_started_at
+           FROM paca_action_sessions
+           WHERE task_id IN (SELECT id FROM paca_tasks WHERE day_id IN (${placeholders}))
+           GROUP BY task_id
+         ) agg ON agg.task_id = t.id
+         WHERE t.day_id IN (${placeholders})
+         ORDER BY t.sort_order ASC, t.created_at ASC`
+      )
+      .all(...ids, ...ids);
+    for (const row of rows) {
+      const bucket = map.get(row.day_id);
+      if (bucket) bucket.push(mapPacaTaskRow(row));
+    }
+    return map;
   }
 
   function pacaReadiness(day, tasks) {
@@ -1822,8 +1986,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     };
   }
 
-  function buildPacaDayPayload(day, date) {
-    const tasks = getPacaTasks(day?.id);
+  function buildPacaDayPayload(day, date, preloadedTasks = null) {
+    const tasks = Array.isArray(preloadedTasks) ? preloadedTasks : getPacaTasks(day?.id);
     const plannedScore = tasks.reduce((sum, task) => sum + task.plannedScore, 0);
     const actualScore = tasks.reduce((sum, task) => sum + (task.actualScore === null ? 0 : task.actualScore), 0);
     const elapsedSeconds = tasks.reduce((sum, task) => sum + task.elapsedSeconds, 0);
@@ -1884,29 +2048,40 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     };
   }
 
-  const releaseExpiredWriterLocks = db.transaction((projectId = '') => {
+  const selectExpiredLockByProjectStmt = db.prepare(
+    `SELECT p.id, p.name, p.current_writer_id, p.claimed_at, p.updated_at,
+            d.updated_at AS draft_updated_at
+     FROM projects p
+     LEFT JOIN writing_drafts d
+       ON d.owner_id = p.current_writer_id
+      AND d.draft_type = 'continuation'
+      AND d.project_id = p.id
+     WHERE p.id = ? AND p.status = 'in_progress' AND p.current_writer_id IS NOT NULL`
+  );
+  const selectAllExpiredLocksStmt = db.prepare(
+    `SELECT p.id, p.name, p.current_writer_id, p.claimed_at, p.updated_at,
+            d.updated_at AS draft_updated_at
+     FROM projects p
+     LEFT JOIN writing_drafts d
+       ON d.owner_id = p.current_writer_id
+      AND d.draft_type = 'continuation'
+      AND d.project_id = p.id
+     WHERE p.status = 'in_progress' AND p.current_writer_id IS NOT NULL`
+  );
+  const releaseLockUpdateStmt = db.prepare(
+    `UPDATE projects
+     SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ?
+     WHERE id = ? AND current_writer_id = ? AND status = 'in_progress'`
+  );
+
+  let lastGlobalLockSweepMs = 0;
+  const GLOBAL_LOCK_SWEEP_INTERVAL_MS = Math.min(3000, Math.max(200, Math.floor(resolvedWriterLockTimeoutMs / 4)));
+
+  const releaseExpiredWriterLocksTx = db.transaction((projectId = '') => {
     const nowMs = Date.now();
     const candidates = projectId
-      ? db.prepare(
-        `SELECT p.id, p.name, p.current_writer_id, p.claimed_at, p.updated_at,
-                d.updated_at AS draft_updated_at
-         FROM projects p
-         LEFT JOIN writing_drafts d
-           ON d.owner_id = p.current_writer_id
-          AND d.draft_type = 'continuation'
-          AND d.project_id = p.id
-         WHERE p.id = ? AND p.status = 'in_progress' AND p.current_writer_id IS NOT NULL`
-      ).all(projectId)
-      : db.prepare(
-        `SELECT p.id, p.name, p.current_writer_id, p.claimed_at, p.updated_at,
-                d.updated_at AS draft_updated_at
-         FROM projects p
-         LEFT JOIN writing_drafts d
-           ON d.owner_id = p.current_writer_id
-          AND d.draft_type = 'continuation'
-          AND d.project_id = p.id
-         WHERE p.status = 'in_progress' AND p.current_writer_id IS NOT NULL`
-      ).all();
+      ? selectExpiredLockByProjectStmt.all(projectId)
+      : selectAllExpiredLocksStmt.all();
 
     const released = [];
     const nowText = nowIso();
@@ -1917,11 +2092,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       const lastActiveMs = beijingEpochMs(lastActiveText);
       if (!lastActiveMs || nowMs - lastActiveMs < resolvedWriterLockTimeoutMs) continue;
 
-      const updated = db.prepare(
-        `UPDATE projects
-         SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ?
-         WHERE id = ? AND current_writer_id = ? AND status = 'in_progress'`
-      ).run(nowText, row.id, row.current_writer_id);
+      const updated = releaseLockUpdateStmt.run(nowText, row.id, row.current_writer_id);
       if (!updated.changes) continue;
 
       released.push({ projectId: row.id, userId: row.current_writer_id });
@@ -1945,6 +2116,31 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     return released;
   });
 
+  function releaseExpiredWriterLocks(projectId = '', { force = false } = {}) {
+    if (!projectId && !force) {
+      const nowMs = Date.now();
+      if (nowMs - lastGlobalLockSweepMs < GLOBAL_LOCK_SWEEP_INTERVAL_MS) {
+        return [];
+      }
+      lastGlobalLockSweepMs = nowMs;
+    }
+    if (db.inTransaction) return releaseExpiredWriterLocksTx(projectId);
+    // Avoid acquiring write lock if no candidate is actually expired.
+    const candidates = projectId
+      ? selectExpiredLockByProjectStmt.all(projectId)
+      : selectAllExpiredLocksStmt.all();
+    const nowMs = Date.now();
+    const hasExpired = candidates.some((row) => {
+      const lastActiveText = row.draft_updated_at && beijingEpochMs(row.draft_updated_at) > beijingEpochMs(row.claimed_at || row.updated_at)
+        ? row.draft_updated_at
+        : (row.claimed_at || row.updated_at);
+      const lastActiveMs = beijingEpochMs(lastActiveText);
+      return lastActiveMs > 0 && nowMs - lastActiveMs >= resolvedWriterLockTimeoutMs;
+    });
+    if (!hasExpired) return [];
+    return releaseExpiredWriterLocksTx.immediate(projectId);
+  }
+
   function getCreatorWorkspace(user) {
     releaseExpiredWriterLocks();
     const date = beijingDateKey();
@@ -1956,7 +2152,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
                 p.updated_at AS project_updated_at,
                 d.content AS draft_content, d.updated_at AS draft_updated_at,
                 COUNT(c.id) AS continuation_count,
-                COALESCE(SUM(effective_char_count(c.content)), 0) AS character_count
+                COALESCE(SUM(COALESCE(c.effective_chars, effective_char_count(c.content))), 0) AS character_count
          FROM projects p
          LEFT JOIN writing_drafts d
            ON d.owner_id = ?
@@ -2037,31 +2233,36 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     const date = beijingDateKey();
     const workspace = getCreatorWorkspace(user);
     const collaboration = getCollaborationCenter(user);
-    const pacaDay = buildPacaDayPayload(getOwnedPacaDay(date, user.id), date);
+    const pacaTotals = workspace.todayPaca.totals;
     const worldbooks = db
       .prepare(
         `SELECT COUNT(*) AS total,
-                COALESCE(SUM(CASE WHEN linked_project_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS linked
-         FROM worldbooks
-         WHERE owner_id = ?`
+                COALESCE(SUM(CASE
+                  WHEN w.linked_project_id IS NOT NULL
+                    OR EXISTS(SELECT 1 FROM projects p WHERE p.worldbook_id = w.id)
+                  THEN 1 ELSE 0 END), 0) AS linked
+         FROM worldbooks w
+         WHERE w.owner_id = ?`
       )
       .get(user.id);
-    const projectStats = collaboration.memberships.slice(0, 20).map((project) => {
-      const worldbookCount = db
-        .prepare(
-          `SELECT COUNT(*) AS c
-           FROM worldbooks
-           WHERE owner_id = ? AND linked_project_id = ?`
-        )
-        .get(user.id, project.projectId).c;
-      return {
-        id: project.projectId,
-        name: project.projectName,
-        role: project.role,
-        status: project.projectStatus,
-        worldbookCount: Number(worldbookCount || 0),
-      };
-    });
+    const topMemberships = collaboration.memberships.slice(0, 20);
+    const projectIds = topMemberships.map((p) => p.projectId);
+    const boundProjectSet = new Set();
+    if (projectIds.length) {
+      const ph = projectIds.map(() => '?').join(', ');
+      const boundRows = db
+        .prepare(`SELECT id FROM projects WHERE id IN (${ph}) AND worldbook_id IS NOT NULL`)
+        .all(...projectIds);
+      for (const r of boundRows) boundProjectSet.add(r.id);
+    }
+    const projectStats = topMemberships.map((project) => ({
+      id: project.projectId,
+      name: project.projectName,
+      role: project.role,
+      status: project.projectStatus,
+      worldbookCount: boundProjectSet.has(project.projectId) ? 1 : 0,
+    }));
+    const activeProjectCount = projectStats.filter((p) => p.status === 'in_progress').length;
     const focusId = workspace.activeWriting[0]?.projectId ||
       projectStats[0]?.id || '';
     const focusProject = projectStats.find((project) => project.id === focusId) || null;
@@ -2083,15 +2284,15 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
           id: 'novel',
           phase: '创作',
           label: '流浪小说',
-          detail: `${projectStats.length} 部参与中的作品`,
+          detail: `${activeProjectCount} 部进行中 · 共 ${projectStats.length} 部作品`,
           count: projectStats.length,
         },
         {
           id: 'paca',
           phase: '行动',
           label: 'PACA',
-          detail: `${pacaDay.totals.actualScore} / ${pacaDay.totals.plannedScore} 分 · ${pacaDay.totals.taskCount} 项`,
-          count: pacaDay.totals.taskCount,
+          detail: `${pacaTotals.actualScore} / ${pacaTotals.plannedScore} 分 · ${pacaTotals.taskCount} 项`,
+          count: pacaTotals.taskCount,
         },
       ],
       focusProject,
@@ -2150,58 +2351,77 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     return lines.join('\n').slice(0, 14000);
   }
 
-  const claimProjectTx = db.transaction((projectId, userId) => {
-    releaseExpiredWriterLocks(projectId);
-    const project = db.prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?').get(projectId);
+  const claimProjectTxInner = db.transaction((projectId, userId) => {
+    releaseExpiredWriterLocks(projectId, { force: true });
+    const project = db
+      .prepare('SELECT id, status, current_writer_id, claimed_at, updated_at FROM projects WHERE id = ?')
+      .get(projectId);
     if (!project) return { ok: false, code: 404, error: '项目不存在' };
     if (project.status === 'completed') return { ok: false, code: 409, error: '项目已完成，不可续写' };
-    if (project.current_writer_id && project.current_writer_id !== userId) {
+    if (project.current_writer_id === userId) {
+      return { ok: true, claimedAt: project.claimed_at || project.updated_at, alreadyClaimed: true };
+    }
+    if (project.current_writer_id) {
       return { ok: false, code: 409, error: '当前已有其他用户持有续写权' };
     }
 
     const t = nowIso();
-    db.prepare(
+    const info = db.prepare(
       `UPDATE projects
        SET current_writer_id = ?, claimed_at = ?, lock_version = lock_version + 1, updated_at = ?
-       WHERE id = ? AND (current_writer_id IS NULL OR current_writer_id = ?)`
-    ).run(userId, t, t, projectId, userId);
+       WHERE id = ? AND status = 'in_progress' AND current_writer_id IS NULL`
+    ).run(userId, t, t, projectId);
+    if (!info.changes) {
+      return { ok: false, code: 409, error: '当前已有其他用户持有续写权' };
+    }
 
     return { ok: true, claimedAt: t };
   });
 
-  const continueProjectTx = db.transaction((projectId, userId, content) => {
+  function claimProjectTx(projectId, userId) {
+    return claimProjectTxInner.immediate(projectId, userId);
+  }
+
+  const continueProjectTxInner = db.transaction((projectId, userId, content) => {
+    releaseExpiredWriterLocks(projectId, { force: true });
     const project = db.prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?').get(projectId);
     if (!project) return { ok: false, code: 404, error: '项目不存在' };
     if (project.status === 'completed') return { ok: false, code: 409, error: '项目已完成，不可续写' };
     if (project.current_writer_id !== userId) return { ok: false, code: 409, error: '你未持有续写权' };
 
     const safe = String(content || '').trim();
+    const t = nowIso();
     if (safe) {
       const nextSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM continuations WHERE project_id = ?').get(projectId);
       db.prepare(
         `INSERT INTO continuations
-         (id, project_id, author_id, content, seq, created_at) VALUES (?, ?, ?, ?, ?, ?)`
+         (id, project_id, author_id, content, effective_chars, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
       ).run(
         uuidv4(),
         projectId,
         userId,
         safe,
+        countEffectiveChars(safe),
         nextSeqRow.nextSeq,
-        nowIso()
+        t
       );
       deleteWritingDraft(userId, 'continuation', projectId);
     }
 
     db.prepare(
-      'UPDATE projects SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ?'
-    ).run(nowIso(), projectId);
+      'UPDATE projects SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ? AND current_writer_id = ?'
+    ).run(t, projectId, userId);
     return {
       ok: true,
       added: Boolean(safe),
     };
   });
 
-  const reviseContinuationTx = db.transaction(({
+  function continueProjectTx(projectId, userId, content) {
+    return continueProjectTxInner.immediate(projectId, userId, content);
+  }
+
+  const reviseContinuationTxInner = db.transaction(({
     projectId,
     continuationId,
     editor,
@@ -2254,8 +2474,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       note,
       t
     );
-    db.prepare('UPDATE continuations SET content = ? WHERE id = ?')
-      .run(content, continuation.id);
+    db.prepare('UPDATE continuations SET content = ?, effective_chars = ? WHERE id = ?')
+      .run(content, countEffectiveChars(content), continuation.id);
     db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(t, projectId);
     return {
       ok: true,
@@ -2266,8 +2486,11 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     };
   });
 
-  app.use('/wf/api', attachUser);
+  function reviseContinuationTx(params) {
+    return reviseContinuationTxInner.immediate(params);
+  }
 
+  app.use('/wf/api', attachUser);
 
   const routeContext = {
     db,
@@ -2277,6 +2500,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     aiLimiter,
     assistantLimiter,
     communityWriteLimiter,
+    writingWriteLimiter,
     assistantInFlight,
     deleteSession,
     assistantCacheKey,
@@ -2291,27 +2515,17 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     getWritingDraft,
     saveWritingDraft,
     deleteWritingDraft,
-    mapCreatorProfile,
     getCreatorProfile,
     getCreatorProjects,
     getCreatorActivities,
     listCreators,
     listRecruitments,
     listProjectSubscriptions,
-    collaborationDisplayName,
-    mapCollaborationRequest,
-    collaborationRequestSelect,
     getProjectRecruitment,
-    getProjectTeam,
-    canManageProject,
-    isProjectTeamMember,
-    getProjectCollaborationRequests,
     getCollaborationCenter,
     notifyUser,
-    projectParticipantIds,
     notifyProjectParticipants,
     notifyProjectSubscribers,
-    mapMessage,
     getUserMessages,
     writeAudit,
     notifyUserByProject,
@@ -2322,6 +2536,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     getWorldbookRelations,
     projectHasOtherAuthors,
     getWorldbookCanonState,
+    getWorldbookCanonStatesBatch,
     syncWorldbookLegacyLinkedProject,
     recordWorldbookRevision,
     notifyWorldbookCollaborators,
@@ -2339,10 +2554,9 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     getOwnedPacaDay,
     ensurePacaDay,
     getPacaTasks,
-    pacaReadiness,
+    getPacaTasksBatch,
     buildPacaDayPayload,
     getCreatorWorkspace,
-    getUserWritingMetrics,
     syncUserWritingAwards,
     getUserWritingAwardsPayload,
     getFlowSummary,
@@ -2369,7 +2583,11 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     if (res.headersSent) return next(err);
     const status = Number(err?.statusCode || err?.status) || 500;
     if (status >= 400 && status < 500) {
-      return res.status(status).json({ error: err.message || '请求格式错误' });
+      let message = '请求格式错误';
+      if (err?.type === 'entity.parse.failed') message = 'JSON 请求体格式无效';
+      else if (err?.type === 'entity.too.large') message = '请求体超过大小限制';
+      else if (err?.expose && err?.message) message = err.message;
+      return res.status(status).json({ error: message });
     }
     console.error('[WF APP] unhandled route error:', err);
     return res.status(500).json({ error: '服务暂时不可用，请稍后重试' });

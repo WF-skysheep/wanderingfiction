@@ -1,6 +1,6 @@
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
-const { getSiteKnowledge } = require('../site-knowledge');
+const { getSiteKnowledge, resolveKnownPage } = require('../site-knowledge');
 const {
   SESSION_DAYS,
   MAX_USERNAME_LENGTH,
@@ -16,10 +16,33 @@ const {
   asyncHandler,
   isUniqueConstraintError,
   checkMaxLength,
+  isValidUsername,
+  checkMaxPasswordBytes,
   normalizeAssistantAnswer,
   cleanMessageData,
   cleanExpiredSessions,
 } = require('../wf-shared');
+
+const MAX_SITE_ASSISTANT_HISTORY_TOTAL_CHARS = 4000;
+
+function sanitizeAssistantHistory(rawHistory) {
+  if (!Array.isArray(rawHistory)) return [];
+  const cleaned = [];
+  let totalChars = 0;
+  for (const message of rawHistory.slice(-MAX_SITE_ASSISTANT_HISTORY_LENGTH)) {
+    const role = message?.role === 'assistant' ? 'assistant' : 'user';
+    const content = String(message?.content || '').trim().slice(0, MAX_SITE_ASSISTANT_MESSAGE_LENGTH);
+    if (!content) continue;
+    // Prevent assistant-turn prefill jailbreaks: history must start with user and never stack assistant turns.
+    if (role === 'assistant' && (!cleaned.length || cleaned[cleaned.length - 1].role === 'assistant')) {
+      continue;
+    }
+    if (totalChars + content.length > MAX_SITE_ASSISTANT_HISTORY_TOTAL_CHARS) break;
+    totalChars += content.length;
+    cleaned.push({ role, content });
+  }
+  return cleaned;
+}
 
 function registerAuthAssistantRoutes(app, ctx) {
   const {
@@ -76,7 +99,7 @@ function registerAuthAssistantRoutes(app, ctx) {
         pageCount: knowledge.pageCount,
       });
     } catch (error) {
-      console.error('[WF assistant] knowledge scan failed:', error.message);
+      console.error('[WF assistant] knowledge scan failed:', error?.message || String(error));
       return fail(res, 503, '助手知识库暂时不可用');
     }
   });
@@ -86,53 +109,63 @@ function registerAuthAssistantRoutes(app, ctx) {
       const question = String(req.body?.question || '').trim();
       if (!question) return fail(res, 400, '请输入你的问题');
       if (checkMaxLength(res, question, MAX_SITE_ASSISTANT_QUESTION_LENGTH, '问题')) return;
-      if (typeof provider.answerSiteAssistant !== 'function') {
+      if (typeof provider.answerSiteAssistant !== 'function' &&
+          typeof provider.answerSiteAssistantWithMeta !== 'function') {
         return fail(res, 503, 'AI 助手暂时不可用');
       }
 
-      const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
-      const history = rawHistory
-        .slice(-MAX_SITE_ASSISTANT_HISTORY_LENGTH)
-        .map((message) => ({
-          role: message?.role === 'assistant' ? 'assistant' : 'user',
-          content: String(message?.content || '').trim().slice(0, MAX_SITE_ASSISTANT_MESSAGE_LENGTH),
-        }))
-        .filter((message) => message.content);
-      const currentPath = String(req.body?.page?.path || req.body?.currentPath || '/')
-        .split(/[?#]/)[0]
-        .trim()
-        .slice(0, 240);
-      const currentTitle = String(req.body?.page?.title || req.body?.currentTitle || '').trim().slice(0, 160);
+      const history = sanitizeAssistantHistory(req.body?.history);
       const android = /(?:^|\s)WanderingFictionAndroid(?:\/|$)/.test(req.get('user-agent') || '');
-      const knowledge = getSiteKnowledge(resolvedSiteRoot, { android });
+      const knowledge = getSiteKnowledge(resolvedSiteRoot, { android, statTtlMs: 10_000 });
+      const rawPath = req.body?.page?.path || req.body?.currentPath || '/';
+      const resolvedPage = resolveKnownPage(knowledge, rawPath);
+      const currentPath = resolvedPage.path;
+      const currentTitle = resolvedPage.title;
+
       const cacheKey = history.length
         ? ''
-        : assistantCacheKey(knowledge.version, currentPath, question);
+        : assistantCacheKey(knowledge.version, currentPath, currentTitle, android, question);
       let answer = cacheKey ? getCachedAssistantAnswer(cacheKey) : '';
       let cached = Boolean(answer);
+      let isFallback = false;
 
       if (!answer) {
         let pending = cacheKey ? assistantInFlight.get(cacheKey) : null;
         if (!pending) {
-          pending = Promise.resolve(provider.answerSiteAssistant({
-            question,
-            currentPath,
-            currentTitle,
-            android,
-            history,
-            knowledge: knowledge.text,
-            knowledgeVersion: knowledge.version,
-          })).then((value) =>
-            normalizeAssistantAnswer(value).slice(0, MAX_SITE_ASSISTANT_ANSWER_LENGTH)
-          );
+          const invoke = typeof provider.answerSiteAssistantWithMeta === 'function'
+            ? provider.answerSiteAssistantWithMeta({
+              question,
+              currentPath,
+              currentTitle,
+              android,
+              history,
+              knowledge: knowledge.text,
+              knowledgeVersion: knowledge.version,
+            })
+            : Promise.resolve(provider.answerSiteAssistant({
+              question,
+              currentPath,
+              currentTitle,
+              android,
+              history,
+              knowledge: knowledge.text,
+              knowledgeVersion: knowledge.version,
+            })).then((value) => ({ answer: value, fallback: false }));
+
+          pending = Promise.resolve(invoke).then((resObj) => ({
+            answer: normalizeAssistantAnswer(resObj?.answer).slice(0, MAX_SITE_ASSISTANT_ANSWER_LENGTH),
+            fallback: Boolean(resObj?.fallback),
+          }));
           if (cacheKey) assistantInFlight.set(cacheKey, pending);
         } else {
           cached = true;
         }
 
         try {
-          answer = await pending;
-          if (cacheKey && answer) cacheAssistantAnswer(cacheKey, answer);
+          const settled = await pending;
+          answer = settled.answer;
+          isFallback = settled.fallback;
+          if (cacheKey && answer && !isFallback) cacheAssistantAnswer(cacheKey, answer);
         } finally {
           if (cacheKey && assistantInFlight.get(cacheKey) === pending) {
             assistantInFlight.delete(cacheKey);
@@ -143,12 +176,12 @@ function registerAuthAssistantRoutes(app, ctx) {
 
       return res.json({
         answer,
-        provider: provider.name,
+        provider: isFallback ? 'fallback' : provider.name,
         knowledgeVersion: knowledge.version,
-        cached,
+        cached: isFallback ? false : cached,
       });
     } catch (error) {
-      console.error('[WF assistant] request failed:', error.message);
+      console.error('[WF assistant] request failed:', error?.message || String(error));
       return fail(res, 503, 'AI 助手暂时不可用，请稍后再试');
     }
   }));
@@ -158,14 +191,17 @@ function registerAuthAssistantRoutes(app, ctx) {
     const password = String(req.body?.password || '');
     if (!username || username.length < 2) return fail(res, 400, '用户名至少 2 个字符');
     if (checkMaxLength(res, username, MAX_USERNAME_LENGTH, '用户名')) return;
+    if (!isValidUsername(username)) return fail(res, 400, '用户名包含不支持的控制字符');
     if (password.length < 6) return fail(res, 400, '密码至少 6 位');
     if (checkMaxLength(res, password, MAX_PASSWORD_LENGTH, '密码')) return;
+    if (checkMaxPasswordBytes(res, password, '密码')) return;
 
     const existed = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
     if (existed) return fail(res, 409, '用户名已存在');
 
     const hash = await bcrypt.hash(password, 12);
-    const role = username === String(process.env.WF_ADMIN_USERNAME || 'admin') ? 'admin' : 'user';
+    // 公开注册接口永远只授予普通用户权限；管理员提权须通过本机运维脚本 promote-admin.js 执行。
+    const role = 'user';
     try {
       db.prepare('INSERT INTO users (id, username, password_hash, role, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)').run(
         uuidv4(),
@@ -192,7 +228,9 @@ function registerAuthAssistantRoutes(app, ctx) {
       await bcrypt.compare(password.slice(0, MAX_PASSWORD_LENGTH), DUMMY_PASSWORD_HASH);
       return fail(res, 401, '用户名或密码错误');
     }
-    const user = db.prepare('SELECT id, username, password_hash, role FROM users WHERE username = ?').get(username);
+    const user = db
+      .prepare('SELECT id, username, password_hash, role FROM users WHERE username = ? AND deleted_at IS NULL')
+      .get(username);
     const passwordMatched = await bcrypt.compare(
       password,
       user ? user.password_hash : DUMMY_PASSWORD_HASH
@@ -201,6 +239,9 @@ function registerAuthAssistantRoutes(app, ctx) {
     if (!user || !passwordMatched) {
       return fail(res, 401, '用户名或密码错误');
     }
+
+    const previousSid = req.cookies?.wf_sid;
+    if (previousSid) deleteSession.run(previousSid);
 
     const sid = uuidv4();
     db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(
@@ -225,10 +266,10 @@ function registerAuthAssistantRoutes(app, ctx) {
     return res.json({ ok: true, user: { id: user.id, username: user.username, role: user.role } });
   }));
 
-  app.post('/wf/api/auth/logout', requireAuth, (req, res) => {
-    const sid = req.cookies.wf_sid;
+  app.post('/wf/api/auth/logout', (req, res) => {
+    const sid = req.cookies?.wf_sid;
     if (sid) deleteSession.run(sid);
-    // 同时清除全域与 host-only 两种形态的 cookie
+    // 即使 cookie 已过期/失效，也始终清除全域与 host-only 两种形态的 cookie
     res.clearCookie('wf_sid', { httpOnly: true, sameSite: cookieSameSite, secure: cookieSecure });
     if (cookieDomain) {
       res.clearCookie('wf_sid', { httpOnly: true, sameSite: cookieSameSite, secure: cookieSecure, domain: cookieDomain });

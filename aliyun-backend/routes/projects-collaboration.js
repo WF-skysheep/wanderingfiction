@@ -9,10 +9,10 @@ const {
   MAX_COLLABORATION_REQUEST_MESSAGE_LENGTH,
   MAX_PROJECT_TEAM_MEMBERS,
   COLLABORATION_REQUEST_LABELS,
-  CONTINUATION_REVISION_STATS,
   nowIso,
   parseInteger,
   fail,
+  isUniqueConstraintError,
   getWritingAwardMeta,
   checkMaxLength,
   checkMaxEffectiveLength,
@@ -23,11 +23,19 @@ const {
 
 const { registerParagraphCommentsRoutes } = require('./paragraph-comments');
 
+function httpError(statusCode, message) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
 function registerProjectsCollaborationRoutes(app, ctx) {
   registerParagraphCommentsRoutes(app, ctx);
   const {
     db,
     requireAuth,
+    communityWriteLimiter,
+    writingWriteLimiter,
     getProjectRecruitment,
     notifyUser,
     notifyProjectParticipants,
@@ -98,8 +106,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     releaseExpiredWriterLocks();
     const isSummary = req.query.summary === '1';
     const defaultLimit = isSummary ? 100 : 50;
+    const maxLimit = isSummary ? 200 : 50;
     const rawLimit = req.query.limit === undefined ? defaultLimit : parseInteger(req.query.limit);
-    if (rawLimit === null || rawLimit < 1 || rawLimit > 200) {
+    if (rawLimit === null || rawLimit < 1 || rawLimit > maxLimit) {
       return fail(res, 400, '分页大小无效');
     }
     const limit = rawLimit;
@@ -127,13 +136,24 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     if (isSummary) {
       const rows = db
         .prepare(
-          `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.worldbook_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
-                  cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title,
+          `WITH paged AS (
+             SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at,
+                    p.worldbook_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+                    cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title
+             FROM projects p
+             LEFT JOIN users cu ON cu.id = p.creator_id
+             LEFT JOIN users wu ON wu.id = p.current_writer_id
+             LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
+             WHERE ? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0
+             ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC
+             LIMIT ? OFFSET ?
+           )
+           SELECT p.*,
                   (SELECT d.updated_at FROM writing_drafts d
                    WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
                    LIMIT 1) AS writer_draft_updated_at,
                   COUNT(c.id) AS continuation_count,
-                  COALESCE(SUM(effective_char_count(c.content)), 0) AS character_count,
+                  COALESCE(SUM(COALESCE(c.effective_chars, effective_char_count(c.content))), 0) AS character_count,
                   (SELECT COUNT(*) FROM project_subscriptions ps
                    WHERE ps.project_id = p.id) AS subscriber_count,
                   EXISTS(
@@ -144,17 +164,12 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                     WHEN c.id IS NULL THEN NULL
                     ELSE COALESCE(c.author_id, 'deleted-user')
                   END) AS author_count
-           FROM projects p
-           LEFT JOIN users cu ON cu.id = p.creator_id
-           LEFT JOIN users wu ON wu.id = p.current_writer_id
-           LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
+           FROM paged p
            LEFT JOIN continuations c ON c.project_id = p.id
-           WHERE ? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0
            GROUP BY p.id
-           ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC
-           LIMIT ? OFFSET ?`
+           ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC`
         )
-        .all(req.user.id, query, query, query, limit + 1, offset);
+        .all(query, query, query, limit + 1, offset, req.user.id);
       const hasMore = rows.length > limit;
       const summaries = rows.slice(0, limit).map((project) => mapProjectPayload(project));
       return res.json({ projects: summaries, page, limit, hasMore });
@@ -302,7 +317,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     const continuations = db
       .prepare(
           `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at,
-                ${CONTINUATION_REVISION_STATS},
+                COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
                 u.username AS author_name,
                 CASE
                   WHEN COALESCE(cp.equipped_award_key, '') <> ''
@@ -316,10 +331,16 @@ function registerProjectsCollaborationRoutes(app, ctx) {
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id
          LEFT JOIN creator_profiles cp ON cp.user_id = c.author_id
+         LEFT JOIN (
+           SELECT continuation_id, COUNT(*) AS revision_count, MAX(created_at) AS revised_at
+           FROM continuation_revisions
+           WHERE project_id = ?
+           GROUP BY continuation_id
+         ) rv ON rv.continuation_id = c.id
          WHERE c.project_id = ?
          ORDER BY c.seq ASC`
       )
-      .all(project.id);
+      .all(project.id, project.id);
     const payload = mapProjectPayload(project, continuations);
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
     payload.worldbook = getProjectWorldbookPayload(project, req.user);
@@ -410,15 +431,16 @@ function registerProjectsCollaborationRoutes(app, ctx) {
   app.post(
     '/wf/api/projects/:id/continuations/:continuationId/revisions',
     requireAuth,
+    writingWriteLimiter,
     (req, res) => {
       const content = String(req.body?.content || '').trim();
       const note = String(req.body?.note || '').trim();
-      const baseRevisionCount = Number(req.body?.baseRevisionCount);
+      const baseRevisionCount = parseInteger(req.body?.baseRevisionCount);
       if (!content) return fail(res, 400, '修订后的正文不能为空');
       if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '正文内容')) return;
       if (!note) return fail(res, 400, '请填写本次修改说明');
       if (checkMaxLength(res, note, MAX_CONTINUATION_REVISION_NOTE_LENGTH, '修改说明')) return;
-      if (!Number.isInteger(baseRevisionCount) || baseRevisionCount < 0) {
+      if (baseRevisionCount === null || baseRevisionCount < 0) {
         return fail(res, 400, '修订版本号无效，请刷新后重试');
       }
 
@@ -457,13 +479,16 @@ function registerProjectsCollaborationRoutes(app, ctx) {
 
   app.post('/wf/api/projects/:id/collaboration/recruitment', requireAuth, (req, res) => {
     const project = db
-      .prepare('SELECT id, name, creator_id FROM projects WHERE id = ?')
+      .prepare('SELECT id, name, creator_id, status FROM projects WHERE id = ?')
       .get(req.params.id);
     if (!project) return fail(res, 404, '项目不存在');
     if (req.user.role !== 'admin' && project.creator_id !== req.user.id) {
       return fail(res, 403, '只有项目创建者或管理员可以设置招募');
     }
     const isOpen = req.body?.isOpen === true;
+    if (isOpen && project.status !== 'in_progress') {
+      return fail(res, 409, '已完成项目不可开放招募');
+    }
     const pitch = String(req.body?.pitch || '').trim();
     const rawRoles = Array.isArray(req.body?.roles)
       ? req.body.roles
@@ -505,64 +530,82 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     });
   });
 
-  app.post('/wf/api/projects/:id/collaboration/applications', requireAuth, (req, res) => {
-    const project = db
-      .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id,
-                COALESCE(pr.is_open, 0) AS recruitment_open,
-                COALESCE(pr.roles, '[]') AS recruitment_roles
-         FROM projects p
-         LEFT JOIN project_recruitment pr ON pr.project_id = p.id
-         WHERE p.id = ?`
-      )
-      .get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-    if (!project.creator_id) return fail(res, 409, '项目当前没有可处理申请的创建者');
-    if (project.creator_id === req.user.id) return fail(res, 400, '不能申请加入自己创建的项目');
-    if (project.status !== 'in_progress') return fail(res, 409, '已完成项目不再接受申请');
-    if (project.recruitment_open !== 1) return fail(res, 409, '项目当前没有开放招募');
-    const member = db
-      .prepare('SELECT 1 FROM project_team_members WHERE project_id = ? AND user_id = ?')
-      .get(project.id, req.user.id);
-    if (member) return fail(res, 409, '你已经在这个创作团队中');
-    const teamCount = Number(
-      db.prepare('SELECT COUNT(*) AS count FROM project_team_members WHERE project_id = ?')
-        .get(project.id).count || 0
-    ) + 1;
-    if (teamCount >= MAX_PROJECT_TEAM_MEMBERS) return fail(res, 409, '创作团队人数已满');
-    const existing = db
-      .prepare(
-        `SELECT 1 FROM project_collaboration_requests
-         WHERE project_id = ? AND requester_id = ? AND request_type = 'application'
-           AND status = 'pending'`
-      )
-      .get(project.id, req.user.id);
-    if (existing) return fail(res, 409, '你已经提交过申请，请等待项目方处理');
-    const offeredRoles = normalizeRecruitmentRoles(project.recruitment_roles);
-    const role = String(req.body?.role || offeredRoles[0] || '协作者').trim();
+  app.post('/wf/api/projects/:id/collaboration/applications', requireAuth, communityWriteLimiter, (req, res) => {
     const message = String(req.body?.message || '').trim();
-    if (!role) return fail(res, 400, '请选择希望承担的角色');
-    if (checkMaxLength(res, role, MAX_RECRUITMENT_ROLE_LENGTH, '申请角色')) return;
-    if (offeredRoles.length && !offeredRoles.includes(role)) {
-      return fail(res, 400, '请选择项目正在招募的角色');
-    }
     if (checkMaxLength(res, message, MAX_COLLABORATION_REQUEST_MESSAGE_LENGTH, '申请说明')) return;
+
     const id = uuidv4();
-    const t = nowIso();
-    db.prepare(
-      `INSERT INTO project_collaboration_requests
-       (id, project_id, requester_id, recipient_id, request_type, role, message,
-        status, created_at, updated_at, responded_by, responded_at)
-       VALUES (?, ?, ?, ?, 'application', ?, ?, 'pending', ?, ?, NULL, NULL)`
-    ).run(id, project.id, req.user.id, project.creator_id, role, message, t, t);
+    const applyTx = db.transaction(() => {
+      const project = db
+        .prepare(
+          `SELECT p.id, p.name, p.status, p.creator_id,
+                  COALESCE(pr.is_open, 0) AS recruitment_open,
+                  COALESCE(pr.roles, '[]') AS recruitment_roles
+           FROM projects p
+           LEFT JOIN project_recruitment pr ON pr.project_id = p.id
+           WHERE p.id = ?`
+        )
+        .get(req.params.id);
+      if (!project) throw httpError(404, '项目不存在');
+      if (!project.creator_id) throw httpError(409, '项目当前没有可处理申请的创建者');
+      if (project.creator_id === req.user.id) throw httpError(400, '不能申请加入自己创建的项目');
+      if (project.status !== 'in_progress') throw httpError(409, '已完成项目不再接受申请');
+      if (project.recruitment_open !== 1) throw httpError(409, '项目当前没有开放招募');
+      const member = db
+        .prepare('SELECT 1 FROM project_team_members WHERE project_id = ? AND user_id = ?')
+        .get(project.id, req.user.id);
+      if (member) throw httpError(409, '你已经在这个创作团队中');
+      const teamCount = Number(
+        db.prepare('SELECT COUNT(*) AS count FROM project_team_members WHERE project_id = ?')
+          .get(project.id).count || 0
+      ) + 1;
+      if (teamCount >= MAX_PROJECT_TEAM_MEMBERS) throw httpError(409, '创作团队人数已满');
+      const existing = db
+        .prepare(
+          `SELECT 1 FROM project_collaboration_requests
+           WHERE project_id = ? AND requester_id = ? AND request_type = 'application'
+             AND status = 'pending'`
+        )
+        .get(project.id, req.user.id);
+      if (existing) throw httpError(409, '你已经提交过申请，请等待项目方处理');
+      const offeredRoles = normalizeRecruitmentRoles(project.recruitment_roles);
+      const role = String(req.body?.role || offeredRoles[0] || '协作者').trim();
+      if (!role) throw httpError(400, '请选择希望承担的角色');
+      if (role.length > MAX_RECRUITMENT_ROLE_LENGTH) {
+        throw httpError(400, `申请角色不能超过 ${MAX_RECRUITMENT_ROLE_LENGTH} 字`);
+      }
+      if (offeredRoles.length && !offeredRoles.includes(role)) {
+        throw httpError(400, '请选择项目正在招募的角色');
+      }
+      const t = nowIso();
+      db.prepare(
+        `INSERT INTO project_collaboration_requests
+         (id, project_id, requester_id, recipient_id, request_type, role, message,
+          status, created_at, updated_at, responded_by, responded_at)
+         VALUES (?, ?, ?, ?, 'application', ?, ?, 'pending', ?, ?, NULL, NULL)`
+      ).run(id, project.id, req.user.id, project.creator_id, role, message, t, t);
+      return { project, role };
+    });
+
+    let outcome;
+    try {
+      outcome = applyTx.immediate();
+    } catch (error) {
+      if (error.statusCode) return fail(res, error.statusCode, error.message);
+      if (isUniqueConstraintError(error)) {
+        return fail(res, 409, '你已经提交过申请，请等待项目方处理');
+      }
+      throw error;
+    }
+
     notifyUser(
-      project.creator_id,
+      outcome.project.creator_id,
       req.user.id,
-      `${req.user.username} 申请以“${role}”身份加入《${project.name}》创作团队。`,
+      `${req.user.username} 申请以“${outcome.role}”身份加入《${outcome.project.name}》创作团队。`,
       {
         kind: 'collaboration',
         title: '新的团队加入申请',
-        projectId: project.id,
+        projectId: outcome.project.id,
         action: 'community',
         targetId: id,
       }
@@ -570,68 +613,85 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     return res.json({ ok: true, id });
   });
 
-  app.post('/wf/api/projects/:id/collaboration/invitations', requireAuth, (req, res) => {
-    const project = db
-      .prepare('SELECT id, name, status, creator_id FROM projects WHERE id = ?')
-      .get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-    if (req.user.role !== 'admin' && project.creator_id !== req.user.id) {
-      return fail(res, 403, '只有项目创建者或管理员可以发出邀请');
-    }
-    if (project.status !== 'in_progress') return fail(res, 409, '已完成项目不能邀请新成员');
+  app.post('/wf/api/projects/:id/collaboration/invitations', requireAuth, communityWriteLimiter, (req, res) => {
     const targetUserId = String(req.body?.targetUserId || '').trim();
-    if (!targetUserId) return fail(res, 400, '请选择要邀请的创作者');
-    if (targetUserId === project.creator_id) return fail(res, 400, '项目创建者已经在团队中');
-    const target = db
-      .prepare(
-        `SELECT u.id, u.username, COALESCE(cp.collaboration_status, 'open') AS collaboration_status
-         FROM users u
-         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-         WHERE u.id = ? AND u.deleted_at IS NULL`
-      )
-      .get(targetUserId);
-    if (!target) return fail(res, 404, '创作者不存在');
-    if (target.collaboration_status === 'unavailable') {
-      return fail(res, 409, '对方当前标记为暂不合作');
-    }
-    const member = db
-      .prepare('SELECT 1 FROM project_team_members WHERE project_id = ? AND user_id = ?')
-      .get(project.id, target.id);
-    if (member) return fail(res, 409, '对方已经在这个创作团队中');
-    const teamCount = Number(
-      db.prepare('SELECT COUNT(*) AS count FROM project_team_members WHERE project_id = ?')
-        .get(project.id).count || 0
-    ) + 1;
-    if (teamCount >= MAX_PROJECT_TEAM_MEMBERS) return fail(res, 409, '创作团队人数已满');
-    const existing = db
-      .prepare(
-        `SELECT 1 FROM project_collaboration_requests
-         WHERE project_id = ? AND recipient_id = ? AND request_type = 'invitation'
-           AND status = 'pending'`
-      )
-      .get(project.id, target.id);
-    if (existing) return fail(res, 409, '已经向这位创作者发出邀请');
     const role = String(req.body?.role || '协作者').trim();
     const message = String(req.body?.message || '').trim();
+    if (!targetUserId) return fail(res, 400, '请选择要邀请的创作者');
+    if (targetUserId === req.user.id) return fail(res, 400, '不能邀请自己加入项目');
     if (!role) return fail(res, 400, '请填写邀请角色');
     if (checkMaxLength(res, role, MAX_RECRUITMENT_ROLE_LENGTH, '邀请角色')) return;
     if (checkMaxLength(res, message, MAX_COLLABORATION_REQUEST_MESSAGE_LENGTH, '邀请说明')) return;
+
     const id = uuidv4();
-    const t = nowIso();
-    db.prepare(
-      `INSERT INTO project_collaboration_requests
-       (id, project_id, requester_id, recipient_id, request_type, role, message,
-        status, created_at, updated_at, responded_by, responded_at)
-       VALUES (?, ?, ?, ?, 'invitation', ?, ?, 'pending', ?, ?, NULL, NULL)`
-    ).run(id, project.id, req.user.id, target.id, role, message, t, t);
+    const inviteTx = db.transaction(() => {
+      const project = db
+        .prepare('SELECT id, name, status, creator_id FROM projects WHERE id = ?')
+        .get(req.params.id);
+      if (!project) throw httpError(404, '项目不存在');
+      if (req.user.role !== 'admin' && project.creator_id !== req.user.id) {
+        throw httpError(403, '只有项目创建者或管理员可以发出邀请');
+      }
+      if (project.status !== 'in_progress') throw httpError(409, '已完成项目不能邀请新成员');
+      if (targetUserId === project.creator_id) throw httpError(400, '项目创建者已经在团队中');
+      const target = db
+        .prepare(
+          `SELECT u.id, u.username, COALESCE(cp.collaboration_status, 'open') AS collaboration_status
+           FROM users u
+           LEFT JOIN creator_profiles cp ON cp.user_id = u.id
+           WHERE u.id = ? AND u.deleted_at IS NULL`
+        )
+        .get(targetUserId);
+      if (!target) throw httpError(404, '创作者不存在');
+      if (target.collaboration_status === 'unavailable') {
+        throw httpError(409, '对方当前标记为暂不合作');
+      }
+      const member = db
+        .prepare('SELECT 1 FROM project_team_members WHERE project_id = ? AND user_id = ?')
+        .get(project.id, target.id);
+      if (member) throw httpError(409, '对方已经在这个创作团队中');
+      const teamCount = Number(
+        db.prepare('SELECT COUNT(*) AS count FROM project_team_members WHERE project_id = ?')
+          .get(project.id).count || 0
+      ) + 1;
+      if (teamCount >= MAX_PROJECT_TEAM_MEMBERS) throw httpError(409, '创作团队人数已满');
+      const existing = db
+        .prepare(
+          `SELECT 1 FROM project_collaboration_requests
+           WHERE project_id = ? AND recipient_id = ? AND request_type = 'invitation'
+             AND status = 'pending'`
+        )
+        .get(project.id, target.id);
+      if (existing) throw httpError(409, '已经向这位创作者发出邀请');
+      const t = nowIso();
+      db.prepare(
+        `INSERT INTO project_collaboration_requests
+         (id, project_id, requester_id, recipient_id, request_type, role, message,
+          status, created_at, updated_at, responded_by, responded_at)
+         VALUES (?, ?, ?, ?, 'invitation', ?, ?, 'pending', ?, ?, NULL, NULL)`
+      ).run(id, project.id, req.user.id, target.id, role, message, t, t);
+      return { project, target };
+    });
+
+    let outcome;
+    try {
+      outcome = inviteTx.immediate();
+    } catch (error) {
+      if (error.statusCode) return fail(res, error.statusCode, error.message);
+      if (isUniqueConstraintError(error)) {
+        return fail(res, 409, '已经向这位创作者发出邀请');
+      }
+      throw error;
+    }
+
     notifyUser(
-      target.id,
+      outcome.target.id,
       req.user.id,
-      `${req.user.username} 邀请你以“${role}”身份加入《${project.name}》创作团队。`,
+      `${req.user.username} 邀请你以“${role}”身份加入《${outcome.project.name}》创作团队。`,
       {
         kind: 'collaboration',
         title: '新的创作团队邀请',
-        projectId: project.id,
+        projectId: outcome.project.id,
         action: 'community',
         targetId: id,
       }
@@ -643,40 +703,53 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     '/wf/api/projects/:id/collaboration/requests/:requestId/respond',
     requireAuth,
     (req, res) => {
-      const request = db
-        .prepare(
-          `SELECT r.*, p.name AS project_name, p.creator_id
-           FROM project_collaboration_requests r
-           JOIN projects p ON p.id = r.project_id
-           WHERE r.id = ? AND r.project_id = ?`
-        )
-        .get(req.params.requestId, req.params.id);
-      if (!request) return fail(res, 404, '合作请求不存在');
-      if (request.status !== 'pending') return fail(res, 409, '这条合作请求已经处理');
-      const canManage = req.user.role === 'admin' || request.creator_id === req.user.id;
-      const canRespond = request.request_type === 'application'
-        ? canManage
-        : request.recipient_id === req.user.id;
-      if (!canRespond) return fail(res, 403, '你不能处理这条合作请求');
       const decision = String(req.body?.decision || '').trim();
       if (!['accept', 'decline'].includes(decision)) {
         return fail(res, 400, '处理结果无效');
       }
       const newStatus = decision === 'accept' ? 'accepted' : 'declined';
-      const memberId = request.request_type === 'application'
-        ? request.requester_id
-        : request.recipient_id;
-      const t = nowIso();
+
       const tx = db.transaction(() => {
+        const request = db
+          .prepare(
+            `SELECT r.*, p.name AS project_name, p.creator_id, p.status AS project_status
+             FROM project_collaboration_requests r
+             JOIN projects p ON p.id = r.project_id
+             WHERE r.id = ? AND r.project_id = ?`
+          )
+          .get(req.params.requestId, req.params.id);
+        if (!request) throw httpError(404, '合作请求不存在');
+        if (request.status !== 'pending') throw httpError(409, '这条合作请求已经处理');
+        const canManage = req.user.role === 'admin' || request.creator_id === req.user.id;
+        const canRespond = request.request_type === 'application'
+          ? canManage
+          : request.recipient_id === req.user.id;
+        if (!canRespond) throw httpError(403, '你不能处理这条合作请求');
+        if (newStatus === 'accepted' && request.project_status !== 'in_progress') {
+          throw httpError(409, '已完成项目不再接受新成员');
+        }
+
+        const memberId = request.request_type === 'application'
+          ? request.requester_id
+          : request.recipient_id;
+        const t = nowIso();
+
+        const updated = db.prepare(
+          `UPDATE project_collaboration_requests
+           SET status = ?, updated_at = ?, responded_by = ?, responded_at = ?
+           WHERE id = ? AND status = 'pending'`
+        ).run(newStatus, t, req.user.id, t, request.id);
+        if (updated.changes !== 1) {
+          throw httpError(409, '这条合作请求已经处理');
+        }
+
         if (newStatus === 'accepted') {
           const count = Number(
             db.prepare('SELECT COUNT(*) AS count FROM project_team_members WHERE project_id = ?')
               .get(request.project_id).count || 0
           ) + 1;
           if (count >= MAX_PROJECT_TEAM_MEMBERS) {
-            const error = new Error('创作团队人数已满');
-            error.statusCode = 409;
-            throw error;
+            throw httpError(409, '创作团队人数已满');
           }
           if (memberId !== request.creator_id) {
             db.prepare(
@@ -697,18 +770,17 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                )`
           ).run(t, req.user.id, t, request.project_id, request.id, memberId, memberId);
         }
-        db.prepare(
-          `UPDATE project_collaboration_requests
-           SET status = ?, updated_at = ?, responded_by = ?, responded_at = ?
-           WHERE id = ?`
-        ).run(newStatus, t, req.user.id, t, request.id);
+        return request;
       });
+
+      let request;
       try {
-        tx();
+        request = tx.immediate();
       } catch (error) {
         if (error.statusCode) return fail(res, error.statusCode, error.message);
         throw error;
       }
+
       notifyUser(
         request.requester_id,
         req.user.id,
@@ -729,23 +801,36 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     '/wf/api/projects/:id/collaboration/requests/:requestId',
     requireAuth,
     (req, res) => {
-      const request = db
-        .prepare(
-          `SELECT r.*, p.name AS project_name
-           FROM project_collaboration_requests r
-           JOIN projects p ON p.id = r.project_id
-           WHERE r.id = ? AND r.project_id = ?`
-        )
-        .get(req.params.requestId, req.params.id);
-      if (!request) return fail(res, 404, '合作请求不存在');
-      if (request.requester_id !== req.user.id) return fail(res, 403, '只能撤回自己发出的请求');
-      if (request.status !== 'pending') return fail(res, 409, '这条合作请求已经处理');
-      const t = nowIso();
-      db.prepare(
-        `UPDATE project_collaboration_requests
-         SET status = 'withdrawn', updated_at = ?, responded_by = ?, responded_at = ?
-         WHERE id = ?`
-      ).run(t, req.user.id, t, request.id);
+      const withdrawTx = db.transaction(() => {
+        const request = db
+          .prepare(
+            `SELECT r.*, p.name AS project_name
+             FROM project_collaboration_requests r
+             JOIN projects p ON p.id = r.project_id
+             WHERE r.id = ? AND r.project_id = ?`
+          )
+          .get(req.params.requestId, req.params.id);
+        if (!request) throw httpError(404, '合作请求不存在');
+        if (request.requester_id !== req.user.id) throw httpError(403, '只能撤回自己发出的请求');
+        if (request.status !== 'pending') throw httpError(409, '这条合作请求已经处理');
+        const t = nowIso();
+        const updated = db.prepare(
+          `UPDATE project_collaboration_requests
+           SET status = 'withdrawn', updated_at = ?, responded_by = ?, responded_at = ?
+           WHERE id = ? AND status = 'pending'`
+        ).run(t, req.user.id, t, request.id);
+        if (updated.changes !== 1) throw httpError(409, '这条合作请求已经处理');
+        return request;
+      });
+
+      let request;
+      try {
+        request = withdrawTx.immediate();
+      } catch (error) {
+        if (error.statusCode) return fail(res, error.statusCode, error.message);
+        throw error;
+      }
+
       notifyUser(
         request.recipient_id,
         req.user.id,

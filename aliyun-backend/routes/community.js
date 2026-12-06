@@ -16,6 +16,7 @@ function registerCommunityRoutes(app, ctx) {
   const {
     db,
     requireAuth,
+    communityWriteLimiter,
     getCreatorProfile,
     getCreatorProjects,
     getCreatorActivities,
@@ -23,6 +24,7 @@ function registerCommunityRoutes(app, ctx) {
     listRecruitments,
     listProjectSubscriptions,
     getCollaborationCenter,
+    syncUserWritingAwards,
     getUserWritingAwardsPayload,
   } = ctx;
 
@@ -30,14 +32,14 @@ function registerCommunityRoutes(app, ctx) {
     res.json(getUserWritingAwardsPayload(req.user.id));
   });
 
-  app.post('/wf/api/writing-awards/equip', requireAuth, (req, res) => {
+  app.post('/wf/api/writing-awards/equip', requireAuth, communityWriteLimiter, (req, res) => {
     const awardKey = String(req.body?.awardKey || '').trim();
     if (awardKey) {
       if (!WRITING_AWARD_MAP.has(awardKey)) {
         return fail(res, 400, '未知的写作称号');
       }
-      // Ensure latest metrics are synced before verifying unlock eligibility.
-      getUserWritingAwardsPayload(req.user.id);
+      // Ensure latest metrics are synced once before verifying unlock eligibility.
+      syncUserWritingAwards(req.user.id, { notify: false });
       const owned = db
         .prepare('SELECT 1 FROM creator_writing_awards WHERE user_id = ? AND award_key = ?')
         .get(req.user.id, awardKey);
@@ -66,7 +68,7 @@ function registerCommunityRoutes(app, ctx) {
     res.json({ profile: getCreatorProfile(req.user.id, req.user.id) });
   });
 
-  app.post('/wf/api/community/profile', requireAuth, (req, res) => {
+  app.post('/wf/api/community/profile', requireAuth, communityWriteLimiter, (req, res) => {
     const displayName = String(req.body?.displayName || '').trim();
     const bio = String(req.body?.bio || '').trim();
     const collaborationStatus = String(req.body?.collaborationStatus || 'open').trim();
@@ -162,9 +164,11 @@ function registerCommunityRoutes(app, ctx) {
     });
   });
 
-  app.post('/wf/api/community/creators/:id/follow', requireAuth, (req, res) => {
+  app.post('/wf/api/community/creators/:id/follow', requireAuth, communityWriteLimiter, (req, res) => {
     if (req.params.id === req.user.id) return fail(res, 400, '不能关注自己');
-    const target = getCreatorProfile(req.params.id, req.user.id);
+    const target = db
+      .prepare('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL')
+      .get(req.params.id);
     if (!target) return fail(res, 404, '创作者不存在');
     db.prepare(
       `INSERT OR IGNORE INTO creator_follows (follower_id, followed_id, created_at)
@@ -173,9 +177,11 @@ function registerCommunityRoutes(app, ctx) {
     res.json({ ok: true, profile: getCreatorProfile(target.id, req.user.id) });
   });
 
-  app.delete('/wf/api/community/creators/:id/follow', requireAuth, (req, res) => {
+  app.delete('/wf/api/community/creators/:id/follow', requireAuth, communityWriteLimiter, (req, res) => {
     if (req.params.id === req.user.id) return fail(res, 400, '不能取消关注自己');
-    const target = getCreatorProfile(req.params.id, req.user.id);
+    const target = db
+      .prepare('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL')
+      .get(req.params.id);
     if (!target) return fail(res, 404, '创作者不存在');
     db.prepare(
       'DELETE FROM creator_follows WHERE follower_id = ? AND followed_id = ?'
@@ -183,7 +189,7 @@ function registerCommunityRoutes(app, ctx) {
     res.json({ ok: true, profile: getCreatorProfile(target.id, req.user.id) });
   });
 
-  app.post('/wf/api/projects/:id/subscription', requireAuth, (req, res) => {
+  app.post('/wf/api/projects/:id/subscription', requireAuth, communityWriteLimiter, (req, res) => {
     const project = db
       .prepare('SELECT id, creator_id FROM projects WHERE id = ?')
       .get(req.params.id);
@@ -204,7 +210,7 @@ function registerCommunityRoutes(app, ctx) {
     res.json({ ok: true, isSubscribed: true, subscriberCount });
   });
 
-  app.delete('/wf/api/projects/:id/subscription', requireAuth, (req, res) => {
+  app.delete('/wf/api/projects/:id/subscription', requireAuth, communityWriteLimiter, (req, res) => {
     const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id);
     if (!project) return fail(res, 404, '项目不存在');
     db.prepare(

@@ -1,3 +1,9 @@
+const AI_REQUEST_TIMEOUT_MS = 30 * 1000;
+const WORLD_CATEGORIES = new Set(['character', 'location', 'faction', 'timeline', 'rule']);
+const MAX_OPENING_CHARS = 12000;
+const MAX_ENTRY_CONTENT_CHARS = 8000;
+const MAX_KEYWORD_CHARS = 40;
+
 function pickMockOpening(projectName) {
   const seeds = [
     '雨夜里，' + projectName + ' 的第一盏灯突然亮起。',
@@ -8,23 +14,97 @@ function pickMockOpening(projectName) {
   return seeds[Math.floor(Math.random() * seeds.length)];
 }
 
-const AI_REQUEST_TIMEOUT_MS = 30 * 1000;
-
-function requestSignal(timeoutMs = AI_REQUEST_TIMEOUT_MS) {
+async function aiFetch(url, options = {}) {
+  const timeoutMs = Number(options.timeoutMs || AI_REQUEST_TIMEOUT_MS);
+  const fetchOptions = { ...options, redirect: 'error' };
+  delete fetchOptions.timeoutMs;
+  if (fetchOptions.signal) {
+    return fetch(url, fetchOptions);
+  }
   if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-    return AbortSignal.timeout(timeoutMs);
+    return fetch(url, { ...fetchOptions, signal: AbortSignal.timeout(timeoutMs) });
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   if (typeof timer.unref === 'function') timer.unref();
-  return controller.signal;
+  try {
+    return await fetch(url, { ...fetchOptions, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-function aiFetch(url, options = {}) {
-  return fetch(url, {
-    ...options,
-    signal: options.signal || requestSignal(),
+function extractOpenAIResponseText(data) {
+  if (!data || typeof data !== 'object') return '';
+  if (Array.isArray(data.output)) {
+    const parts = [];
+    for (const item of data.output) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.type === 'message' && Array.isArray(item.content)) {
+        for (const chunk of item.content) {
+          if (chunk && chunk.type === 'output_text' && typeof chunk.text === 'string' && chunk.text) {
+            parts.push(chunk.text);
+          }
+        }
+      } else if (item.type === 'output_text' && typeof item.text === 'string' && item.text) {
+        parts.push(item.text);
+      }
+    }
+    const joined = parts.join('\n').trim();
+    if (joined) return joined;
+  }
+  return typeof data.output_text === 'string' ? data.output_text.trim() : '';
+}
+
+async function callDeepSeekChat(apiKey, { messages, temperature = 0.7, maxTokens = 850, jsonMode = false }) {
+  const payload = {
+    model: 'deepseek-chat',
+    temperature,
+    max_tokens: maxTokens,
+    messages,
+  };
+  if (jsonMode) {
+    payload.response_format = { type: 'json_object' };
+  }
+  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + apiKey,
+    },
+    body: JSON.stringify(payload),
   });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error('DeepSeek failed: ' + res.status + ' ' + detail.slice(0, 300));
+  }
+  const data = await res.json();
+  const text = data?.choices?.[0]?.message?.content ? String(data.choices[0].message.content).trim() : '';
+  if (!text) throw new Error('DeepSeek empty response');
+  return text;
+}
+
+async function callOpenAIResponses(apiKey, { input, maxOutputTokens = 850 }) {
+  const res = await aiFetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer ' + apiKey,
+    },
+    body: JSON.stringify({
+      model: 'gpt-4.1-mini',
+      input,
+      max_output_tokens: maxOutputTokens,
+    }),
+  });
+  if (!res.ok) {
+    const detail = await res.text();
+    throw new Error('OpenAI failed: ' + res.status + ' ' + detail.slice(0, 300));
+  }
+  const data = await res.json();
+  const out = extractOpenAIResponseText(data);
+  if (!out) throw new Error('OpenAI empty response');
+  return out;
 }
 
 function pickMockProjectDraft(requirement) {
@@ -42,9 +122,6 @@ function pickMockProjectDraft(requirement) {
     opening: `他以为自己只是路过这座城市，却在车站储物柜里发现了一件写着自己名字的旧物。纸条上只有一句话：如果你还记得${safe.slice(0, 24)}，就别在天亮前离开。`,
   };
 }
-
-
-const WORLD_CATEGORIES = new Set(['character', 'location', 'faction', 'timeline', 'rule']);
 
 function pickMockWorldbookAssist(input) {
   const mode = input?.mode === 'review' ? 'review' : 'entry';
@@ -144,10 +221,9 @@ function pickMockSiteAssistant(input) {
 
   if (mentionsWorldbook || currentPath.includes('worldbook')) {
     return [
-      '在“公开世界书”可以直接浏览和搜索其他作者主动公开的设定。',
-      '进入“流浪世界书”并登录后，新建世界书，先填写世界前提、核心冲突和规则。',
-      '随后可分别添加人物、地点、阵营、时间线和规则条目，并建立条目关系。',
-      '需要补充灵感时使用“AI 生成设定”，需要排查矛盾时使用“一致性检查”。完成后可导出设定 JSON。',
+      '登录流浪世界书后，可在“我的世界书”管理自己的设定，或在“全部世界书”浏览和搜索全站创作者的世界观。',
+      '新建世界书可先填写世界前提、核心冲突和规则，再补充人物、地点、阵营、时间线与规则词条，并建立词条关系。',
+      '世界书支持挂载到多部同宇宙小说，多作者参与接力后自动进入正典保护；需要灵感或排查矛盾时可使用“AI 生成设定”和“一致性检查”，也可导出 JSON。',
     ].join('\n');
   }
 
@@ -169,12 +245,21 @@ function pickMockSiteAssistant(input) {
   return [
     android
       ? '安卓端提供流浪小说、流浪世界书和 PACA。'
-      : '网页版首页提供流浪小说和流浪世界书入口。PACA 可从原有页面打开。',
+      : '网页版首页与顶部导航均提供流浪小说、流浪世界书和 PACA 入口。',
     '请告诉我你所在的页面，或直接描述想完成的操作，我会给出对应步骤。',
   ].join('\n');
 }
 
+function sanitizePromptInline(value, maxLen) {
+  return String(value || '')
+    .replace(/[\r\n\t\x00-\x1f\x7f]+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
 function buildSiteAssistantSystemPrompt(input) {
+  const safeTitle = sanitizePromptInline(input?.currentTitle || '未知页面', 80) || '未知页面';
+  const safePath = sanitizePromptInline(input?.currentPath || '/', 120) || '/';
   return [
     '你是 WF 网站内的操作助手，只负责解释网站已有功能和操作方法。',
     '请使用简体中文，回答简洁、准确、可执行；通常给出 2-6 个短步骤。',
@@ -185,8 +270,8 @@ function buildSiteAssistantSystemPrompt(input) {
     '绝不索要密码、验证码、API 密钥或其他敏感信息。',
     '问题超出网站功能时，简短说明你只提供 WF 网站使用指导。',
     '依据不足时明确说明，并建议用户查看当前页面的可见按钮，不要猜测。',
-    `当前页面：${String(input?.currentTitle || '未知页面').slice(0, 160)}（${String(input?.currentPath || '/').slice(0, 240)}）`,
-    `知识版本：${String(input?.knowledgeVersion || 'unknown')}`,
+    `当前页面：${safeTitle}（${safePath}）`,
+    `知识版本：${sanitizePromptInline(input?.knowledgeVersion || 'unknown', 40)}`,
     '网站知识：',
     String(input?.knowledge || '').slice(0, 36000),
   ].join('\n');
@@ -204,320 +289,31 @@ function buildSiteAssistantMessages(input) {
   ];
 }
 
-async function callDeepSeekSiteAssistant(apiKey, input) {
-  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
+function buildOpeningMessages(projectName) {
+  return [
+    { role: 'system', content: '你是小说写作助手。' },
+    {
+      role: 'user',
+      content: '请生成一个中文小说开头，80-160字，题目主题为“' + projectName + '”，风格有画面感。只输出正文。',
     },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      temperature: 0.25,
-      max_tokens: 850,
-      messages: buildSiteAssistantMessages(input),
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('DeepSeek failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content ? String(data.choices[0].message.content).trim() : '';
-  if (!text) throw new Error('DeepSeek empty response');
-  return text;
+  ];
 }
 
-async function callDeepSeek(apiKey, projectName) {
-  const prompt = '请生成一个中文小说开头，80-160字，题目主题为“' + projectName + '”，风格有画面感。只输出正文。';
-  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
+function buildProjectDraftMessages(requirement) {
+  return [
+    { role: 'system', content: '你是小说策划与开篇写作助手。' },
+    {
+      role: 'user',
+      content: [
+        '请根据用户的创作要求生成一个中文流浪小说项目。',
+        '输出严格 JSON，不要 Markdown，不要解释。',
+        'JSON 格式：{"title":"2-12字中文标题","opening":"80-180字中文小说开头"}',
+        '要求：标题有记忆点但不要夸张；开头有画面、悬念和可接力空间。',
+        '用户要求：' + requirement,
+      ].join('\n'),
     },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      temperature: 0.9,
-      messages: [
-        { role: 'system', content: '你是小说写作助手。' },
-        { role: 'user', content: prompt },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('DeepSeek failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
-    ? String(data.choices[0].message.content).trim()
-    : '';
-  if (!text) throw new Error('DeepSeek empty response');
-  return text;
+  ];
 }
-
-async function callDeepSeekProjectDraft(apiKey, requirement) {
-  const prompt = [
-    '请根据用户的创作要求生成一个中文流浪小说项目。',
-    '输出严格 JSON，不要 Markdown，不要解释。',
-    'JSON 格式：{"title":"2-12字中文标题","opening":"80-180字中文小说开头"}',
-    '要求：标题有记忆点但不要夸张；开头有画面、悬念和可接力空间。',
-    '用户要求：' + requirement,
-  ].join('\n');
-  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      temperature: 0.85,
-      messages: [
-        { role: 'system', content: '你是小说策划与开篇写作助手。' },
-        { role: 'user', content: prompt },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('DeepSeek failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
-    ? String(data.choices[0].message.content).trim()
-    : '';
-  if (!text) throw new Error('DeepSeek empty response');
-  return parseProjectDraft(text, requirement);
-}
-
-
-async function callDeepSeekWorldbookAssist(apiKey, input) {
-  const prompt = buildWorldbookPrompt(input);
-  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      temperature: input?.mode === 'review' ? 0.35 : 0.75,
-      messages: [
-        { role: 'system', content: '你是严谨的小说世界观策划助手，只输出符合要求的 JSON。' },
-        { role: 'user', content: prompt },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('DeepSeek failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content ? String(data.choices[0].message.content).trim() : '';
-  if (!text) throw new Error('DeepSeek empty response');
-  return parseWorldbookAssist(text, input);
-}
-
-async function callDeepSeekPacaReport(apiKey, input) {
-  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'deepseek-chat',
-      temperature: 0.55,
-      messages: [
-        { role: 'system', content: '你是客观、具体的个人行动复盘助手。' },
-        { role: 'user', content: buildPacaReportPrompt(input) },
-      ],
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('DeepSeek failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content ? String(data.choices[0].message.content).trim() : '';
-  if (!text) throw new Error('DeepSeek empty response');
-  return text;
-}
-
-async function callOpenAI(apiKey, projectName) {
-  const prompt = '请生成一个中文小说开头，80-160字，题目主题为“' + projectName + '”，只输出正文。';
-  const res = await aiFetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'gpt-4.1-mini',
-      input: [
-        { role: 'system', content: '你是小说写作助手。' },
-        { role: 'user', content: prompt },
-      ],
-      max_output_tokens: 220,
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('OpenAI failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const out = data && data.output_text ? String(data.output_text).trim() : '';
-  if (!out) throw new Error('OpenAI empty response');
-  return out;
-}
-
-async function callOpenAIProjectDraft(apiKey, requirement) {
-  const prompt = [
-    '根据用户的创作要求生成一个中文流浪小说项目。',
-    '只输出 JSON：{"title":"2-12字中文标题","opening":"80-180字中文小说开头"}。',
-    '用户要求：' + requirement,
-  ].join('\n');
-  const res = await aiFetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'gpt-4.1-mini',
-      input: [
-        { role: 'system', content: '你是小说策划与开篇写作助手。' },
-        { role: 'user', content: prompt },
-      ],
-      max_output_tokens: 320,
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('OpenAI failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const out = data && data.output_text ? String(data.output_text).trim() : '';
-  if (!out) throw new Error('OpenAI empty response');
-  return parseProjectDraft(out, requirement);
-}
-
-
-async function callOpenAIWorldbookAssist(apiKey, input) {
-  const res = await aiFetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'gpt-4.1-mini',
-      input: [
-        { role: 'system', content: '你是严谨的小说世界观策划助手，只输出符合要求的 JSON。' },
-        { role: 'user', content: buildWorldbookPrompt(input) },
-      ],
-      max_output_tokens: 650,
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('OpenAI failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const out = data?.output_text ? String(data.output_text).trim() : '';
-  if (!out) throw new Error('OpenAI empty response');
-  return parseWorldbookAssist(out, input);
-}
-
-async function callOpenAIPacaReport(apiKey, input) {
-  const res = await aiFetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'gpt-4.1-mini',
-      input: [
-        { role: 'system', content: '你是客观、具体的个人行动复盘助手。' },
-        { role: 'user', content: buildPacaReportPrompt(input) },
-      ],
-      max_output_tokens: 900,
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('OpenAI failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const out = data?.output_text ? String(data.output_text).trim() : '';
-  if (!out) throw new Error('OpenAI empty response');
-  return out;
-}
-
-async function callOpenAISiteAssistant(apiKey, input) {
-  const res = await aiFetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + apiKey,
-    },
-    body: JSON.stringify({
-      model: 'gpt-4.1-mini',
-      input: buildSiteAssistantMessages(input),
-      max_output_tokens: 850,
-    }),
-  });
-
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error('OpenAI failed: ' + res.status + ' ' + detail.slice(0, 300));
-  }
-  const data = await res.json();
-  const out = data?.output_text ? String(data.output_text).trim() : '';
-  if (!out) throw new Error('OpenAI empty response');
-  return out;
-}
-
-function hashString(input) {
-  let hash = 0;
-  const text = String(input || '');
-  for (let i = 0; i < text.length; i += 1) {
-    hash = ((hash << 5) - hash) + text.charCodeAt(i);
-    hash |= 0;
-  }
-  return hash;
-}
-
-function tryParseJson(value) {
-  try { return JSON.parse(value); } catch { return null; }
-}
-
-function parseProjectDraft(raw, requirement) {
-  const direct = tryParseJson(raw);
-  const matched = !direct && String(raw || '').match(/\{[\s\S]*\}/);
-  const parsed = direct || (matched ? tryParseJson(matched[0]) : null);
-  const fallback = pickMockProjectDraft(requirement);
-  const title = String(parsed?.title || parsed?.name || fallback.title).trim().replace(/[《》"“”]/g, '').slice(0, 40);
-  const opening = String(parsed?.opening || parsed?.openingText || parsed?.content || fallback.opening).trim();
-  return {
-    title: title || fallback.title,
-    opening: opening || fallback.opening,
-  };
-}
-
-
 
 function buildWorldbookPrompt(input) {
   const mode = input?.mode === 'review' ? 'review' : 'entry';
@@ -544,6 +340,13 @@ function buildWorldbookPrompt(input) {
   ].join('\n');
 }
 
+function buildWorldbookMessages(input) {
+  return [
+    { role: 'system', content: '你是严谨的小说世界观策划助手，只输出符合要求的 JSON。' },
+    { role: 'user', content: buildWorldbookPrompt(input) },
+  ];
+}
+
 function buildPacaReportPrompt(input) {
   return [
     '根据下面完整的 PACA 每日档案生成简体中文每日报告。',
@@ -558,30 +361,120 @@ function buildPacaReportPrompt(input) {
   ].join('\n');
 }
 
-function parseWorldbookAssist(raw, input) {
-  const direct = tryParseJson(raw);
-  const matched = !direct && String(raw || '').match(/\{[\s\S]*\}/);
-  const parsed = direct || (matched ? tryParseJson(matched[0]) : null);
-  const fallback = pickMockWorldbookAssist(input);
-  if (input?.mode === 'review') {
-    const review = String(parsed?.review || parsed?.analysis || fallback.review || '').trim();
-    return { mode: 'review', review: review || fallback.review };
+function buildPacaReportMessages(input) {
+  return [
+    { role: 'system', content: '你是客观、具体的个人行动复盘助手。' },
+    { role: 'user', content: buildPacaReportPrompt(input) },
+  ];
+}
+
+function hashString(input) {
+  let hash = 0;
+  const text = String(input || '');
+  for (let i = 0; i < text.length; i += 1) {
+    hash = ((hash << 5) - hash) + text.charCodeAt(i);
+    hash |= 0;
+  }
+  return hash;
+}
+
+function tryParsePlainObject(value) {
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractJsonObject(raw) {
+  const source = String(raw || '').trim();
+  if (!source) return null;
+  const direct = tryParsePlainObject(source);
+  if (direct) return direct;
+
+  const fenceMatch = source.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch) {
+    const fenced = tryParsePlainObject(fenceMatch[1].trim());
+    if (fenced) return fenced;
   }
 
-  const source = parsed?.entry || parsed || {};
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        const candidate = tryParsePlainObject(source.slice(start, i + 1));
+        if (candidate) return candidate;
+        start = -1;
+      }
+    }
+  }
+  return null;
+}
+
+function parseProjectDraft(raw, requirement) {
+  const parsed = extractJsonObject(raw);
+  const fallback = pickMockProjectDraft(requirement);
+  if (!parsed) return fallback;
+  const title = String(parsed.title || parsed.name || '')
+    .trim()
+    .replace(/[《》"“”]/g, '')
+    .slice(0, 40);
+  const opening = String(parsed.opening || parsed.openingText || parsed.content || '')
+    .trim()
+    .slice(0, MAX_OPENING_CHARS);
+  if (!title || !opening) return fallback;
+  return { title, opening };
+}
+
+function parseWorldbookAssist(raw, input) {
+  const parsed = extractJsonObject(raw);
+  const fallback = pickMockWorldbookAssist(input);
+  if (input?.mode === 'review') {
+    const review = String(parsed?.review || parsed?.analysis || '').trim().slice(0, 4000);
+    return { mode: 'review', review: review || fallback.review };
+  }
+  if (!parsed) return fallback;
+
+  const source = parsed.entry && typeof parsed.entry === 'object' && !Array.isArray(parsed.entry)
+    ? parsed.entry
+    : parsed;
   const fallbackEntry = fallback.entry;
   const requestedCategory = WORLD_CATEGORIES.has(input?.category) ? input.category : 'character';
   const category = WORLD_CATEGORIES.has(source.category) ? source.category : requestedCategory;
-  const title = String(source.title || source.name || fallbackEntry.title).trim().slice(0, 80);
-  const content = String(source.content || source.description || fallbackEntry.content).trim();
-  const rawKeywords = Array.isArray(source.keywords) ? source.keywords : String(source.keywords || '').split(/[,，]/);
-  const keywords = rawKeywords.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 12);
+  const title = String(source.title || source.name || '').trim().slice(0, 80);
+  const content = String(source.content || source.description || '').trim().slice(0, MAX_ENTRY_CONTENT_CHARS);
+  if (!title || !content) return fallback;
+  const rawKeywords = Array.isArray(source.keywords)
+    ? source.keywords
+    : String(source.keywords || '').split(/[,，]/);
+  const keywords = Array.from(new Set(
+    rawKeywords
+      .map((x) => String(x || '').trim().slice(0, MAX_KEYWORD_CHARS))
+      .filter(Boolean)
+  )).slice(0, 12);
   return {
     mode: 'entry',
     entry: {
       category,
-      title: title || fallbackEntry.title,
-      content: content || fallbackEntry.content,
+      title,
+      content,
       keywords: keywords.length ? keywords : fallbackEntry.keywords,
     },
   };
@@ -591,19 +484,67 @@ function createAIProvider(env) {
   const runtimeEnv = env || process.env;
   const providerName = String(runtimeEnv.WF_AI_PROVIDER || 'mock').toLowerCase();
 
+  async function answerSiteAssistantWithMeta(input) {
+    const safeInput = {
+      question: String(input?.question || '').trim().slice(0, 1200),
+      currentPath: sanitizePromptInline(input?.currentPath || '/', 120) || '/',
+      currentTitle: sanitizePromptInline(input?.currentTitle || '', 80),
+      android: Boolean(input?.android),
+      history: Array.isArray(input?.history)
+        ? input.history.slice(-8).map((message) => ({
+          role: message?.role === 'assistant' ? 'assistant' : 'user',
+          content: String(message?.content || '').trim().slice(0, 1200),
+        })).filter((message) => message.content)
+        : [],
+      knowledge: String(input?.knowledge || '').slice(0, 36000),
+      knowledgeVersion: sanitizePromptInline(input?.knowledgeVersion || '', 40),
+    };
+    const isRemote =
+      (providerName === 'deepseek' && Boolean(runtimeEnv.DEEPSEEK_API_KEY)) ||
+      (providerName === 'openai' && Boolean(runtimeEnv.OPENAI_API_KEY));
+    try {
+      if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
+        const answer = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+          messages: buildSiteAssistantMessages(safeInput),
+          temperature: 0.25,
+          maxTokens: 850,
+        });
+        return { answer, fallback: false };
+      }
+      if (providerName === 'openai' && runtimeEnv.OPENAI_API_KEY) {
+        const answer = await callOpenAIResponses(runtimeEnv.OPENAI_API_KEY, {
+          input: buildSiteAssistantMessages(safeInput),
+          maxOutputTokens: 850,
+        });
+        return { answer, fallback: false };
+      }
+    } catch (error) {
+      console.error('[WF AI] site assistant failed, fallback to local guide:', error?.message || String(error));
+      return { answer: pickMockSiteAssistant(safeInput), fallback: true };
+    }
+    return { answer: pickMockSiteAssistant(safeInput), fallback: isRemote };
+  }
+
   return {
     name: providerName,
     async generateOpening(projectName) {
       const safeName = String(projectName || '流浪小说').trim() || '流浪小说';
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeek(runtimeEnv.DEEPSEEK_API_KEY, safeName);
+          return await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+            messages: buildOpeningMessages(safeName),
+            temperature: 0.9,
+            maxTokens: 400,
+          });
         }
         if (providerName === 'openai' && runtimeEnv.OPENAI_API_KEY) {
-          return await callOpenAI(runtimeEnv.OPENAI_API_KEY, safeName);
+          return await callOpenAIResponses(runtimeEnv.OPENAI_API_KEY, {
+            input: buildOpeningMessages(safeName),
+            maxOutputTokens: 280,
+          });
         }
       } catch (error) {
-        console.error('[WF AI] provider failed, fallback to mock:', error.message);
+        console.error('[WF AI] provider failed, fallback to mock:', error?.message || String(error));
       }
       return pickMockOpening(safeName);
     },
@@ -611,13 +552,23 @@ function createAIProvider(env) {
       const safeRequirement = String(requirement || '').trim() || '一次意外的接力写作';
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeekProjectDraft(runtimeEnv.DEEPSEEK_API_KEY, safeRequirement);
+          const text = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+            messages: buildProjectDraftMessages(safeRequirement),
+            temperature: 0.85,
+            maxTokens: 600,
+            jsonMode: true,
+          });
+          return parseProjectDraft(text, safeRequirement);
         }
         if (providerName === 'openai' && runtimeEnv.OPENAI_API_KEY) {
-          return await callOpenAIProjectDraft(runtimeEnv.OPENAI_API_KEY, safeRequirement);
+          const text = await callOpenAIResponses(runtimeEnv.OPENAI_API_KEY, {
+            input: buildProjectDraftMessages(safeRequirement),
+            maxOutputTokens: 420,
+          });
+          return parseProjectDraft(text, safeRequirement);
         }
       } catch (error) {
-        console.error('[WF AI] project draft failed, fallback to mock:', error.message);
+        console.error('[WF AI] project draft failed, fallback to mock:', error?.message || String(error));
       }
       return pickMockProjectDraft(safeRequirement);
     },
@@ -630,13 +581,23 @@ function createAIProvider(env) {
       };
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeekWorldbookAssist(runtimeEnv.DEEPSEEK_API_KEY, safeInput);
+          const text = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+            messages: buildWorldbookMessages(safeInput),
+            temperature: safeInput.mode === 'review' ? 0.35 : 0.75,
+            maxTokens: 900,
+            jsonMode: true,
+          });
+          return parseWorldbookAssist(text, safeInput);
         }
         if (providerName === 'openai' && runtimeEnv.OPENAI_API_KEY) {
-          return await callOpenAIWorldbookAssist(runtimeEnv.OPENAI_API_KEY, safeInput);
+          const text = await callOpenAIResponses(runtimeEnv.OPENAI_API_KEY, {
+            input: buildWorldbookMessages(safeInput),
+            maxOutputTokens: 700,
+          });
+          return parseWorldbookAssist(text, safeInput);
         }
       } catch (error) {
-        console.error('[WF AI] worldbook assist failed, fallback to mock:', error.message);
+        console.error('[WF AI] worldbook assist failed, fallback to mock:', error?.message || String(error));
       }
       return pickMockWorldbookAssist(safeInput);
     },
@@ -649,44 +610,34 @@ function createAIProvider(env) {
       };
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeekPacaReport(runtimeEnv.DEEPSEEK_API_KEY, safeInput);
+          return await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+            messages: buildPacaReportMessages(safeInput),
+            temperature: 0.55,
+            maxTokens: 1200,
+          });
         }
         if (providerName === 'openai' && runtimeEnv.OPENAI_API_KEY) {
-          return await callOpenAIPacaReport(runtimeEnv.OPENAI_API_KEY, safeInput);
+          return await callOpenAIResponses(runtimeEnv.OPENAI_API_KEY, {
+            input: buildPacaReportMessages(safeInput),
+            maxOutputTokens: 950,
+          });
         }
       } catch (error) {
-        console.error('[WF AI] PACA report failed, fallback to mock:', error.message);
+        console.error('[WF AI] PACA report failed, fallback to mock:', error?.message || String(error));
       }
       return pickMockPacaReport(safeInput);
     },
+    answerSiteAssistantWithMeta,
     async answerSiteAssistant(input) {
-      const safeInput = {
-        question: String(input?.question || '').trim().slice(0, 1200),
-        currentPath: String(input?.currentPath || '/').trim().slice(0, 240),
-        currentTitle: String(input?.currentTitle || '').trim().slice(0, 160),
-        android: Boolean(input?.android),
-        history: Array.isArray(input?.history)
-          ? input.history.slice(-8).map((message) => ({
-            role: message?.role === 'assistant' ? 'assistant' : 'user',
-            content: String(message?.content || '').trim().slice(0, 1200),
-          })).filter((message) => message.content)
-          : [],
-        knowledge: String(input?.knowledge || '').slice(0, 36000),
-        knowledgeVersion: String(input?.knowledgeVersion || ''),
-      };
-      try {
-        if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeekSiteAssistant(runtimeEnv.DEEPSEEK_API_KEY, safeInput);
-        }
-        if (providerName === 'openai' && runtimeEnv.OPENAI_API_KEY) {
-          return await callOpenAISiteAssistant(runtimeEnv.OPENAI_API_KEY, safeInput);
-        }
-      } catch (error) {
-        console.error('[WF AI] site assistant failed, fallback to local guide:', error.message);
-      }
-      return pickMockSiteAssistant(safeInput);
+      const result = await answerSiteAssistantWithMeta(input);
+      return result.answer;
     },
   };
 }
 
-module.exports = { createAIProvider };
+module.exports = {
+  createAIProvider,
+  extractOpenAIResponseText,
+  parseProjectDraft,
+  parseWorldbookAssist,
+};

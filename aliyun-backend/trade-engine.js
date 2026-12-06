@@ -127,7 +127,11 @@ function place(account, request, quote, stamp, live) {
   validatePrice(quote, side, limit, live);
   const position = shares(account, symbol, stamp.date);
   validateQuantity(symbol, side, qty, position.available);
-  if (side === 'buy' && !position.total && Object.keys(account.lots).length >= 40) {
+  const heldOrBuying = new Set([
+    ...Object.keys(account.lots),
+    ...account.orders.filter(o => o.status === OPEN && o.side === 'buy').map(o => o.symbol),
+  ]);
+  if (side === 'buy' && !heldOrBuying.has(symbol) && heldOrBuying.size >= 40) {
     throw new TradeError('持仓股票已达 40 只。');
   }
   const order = { id, symbol, name, side, type, qty, limit, date: stamp.date, time: stamp.time,
@@ -154,12 +158,13 @@ function removeLots(account, symbol, quantity, date) {
 
 function fill(account, order, price, qty, stamp) {
   const value = price * qty;
+  const prevOrderFees = order.fees;
   order.value += value;
   order.filled += qty;
   const updatedFees = fees(order.value, order.side);
-  const charge = updatedFees - order.fees;
-  order.fees = updatedFees;
+  let charge = Math.max(0, updatedFees - prevOrderFees);
   if (order.side === 'buy') {
+    order.fees = prevOrderFees + charge;
     account.cash -= value + charge;
     const lots = account.lots[order.symbol] ||= [];
     let lot = lots.at(-1);
@@ -170,6 +175,11 @@ function fill(account, order, price, qty, stamp) {
     lot.shares += qty;
     lot.cost += value + charge;
   } else {
+    // Cap micro-sell minimum commission so net proceeds never drive available cash
+    // negative or consume cash reserved by resting buy orders.
+    const maxSafeCharge = value + Math.max(0, availableCash(account));
+    if (charge > maxSafeCharge) charge = maxSafeCharge;
+    order.fees = prevOrderFees + charge;
     removeLots(account, order.symbol, qty, stamp.date);
     account.cash += value - charge;
   }

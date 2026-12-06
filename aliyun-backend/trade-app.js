@@ -11,6 +11,7 @@ const ID = /^[a-f0-9]{32}$/;
 const TOKEN = /^[a-f0-9]{64}$/;
 const DATE = /^\d{4}-\d\d-\d\d$/;
 const POLL_MS = 8_000;
+const DORMANT_ACCOUNT_MAX_AGE_MS = 180 * 86_400_000;
 
 function invalid(message, status) {
   throw new TradeError(message, status);
@@ -18,8 +19,8 @@ function invalid(message, status) {
 
 function requestedSymbols(value) {
   if (!Array.isArray(value) && typeof value !== 'string') return [];
-  const list = Array.isArray(value) ? value : value.split(',');
-  return list.slice(0, 65).filter(x => typeof x === 'string' && SYMBOL.test(x));
+  const list = Array.isArray(value) ? value.slice(0, 65) : value.split(',', 65);
+  return list.filter(x => typeof x === 'string' && SYMBOL.test(x));
 }
 
 function symbolParam(value) {
@@ -55,16 +56,25 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     data TEXT NOT NULL,
     pending INTEGER NOT NULL,
     revision INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (key, mode)
   );
   CREATE INDEX IF NOT EXISTS trade_sim_pending ON trade_sim_accounts (mode) WHERE pending = 1;`);
+  const accountCols = new Set(db.prepare('PRAGMA table_info(trade_sim_accounts)').all().map(c => c.name));
+  if (!accountCols.has('updated_at')) {
+    db.exec('ALTER TABLE trade_sim_accounts ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0');
+  }
 
   const journal = createJournal(db, feed);
   const reports = createReports({ db, feed, journal, getTime, schedule, loadPage: loadNewsPage });
   const query = db.prepare('SELECT data, revision FROM trade_sim_accounts WHERE key = ? AND mode = ?');
   const activeAccounts = db.prepare("SELECT key, data FROM trade_sim_accounts WHERE mode = 'live' AND pending = 1");
-  const save = db.prepare(`INSERT INTO trade_sim_accounts (key, mode, data, pending, revision) VALUES (?, ?, ?, ?, 1)
-    ON CONFLICT(key, mode) DO UPDATE SET data = excluded.data, pending = excluded.pending, revision = revision + 1`);
+  const save = db.prepare(`INSERT INTO trade_sim_accounts (key, mode, data, pending, revision, updated_at) VALUES (?, ?, ?, ?, 1, ?)
+    ON CONFLICT(key, mode) DO UPDATE SET data = excluded.data, pending = excluded.pending, revision = revision + 1, updated_at = excluded.updated_at`);
+  const selectDormant = db.prepare(
+    'SELECT key, mode, data FROM trade_sim_accounts WHERE pending = 0 AND updated_at > 0 AND updated_at < ? LIMIT 100'
+  );
+  const deleteAccount = db.prepare('DELETE FROM trade_sim_accounts WHERE key = ? AND mode = ? AND pending = 0 AND updated_at < ?');
 
   function load(key, mode) {
     const row = query.get(key, mode);
@@ -75,14 +85,17 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     const { account, revision } = load(key, mode);
     const before = { run: runFor(mode, account), cursor: account.cursor,
       pending: account.orders.filter(order => order.status === OPEN) };
-    const result = apply(account);
+    const result = apply(account, revision);
     if (result === false) return { account, revision };
-    journal.capture(key, mode, account, before, getTime());
+    const stamp = getTime();
+    journal.capture(key, mode, account, before, stamp);
     while (account.orders.length > 500) {
-      account.orders.splice(account.orders.findIndex(order => order.status !== OPEN), 1);
+      const idx = account.orders.findIndex(order => order.status !== OPEN);
+      if (idx < 0) break;
+      account.orders.splice(idx, 1);
     }
     if (account.fills.length > 800) account.fills = account.fills.slice(-800);
-    save.run(key, mode, JSON.stringify(account), Number(account.orders.some(o => o.status === OPEN)));
+    save.run(key, mode, JSON.stringify(account), Number(account.orders.some(o => o.status === OPEN)), stamp.now);
     return { account, revision: revision + 1 };
   });
 
@@ -90,39 +103,90 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     return { ...engine.publicAccount(result.account, stamp.date), revision: result.revision };
   }
 
+  let lastPruneDate = '';
+  function pruneDormantAccounts(stamp) {
+    if (lastPruneDate === stamp.date) return;
+    lastPruneDate = stamp.date;
+    const cutoff = stamp.now - DORMANT_ACCOUNT_MAX_AGE_MS;
+    const candidates = selectDormant.all(cutoff);
+    if (!candidates.length) return;
+    const pruneTx = db.transaction((rows) => {
+      for (const row of rows) {
+        try {
+          const parsed = JSON.parse(row.data);
+          if (parsed?.lots && Object.keys(parsed.lots).length > 0) continue;
+        } catch { /* fall through and remove corrupt dormant shell */ }
+        deleteAccount.run(row.key, row.mode, cutoff);
+      }
+    });
+    pruneTx.immediate(candidates);
+  }
+
   const poll = async () => {
     const stamp = getTime();
+    pruneDormantAccounts(stamp);
     const active = activeAccounts.all();
     if (!active.length) return;
-    const symbols = [...new Set(active.flatMap(row => JSON.parse(row.data).orders
-      .filter(order => order.status === OPEN && order.date === stamp.date).map(order => order.symbol)))];
+    const parsedActive = [];
+    const symbolSet = new Set();
+    for (const row of active) {
+      try {
+        const account = JSON.parse(row.data);
+        const openOrders = (account.orders || []).filter(order => order.status === OPEN);
+        if (!openOrders.length) continue;
+        for (const order of openOrders) {
+          if (order.date === stamp.date) symbolSet.add(order.symbol);
+        }
+        parsedActive.push({ key: row.key, openOrders });
+      } catch (error) {
+        console.error('[trade] skipping corrupt account during poll:', error?.message || String(error));
+      }
+    }
+    const symbols = [...symbolSet];
     const quotes = engine.continuous(stamp.hhmm) && stamp.weekday && symbols.length
       ? await feed.quotes([MARKET_INDEX, ...symbols]) : {};
     const now = getTime();
-    for (const row of active) {
-      change.immediate(row.key, 'live', account => {
-        let changed = engine.expire(account, now);
-        for (const symbol of new Set(account.orders.filter(o => o.status === OPEN).map(o => o.symbol))) {
-          const quote = quotes[symbol];
-          if (engine.canTradeLive(quote, now, quotes[MARKET_INDEX])) {
-            changed = engine.match(account, quote, now) || changed;
+    for (const item of parsedActive) {
+      const canExpire = item.openOrders.some(o => o.date < now.date || now.hhmm >= 1500);
+      const canMatch = item.openOrders.some(o => o.date === now.date && engine.canTradeLive(quotes[o.symbol], now, quotes[MARKET_INDEX]));
+      if (!canExpire && !canMatch) continue;
+      try {
+        change.immediate(item.key, 'live', account => {
+          let changed = engine.expire(account, now);
+          for (const symbol of new Set(account.orders.filter(o => o.status === OPEN).map(o => o.symbol))) {
+            const quote = quotes[symbol];
+            if (engine.canTradeLive(quote, now, quotes[MARKET_INDEX])) {
+              changed = engine.match(account, quote, now) || changed;
+            }
           }
-        }
-        return changed;
-      });
+          return changed;
+        });
+      } catch (error) {
+        console.error('[trade] account poll error:', error?.message || String(error));
+      }
     }
   };
 
+  let pollTimer = null;
   if (schedule) {
     let polling = false;
-    setInterval(async () => {
+    pollTimer = setInterval(async () => {
       if (polling) return;
       polling = true;
       try { await poll(); }
-      catch (error) { console.error('[trade] order polling failed:', error.message); }
+      catch (error) { console.error('[trade] order polling failed:', error?.message || String(error)); }
       finally { polling = false; }
-    }, POLL_MS).unref();
+    }, POLL_MS);
+    pollTimer.unref();
   }
+
+  router.stop = () => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    reports.stop?.();
+  };
 
   router.use(createRateLimiter({ max: 160, message: '行情请求较多，请稍候再试。' }));
   router.use((_req, res, next) => {
@@ -134,7 +198,7 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
   function handle(route) {
     return (req, res) => Promise.resolve().then(() => route(req, res)).catch(error => {
       if (error instanceof TradeError) return res.status(error.status).json({ error: error.message });
-      console.error('[trade] request failed:', error.message);
+      console.error('[trade] request failed:', error?.message || String(error));
       return res.status(503).json({ error: '模拟盘服务暂不可用，请稍后重试。' });
     });
   }
@@ -149,7 +213,7 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
       active: status === 'open' && engine.fresh(index, stamp), popular: POPULAR, indexes: INDEXES });
   }));
 
-  router.get('/search', handle(async (req, res) => {
+  router.get('/search', createRateLimiter({ max: 40, message: '搜索请求较多，请稍候再试。' }), handle(async (req, res) => {
     const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
     if (!q || q.length > 30 || !/^[\p{Script=Han}a-z0-9* .]+$/iu.test(q)) invalid('请输入股票代码、简称或拼音。');
     res.json({ quotes: await feed.search(q) });
@@ -177,7 +241,7 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     const key = accountKey(req.body);
     const mode = accountMode(req.body.mode);
     const offset = req.body.offset ?? 0;
-    if (!Number.isSafeInteger(offset) || offset < 0) invalid('日志分页无效。');
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10_000) invalid('日志分页无效。');
     const rows = journal.days(key, mode, offset);
     res.json({ days: rows.slice(0, 30), more: rows.length > 30 });
   }));
@@ -209,6 +273,13 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     const { id, side, qty, price, type } = req.body;
     if (typeof id !== 'string' || !ID.test(id)) invalid('委托编号无效。');
     const symbol = symbolParam(req.body.symbol);
+    // Validate core order fields before touching upstream market feeds.
+    if (!['buy', 'sell'].includes(side) || !['limit', 'instant'].includes(type)) invalid('委托类型无效。');
+    if (!Number.isSafeInteger(qty) || qty < 1 || qty > 100_000) invalid('单笔数量须为 1 至 100,000 股。');
+    if (type === 'limit' && (!Number.isSafeInteger(price) || price <= 0 || price > 10_000_000)) {
+      invalid('请填写有效价格，精确到 0.01 元。');
+    }
+
     const current = load(key, mode);
     if (current.account.orders.some(order => order.id === id)) {
       return res.json(summary(current, current.account.cursor || getTime()));
@@ -217,6 +288,7 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     let index;
     let stamp;
     const cursor = current.account.cursor;
+    const journalRun = current.account.journalRun || null;
     if (live) {
       if (!engine.continuous(getTime().hhmm)) invalid('当前非连续竞价时段，可切换到历史回放。');
       const quotes = await feed.quotes([symbol, MARKET_INDEX]);
@@ -233,7 +305,11 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     }
     const result = change.immediate(key, mode, account => {
       if (account.orders.some(order => order.id === id)) return false;
-      if (!live && (account.cursor?.date !== cursor.date || account.cursor?.hhmm !== cursor.hhmm)) {
+      if (!live && (
+        account.cursor?.date !== cursor.date ||
+        account.cursor?.hhmm !== cursor.hhmm ||
+        (account.journalRun || null) !== journalRun
+      )) {
         invalid('回放时间已变更，请刷新委托信息。', 409);
       }
       engine.expire(account, stamp);
@@ -246,6 +322,7 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
   router.post('/cancel', handle((req, res) => {
     const key = accountKey(req.body);
     const mode = accountMode(req.body.mode);
+    if (typeof req.body?.id !== 'string' || !ID.test(req.body.id)) invalid('委托编号无效。');
     const stamp = getTime();
     const result = change.immediate(key, mode, account => {
       const expired = mode === 'live' && engine.expire(account, stamp);
@@ -273,7 +350,7 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     res.json(summary(result, cursor));
   }));
 
-  router.post('/replay/market', handle(async (req, res) => {
+  router.post('/replay/market', createRateLimiter({ max: 25, message: '回放行情请求较多，请稍候再试。' }), handle(async (req, res) => {
     const key = accountKey(req.body);
     const { account } = load(key, 'replay');
     const cursor = account.cursor;
@@ -323,19 +400,23 @@ function createTradeRouter({ db, feed = market, getTime = engine.clock, schedule
     const symbols = [...new Set(account.orders.filter(o => o.status === OPEN).map(o => o.symbol))];
     const sources = await Promise.all(symbols.map(async symbol => {
       const source = await feed.replaySource(symbol, cursor.date);
-      if (!source) invalid('部分委托行情暂不可用，回放时间保持原位。', 503);
+      if (!source || !Array.isArray(source.rows) || !source.rows.length) {
+        invalid('部分委托行情暂不可用，回放时间保持原位。', 503);
+      }
       return source;
     }));
-    const result = change.immediate(key, 'replay', current => {
-      if (load(key, 'replay').revision !== revision) invalid('回放账户已更新，请重试。', 409);
+    const result = change.immediate(key, 'replay', (current, currentRevision) => {
+      if (currentRevision !== revision) invalid('回放账户已更新，请重试。', 409);
+      const steppers = sources.map(src => market.createReplayQuoteStepper(src));
       let hhmm = cursor.hhmm;
       for (let i = 0; i < (nextDay ? 250 : steps) && hhmm < 1500; i++) {
         hhmm = advanceMinute(hhmm);
         if (!(engine.continuous(hhmm) || hhmm === 1130)) continue;
         const point = { date: cursor.date, hhmm };
-        for (const src of sources) {
-          const quote = market.historicalQuote(src.quote, src.rows, src.prev, point);
-          if (quote) engine.match(current, quote, replayStamp(point));
+        const stamp = replayStamp(point);
+        for (const stepTo of steppers) {
+          const quote = stepTo(point);
+          if (quote) engine.match(current, quote, stamp);
         }
       }
       const end = { date: cursor.date, hhmm };

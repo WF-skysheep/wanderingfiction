@@ -114,21 +114,40 @@ function createJournal(db, feed) {
   db.exec(`CREATE TABLE IF NOT EXISTS trade_journal_days (
     key TEXT NOT NULL, mode TEXT NOT NULL, run TEXT NOT NULL, date TEXT NOT NULL,
     updated INTEGER NOT NULL, ready INTEGER NOT NULL DEFAULT 0, reviewed INTEGER NOT NULL DEFAULT 0,
+    retry_count INTEGER NOT NULL DEFAULT 0, next_retry_at INTEGER NOT NULL DEFAULT 0,
     data TEXT NOT NULL,
     PRIMARY KEY(key,mode,run,date)
-  );
-  CREATE INDEX IF NOT EXISTS trade_journal_due ON trade_journal_days(mode,date) WHERE ready=1 AND reviewed=0;`);
-  const read = db.prepare('SELECT data, ready, reviewed FROM trade_journal_days WHERE key=? AND mode=? AND run=? AND date=?');
+  );`);
+  const cols = new Set(db.prepare('PRAGMA table_info(trade_journal_days)').all().map(c => c.name));
+  if (!cols.has('retry_count')) {
+    db.exec('ALTER TABLE trade_journal_days ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0');
+  }
+  if (!cols.has('next_retry_at')) {
+    db.exec('ALTER TABLE trade_journal_days ADD COLUMN next_retry_at INTEGER NOT NULL DEFAULT 0');
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS trade_journal_review_queue ON trade_journal_days(date DESC) WHERE ready=1 AND reviewed=0;
+    CREATE INDEX IF NOT EXISTS trade_journal_live_unready ON trade_journal_days(mode,date) WHERE ready=0;
+    CREATE INDEX IF NOT EXISTS trade_journal_list ON trade_journal_days(key,mode,date DESC,updated DESC,run DESC);
+  `);
+  const read = db.prepare('SELECT data, ready, reviewed, retry_count FROM trade_journal_days WHERE key=? AND mode=? AND run=? AND date=?');
   const write = db.prepare(`INSERT INTO trade_journal_days(key,mode,run,date,updated,ready,reviewed,data)
     VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(key,mode,run,date) DO UPDATE
     SET updated=excluded.updated,ready=excluded.ready,reviewed=excluded.reviewed,data=excluded.data`);
-  const due = db.prepare('SELECT key,mode,run,date,data FROM trade_journal_days WHERE ready=1 AND reviewed=0 ORDER BY date DESC LIMIT 80');
+  const due = db.prepare(
+    'SELECT key,mode,run,date,data,retry_count FROM trade_journal_days WHERE ready=1 AND reviewed=0 AND next_retry_at<=? ORDER BY date DESC LIMIT 80'
+  );
   const selectDays = db.prepare(`SELECT run,date,ready,reviewed,updated
     FROM trade_journal_days WHERE key=? AND mode=?
     ORDER BY date DESC, updated DESC, run DESC LIMIT 31 OFFSET ?`);
   const selectLive = db.prepare("SELECT key,data FROM trade_sim_accounts WHERE mode='live'");
   const markLiveDate = db.prepare("UPDATE trade_journal_days SET ready=1 WHERE mode='live' AND date=? AND ready=0");
-  const saveReview = db.prepare(`UPDATE trade_journal_days SET reviewed=1, data=? WHERE key=? AND mode=? AND run=? AND date=? AND reviewed=0`);
+  const saveReview = db.prepare(
+    'UPDATE trade_journal_days SET reviewed=1, retry_count=0, next_retry_at=0, data=? WHERE key=? AND mode=? AND run=? AND date=? AND reviewed=0'
+  );
+  const deferReview = db.prepare(
+    'UPDATE trade_journal_days SET retry_count=?, next_retry_at=? WHERE key=? AND mode=? AND run=? AND date=? AND reviewed=0'
+  );
 
   function record(key, mode, run, date, account, snapshot, ready = false, now = Date.now(), endedEarly = false) {
     if (!date) return;
@@ -188,21 +207,35 @@ function createJournal(db, feed) {
   }
 
   function closeLive(date, current) {
-    const save = db.transaction(() => {
-      if (current) {
-        for (const row of selectLive.all()) {
-          const account = JSON.parse(row.data);
-          if (!account.orders.some(item => item.date <= date) || read.get(row.key, 'live', 'live', date)?.ready) continue;
+    if (current) {
+      // Snapshot only accounts that traded today or carry open positions, in small
+      // write transactions so dormant accounts never bloat trade_journal_days or
+      // block wf.db writers.
+      const rows = selectLive.all();
+      const CHUNK_SIZE = 50;
+      const saveChunk = db.transaction((chunk) => {
+        for (const row of chunk) {
+          let account;
+          try { account = JSON.parse(row.data); } catch { continue; }
+          const hasTodayOrders = Array.isArray(account.orders) && account.orders.some(item => item.date === date);
+          const hasHoldings = account.lots && Object.keys(account.lots).length > 0;
+          if ((!hasTodayOrders && !hasHoldings) || read.get(row.key, 'live', 'live', date)?.ready) continue;
           record(row.key, 'live', 'live', date, account, true, true);
         }
+      });
+      for (let i = 0; i < rows.length; i += CHUNK_SIZE) {
+        saveChunk.immediate(rows.slice(i, i + CHUNK_SIZE));
       }
+    }
+    const mark = db.transaction(() => {
       markLiveDate.run(date);
     });
-    save.immediate();
+    mark.immediate();
   }
 
   async function review() {
-    const rows = due.all();
+    const now = Date.now();
+    const rows = due.all(now);
     const batches = rows.reduce((groups, row) => {
       if (!groups.has(row.date)) groups.set(row.date, []);
       groups.get(row.date).push(row);
@@ -214,16 +247,28 @@ function createJournal(db, feed) {
         return [...(data.positions || []), ...Object.values(data.fills)].map(item => item.symbol);
       })]);
       const { prices, failed } = await dailyPrices(feed, date, symbols);
+      const indexReady = !failed.has(MARKET_INDEX) && prices[MARKET_INDEX]?.date === date;
       const save = db.transaction(() => {
+        const finishedAt = Date.now();
         for (const row of batch) {
           const latest = read.get(row.key, row.mode, row.run, date);
           if (!latest?.ready || latest.reviewed) continue;
           const data = JSON.parse(latest.data);
-          const used = unique([...(data.positions || []), ...Object.values(data.fills)].map(item => item.symbol));
-          if (used.some(symbol => failed.has(symbol))) continue;
+          const fills = Object.values(data.fills || {});
+          const used = unique([...(data.positions || []), ...fills].map(item => item.symbol));
+          const filledSymbols = unique(fills.map(item => item.symbol));
+          const missingAny = !indexReady ||
+            used.some(symbol => failed.has(symbol) || !prices[symbol]) ||
+            filledSymbols.some(symbol => prices[symbol]?.date !== date);
+          if (missingAny) {
+            const nextCount = Number(latest.retry_count || 0) + 1;
+            const backoffMs = Math.min(6 * 3_600_000, 60_000 * (2 ** Math.min(nextCount - 1, 8)));
+            deferReview.run(nextCount, finishedAt + backoffMs, row.key, row.mode, row.run, date);
+            continue;
+          }
           data.prices = Object.fromEntries([MARKET_INDEX, ...used].filter(symbol => prices[symbol]).map(symbol => [symbol, prices[symbol]]));
           data.report = analyze(data, data.prices);
-          data.generated = Date.now();
+          data.generated = finishedAt;
           saveReview.run(JSON.stringify(data), row.key, row.mode, row.run, date);
         }
       });

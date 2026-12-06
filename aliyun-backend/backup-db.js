@@ -36,11 +36,31 @@ async function main() {
   }
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const destFile = path.join(BACKUP_DIR, `wf-${timestampTag()}.db`);
-  const db = new Database(DB_PATH, { readonly: true, fileMustExist: true });
+  const db = new Database(DB_PATH, { readonly: true, fileMustExist: true, timeout: 5000 });
   try {
     await db.backup(destFile);
+  } catch (err) {
+    try {
+      if (fs.existsSync(destFile)) fs.unlinkSync(destFile);
+    } catch { /* ignore cleanup error */ }
+    throw err;
   } finally {
     db.close();
+  }
+
+  const verifyDb = new Database(destFile, { readonly: true, fileMustExist: true });
+  try {
+    const check = verifyDb.pragma('quick_check', { simple: true });
+    if (check !== 'ok') {
+      throw new Error(`Backup quick_check failed: ${check}`);
+    }
+  } catch (err) {
+    try {
+      if (fs.existsSync(destFile)) fs.unlinkSync(destFile);
+    } catch { /* ignore cleanup error */ }
+    throw err;
+  } finally {
+    verifyDb.close();
   }
   fs.chmodSync(destFile, 0o600);
 

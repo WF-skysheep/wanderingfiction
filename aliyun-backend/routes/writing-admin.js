@@ -2,17 +2,24 @@ const {
   MAX_CONTINUATION_LENGTH,
   MAX_MESSAGE_LENGTH,
   nowIso,
+  parseInteger,
   fail,
   checkMaxLength,
   checkMaxEffectiveLength,
   cleanMessageData,
 } = require('../wf-shared');
 
+function encodeRfc5987(value) {
+  return encodeURIComponent(String(value || ''))
+    .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
 function registerWritingAdminRoutes(app, ctx) {
   const {
     db,
     requireAuth,
     requireAdmin,
+    writingWriteLimiter,
     mapWritingDraft,
     getWritingDraft,
     saveWritingDraft,
@@ -27,7 +34,177 @@ function registerWritingAdminRoutes(app, ctx) {
     continueProjectTx,
     releaseExpiredWriterLocks,
     syncUserWritingAwards,
+    projectHasOtherAuthors,
+    getWorldbookCanonState,
+    syncWorldbookLegacyLinkedProject,
   } = ctx;
+
+  function completeProjectHandler(req, res, { adminMode = false } = {}) {
+    const completeTx = db.transaction(() => {
+      const project = db
+        .prepare('SELECT id, name, creator_id, status, current_writer_id FROM projects WHERE id = ?')
+        .get(req.params.id);
+      if (!project) return { ok: false, code: 404, error: '项目不存在' };
+      const can = adminMode || req.user.role === 'admin' || project.creator_id === req.user.id;
+      if (!can) return { ok: false, code: 403, error: '仅创建者或管理员可完成项目' };
+      if (project.status === 'completed') {
+        return { ok: true, alreadyCompleted: true, project };
+      }
+
+      const t = nowIso();
+      db.prepare(
+        `UPDATE projects
+         SET status = 'completed',
+             current_writer_id = NULL,
+             claimed_at = NULL,
+             lock_version = CASE WHEN current_writer_id IS NOT NULL THEN lock_version + 1 ELSE lock_version END,
+             updated_at = ?
+         WHERE id = ?`
+      ).run(t, project.id);
+      db.prepare(
+        `DELETE FROM writing_drafts
+         WHERE draft_type = 'continuation' AND project_id = ?`
+      ).run(project.id);
+
+      if (adminMode || (req.user.role === 'admin' && project.creator_id !== req.user.id)) {
+        writeAudit(req.user.id, 'force_complete_project', 'project', project.id, {});
+      }
+      return { ok: true, alreadyCompleted: false, project };
+    });
+
+    const outcome = completeTx.immediate();
+    if (!outcome.ok) return fail(res, outcome.code, outcome.error);
+    if (outcome.alreadyCompleted) {
+      return res.json({ ok: true, alreadyCompleted: true });
+    }
+
+    const { project } = outcome;
+    notifyProjectParticipants(
+      project.id,
+      req.user.id,
+      adminMode
+        ? `管理员已将《${project.name}》标记为完结。`
+        : `${req.user.username} 已将《${project.name}》标记为完结。`,
+      {
+        kind: 'project',
+        title: '项目已经完结',
+        action: 'project',
+      }
+    );
+    notifyProjectSubscribers(
+      project.id,
+      req.user.id,
+      `你追更的《${project.name}》已经完结。`,
+      {
+        kind: 'project',
+        title: '追更作品已经完结',
+        action: 'project',
+      }
+    );
+    return res.json({ ok: true });
+  }
+
+  function reopenProjectHandler(req, res) {
+    const reopenTx = db.transaction(() => {
+      const project = db
+        .prepare('SELECT id, name, status FROM projects WHERE id = ?')
+        .get(req.params.id);
+      if (!project) return { ok: false, code: 404, error: '项目不存在' };
+      if (project.status === 'in_progress') {
+        return { ok: true, alreadyOpen: true, project };
+      }
+
+      db.prepare('UPDATE projects SET status = ?, updated_at = ? WHERE id = ?')
+        .run('in_progress', nowIso(), project.id);
+      writeAudit(req.user.id, 'reopen_project', 'project', project.id, {});
+      return { ok: true, alreadyOpen: false, project };
+    });
+
+    const outcome = reopenTx.immediate();
+    if (!outcome.ok) return fail(res, outcome.code, outcome.error);
+    if (outcome.alreadyOpen) {
+      return res.json({ ok: true, alreadyOpen: true });
+    }
+
+    const { project } = outcome;
+    notifyProjectParticipants(
+      project.id,
+      req.user.id,
+      `管理员已将《${project.name}》重新开放续写。`,
+      {
+        kind: 'project',
+        title: '项目已重新开放',
+        action: 'project',
+      }
+    );
+    notifyProjectSubscribers(
+      project.id,
+      req.user.id,
+      `你追更的《${project.name}》已重新开放续写。`,
+      {
+        kind: 'project',
+        title: '追更作品重新开放',
+        action: 'project',
+      }
+    );
+    return res.json({ ok: true });
+  }
+
+  function deleteProjectHandler(req, res, { adminMode = false } = {}) {
+    const deleteTx = db.transaction(() => {
+      const project = db
+        .prepare('SELECT id, creator_id, worldbook_id FROM projects WHERE id = ?')
+        .get(req.params.id);
+      if (!project) return { ok: false, code: 404, error: '项目不存在' };
+
+      const isAdminAction = adminMode || req.user.role === 'admin';
+      if (!isAdminAction && project.creator_id !== req.user.id) {
+        return { ok: false, code: 403, error: '普通用户只能删除自己创建的项目' };
+      }
+      if (!isAdminAction && projectHasOtherAuthors(project.id)) {
+        return { ok: false, code: 409, error: '该作品已有多作者参与接力，不可由个人直接删除' };
+      }
+
+      db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
+      if (project.worldbook_id) {
+        syncWorldbookLegacyLinkedProject(project.worldbook_id);
+      }
+      if (isAdminAction) {
+        writeAudit(req.user.id, 'force_delete_project', 'project', project.id, {});
+      }
+      return { ok: true, project, isAdminAction };
+    });
+
+    const outcome = deleteTx.immediate();
+    if (!outcome.ok) return fail(res, outcome.code, outcome.error);
+
+    if (outcome.isAdminAction && outcome.project.creator_id && outcome.project.creator_id !== req.user.id) {
+      notifyUser(
+        outcome.project.creator_id,
+        req.user.id,
+        adminMode ? '管理员已强制删除你的项目。' : '管理员已删除你的流浪小说项目。',
+        {
+          kind: 'project',
+          title: '项目已删除',
+        }
+      );
+    }
+    return res.json({ ok: true });
+  }
+
+  function parseAdminPagination(req, res) {
+    const rawLimit = req.query.limit === undefined ? 200 : parseInteger(req.query.limit);
+    const rawOffset = req.query.offset === undefined ? 0 : parseInteger(req.query.offset);
+    if (rawLimit === null || rawLimit < 1 || rawLimit > 500) {
+      fail(res, 400, '分页大小无效');
+      return null;
+    }
+    if (rawOffset === null || rawOffset < 0) {
+      fail(res, 400, '分页偏移无效');
+      return null;
+    }
+    return { limit: rawLimit, offset: rawOffset };
+  }
 
   app.get('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
     const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id);
@@ -39,28 +216,36 @@ function registerWritingAdminRoutes(app, ctx) {
     });
   });
 
-  app.post('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
-    const project = db
-      .prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?')
-      .get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-    if (project.status === 'completed') return fail(res, 409, '项目已完成，不可保存续写草稿');
-    if (project.current_writer_id !== req.user.id) {
-      return fail(res, 409, '只有当前执笔者可以同步这份续写草稿');
-    }
+  app.post('/wf/api/projects/:id/draft', requireAuth, writingWriteLimiter, (req, res) => {
     const content = String(req.body?.content || '');
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
-    if (!content) {
-      deleteWritingDraft(req.user.id, 'continuation', project.id);
-      return res.json({ ok: true, draft: null });
-    }
-    const draft = saveWritingDraft({
-      ownerId: req.user.id,
-      type: 'continuation',
-      projectId: project.id,
-      content,
+
+    const draftTx = db.transaction(() => {
+      releaseExpiredWriterLocks(req.params.id, { force: true });
+      const project = db
+        .prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?')
+        .get(req.params.id);
+      if (!project) return { ok: false, code: 404, error: '项目不存在' };
+      if (project.status === 'completed') return { ok: false, code: 409, error: '项目已完成，不可保存续写草稿' };
+      if (project.current_writer_id !== req.user.id) {
+        return { ok: false, code: 409, error: '只有当前执笔者可以同步这份续写草稿' };
+      }
+      if (!content.trim()) {
+        deleteWritingDraft(req.user.id, 'continuation', project.id);
+        return { ok: true, draft: null };
+      }
+      const draft = saveWritingDraft({
+        ownerId: req.user.id,
+        type: 'continuation',
+        projectId: project.id,
+        content,
+      });
+      return { ok: true, draft: mapWritingDraft(draft) };
     });
-    return res.json({ ok: true, draft: mapWritingDraft(draft) });
+
+    const result = draftTx.immediate();
+    if (!result.ok) return fail(res, result.code, result.error);
+    return res.json({ ok: true, draft: result.draft });
   });
 
   app.delete('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
@@ -68,13 +253,13 @@ function registerWritingAdminRoutes(app, ctx) {
     return res.json({ ok: true });
   });
 
-  app.post('/wf/api/projects/:id/claim', requireAuth, (req, res) => {
+  app.post('/wf/api/projects/:id/claim', requireAuth, writingWriteLimiter, (req, res) => {
     const result = claimProjectTx(req.params.id, req.user.id);
     if (!result.ok) return fail(res, result.code, result.error);
     return res.json({ ok: true });
   });
 
-  app.post('/wf/api/projects/:id/continue', requireAuth, (req, res) => {
+  app.post('/wf/api/projects/:id/continue', requireAuth, writingWriteLimiter, (req, res) => {
     const content = String(req.body?.content || '').trim();
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
     const result = continueProjectTx(req.params.id, req.user.id, content);
@@ -115,121 +300,73 @@ function registerWritingAdminRoutes(app, ctx) {
   });
 
   app.post('/wf/api/projects/:id/complete', requireAuth, (req, res) => {
-    const project = db.prepare('SELECT id, name, creator_id, status FROM projects WHERE id = ?').get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-    const can = req.user.role === 'admin' || project.creator_id === req.user.id;
-    if (!can) return fail(res, 403, '仅创建者或管理员可完成项目');
-
-    db.prepare('UPDATE projects SET status = ?, current_writer_id = NULL, claimed_at = NULL, updated_at = ? WHERE id = ?').run(
-      'completed',
-      nowIso(),
-      project.id
-    );
-    db.prepare(
-      `DELETE FROM writing_drafts
-       WHERE draft_type = 'continuation' AND project_id = ?`
-    ).run(project.id);
-    notifyProjectParticipants(
-      project.id,
-      req.user.id,
-      `${req.user.username} 已将《${project.name}》标记为完结。`,
-      {
-        kind: 'project',
-        title: '项目已经完结',
-        action: 'project',
-      }
-    );
-    notifyProjectSubscribers(
-      project.id,
-      req.user.id,
-      `你追更的《${project.name}》已经完结。`,
-      {
-        kind: 'project',
-        title: '追更作品已经完结',
-        action: 'project',
-      }
-    );
-
-    if (req.user.role === 'admin' && project.creator_id) {
-      writeAudit(req.user.id, 'force_complete_project', 'project', project.id, {});
-    }
-
-    res.json({ ok: true });
+    return completeProjectHandler(req, res, { adminMode: false });
   });
 
   app.post('/wf/api/projects/:id/reopen', requireAdmin, (req, res) => {
-    const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-
-    db.prepare('UPDATE projects SET status = ?, updated_at = ? WHERE id = ?').run('in_progress', nowIso(), project.id);
-    writeAudit(req.user.id, 'reopen_project', 'project', project.id, {});
-    notifyProjectParticipants(
-      project.id,
-      req.user.id,
-      `管理员已将《${project.name}》重新开放续写。`,
-      {
-        kind: 'project',
-        title: '项目已重新开放',
-        action: 'project',
-      }
-    );
-    notifyProjectSubscribers(
-      project.id,
-      req.user.id,
-      `你追更的《${project.name}》已重新开放续写。`,
-      {
-        kind: 'project',
-        title: '追更作品重新开放',
-        action: 'project',
-      }
-    );
-    res.json({ ok: true });
+    return reopenProjectHandler(req, res);
   });
 
   app.delete('/wf/api/projects/:id', requireAuth, (req, res) => {
-    const project = db.prepare('SELECT id, creator_id FROM projects WHERE id = ?').get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-
-    if (req.user.role !== 'admin' && project.creator_id !== req.user.id) {
-      return fail(res, 403, '普通用户只能删除自己创建的项目');
-    }
-
-    const creatorId = project.creator_id;
-    db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
-    if (req.user.role === 'admin') {
-      writeAudit(req.user.id, 'force_delete_project', 'project', project.id, {});
-      if (creatorId) {
-        notifyUser(creatorId, req.user.id, '管理员已删除你的流浪小说项目。', {
-          kind: 'project',
-          title: '项目已删除',
-        });
-      }
-    }
-    return res.json({ ok: true });
+    return deleteProjectHandler(req, res, { adminMode: false });
   });
 
-  app.delete('/wf/api/continuations/:id', requireAuth, (req, res) => {
-    const line = db.prepare(
-      'SELECT id, project_id, author_id, seq FROM continuations WHERE id = ?'
-    ).get(req.params.id);
-    if (!line) return fail(res, 404, '续写不存在');
+  app.delete('/wf/api/continuations/:id', requireAuth, writingWriteLimiter, (req, res) => {
+    const deleteLineTx = db.transaction(() => {
+      const line = db
+        .prepare(
+          `SELECT c.id, c.project_id, c.author_id, c.seq,
+                  p.status AS project_status, p.current_writer_id
+           FROM continuations c
+           JOIN projects p ON p.id = c.project_id
+           WHERE c.id = ?`
+        )
+        .get(req.params.id);
+      if (!line) return { ok: false, code: 404, error: '续写不存在' };
 
-    const removeLine = () => db.prepare('DELETE FROM continuations WHERE id = ?').run(line.id);
+      if (req.user.role === 'admin') {
+        db.prepare('DELETE FROM continuations WHERE id = ?').run(line.id);
+        db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(nowIso(), line.project_id);
+        writeAudit(req.user.id, 'delete_any_continuation', 'continuation', line.id, { projectId: line.project_id });
+        return { ok: true };
+      }
 
-    if (req.user.role === 'admin') {
-      removeLine();
-      writeAudit(req.user.id, 'delete_any_continuation', 'continuation', line.id, { projectId: line.project_id });
-      return res.json({ ok: true });
-    }
+      if (line.author_id !== req.user.id) {
+        return { ok: false, code: 403, error: '只能删除自己的续写' };
+      }
+      if (line.project_status === 'completed') {
+        return { ok: false, code: 409, error: '项目已完结，不可删除正文段落' };
+      }
 
-    if (line.author_id !== req.user.id) return fail(res, 403, '只能删除自己的续写');
+      releaseExpiredWriterLocks(line.project_id, { force: true });
+      const freshProject = db
+        .prepare('SELECT current_writer_id FROM projects WHERE id = ?')
+        .get(line.project_id);
+      if (freshProject?.current_writer_id && freshProject.current_writer_id !== req.user.id) {
+        return { ok: false, code: 409, error: '当前有其他作者正在执笔，暂不可删除最后一段' };
+      }
 
-    const latest = db.prepare('SELECT id FROM continuations WHERE project_id = ? ORDER BY seq DESC LIMIT 1').get(line.project_id);
-    if (!latest || latest.id !== line.id) {
-      return fail(res, 409, '该续写已被后续覆盖，不能删除');
-    }
+      const countRow = db
+        .prepare('SELECT COUNT(*) AS c FROM continuations WHERE project_id = ?')
+        .get(line.project_id);
+      if (Number(line.seq) === 1 || Number(countRow?.c || 0) <= 1) {
+        return { ok: false, code: 409, error: '开篇第一段不可直接删除，如需移除整个作品请删除项目' };
+      }
 
-    removeLine();
+      const latest = db
+        .prepare('SELECT id FROM continuations WHERE project_id = ? ORDER BY seq DESC LIMIT 1')
+        .get(line.project_id);
+      if (!latest || latest.id !== line.id) {
+        return { ok: false, code: 409, error: '该续写已被后续覆盖，不能删除' };
+      }
+
+      db.prepare('DELETE FROM continuations WHERE id = ?').run(line.id);
+      db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(nowIso(), line.project_id);
+      return { ok: true };
+    });
+
+    const outcome = deleteLineTx.immediate();
+    if (!outcome.ok) return fail(res, outcome.code, outcome.error);
     return res.json({ ok: true });
   });
 
@@ -259,15 +396,19 @@ function registerWritingAdminRoutes(app, ctx) {
     res.json({ ok: true });
   });
 
-  app.get('/wf/api/admin/users', requireAdmin, (_req, res) => {
+  app.get('/wf/api/admin/users', requireAdmin, (req, res) => {
+    const page = parseAdminPagination(req, res);
+    if (!page) return;
     const users = db
       .prepare(
         `SELECT u.id, u.username, u.role, u.created_at,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count
          FROM users u
-         ORDER BY u.created_at DESC`
+         WHERE u.deleted_at IS NULL
+         ORDER BY u.created_at DESC
+         LIMIT ? OFFSET ?`
       )
-      .all();
+      .all(page.limit, page.offset);
     res.json({ users });
   });
 
@@ -278,7 +419,7 @@ function registerWritingAdminRoutes(app, ctx) {
     if (!content) return fail(res, 400, '消息内容不能为空');
     if (checkMaxLength(res, content, MAX_MESSAGE_LENGTH, '消息内容')) return;
 
-    const user = db.prepare('SELECT id FROM users WHERE id = ?').get(toUserId);
+    const user = db.prepare('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL').get(toUserId);
     if (!user) return fail(res, 404, '用户不存在');
 
     notifyUser(toUserId, req.user.id, content, {
@@ -291,19 +432,37 @@ function registerWritingAdminRoutes(app, ctx) {
   });
 
   app.delete('/wf/api/admin/users/:id', requireAdmin, (req, res) => {
-    const user = db.prepare('SELECT id, role FROM users WHERE id = ?').get(req.params.id);
-    if (!user) return fail(res, 404, '用户不存在');
-    if (user.role === 'admin') return fail(res, 400, '不能删除管理员账号');
-
     const tx = db.transaction(() => {
+      const user = db.prepare('SELECT id, role FROM users WHERE id = ?').get(req.params.id);
+      if (!user) return { ok: false, code: 404, error: '用户不存在' };
+      if (user.role === 'admin') return { ok: false, code: 400, error: '不能删除管理员账号' };
+
+      const ownedWorldbooks = db
+        .prepare('SELECT id FROM worldbooks WHERE owner_id = ?')
+        .all(user.id);
+      for (const wb of ownedWorldbooks) {
+        if (getWorldbookCanonState(wb.id).locked) {
+          return { ok: false, code: 409, error: '该用户持有正典保护中的世界书，不可直接删除账号' };
+        }
+      }
+
+      db.prepare(
+        `UPDATE projects
+         SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ?
+         WHERE current_writer_id = ?`
+      ).run(nowIso(), user.id);
       db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
       writeAudit(req.user.id, 'delete_user', 'user', user.id, {});
+      return { ok: true };
     });
-    tx();
+    const outcome = tx.immediate();
+    if (!outcome.ok) return fail(res, outcome.code, outcome.error);
     res.json({ ok: true });
   });
 
-  app.get('/wf/api/admin/projects', requireAdmin, (_req, res) => {
+  app.get('/wf/api/admin/projects', requireAdmin, (req, res) => {
+    const page = parseAdminPagination(req, res);
+    if (!page) return;
     releaseExpiredWriterLocks();
     const rows = db
       .prepare(
@@ -312,123 +471,80 @@ function registerWritingAdminRoutes(app, ctx) {
          FROM projects p
          LEFT JOIN users u ON u.id = p.creator_id
          LEFT JOIN users w ON w.id = p.current_writer_id
-         ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC`
+         ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC
+         LIMIT ? OFFSET ?`
       )
-      .all();
+      .all(page.limit, page.offset);
     res.json({ projects: rows });
   });
 
   app.delete('/wf/api/admin/projects/:id', requireAdmin, (req, res) => {
-    const project = db.prepare('SELECT id, creator_id FROM projects WHERE id = ?').get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-
-    const creatorId = project.creator_id;
-    db.prepare('DELETE FROM projects WHERE id = ?').run(project.id);
-    writeAudit(req.user.id, 'force_delete_project', 'project', project.id, {});
-    if (creatorId) {
-      notifyUser(creatorId, req.user.id, '管理员已强制删除你的项目。', {
-        kind: 'project',
-        title: '项目已删除',
-      });
-    }
-    res.json({ ok: true });
+    return deleteProjectHandler(req, res, { adminMode: true });
   });
 
   app.post('/wf/api/admin/projects/:id/complete', requireAdmin, (req, res) => {
-    const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-
-    db.prepare('UPDATE projects SET status = ?, current_writer_id = NULL, claimed_at = NULL, updated_at = ? WHERE id = ?').run('completed', nowIso(), project.id);
-    db.prepare(
-      `DELETE FROM writing_drafts
-       WHERE draft_type = 'continuation' AND project_id = ?`
-    ).run(project.id);
-    writeAudit(req.user.id, 'force_complete_project', 'project', project.id, {});
-    notifyProjectParticipants(
-      project.id,
-      req.user.id,
-      `管理员已将《${project.name}》标记为完结。`,
-      {
-        kind: 'project',
-        title: '项目已经完结',
-        action: 'project',
-      }
-    );
-    notifyProjectSubscribers(
-      project.id,
-      req.user.id,
-      `你追更的《${project.name}》已经完结。`,
-      {
-        kind: 'project',
-        title: '追更作品已经完结',
-        action: 'project',
-      }
-    );
-    res.json({ ok: true });
+    return completeProjectHandler(req, res, { adminMode: true });
   });
 
   app.post('/wf/api/admin/projects/:id/reopen', requireAdmin, (req, res) => {
-    const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-
-    db.prepare('UPDATE projects SET status = ?, updated_at = ? WHERE id = ?').run('in_progress', nowIso(), project.id);
-    writeAudit(req.user.id, 'reopen_project', 'project', project.id, {});
-    notifyProjectParticipants(
-      project.id,
-      req.user.id,
-      `管理员已将《${project.name}》重新开放续写。`,
-      {
-        kind: 'project',
-        title: '项目已重新开放',
-        action: 'project',
-      }
-    );
-    notifyProjectSubscribers(
-      project.id,
-      req.user.id,
-      `你追更的《${project.name}》已重新开放续写。`,
-      {
-        kind: 'project',
-        title: '追更作品重新开放',
-        action: 'project',
-      }
-    );
-    res.json({ ok: true });
+    return reopenProjectHandler(req, res);
   });
 
   app.post('/wf/api/admin/projects/:id/release-writer', requireAdmin, (req, res) => {
-    const project = db
-      .prepare('SELECT id, name, current_writer_id FROM projects WHERE id = ?')
-      .get(req.params.id);
-    if (!project) return fail(res, 404, '项目不存在');
-    if (!project.current_writer_id) return fail(res, 409, '当前项目没有用户持有续写权');
+    const releaseTx = db.transaction(() => {
+      releaseExpiredWriterLocks(req.params.id, { force: true });
+      const project = db
+        .prepare('SELECT id, name, current_writer_id FROM projects WHERE id = ?')
+        .get(req.params.id);
+      if (!project) return { ok: false, code: 404, error: '项目不存在' };
+      if (!project.current_writer_id) return { ok: false, code: 409, error: '当前项目没有用户持有续写权' };
 
-    const releasedUser = db
-      .prepare('SELECT id, username FROM users WHERE id = ?')
-      .get(project.current_writer_id);
+      const releasedUser = db
+        .prepare('SELECT id, username FROM users WHERE id = ?')
+        .get(project.current_writer_id);
 
-    db.prepare(
-      'UPDATE projects SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ?'
-    ).run(nowIso(), project.id);
+      const updated = db.prepare(
+        `UPDATE projects
+         SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ?
+         WHERE id = ? AND current_writer_id = ?`
+      ).run(nowIso(), project.id, project.current_writer_id);
+      if (updated.changes !== 1) {
+        return { ok: false, code: 409, error: '当前项目续写权状态已变化，请刷新后重试' };
+      }
 
-    writeAudit(req.user.id, 'force_release_writer', 'project', project.id, {
-      releasedUserId: project.current_writer_id,
-      releasedUsername: releasedUser?.username || null,
+      writeAudit(req.user.id, 'force_release_writer', 'project', project.id, {
+        releasedUserId: project.current_writer_id,
+        releasedUsername: releasedUser?.username || null,
+      });
+
+      return {
+        ok: true,
+        projectId: project.id,
+        releasedUserId: project.current_writer_id,
+        releasedUsername: releasedUser?.username || null,
+      };
     });
 
+    const outcome = releaseTx.immediate();
+    if (!outcome.ok) return fail(res, outcome.code, outcome.error);
+
     notifyUser(
-      project.current_writer_id,
+      outcome.releasedUserId,
       req.user.id,
       '管理员已强制释放你当前持有的续写权，请重新进入项目领取。',
       {
         kind: 'project',
         title: '续写权已释放',
-        projectId: project.id,
+        projectId: outcome.projectId,
         action: 'project',
       }
     );
 
-    res.json({ ok: true, releasedUserId: project.current_writer_id, releasedUsername: releasedUser?.username || null });
+    res.json({
+      ok: true,
+      releasedUserId: outcome.releasedUserId,
+      releasedUsername: outcome.releasedUsername,
+    });
   });
 
   app.post('/wf/api/admin/projects/:id/pin', requireAdmin, (req, res) => {
@@ -492,9 +608,9 @@ function registerWritingAdminRoutes(app, ctx) {
       chunks.push('');
     });
 
-    const filename = encodeURIComponent(project.name + '.txt');
+    const filename = encodeRfc5987(project.name + '.txt');
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', "attachment; filename*=UTF-8''" + filename);
+    res.setHeader('Content-Disposition', `attachment; filename="novel.txt"; filename*=UTF-8''${filename}`);
     res.send(chunks.join('\n'));
   });
 

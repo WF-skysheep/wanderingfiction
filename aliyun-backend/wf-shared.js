@@ -1,5 +1,3 @@
-const bcrypt = require('bcryptjs');
-
 const SESSION_DAYS = 14;
 const WRITER_LOCK_TIMEOUT_HOURS = 24;
 const MESSAGE_RETENTION_DAYS = 30;
@@ -7,7 +5,8 @@ const SESSION_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const MESSAGE_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_USERNAME_LENGTH = 40;
 const MAX_PASSWORD_LENGTH = 128;
-const DUMMY_PASSWORD_HASH = bcrypt.hashSync('wf-nonexistent-user-timing-guard', 12);
+const MAX_PASSWORD_BYTES = 72;
+const DUMMY_PASSWORD_HASH = '$2b$12$CjILk.u./TgXOrXLZ5DKouEPYBYNPotqdMphDL3k8bgWrPSUgPItS';
 const MAX_PROJECT_NAME_LENGTH = 80;
 const MAX_CONTINUATION_LENGTH = 12000;
 const MAX_CONTINUATION_RAW_LENGTH = 24000;
@@ -23,10 +22,6 @@ const MAX_CREATOR_DISPLAY_NAME_LENGTH = 40;
 const MAX_CREATOR_BIO_LENGTH = 500;
 const MAX_CREATOR_SPECIALTIES = 8;
 const MAX_CREATOR_SPECIALTY_LENGTH = 20;
-const MAX_PROJECT_FEEDBACK_LENGTH = 600;
-const MAX_PROJECT_FEEDBACK_RESPONSE_LENGTH = 600;
-const MAX_PROJECT_FEEDBACK_PER_PROJECT = 1000;
-const MAX_PROJECT_FEEDBACK_PER_USER = 30;
 const MAX_AI_REQUIREMENT_LENGTH = 800;
 const MAX_MESSAGE_LENGTH = 1200;
 const MAX_WORLDBOOK_TITLE_LENGTH = 80;
@@ -59,18 +54,6 @@ const CREATOR_COLLABORATION_LABELS = {
   selective: '看项目而定',
   unavailable: '暂不合作',
 };
-const PROJECT_FEEDBACK_CATEGORIES = new Set([
-  'highlight',
-  'question',
-  'inspiration',
-  'suggestion',
-]);
-const PROJECT_FEEDBACK_LABELS = {
-  highlight: '喜欢的亮点',
-  question: '想继续了解',
-  inspiration: '联想到的灵感',
-  suggestion: '建设性建议',
-};
 const COLLABORATION_REQUEST_LABELS = {
   application: '加入申请',
   invitation: '合作邀请',
@@ -88,7 +71,6 @@ const NOTIFICATION_KINDS = new Set([
   'revision',
   'continuation',
   'project',
-  'feedback',
   'worldbook',
   'worldbook_proposal',
   'award',
@@ -100,7 +82,6 @@ const NOTIFICATION_KIND_LABELS = {
   revision: '修订通知',
   continuation: '续写通知',
   project: '项目通知',
-  feedback: '回响通知',
   worldbook: '世界书正典',
   worldbook_proposal: '词条建议',
   award: '写作勋章',
@@ -290,8 +271,16 @@ const BEIJING_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
   hour12: false,
 });
 
-let lastSessionCleanupAt = 0;
-let lastMessageCleanupAt = 0;
+const dbCleanupState = new WeakMap();
+
+function getCleanupState(db) {
+  let state = dbCleanupState.get(db);
+  if (!state) {
+    state = { lastSessionCleanupAt: 0, lastMessageCleanupAt: 0 };
+    dbCleanupState.set(db, state);
+  }
+  return state;
+}
 
 function resolveWriterLockTimeoutMs(rawHours) {
   const parsed = Number(rawHours);
@@ -404,8 +393,30 @@ function isValidMonthKey(value) {
 }
 
 function parseInteger(value) {
-  const number = Number(value);
-  return Number.isInteger(number) ? number : null;
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^[+-]?\d+$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function isValidUsername(value) {
+  const s = String(value || '');
+  if (s.length < 2 || s.length > MAX_USERNAME_LENGTH) return false;
+  if (/[\x00-\x1f\x7f\u200B-\u200D\uFEFF]/.test(s)) return false;
+  return true;
+}
+
+function checkMaxPasswordBytes(res, password, label = '密码') {
+  const bytes = Buffer.byteLength(String(password || ''), 'utf8');
+  if (bytes <= MAX_PASSWORD_BYTES) return false;
+  fail(res, 400, `${label} UTF-8 编码长度不能超过 ${MAX_PASSWORD_BYTES} 字节`);
+  return true;
 }
 
 function formatBeijingTime(date) {
@@ -474,18 +485,20 @@ function compactTextPreview(value, maxLength = 90) {
 }
 
 function cleanMessageData(db, force = false) {
+  const state = getCleanupState(db);
   const now = Date.now();
-  if (!force && now - lastMessageCleanupAt < MESSAGE_CLEANUP_INTERVAL_MS) return;
-  lastMessageCleanupAt = now;
+  if (!force && now - state.lastMessageCleanupAt < MESSAGE_CLEANUP_INTERVAL_MS) return;
   const threshold = formatBeijingTime(now - MESSAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   db.prepare('DELETE FROM messages WHERE is_read = 1 AND read_at IS NOT NULL AND read_at < ?').run(threshold);
+  state.lastMessageCleanupAt = now;
 }
 
 function cleanExpiredSessions(db, force = false) {
+  const state = getCleanupState(db);
   const now = Date.now();
-  if (!force && now - lastSessionCleanupAt < SESSION_CLEANUP_INTERVAL_MS) return;
-  lastSessionCleanupAt = now;
+  if (!force && now - state.lastSessionCleanupAt < SESSION_CLEANUP_INTERVAL_MS) return;
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(nowIso());
+  state.lastSessionCleanupAt = now;
 }
 
 function visibleName(row) {
@@ -493,7 +506,7 @@ function visibleName(row) {
   return row.username || row.author_name || row.creator_name || row.writer_name || '已删除用户';
 }
 
-function parseKeywords(value) {
+function normalizeStringList(value, { splitRegex = /[,，、]/, maxItemLength, maxItems }) {
   let values = [];
   if (Array.isArray(value)) {
     values = value;
@@ -504,68 +517,42 @@ function parseKeywords(value) {
         const parsed = JSON.parse(trimmed);
         values = Array.isArray(parsed) ? parsed : [];
       } catch {
-        values = trimmed.split(/[,，]/);
+        values = trimmed.split(splitRegex);
       }
-    } else {
-      values = trimmed.split(/[,，]/);
+    } else if (trimmed) {
+      values = trimmed.split(splitRegex);
     }
   }
   return Array.from(new Set(
     values
       .map((item) => String(item || '').trim())
       .filter(Boolean)
-      .map((item) => item.slice(0, MAX_WORLD_KEYWORD_LENGTH))
-  )).slice(0, 12);
+      .map((item) => item.slice(0, maxItemLength))
+  )).slice(0, maxItems);
+}
+
+function parseKeywords(value) {
+  return normalizeStringList(value, {
+    splitRegex: /[,，]/,
+    maxItemLength: MAX_WORLD_KEYWORD_LENGTH,
+    maxItems: 12,
+  });
 }
 
 function normalizeCreatorSpecialties(value) {
-  let values = [];
-  if (Array.isArray(value)) {
-    values = value;
-  } else if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.startsWith('[')) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        values = Array.isArray(parsed) ? parsed : [];
-      } catch {
-        values = trimmed.split(/[,，、]/);
-      }
-    } else {
-      values = trimmed.split(/[,，、]/);
-    }
-  }
-  return Array.from(new Set(
-    values
-      .map((item) => String(item || '').trim())
-      .filter(Boolean)
-      .map((item) => item.slice(0, MAX_CREATOR_SPECIALTY_LENGTH))
-  )).slice(0, MAX_CREATOR_SPECIALTIES);
+  return normalizeStringList(value, {
+    splitRegex: /[,，、]/,
+    maxItemLength: MAX_CREATOR_SPECIALTY_LENGTH,
+    maxItems: MAX_CREATOR_SPECIALTIES,
+  });
 }
 
 function normalizeRecruitmentRoles(value) {
-  let values = [];
-  if (Array.isArray(value)) {
-    values = value;
-  } else if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.startsWith('[')) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        values = Array.isArray(parsed) ? parsed : [];
-      } catch {
-        values = trimmed.split(/[,，、]/);
-      }
-    } else {
-      values = trimmed.split(/[,，、]/);
-    }
-  }
-  return Array.from(new Set(
-    values
-      .map((item) => String(item || '').trim())
-      .filter(Boolean)
-      .map((item) => item.slice(0, MAX_RECRUITMENT_ROLE_LENGTH))
-  )).slice(0, MAX_RECRUITMENT_ROLES);
+  return normalizeStringList(value, {
+    splitRegex: /[,，、]/,
+    maxItemLength: MAX_RECRUITMENT_ROLE_LENGTH,
+    maxItems: MAX_RECRUITMENT_ROLES,
+  });
 }
 
 function mapWorldEntry(row) {
@@ -635,6 +622,7 @@ module.exports = {
   MESSAGE_CLEANUP_INTERVAL_MS,
   MAX_USERNAME_LENGTH,
   MAX_PASSWORD_LENGTH,
+  MAX_PASSWORD_BYTES,
   DUMMY_PASSWORD_HASH,
   MAX_PROJECT_NAME_LENGTH,
   MAX_CONTINUATION_LENGTH,
@@ -651,10 +639,6 @@ module.exports = {
   MAX_CREATOR_BIO_LENGTH,
   MAX_CREATOR_SPECIALTIES,
   MAX_CREATOR_SPECIALTY_LENGTH,
-  MAX_PROJECT_FEEDBACK_LENGTH,
-  MAX_PROJECT_FEEDBACK_RESPONSE_LENGTH,
-  MAX_PROJECT_FEEDBACK_PER_PROJECT,
-  MAX_PROJECT_FEEDBACK_PER_USER,
   MAX_AI_REQUIREMENT_LENGTH,
   MAX_MESSAGE_LENGTH,
   MAX_WORLDBOOK_TITLE_LENGTH,
@@ -683,8 +667,6 @@ module.exports = {
   WORLD_ENTRY_CATEGORIES,
   CREATOR_COLLABORATION_STATUSES,
   CREATOR_COLLABORATION_LABELS,
-  PROJECT_FEEDBACK_CATEGORIES,
-  PROJECT_FEEDBACK_LABELS,
   COLLABORATION_REQUEST_LABELS,
   COLLABORATION_REQUEST_STATUS_LABELS,
   NOTIFICATION_KINDS,
@@ -705,6 +687,8 @@ module.exports = {
   isValidDateKey,
   isValidMonthKey,
   parseInteger,
+  isValidUsername,
+  checkMaxPasswordBytes,
   formatBeijingTime,
   fail,
   asyncHandler,

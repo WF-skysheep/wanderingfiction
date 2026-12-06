@@ -62,10 +62,18 @@ const app = createApp({
 // 城市介绍无需登录却会消耗上游 API 额度，按 IP 限流防刷。
 const cityIntroLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: '请求过于频繁，请稍后再试' });
 
-app.use('/trade/api', createTradeRouter({ db }));
+const tradeRouter = createTradeRouter({ db });
+app.use('/trade/api', tradeRouter);
 
 app.get('/health', (_req, res) => {
-  res.json({
+  try {
+    const check = db.prepare('SELECT 1 AS ok').get();
+    if (!check || check.ok !== 1) throw new Error('unexpected health result');
+  } catch (err) {
+    console.error('[ALIYUN BACKEND] health db check failed:', err);
+    return res.status(503).json({ ok: false, service: 'aliyun-backend', error: 'database_unavailable' });
+  }
+  return res.json({
     ok: true,
     service: 'aliyun-backend',
     wf: true,
@@ -79,6 +87,7 @@ app.get('/health', (_req, res) => {
     projectSubscriptions: true,
     writerLockAutoRelease: true,
     worldbookCanonLock: true,
+    writingAwards: true,
   });
 });
 
@@ -135,7 +144,11 @@ app.use((err, _req, res, _next) => {
   if (!err) return res.status(500).json({ error: 'Internal server error' });
   const status = Number(err.statusCode || err.status) || 500;
   if (status >= 400 && status < 500) {
-    return res.status(status).json({ error: err.message || 'Bad request' });
+    let message = 'Bad request';
+    if (err.type === 'entity.parse.failed') message = 'Invalid JSON request body';
+    else if (err.type === 'entity.too.large') message = 'Request body too large';
+    else if (err.expose && err.message) message = err.message;
+    return res.status(status).json({ error: message });
   }
   console.error('[ALIYUN BACKEND] unhandled error:', err);
   return res.status(500).json({ error: 'Internal server error' });
@@ -147,10 +160,22 @@ const server = app.listen(PORT, HOST, () => {
 });
 
 let shuttingDown = false;
-function gracefulShutdown(signal) {
+function gracefulShutdown(signal, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[ALIYUN BACKEND] received ${signal}, shutting down...`);
+  try {
+    tradeRouter.stop?.();
+  } catch (err) {
+    console.error('[ALIYUN BACKEND] tradeRouter.stop failed:', err);
+  }
+  const forceCloseTimer = setTimeout(() => {
+    if (typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections();
+    }
+  }, 3000);
+  if (typeof forceCloseTimer.unref === 'function') forceCloseTimer.unref();
+
   const forceExitTimer = setTimeout(() => {
     console.error('[ALIYUN BACKEND] forced exit after timeout');
     process.exit(1);
@@ -164,16 +189,31 @@ function gracefulShutdown(signal) {
       console.error('[ALIYUN BACKEND] wal_checkpoint failed:', err);
     }
     try {
+      db.pragma('optimize');
+    } catch (err) {
+      console.error('[ALIYUN BACKEND] pragma optimize failed:', err);
+    }
+    try {
       db.close();
     } catch (err) {
       console.error('[ALIYUN BACKEND] db.close failed:', err);
     }
-    process.exit(0);
+    process.exit(exitCode);
   });
+  if (typeof server.closeIdleConnections === 'function') {
+    server.closeIdleConnections();
+  }
 }
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
-process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM', 0));
+process.on('SIGINT', () => gracefulShutdown('SIGINT', 0));
+process.on('unhandledRejection', (reason) => {
+  console.error('[ALIYUN BACKEND] unhandledRejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[ALIYUN BACKEND] uncaughtException:', err);
+  gracefulShutdown('uncaughtException', 1);
+});
 
 async function generateCityIntro({ city, country, cycleKey, storageCycle, model }) {
   let content = '';
@@ -185,23 +225,36 @@ async function generateCityIntro({ city, country, cycleKey, storageCycle, model 
       '不要使用标题、列表、Markdown，不要加引号。',
     ].join('\n');
     const userPrompt = `城市：${city}${country ? `（${country}）` : ''}`;
-    const upstream = await fetch('https://api.deepseek.com/chat/completions', {
-      method: 'POST',
-      signal: aiRequestSignal(),
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.7,
-      }),
-    });
-    const raw = await upstream.text();
+    let upstream;
+    let raw = '';
+    try {
+      upstream = await fetch('https://api.deepseek.com/chat/completions', {
+        method: 'POST',
+        redirect: 'error',
+        signal: aiRequestSignal(),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: 0.7,
+        }),
+      });
+      raw = await upstream.text();
+    } catch (err) {
+      console.error('[city-intro] DeepSeek fetch failed:', err?.message || err);
+      return {
+        status: 502,
+        error: IS_PROD
+          ? { error: '城市介绍服务暂时不可用，请稍后再试' }
+          : { error: 'DeepSeek fetch failed', detail: String(err?.message || err) },
+      };
+    }
     if (!upstream.ok) {
       console.error(`[city-intro] DeepSeek request failed (${upstream.status}):`, raw.slice(0, 500));
       return {
@@ -211,7 +264,18 @@ async function generateCityIntro({ city, country, cycleKey, storageCycle, model 
           : { error: `DeepSeek request failed: ${upstream.status}`, detail: raw },
       };
     }
-    const data = JSON.parse(raw);
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch (err) {
+      console.error('[city-intro] DeepSeek non-JSON response:', raw.slice(0, 300));
+      return {
+        status: 502,
+        error: IS_PROD
+          ? { error: '城市介绍服务返回异常，请稍后再试' }
+          : { error: 'DeepSeek returned invalid JSON', detail: String(err?.message || err) },
+      };
+    }
     content = String(data?.choices?.[0]?.message?.content || '').trim();
   }
 

@@ -73,6 +73,13 @@ const ANDROID_GUIDE = `
 
 const WITHDRAWN_PAGES = new Set(['library.html', 'keeper.html', 'tavern-login.html']);
 const cachedKnowledge = new Map();
+const KNOWLEDGE_STAT_TTL_MS = 10 * 1000;
+
+function safeCodePoint(num, fallback) {
+  return Number.isInteger(num) && num >= 0 && num <= 0x10ffff
+    ? String.fromCodePoint(num)
+    : fallback;
+}
 
 function decodeEntities(value) {
   const named = {
@@ -84,8 +91,8 @@ function decodeEntities(value) {
     quot: '"',
   };
   return String(value || '')
-    .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_match, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (match, code) => safeCodePoint(Number.parseInt(code, 10), match))
+    .replace(/&#x([0-9a-f]+);/gi, (match, code) => safeCodePoint(Number.parseInt(code, 16), match))
     .replace(/&([a-z]+);/gi, (match, name) => named[name.toLowerCase()] || match);
 }
 
@@ -118,33 +125,34 @@ function extractPage(filePath, fileName) {
   const withoutComments = html.replace(/<!--[\s\S]*?-->/g, ' ');
   const titleMatch = withoutComments.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? tagText(titleMatch[1]) : fileName;
+  const stripped = withoutComments.replace(
+    /<(script|style|svg|noscript|template)\b[\s\S]*?<\/\1>/gi,
+    ' '
+  );
   const headings = extractMatches(
-    withoutComments,
+    stripped,
     /<(h[1-4]|legend)\b[^>]*>([\s\S]*?)<\/\1>/gi,
     (match) => tagText(match[2])
   );
   const controls = extractMatches(
-    withoutComments,
+    stripped,
     /<(button|a|label|option)\b[^>]*>([\s\S]*?)<\/\1>/gi,
     (match) => tagText(match[2])
   );
   const inputHints = extractMatches(
-    withoutComments,
+    stripped,
     /\b(?:placeholder|aria-label|title)=["']([^"']+)["']/gi,
     (match) => normalizeText(match[1])
   );
   const links = extractMatches(
-    withoutComments,
+    stripped,
     /<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi,
     (match) => {
       const label = tagText(match[2]);
       return label ? `${label} -> ${normalizeText(match[1])}` : '';
     }
   );
-  const visibleText = tagText(
-    withoutComments
-      .replace(/<(script|style|svg|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ')
-  );
+  const visibleText = tagText(stripped);
 
   const sections = [
     `页面：${title}（${fileName}）`,
@@ -155,7 +163,10 @@ function extractPage(filePath, fileName) {
     visibleText ? `页面可见内容：${visibleText}` : '',
   ].filter(Boolean);
 
-  return sections.join('\n').slice(0, MAX_PAGE_TEXT_LENGTH);
+  return {
+    title,
+    text: sections.join('\n').slice(0, MAX_PAGE_TEXT_LENGTH),
+  };
 }
 
 function listHtmlFiles(siteRoot) {
@@ -171,8 +182,18 @@ function listHtmlFiles(siteRoot) {
     .sort((a, b) => a.localeCompare(b, 'zh-CN'));
 }
 
-function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..'), { android = false } = {}) {
+function getSiteKnowledge(
+  siteRoot = path.resolve(__dirname, '..'),
+  { android = false, forceRefresh = false, statTtlMs = 0 } = {}
+) {
   const root = path.resolve(siteRoot);
+  const cacheKey = `${root}\0${android ? '1' : '0'}`;
+  const now = Date.now();
+  const cached = cachedKnowledge.get(cacheKey);
+  if (!forceRefresh && statTtlMs > 0 && cached && now - cached.checkedAt < statTtlMs) {
+    return cached.value;
+  }
+
   const files = listHtmlFiles(root);
   const signatureParts = files.map((fileName) => {
     const stat = fs.statSync(path.join(root, fileName));
@@ -180,14 +201,21 @@ function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..'), { android = 
   });
   const signature = signatureParts.join('|');
 
-  const cached = cachedKnowledge.get(android);
-  if (cached && cached.root === root && cached.signature === signature) return cached.value;
+  if (cached && cached.signature === signature) {
+    cached.checkedAt = now;
+    return cached.value;
+  }
   const guide = android ? `${CORE_GUIDE}\n\n${ANDROID_GUIDE}` : CORE_GUIDE;
 
-  const pages = files.map((fileName) => ({
-    fileName,
-    text: extractPage(path.join(root, fileName), fileName),
-  }));
+  const pageTitles = {};
+  const pages = files.map((fileName) => {
+    const extracted = extractPage(path.join(root, fileName), fileName);
+    pageTitles[fileName.toLowerCase()] = extracted.title;
+    return {
+      fileName,
+      text: extracted.text,
+    };
+  });
   const version = crypto
     .createHash('sha256')
     .update(`${guide}\n${signature}`)
@@ -203,13 +231,37 @@ function getSiteKnowledge(siteRoot = path.resolve(__dirname, '..'), { android = 
     version,
     text,
     pages: pages.map((page) => page.fileName),
+    pageTitles,
     pageCount: pages.length,
   };
-  cachedKnowledge.set(android, { root, signature, value });
+  cachedKnowledge.set(cacheKey, { root, signature, checkedAt: now, value });
   return value;
+}
+
+function resolveKnownPage(knowledge, rawPath) {
+  const clean = String(rawPath || '/')
+    .replace(/[\r\n\t\x00-\x1f\x7f]/g, '')
+    .split(/[?#]/)[0]
+    .trim();
+  const baseName = (clean === '' || clean === '/')
+    ? 'index.html'
+    : clean.replace(/^\/+/, '').toLowerCase();
+  const titles = knowledge?.pageTitles || {};
+  if (Object.prototype.hasOwnProperty.call(titles, baseName)) {
+    return {
+      path: `/${baseName}`,
+      title: titles[baseName] || baseName,
+    };
+  }
+  return {
+    path: '/',
+    title: titles['index.html'] || '流浪地',
+  };
 }
 
 module.exports = {
   CORE_GUIDE,
   getSiteKnowledge,
+  resolveKnownPage,
+  decodeEntities,
 };

@@ -40,11 +40,17 @@ function intraday(symbol, day, rows, tape, date, time, quote) {
   const quoteClosed = quote?.date === date && quote.time >= '15:00';
   if (time === 1130 && minute?.hhmm < 1129) return null;
   if (time === 1500 && minute?.hhmm !== 1500 && !quoteClosed) return null;
-  const latest = time === 1500 && bar?.close ? bar.close : minute?.price;
+  const latest = time === 1500
+    ? (bar?.close || minute?.price || (quoteClosed ? quote?.price : null))
+    : minute?.price;
   if (!latest || !prev) return null;
   const reference = tape.find(item => item.date === priorDate)?.rows.filter(row => row.hhmm <= time).at(-1);
-  const high = time === 1500 && bar?.high ? bar.high : Math.max(...slice.map(row => row.price));
-  const low = time === 1500 && bar?.low ? bar.low : Math.min(...slice.map(row => row.price));
+  const high = time === 1500 && bar?.high
+    ? bar.high
+    : (slice.length ? Math.max(...slice.map(row => row.price)) : (quoteClosed ? quote?.high : null));
+  const low = time === 1500 && bar?.low
+    ? bar.low
+    : (slice.length ? Math.min(...slice.map(row => row.price)) : (quoteClosed ? quote?.low : null));
   return {
     symbol, name: LABELS[symbol], date, price: latest, prev, percent: move(latest, prev),
     high: high > 0 && Number.isFinite(high) ? high : null,
@@ -142,10 +148,10 @@ function createReports({ db, feed, journal, getTime, schedule = true, loadPage }
       const beforeOpen = phase.id === 'morning';
       const limit = phase.id === 'midday' ? 1130 : 1500;
       const priorRows = Object.values(previous).filter(Boolean);
-      if (!previous[MARKET_INDEX]) continue;
+      if (!previous[MARKET_INDEX] || priorRows.length < 3) continue;
       const thisSession = beforeOpen ? [] : INDEXES.map(symbol =>
         intraday(symbol, previous[symbol], current[symbol], tapes[symbol], stamp.date, limit, market[symbol])).filter(Boolean);
-      const exact = thisSession.some(row => row.symbol === MARKET_INDEX);
+      const exact = thisSession.some(row => row.symbol === MARKET_INDEX) && thisSession.length >= 3;
       const isClosed = planned === false || (!beforeOpen && !exact && stamp.hhmm >= 1700 &&
         planned === null && priorRows.length >= 3 && market[MARKET_INDEX]?.date < stamp.date);
       if (!beforeOpen && !exact && !isClosed) continue;
@@ -166,7 +172,6 @@ function createReports({ db, feed, journal, getTime, schedule = true, loadPage }
   }
 
   async function closeAccounts(stamp) {
-    if (stamp.hhmm < 1515 && closeChecked !== '') return;
     const bucket = stamp.date + ':' + (stamp.hhmm >= 1515 ? 'close' : 'morning');
     if (bucket === closeChecked) return;
     const sessions = await feed.completedSessions();
@@ -187,15 +192,30 @@ function createReports({ db, feed, journal, getTime, schedule = true, loadPage }
         (async () => { await closeAccounts(stamp); await journal.review(); })(),
         stamp.hhmm >= 730 && stamp.hhmm < 1810 ? newsSource.scan(stamp) : null,
       ]).then(results => {
-        for (const result of results) if (result.status === 'rejected') console.error('[trade] brief worker:', result.reason.message);
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            console.error('[trade] brief worker:', result.reason?.message || String(result.reason));
+          }
+        }
       }).finally(() => { running = null; });
     }
     return running;
   }
 
+  let startupTimer = null;
+  let intervalTimer = null;
   if (schedule) {
-    setTimeout(() => void tick(), 1200).unref();
-    setInterval(() => void tick(), 55_000).unref();
+    startupTimer = setTimeout(() => void tick(), 1200);
+    startupTimer.unref();
+    intervalTimer = setInterval(() => void tick(), 55_000);
+    intervalTimer.unref();
+  }
+
+  function stop() {
+    if (startupTimer) clearTimeout(startupTimer);
+    if (intervalTimer) clearInterval(intervalTimer);
+    startupTimer = null;
+    intervalTimer = null;
   }
 
   function read(date) {
@@ -204,7 +224,7 @@ function createReports({ db, feed, journal, getTime, schedule = true, loadPage }
       phases: PHASES, reports: Object.fromEntries(phases.all(date).map(row => [row.phase, JSON.parse(row.data)])),
     };
   }
-  return { read, tick };
+  return { read, tick, stop };
 }
 
 module.exports = { createReports };

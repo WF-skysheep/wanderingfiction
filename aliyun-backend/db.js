@@ -7,8 +7,13 @@ const {
   beijingDateKey,
   beijingDateKeyFromTimestamp,
   computeWritingStreaks,
-  countEffectiveChars,
 } = require('./wf-shared');
+
+function registerDatabaseFunctions(db) {
+  db.function('effective_char_count', { deterministic: true }, (text) =>
+    text == null ? 0 : String(text).replace(/\s+/g, '').length
+  );
+}
 
 function openDatabase(dbPath) {
   const absPath = path.resolve(dbPath || path.join(process.cwd(), 'aliyun-backend', 'data', 'wf.db'));
@@ -20,19 +25,37 @@ function openDatabase(dbPath) {
   db.pragma('busy_timeout = 5000');
   db.pragma('temp_store = MEMORY');
   db.pragma('cache_size = -8192');
-  db.function('effective_char_count', { deterministic: true }, (text) =>
-    text == null ? 0 : String(text).replace(/\s+/g, '').length
-  );
+  registerDatabaseFunctions(db);
   return db;
 }
 
+function ensureMigrationTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      key TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+  `);
+}
+
+function hasMigration(db, key) {
+  return Boolean(db.prepare('SELECT 1 FROM schema_migrations WHERE key = ?').get(key));
+}
+
+function markMigration(db, key) {
+  db.prepare('INSERT OR IGNORE INTO schema_migrations (key, applied_at) VALUES (?, ?)').run(key, nowIso());
+}
+
 function runMigrations(db) {
+  registerDatabaseFunctions(db);
   const sqlPath = path.join(__dirname, 'migrations', '001_init.sql');
   const sql = fs.readFileSync(sqlPath, 'utf8');
   db.exec(sql);
+  ensureMigrationTable(db);
   ensureCreatorCommunityTables(db);
   ensureProjectColumns(db);
   ensureContinuationHandoffColumns(db);
+  ensureContinuationEffectiveCharsColumn(db);
   ensureWritingDraftTables(db);
   ensureMessageColumns(db);
   ensureProjectCollaborationTables(db);
@@ -155,9 +178,11 @@ function ensureCreatorCommunityTables(db) {
 }
 
 function backfillHistoricalWritingAwards(db) {
+  const MIGRATION_KEY = 'v1_backfill_historical_writing_awards';
+  if (hasMigration(db, MIGRATION_KEY)) return;
   const rows = db
     .prepare(
-      `SELECT c.author_id, c.content, c.created_at
+      `SELECT c.author_id, COALESCE(c.effective_chars, effective_char_count(c.content)) AS words, c.created_at
        FROM continuations c
        JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
        WHERE c.author_id IS NOT NULL`
@@ -166,7 +191,7 @@ function backfillHistoricalWritingAwards(db) {
   if (!rows.length) return;
   const byUser = new Map();
   for (const row of rows) {
-    const words = countEffectiveChars(row.content);
+    const words = Number(row.words || 0);
     if (!byUser.has(row.author_id)) {
       byUser.set(row.author_id, { totalWords: 0, dateKeys: [], latestAt: '' });
     }
@@ -201,8 +226,9 @@ function backfillHistoricalWritingAwards(db) {
         }
       }
     }
+    markMigration(db, MIGRATION_KEY);
   });
-  tx();
+  tx.immediate();
 }
 
 function ensureProjectFeedbackColumns(db) {
@@ -263,6 +289,18 @@ function ensureContinuationHandoffColumns(db) {
       db.exec(`ALTER TABLE continuations ADD COLUMN ${name} ${definition}`);
     }
   }
+}
+
+function ensureContinuationEffectiveCharsColumn(db) {
+  const columns = db.prepare('PRAGMA table_info(continuations)').all();
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has('effective_chars')) {
+    db.exec('ALTER TABLE continuations ADD COLUMN effective_chars INTEGER');
+  }
+  // Only rows with NULL effective_chars are touched (0 work after initial backfill).
+  db.prepare(
+    'UPDATE continuations SET effective_chars = effective_char_count(content) WHERE effective_chars IS NULL'
+  ).run();
 }
 
 function ensureContinuationOutlineColumns(db) {
@@ -836,12 +874,28 @@ function ensureOperationalIndexes(db) {
       ON projects(creator_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_continuations_author_created
       ON continuations(author_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuations_project_author
+      ON continuations(project_id, author_id);
     CREATE INDEX IF NOT EXISTS idx_messages_unread_user
       ON messages(user_id, is_read);
     CREATE INDEX IF NOT EXISTS idx_messages_user_unread_created
       ON messages(user_id, is_read, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_messages_project_created
       ON messages(project_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_messages_from_admin
+      ON messages(from_admin_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_kind
+      ON messages(kind);
+    CREATE INDEX IF NOT EXISTS idx_paragraph_comments_author
+      ON paragraph_comments(author_id);
+    CREATE INDEX IF NOT EXISTS idx_worldbooks_updated_id
+      ON worldbooks(updated_at DESC, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_worldbook_relations_source
+      ON worldbook_relations(source_entry_id);
+    CREATE INDEX IF NOT EXISTS idx_worldbook_relations_target
+      ON worldbook_relations(target_entry_id);
+    CREATE INDEX IF NOT EXISTS idx_wb_proposals_book_proposer_status
+      ON worldbook_proposals(worldbook_id, proposer_id, status);
   `);
 }
 

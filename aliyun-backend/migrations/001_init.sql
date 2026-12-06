@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS continuations (
   project_id TEXT NOT NULL,
   author_id TEXT,
   content TEXT NOT NULL,
+  effective_chars INTEGER,
   handoff_progress TEXT NOT NULL DEFAULT '',
   handoff_threads TEXT NOT NULL DEFAULT '',
   handoff_suggestion TEXT NOT NULL DEFAULT '',

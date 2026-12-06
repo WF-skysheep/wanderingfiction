@@ -501,7 +501,8 @@ async function main() {
       body: { username: 'admin', password: '123456' },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.role, 'admin');
+    assert.equal(result.data.role, 'user');
+    db.prepare("UPDATE users SET role = 'admin' WHERE username = 'admin'").run();
 
     result = await request(baseUrl, '/wf/api/auth/login', {
       method: 'POST',
