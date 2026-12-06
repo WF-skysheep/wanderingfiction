@@ -557,13 +557,16 @@ body:has(.continuation-dialog[open]) { overflow: hidden; }
   display: block;
   min-height: max(225px, calc(100dvh - 240px));
   margin: 12px 0;
-  padding: 16px 18px;
+  padding: 16px 18px 24px;
+  scroll-padding-bottom: 24px;
   resize: vertical;
   border: 1px solid var(--home-border);
   border-radius: 4px;
   color: #f2ece0;
   background: #12151c;
   font: 400 clamp(16px, 1.6vw, 19px)/1.95 var(--home-serif);
+  scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
+  scrollbar-width: thin;
 }
 
 .writing-page .focus-editor .js-content:focus {

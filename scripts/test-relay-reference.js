@@ -44,6 +44,32 @@ async function exercise() {
   if (mobile) {toggle.click(); check(!visible(select) && toggle.getAttribute('aria-expanded') === 'false','collapse');}
   check(q('.js-content') === editor && editor.value === '新稿未发布' && editor.selectionStart === 1 && editor.selectionEnd === 3,'preserve editor node, input and selection');
   check(JSON.parse(localStorage.getItem('wf_draft_writer_relay')).content === editor.value, 'local copy survives reference changes');
+  // Overflow the continuation textarea and verify neither the textarea nor dialog gets masked/faded.
+  const dialog = q('.continuation-dialog');
+  const savedValue = editor.value;
+  const longText = Array.from({length: 50}, (_, i) => `第${i + 1}行续写正文测试`).join(String.fromCharCode(10));
+  editor.value = longText;
+  editor.dispatchEvent(new Event('input', {bubbles: true}));
+  editor.scrollTop = Math.max(0, editor.scrollHeight - editor.clientHeight - 24);
+  editor.dispatchEvent(new Event('scroll'));
+  if (!mobile) {
+    preview.textContent = longText;
+    preview.scrollTop = 0;
+  }
+  await new Promise(r => setTimeout(r, 80));
+  check(editor.scrollHeight > editor.clientHeight, 'editor actually overflows for scroll-hint test');
+  check(!editor.hasAttribute('data-scroll-more'), 'overflowing relay textarea must not receive data-scroll-more');
+  check(getComputedStyle(editor).maskImage === 'none' && (getComputedStyle(editor).webkitMaskImage || 'none') === 'none', 'overflowing relay textarea must not fade bottom line');
+  editor.setAttribute('data-scroll-more', '');
+  check(getComputedStyle(editor).maskImage === 'none' && (getComputedStyle(editor).webkitMaskImage || 'none') === 'none', 'CSS defense-in-depth prevents textarea fade even with attribute');
+  editor.removeAttribute('data-scroll-more');
+  check(!dialog.hasAttribute('data-scroll-more') && getComputedStyle(dialog).maskImage === 'none', 'continuation dialog must not fade viewport bottom');
+  if (!mobile) {
+    check(preview.scrollHeight > preview.clientHeight && preview.hasAttribute('data-scroll-more') && getComputedStyle(preview).maskImage.includes('linear-gradient'), 'read-only reference pane keeps scroll hint');
+    preview.textContent = lines[0].content;
+  }
+  editor.value = savedValue;
+  editor.dispatchEvent(new Event('input', {bubbles: true}));
   await tick(); await q('.js-release-write').onclick();
   check(!requests.some(([u])=>u.endsWith('/continue')), 'nonempty draft blocks release');
   await q('.js-submit').onclick();
@@ -55,10 +81,13 @@ async function exercise() {
 }
 
 const html = read('wf.html');
+for (const asset of ['scroll-hint.css?v=2','scroll-hint.js?v=2','site-writing.css?v=nocturne2']) {
+  assert.ok(html.includes(`./${asset}"`), asset + ' cache version');
+}
 const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(m => read(m[1])).join('\n');
 const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link\b[^>]*>/g,'')
-  .replace('</head>', () => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>${styles}</style><script>window.WF_SITE_CONFIG={getApiBases:()=>['']};window.fetch=async()=>({ok:true,headers:new Headers({'Content-Type':'application/json'}),json:async()=>({loggedIn:false})});</script></head>`)
-  .replace('</body>', () => `<script>${read('wf.js')}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
+  .replace('</head>', () => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>${styles}</style><script>window.requestAnimationFrame=fn=>setTimeout(fn,16);window.WF_SITE_CONFIG={getApiBases:()=>['']};window.fetch=async()=>({ok:true,headers:new Headers({'Content-Type':'application/json'}),json:async()=>({loggedIn:false})});</script></head>`)
+  .replace('</body>', () => `<script>${read('scroll-hint.js')}</script><script>${read('wf.js')}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-relay-'));
 try {
   for (const width of [360,1280]) {

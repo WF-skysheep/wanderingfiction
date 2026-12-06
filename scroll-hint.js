@@ -1,6 +1,6 @@
-// Only real vertical scrollports get a hint; the page itself is never masked.
+// Only real vertical scrollports get a hint; the page itself and editable textareas are never masked.
 (() => {
-  const selector = '.project-brief-list,.modal,.collaboration-body,.continuation-comments-modal,.revision-modal,.revision-body,.community-body,.relay-reference-text,.reader-shell,.public-reader-body,.worldbook-list,.entry-list,.wfai-messages,.entry-notices-list,.continuation-dialog,.stocks,#journal-days,.archive-list,.task-list,dialog,textarea,select[size],select[multiple],[data-scroll-box]';
+  const selector = '.project-brief-list,.modal,.collaboration-body,.continuation-comments-modal,.revision-modal,.revision-body,.community-body,.relay-reference-text,.reader-shell,.public-reader-body,.worldbook-list,.entry-list,.wfai-messages,.entry-notices-list,.stocks,#journal-days,.archive-list,.task-list,dialog:not(.continuation-dialog),select[size],select[multiple],[data-scroll-box]';
   const boxes = new Set();
   const pending = new Set();
   let frame = 0;

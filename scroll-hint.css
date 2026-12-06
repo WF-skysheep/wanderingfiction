@@ -1,6 +1,7 @@
 /* Fade roughly the lower half of the last line, without an overlay intercepting input. */
+/* Never fade editable textareas or the full-screen continuation dialog so active lines stay crisp. */
 @media not (forced-colors: active) {
-  [data-scroll-more] {
+  [data-scroll-more]:not(textarea):not(.continuation-dialog) {
     -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - .65em), transparent);
     mask-image: linear-gradient(to bottom, #000 calc(100% - .65em), transparent);
   }
