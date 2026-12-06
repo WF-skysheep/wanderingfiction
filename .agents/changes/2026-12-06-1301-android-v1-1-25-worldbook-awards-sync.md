@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-06 13:01:35 +08:00"
 scope: "android"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "aa4da92"
 summary: "同步全量 Web/后端新特性至 Android v1.1.25（世界书×小说强关联与正典保护、16档写作字数/连更勋章称号、不含空白有效字数及段落交互优化）"
 files_changed:
@@ -59,8 +59,8 @@ files_changed:
   - `npm run apk:build`（`clean assembleRelease lintRelease` + R8 混淆）：构建成功，0 编译错误、0 Lint 错误，产物 `WanderingFiction-v1.1.25.apk`（`versionCode=27`，SHA-256 `0217d3a6a55ac0b6e716df141ca5dccb58876a0074a6c8c49517257357cfed68`）。
   - `git diff --check`、`npm run check`（47 JS + 1 inline HTML）、`npm test`（全套 9 组服务端/冒烟/世界书正典/写作勋章测试）：全部通过。
   - 验收说明：Android APK 本次通过正式 release 编译、`lintRelease` 及产物校验验证，未在真机/模拟器中以登录态交互点测。
-- **Git 状态**：基准提交 `aa4da92`，先本地提交并推送至 GitHub `origin/main` 后再执行阿里云 APK 发布。
-- **线上部署状态**：`committed-local`（待推送 Git 后执行 `npm run apk:deploy` 发布至阿里云 `39.97.40.93:/var/www/wanderingfiction/downloads/`）。
+- **Git 状态**：已在 `9877feb` 提交并推送至 GitHub `origin/main` 后执行阿里云发版。
+- **线上部署状态**：`deployed-aliyun`（已通过 `npm run apk:deploy` 上传至阿里云 `39.97.40.93:/var/www/wanderingfiction/downloads/`，公网 HTTPS `android-release.json` 返回 `versionCode=27` / `versionName="1.1.25"`，且 `WanderingFiction-latest.apk` 与 `WanderingFiction-v1.1.25.apk` 实测 SHA-256 均为 `0217d3a6a55ac0b6e716df141ca5dccb58876a0074a6c8c49517257357cfed68`，逐字节一致）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
