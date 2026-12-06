@@ -133,7 +133,9 @@ final class ParagraphCommentsScreen implements AppScreen {
                     JSONObject item = rows.optJSONObject(i);
                     if (item != null && !item.optBoolean("deleted")) liveCount++;
                 }
-                list.addView(Ui.sectionTitle(activity, "全部评论 · " + liveCount));
+                if (liveCount > 0) {
+                    list.addView(Ui.sectionTitle(activity, "全部评论 · " + liveCount));
+                }
                 if (rows.length() == 0) {
                     list.addView(Ui.empty(activity, "还没有评论", "写下第一条关于这一段的想法。"));
                     return;

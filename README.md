@@ -120,7 +120,9 @@ Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`�
 
 最新版安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-latest.apk`
 
-V1.1.24 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.24.apk`
+V1.1.25 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.25.apk`
+
+V1.1.24 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.24.apk`
 
 V1.1.23 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.23.apk`
 

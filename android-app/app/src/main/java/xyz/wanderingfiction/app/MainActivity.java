@@ -151,6 +151,20 @@ public final class MainActivity extends Activity {
                 this,
                 CreatorCommunityScreen.TAB_ACTIVITY
             ));
+        } else if ("awards".equals(action)) {
+            navigate(new WritingAwardsScreen(this));
+        } else if ("worldbook".equals(action)) {
+            String kind = notification.optString("kind");
+            if (!targetId.isEmpty()) {
+                int tab = "worldbook_proposal".equals(kind)
+                    ? WorldbookCanonScreen.TAB_PROPOSALS
+                    : WorldbookCanonScreen.TAB_REVISIONS;
+                navigate(new WorldbookCanonScreen(this, targetId, projectId, tab));
+            } else if (!projectId.isEmpty()) {
+                navigate(new NovelScreen.NovelDetailScreen(this, projectId));
+            } else {
+                navigate(new WorldbookScreen(this));
+            }
         } else if ("comments".equals(action) && !projectId.isEmpty() && !targetId.isEmpty()) {
             navigate(new ParagraphCommentsScreen(
                 this,

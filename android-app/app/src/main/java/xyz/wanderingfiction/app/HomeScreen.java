@@ -194,6 +194,25 @@ public final class HomeScreen implements AppScreen {
             activity
         ));
 
+        JSONObject writingAwards = workspace.optJSONObject("writingAwards");
+        if (writingAwards != null) {
+            JSONObject equipped = writingAwards.optJSONObject("equippedAward");
+            String titleText = equipped != null && !equipped.optString("title").isEmpty()
+                ? "写作勋章 · " + equipped.optString("title")
+                : "写作勋章 " + writingAwards.optInt("unlockedCount") + "/" + writingAwards.optInt("totalCount", 16);
+            String detailText = "累计 " + Ui.formatNumber(writingAwards.optInt("totalWords")) +
+                " 字 · 今日 " + Ui.formatNumber(writingAwards.optInt("todayWords")) +
+                " 字 · 连更 " + writingAwards.optInt("currentStreak") + " 天";
+            addWorkspaceRow(
+                panel,
+                titleText,
+                detailText,
+                "勋章",
+                false,
+                () -> activity.navigate(new WritingAwardsScreen(activity))
+            );
+        }
+
         JSONArray activeWriting = ScreenTools.array(workspace, "activeWriting");
         int visibleWriting = Math.min(2, activeWriting.length());
         for (int index = 0; index < visibleWriting; index++) {

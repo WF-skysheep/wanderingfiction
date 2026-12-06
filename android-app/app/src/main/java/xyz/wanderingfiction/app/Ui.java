@@ -7,7 +7,9 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,7 +24,14 @@ import android.widget.Space;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Locale;
+import java.util.regex.Pattern;
+
 public final class Ui {
+    public static final int MAX_CONTINUATION_EFFECTIVE_WORDS = 12000;
+    public static final int MAX_CONTINUATION_RAW_CHARS = 24000;
+    private static final Pattern WHITESPACE_PATTERN =
+        Pattern.compile("[\\s\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000\\uFEFF]+");
     public static final int BG = Color.rgb(247, 248, 246);
     public static final int SURFACE = Color.WHITE;
     public static final int TEXT = Color.rgb(29, 33, 31);
@@ -295,5 +304,68 @@ public final class Ui {
         button.setEnabled(!busy);
         button.setAlpha(busy ? 0.62f : 1f);
         button.setText(busy ? "处理中..." : normalText);
+    }
+
+    public static int countEffectiveChars(CharSequence text) {
+        if (text == null || text.length() == 0) return 0;
+        return WHITESPACE_PATTERN.matcher(text).replaceAll("").length();
+    }
+
+    public static String formatNumber(int value) {
+        return String.format(Locale.CHINA, "%,d", value);
+    }
+
+    public static View progressTrack(Context context, int pct, int fillColor) {
+        int clamped = Math.max(0, Math.min(100, pct));
+        LinearLayout track = row(context);
+        track.setBackground(background(Color.rgb(230, 234, 231), Color.TRANSPARENT, 6, context));
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            dp(context, 6)
+        );
+        track.setLayoutParams(trackParams);
+        if (clamped > 0) {
+            View fill = new View(context);
+            fill.setBackground(background(fillColor, Color.TRANSPARENT, 6, context));
+            track.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, clamped));
+        }
+        if (clamped < 100) {
+            View rest = new View(context);
+            track.addView(rest, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 100 - clamped));
+        }
+        return track;
+    }
+
+    public static TextView attachEffectiveWordCounter(Context context, EditText input) {
+        TextView counter = text(context, "0 / " + MAX_CONTINUATION_EFFECTIVE_WORDS + " 字", 12, MUTED);
+        counter.setGravity(Gravity.END);
+        counter.setPadding(0, dp(context, 6), 0, dp(context, 4));
+        Runnable refresh = () -> {
+            int n = countEffectiveChars(input.getText());
+            counter.setText(n + " / " + MAX_CONTINUATION_EFFECTIVE_WORDS + " 字（不含空白）");
+            if (n > MAX_CONTINUATION_EFFECTIVE_WORDS) {
+                counter.setTextColor(RED);
+            } else if (n > 10000) {
+                counter.setTextColor(GOLD);
+            } else {
+                counter.setTextColor(MUTED);
+            }
+        };
+        refresh.run();
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                refresh.run();
+            }
+        });
+        return counter;
     }
 }

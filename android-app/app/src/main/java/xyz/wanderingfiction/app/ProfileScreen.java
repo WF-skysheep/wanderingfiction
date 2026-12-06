@@ -89,6 +89,7 @@ public final class ProfileScreen implements AppScreen {
 
         page.addView(Ui.sectionTitle(activity, "快捷入口"));
         LinearLayout shortcuts = Ui.panel(activity);
+        addShortcut(shortcuts, "写作勋章与称号", "查看有效字数里程碑、连更记录并佩戴称号", () -> activity.navigate(new WritingAwardsScreen(activity)));
         shortcuts.addView(Ui.divider(activity));
         addShortcut(shortcuts, "全局 AI 助手", "询问网站功能和操作", () -> AssistantDialog.show(activity));
         page.addView(shortcuts);
