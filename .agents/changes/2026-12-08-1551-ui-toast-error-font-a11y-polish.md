@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-08 15:51:08 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "1792bb1"
 summary: "修复提示条被 AI 助手悬浮按钮遮挡、原始英文报错直出与 Windows 衬线回退，并补齐元信息、跳转链接、main 地标与手机端触控目标"
 files_changed:
@@ -63,8 +63,9 @@ files_changed:
   - CDP 设备模拟审计（390px / 1440px，5 个页面）：横向溢出 0；`description` / `theme-color` / `og:title` 齐全；`main` 地标 1 个；跳转链接聚焦后可见；提示条与 `.wfai-launcher` 矩形无重叠；`userErrorMessage(new TypeError('Failed to fetch'))` 返回「网络连接失败，请检查网络后重试」；`trade/` 390px 下低于 44px 的控件由 27 个降为 7 个（剩余为已用 `::after` 扩展热区的排序按钮与宽度不足的页签）。
   - `site-ui.css` 体积 4994 字节（满足 `< 8 KB` 断言）。
 - **未验证**：登录态页面（项目大厅、协作室、沉浸阅读器、世界书编辑器、PACA 工作台）未做浏览器回归；Windows 与安卓真机的字体回退与触控手感未实测。
-- **Git 状态**：基准提交 `1792bb1`，本轮改动已本地 commit 并推送至 `origin/main`（见 INDEX 顶部条目与后续提交）。
-- **线上部署状态**：`committed-local`（尚未同步至阿里云 `39.97.40.93:/var/www/wanderingfiction`）。
+- **线上实测（匿名态）**：`https://wanderingfiction.xyz/`、`wf.html`、`worldbook.html`、`paca.html`、`trade/`、`trade/reports.html` 均返回 `200`；新版 `?v=` 资源全部 `200`；`https://api.wanderingfiction.xyz/wf/api/health` 返回 `200`，`pm2` 中 `wanderingfiction-api` 在线；无头 Chrome + CDP 对线上 5 个页面在 390px / 1440px 实测：横向溢出 0、提示条与 `.wfai-launcher` 无重叠、跳转链接聚焦可见、`description` / `theme-color` 齐全、`main` 地标 1 个、`userErrorMessage(new TypeError('Failed to fetch'))` 返回中文提示、`whoami` 正常显示「未登录」。
+- **Git 状态**：基准提交 `1792bb1`；本轮改动提交为 `6d5f22a`，已推送至 `origin/main`。
+- **线上部署状态**：`deployed-aliyun`（14 个静态文件已同步至 `39.97.40.93:/var/www/wanderingfiction`，远程 SHA-256 与本地全部一致；发布前原文件备份位于服务器 `~/wf-ui-20261208-155218/old/`；未修改后端与 Nginx 配置）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
