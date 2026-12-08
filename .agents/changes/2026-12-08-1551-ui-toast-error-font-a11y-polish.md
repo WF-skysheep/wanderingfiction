@@ -67,7 +67,7 @@ files_changed:
   - 真实断网（CDP `Network.emulateNetworkConditions` offline）触发 `Failed to fetch`，提示条显示「网络连接失败，请检查网络后重试」。
   - 临时作品（含 1 段开篇）、临时世界书、临时 PACA 任务均通过站内正常流程创建并删除；删除后页面回读与数据库只读核对均为 0 残留（`projects` / `continuations` / `worldbooks` / `paragraph_comments` / `messages` 均为 0 行，全库无「UI验收」字样记录）。
   - 退出登录后回到匿名态（`whoami` 显示「未登录」）。
-  - 遗留：站点无自助注销接口，该临时账号仍存在（含 2 条会话，2026-12-22 过期），需在「管理员台」删除或由运维软删除；本轮曾用一次性脚本重置该账号密码（唯一一次生产库写入）。
+  - 账号清理（经用户确认）：站点无自助注销接口，已对该临时账号执行**软删除**——`users.deleted_at = '2026-12-08 16:13:54'`（北京时间，与站内 `nowIso()` 同格式）并删除其 2 条会话。验证：删除前该会话 `GET /wf/api/auth/me` 返回 `loggedIn: true`，删除后同一会话返回 `loggedIn: false`；`POST /wf/api/auth/login` 返回 401；`/wf/api/health` 返回 200。站内登录查询、会话校验与管理员用户列表均按 `deleted_at IS NULL` 过滤，因此该账号已不可登录且不再出现在管理员列表；如需恢复，把该行 `deleted_at` 置空即可。本轮生产库写入共两次：重置该账号密码、软删除。
 - **未验证**：协作室、沉浸阅读器、世界书编辑器等深层登录态界面未逐项回归；Windows 与安卓真机的字体回退与触控手感未实测。
 - **线上实测（匿名态）**：`https://wanderingfiction.xyz/`、`wf.html`、`worldbook.html`、`paca.html`、`trade/`、`trade/reports.html` 均返回 `200`；新版 `?v=` 资源全部 `200`；`https://api.wanderingfiction.xyz/wf/api/health` 返回 `200`，`pm2` 中 `wanderingfiction-api` 在线；无头 Chrome + CDP 对线上 5 个页面在 390px / 1440px 实测：横向溢出 0、提示条与 `.wfai-launcher` 无重叠、跳转链接聚焦可见、`description` / `theme-color` 齐全、`main` 地标 1 个、`userErrorMessage(new TypeError('Failed to fetch'))` 返回中文提示、`whoami` 正常显示「未登录」。
 - **Git 状态**：基准提交 `1792bb1`；本轮改动提交为 `6d5f22a`，已推送至 `origin/main`。
