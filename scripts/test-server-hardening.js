@@ -106,10 +106,10 @@ async function run() {
     '198.51.100.10'
   );
 
-  // 3. Site knowledge strips script templates (paca.html) & decodeEntities guards out-of-range codepoints
+  // 3. Site knowledge strips script templates (life.html) & decodeEntities guards out-of-range codepoints
   const repoRoot = path.resolve(__dirname, '..');
   const knowledge = getSiteKnowledge(repoRoot);
-  assert.ok(!knowledge.text.includes('${'), 'site-knowledge must not leak JS template code from paca.html');
+  assert.ok(!knowledge.text.includes('${'), 'site-knowledge must not leak JS template code from life.html');
   assert.equal(decodeEntities('&#99999999;&#x110000;&#65;&#x42;'), '&#99999999;&#x110000;AB');
 
   // 4. OpenAI /v1/responses REST payload extraction

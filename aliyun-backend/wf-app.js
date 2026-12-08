@@ -41,6 +41,7 @@ const { registerAuthAssistantRoutes } = require('./routes/auth-assistant');
 const { registerCommunityRoutes } = require('./routes/community');
 const { registerWorldbookRoutes } = require('./routes/worldbooks');
 const { registerPacaRoutes } = require('./routes/paca');
+const { registerLifeRoutes } = require('./routes/life');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 
@@ -2576,6 +2577,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   registerCommunityRoutes(app, routeContext);
   registerWorldbookRoutes(app, routeContext);
   registerPacaRoutes(app, routeContext);
+  registerLifeRoutes(app, routeContext);
   registerProjectsCollaborationRoutes(app, routeContext);
   registerWritingAdminRoutes(app, routeContext);
 

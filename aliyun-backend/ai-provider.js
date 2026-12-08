@@ -172,10 +172,12 @@ function pickMockSiteAssistant(input) {
   const currentPath = String(input?.currentPath || '');
   const android = Boolean(input?.android);
   const mentionsPaca = /paca|计划|计时|打分|评分|复盘|奖励|报告/.test(question);
+  const onPacaPage = currentPath.includes('paca');
+  const mentionsLife = /人生进度条|paca|主线|支线|日常|生命商店|积分|兑换|清单/.test(question);
   const mentionsWorldbook = /世界书|世界观|人物|地点|阵营|时间线|一致性|json/.test(question);
   const mentionsNovel = /流浪小说|小说|项目|开头|续写|执笔|阅读|作者|txt/.test(question);
   if (/图书馆|酒馆|sillytavern|扶正器/.test(question)) {
-    return '此功能已下线。现有功能包括流浪小说、流浪世界书和 PACA。';
+    return '此功能已下线。现有功能包括流浪小说、流浪世界书和人生进度条。';
   }
 
   if (/沉浸阅读|沉浸模式/.test(question)) return '沉浸阅读只显示正文。如要看评论或回复，请退出沉浸阅读，回到作品详情。';
@@ -202,7 +204,8 @@ function pickMockSiteAssistant(input) {
     return '打开小说详情里的“协作室”，只保留世界书和创作团队：前者查看作品设定，后者管理成员、邀请及招募。';
   }
 
-  if (mentionsPaca || currentPath.includes('paca')) {
+  // 旧版安卓端仍使用 PACA 每日节律；网页端已升级为人生进度条。
+  if (onPacaPage) {
     if (/报告/.test(question)) {
       return [
         '在 PACA 页面生成每日报告需要先完成当天四个阶段：',
@@ -214,8 +217,26 @@ function pickMockSiteAssistant(input) {
       ].join('\n');
     }
     return [
-      'PACA 按日期保存 Plan、Action、Check、Award 四个阶段。',
+      '安卓端的 PACA 是旧版每日节律，按日期保存 Plan、Action、Check、Award 四个阶段。',
       '先把当天任务的计划总分配到 100 分，再逐项计时和评分；完成后填写每项复盘，设置三档奖励，最后生成报告。',
+      '网页端已升级为“人生进度条”：主线、支线、日常三条轨道，完成事情和目标获得积分，在生命商店兑换奖励。',
+    ].join('\n');
+  }
+
+  if (mentionsLife || currentPath.includes('life')) {
+    if (/商店|兑换|奖励/.test(question)) {
+      return '生命商店用积分兑换奖励：主线积分只能兑换主线奖励，支线积分只能兑换支线奖励，日常积分只能兑换日常奖励，三种积分互不通用。在“生命商店”里新增奖励并设置兑换积分和库存（留空为不限），积分足够时点击“兑换”，兑换记录可以标记“已兑现”。';
+    }
+    if (/积分|得分/.test(question)) {
+      return '完成具体事情或长期目标都会获得你提前设定好的积分，积分按所属轨道分为主线积分、支线积分和日常积分。在“今日清单”勾选完成事情即可得分；长期目标在所有子项完成后会显示“领取积分”，点击后完成并得分。撤销完成会收回对应积分。';
+    }
+    if (/清单|每天|重复|固定/.test(question)) {
+      return '只有具体事情可以排入每日清单：在“今日清单”切换日期，点“添加事情”选择或新建，勾选完成即得分；未来日期只能安排，不能提前完成。事情设为“每天重复”后每天完成都得分，再勾选“每天自动加入清单”就成为每日固定项。';
+    }
+    return [
+      '人生进度条有三条轨道：一条人生主线、若干条用来探索世界的支线，以及琐碎的日常。',
+      '每条轨道都可以层层分出长期目标和具体事情；把具体事情排进“今日清单”，完成后获得对应轨道的积分，再到“生命商店”兑换奖励。',
+      '原 PACA 每日节律已升级为人生进度条，旧档案仍保留在账号中。',
     ].join('\n');
   }
 
@@ -244,8 +265,8 @@ function pickMockSiteAssistant(input) {
 
   return [
     android
-      ? '安卓端提供流浪小说、流浪世界书和 PACA。'
-      : '网页版首页与顶部导航均提供流浪小说、流浪世界书和 PACA 入口。',
+      ? '安卓端提供流浪小说、流浪世界书和 PACA（旧版每日节律）；人生进度条目前只在网页端提供。'
+      : '网页版首页与顶部导航均提供流浪小说、流浪世界书和人生进度条入口。',
     '请告诉我你所在的页面，或直接描述想完成的操作，我会给出对应步骤。',
   ].join('\n');
 }
@@ -266,7 +287,7 @@ function buildSiteAssistantSystemPrompt(input) {
     '使用纯文本编号和换行，不要使用 Markdown 标题、粗体、引用、代码标记或表格。',
     '只依据下方网站知识回答，不要编造不存在的按钮、页面、权限或操作结果。',
     '自动扫描内容与核心指南冲突时，以自动扫描的当前页面内容为准。',
-    '你不能读取用户的小说、世界书、PACA 档案、消息、密码或其他私有数据，也不能声称已经替用户执行操作。',
+    '你不能读取用户的小说、世界书、人生进度条数据、消息、密码或其他私有数据，也不能声称已经替用户执行操作。',
     '绝不索要密码、验证码、API 密钥或其他敏感信息。',
     '问题超出网站功能时，简短说明你只提供 WF 网站使用指导。',
     '依据不足时明确说明，并建议用户查看当前页面的可见按钮，不要猜测。',

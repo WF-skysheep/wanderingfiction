@@ -7,7 +7,7 @@
 - `index.html`：主页
 - `wf.html` / `wf.css` / `wf.js`：流浪小说协作页面及独立样式、脚本
 - `worldbook.html` / `worldbook.css` / `worldbook.js`：世界观、角色关系与时间线工作台及独立样式、脚本
-- `paca.html`：每日计划、行动计时、复盘、奖励与 AI 报告
+- `life.html` / `life.css` / `life.js`：人生进度条（主线、支线、日常三条目标树、每日清单、三种积分与生命商店）；`paca.html` 仅保留跳转
 - `trade/`：独立 A 股模拟盘与市场简报/操盘复盘终端
 - `site-config.js`：全站统一的 API 域名发现与容错回退配置
 - `site-ui.css` / `site-writing.css`：全站共享界面规格、移动端触控尺寸与写作页样式
@@ -39,7 +39,7 @@ npm run aliyun:dev
 - `WF_COOKIE_SAMESITE` / `WF_COOKIE_SECURE`：登录 Cookie 策略
 - `WF_ADMIN_USERNAME`：首次注册后成为管理员的用户名
 - `WF_AI_PROVIDER`：`mock` / `deepseek` / `openai`
-- `DEEPSEEK_API_KEY`：DeepSeek Key，用于 AI 开头、世界书助手、PACA 报告、全站使用助手和城市介绍
+- `DEEPSEEK_API_KEY`：DeepSeek Key，用于 AI 开头、世界书助手、旧版 PACA 报告、全站使用助手和城市介绍
 - `OPENAI_API_KEY`：OpenAI Key，可选
 
 ## 生产部署
@@ -64,14 +64,14 @@ http://127.0.0.1:8788
 
 ## 全站 AI 助手
 
-主页、流浪小说、流浪世界书和 PACA 页面均可从右下角打开操作助手。助手无需登录即可提供功能说明和操作步骤，接口按 IP 限流。
+主页、流浪小说、流浪世界书和人生进度条页面均可从右下角打开操作助手。助手无需登录即可提供功能说明和操作步骤，接口按 IP 限流。
 
 
 后台会在每次问答前检查站点根目录中的 HTML 页面。页面文件的名称、大小或修改时间变化后，功能知识索引会自动重建，因此新增页面、按钮、表单和可见说明会随网站发布一起进入助手知识。关键业务流程同时维护在 `aliyun-backend/site-knowledge.js` 的核心指南中，复杂流程发生变化时应同步更新该指南。
 
 ## 创作流程
 
-网页端可用流浪世界书整理设定，再进入流浪小说开篇、接力续写和沉浸阅读。PACA 可从 `paca.html` 单独打开。安卓首页通过 `/wf/api/flow/summary` 读取进度汇总。
+网页端可用流浪世界书整理设定，再进入流浪小说开篇、接力续写和沉浸阅读。人生进度条可从 `life.html` 单独打开。安卓首页通过 `/wf/api/flow/summary` 读取进度汇总。
 
 网页协作室只保留世界书和创作团队。接力续写时桌面左侧可选择上文段落、右侧写正文；手机把段落参考收起以留出写作空间。
 
@@ -112,7 +112,7 @@ npm test
 
 ## Android APK
 
-Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`。主要功能为小说接力、世界书和 PACA，正式版本以下载清单为准。
+Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`。主要功能为小说接力、世界书和 PACA（旧版每日节律）；人生进度条目前只在网页端提供。正式版本以下载清单为准。
 
 应用启动时最多每 6 小时自动读取一次 `downloads/android-release.json` 检查更新，并展示版本号、发布日期和更新说明；“我的”页面也可手动检查。每次发布必须同步更新 `android-app/version.properties` 和 `android-app/release-notes.json`，再运行构建与发布脚本。
 

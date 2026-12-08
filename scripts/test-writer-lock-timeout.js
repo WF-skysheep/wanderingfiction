@@ -47,11 +47,11 @@ async function run() {
   const { server, baseUrl } = await listen(app);
 
   try {
-    // Verify PACA is publicly exposed in navigation across all 4 main web pages
+    // Verify 人生进度条 is publicly exposed in navigation across all 4 main web pages
     const rootDir = path.resolve(__dirname, '..');
-    for (const file of ['index.html', 'wf.html', 'worldbook.html', 'paca.html']) {
+    for (const file of ['index.html', 'wf.html', 'worldbook.html', 'life.html']) {
       const html = fs.readFileSync(path.join(rootDir, file), 'utf8');
-      assert.ok(html.includes('href="paca.html"'), `${file} must link PACA in navigation`);
+      assert.ok(html.includes('href="life.html"'), `${file} must link 人生进度条 in navigation`);
     }
 
     // Register & login two writers

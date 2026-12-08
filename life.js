@@ -1,0 +1,1075 @@
+(() => {
+  'use strict';
+
+  const TRACKS = ['main', 'side', 'daily'];
+  const TRACK_LABELS = { main: '主线', side: '支线', daily: '日常' };
+  const REASON_LABELS = { task: '完成事情', goal: '完成目标', redeem: '兑换奖励' };
+  const TABS = [
+    { id: 'day', label: '今日清单' },
+    { id: 'main', label: '主线' },
+    { id: 'side', label: '支线' },
+    { id: 'daily', label: '日常' },
+    { id: 'shop', label: '生命商店' },
+  ];
+  const EMPTY_TRACK = {
+    main: {
+      text: '还没有设定人生主线。先想清楚这一生最想推进的一条线，再把它拆成长期目标和具体的事情。',
+      button: '设定人生主线',
+    },
+    side: {
+      text: '还没有支线。想探索的新领域、新技能都可以开一条支线，结构和主线一样。',
+      button: '新建支线',
+    },
+    daily: {
+      text: '还没有日常。把琐碎但重要的小事放进来，可以按分类整理，也可以设成每天重复。',
+      button: '新建日常',
+    },
+  };
+
+  // ---------- API ----------
+  function safeStorageGet(key) {
+    try { return window.localStorage.getItem(key) || ''; } catch { return ''; }
+  }
+
+  function fallbackApiBases() {
+    const local = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    const candidates = [
+      window.API_BASE_URL,
+      window.WF_API_BASE,
+      safeStorageGet('API_BASE_URL'),
+      safeStorageGet('WF_API_BASE'),
+      local ? 'http://127.0.0.1:8788' : 'https://api.wanderingfiction.xyz',
+    ];
+    return Array.from(new Set(candidates.map((value) => String(value || '').trim().replace(/\/+$/, '')).filter(Boolean)));
+  }
+
+  const API_BASES = window.WF_SITE_CONFIG && typeof window.WF_SITE_CONFIG.getApiBases === 'function'
+    ? window.WF_SITE_CONFIG.getApiBases()
+    : fallbackApiBases();
+
+  async function api(path, options = {}) {
+    let lastError = null;
+    for (const base of API_BASES) {
+      try {
+        const response = await fetch(base + '/wf/api' + path, {
+          method: options.method || 'GET',
+          credentials: 'include',
+          headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+          body: options.body ? JSON.stringify(options.body) : undefined,
+        });
+        const type = response.headers.get('content-type') || '';
+        const data = type.includes('application/json') ? await response.json() : await response.text();
+        if (!response.ok) {
+          const error = new Error((data && data.error) || `HTTP ${response.status}`);
+          error.responseReceived = true;
+          throw error;
+        }
+        return data;
+      } catch (error) {
+        if (error.responseReceived) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError || new Error('后端连接失败');
+  }
+
+  // ---------- 工具 ----------
+  const el = (id) => document.getElementById(id);
+  const shanghaiDateFormatter = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const dateLabelFormatter = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'short',
+  });
+
+  function shanghaiDate(date = new Date()) {
+    return shanghaiDateFormatter.format(date);
+  }
+
+  function addDays(dateKey, amount) {
+    const date = new Date(`${dateKey}T12:00:00+08:00`);
+    date.setUTCDate(date.getUTCDate() + amount);
+    return shanghaiDate(date);
+  }
+
+  function formatDateLabel(dateKey) {
+    return dateLabelFormatter.format(new Date(`${dateKey}T12:00:00+08:00`));
+  }
+
+  function shortDate(dateKey) {
+    const [, month, day] = dateKey.split('-');
+    return `${Number(month)}月${Number(day)}日`;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  }
+
+  let toastTimer = null;
+  function toast(message, isError = false) {
+    const node = el('toast');
+    node.textContent = message || '';
+    node.classList.toggle('err', isError);
+    node.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
+  }
+
+  // 把浏览器/网络原始报错转换为用户可读的中文提示
+  function userErrorMessage(error) {
+    const raw = String((error && error.message) || error || '').trim();
+    if (error && error.name === 'AbortError') return '请求已取消';
+    if (/failed to fetch|networkerror|network request failed|load failed|network error|fetch failed/i.test(raw)) return '网络连接失败，请检查网络后重试';
+    if (/timed? ?out/i.test(raw)) return '请求超时，请稍后重试';
+    if (/unexpected token|invalid json|is not valid json|json parse/i.test(raw)) return '服务器返回数据异常，请稍后重试';
+    if (/^HTTP \d{3}$/.test(raw)) return `请求失败（${raw}）`;
+    return raw || '操作失败，请稍后重试';
+  }
+
+  function setBusy(button, busy, busyText = '处理中...') {
+    if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
+    button.disabled = busy;
+    button.textContent = busy ? busyText : button.dataset.idleText;
+  }
+
+  // ---------- 状态 ----------
+  const state = {
+    user: null,
+    tab: 'day',
+    date: shanghaiDate(),
+    nodes: [],
+    wallet: { main: 0, side: 0, daily: 0 },
+    day: null,
+    shop: null,
+    collapsed: new Set(),
+    lastTrack: 'main',
+    nodeModal: null,
+    rewardModal: null,
+  };
+
+  function nodeById(id) {
+    return state.nodes.find((node) => node.id === id) || null;
+  }
+
+  function childrenOf(id) {
+    return state.nodes.filter((node) => node.parentId === id);
+  }
+
+  function rootsOf(track) {
+    return state.nodes.filter((node) => node.track === track && !node.parentId);
+  }
+
+  function pathOf(node) {
+    const titles = [];
+    let cursor = node;
+    let guard = 0;
+    while (cursor && cursor.parentId && guard < 64) {
+      const parent = nodeById(cursor.parentId);
+      if (!parent) break;
+      titles.unshift(parent.title);
+      cursor = parent;
+      guard += 1;
+    }
+    return titles;
+  }
+
+  function goalOptions(track) {
+    const result = [];
+    const walk = (parentId, depth) => {
+      for (const node of state.nodes) {
+        if (node.parentId !== parentId || node.track !== track || node.kind !== 'goal') continue;
+        result.push({
+          id: node.id,
+          label: `${'　'.repeat(depth)}${depth ? '└ ' : ''}${node.title}`,
+          points: node.points,
+          status: node.status,
+        });
+        walk(node.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return result;
+  }
+
+  function scheduledNodeIds() {
+    return new Set((state.day ? state.day.items : []).map((item) => item.nodeId));
+  }
+
+  function applyTree(data) {
+    if (!data) return;
+    // 读取接口直接返回 { nodes, wallet }；写操作返回 { tree: { nodes, wallet }, wallet }
+    const tree = data.tree || (Array.isArray(data.nodes) ? data : null);
+    if (tree) state.nodes = tree.nodes || [];
+    const wallet = data.wallet || (tree && tree.wallet);
+    if (wallet) state.wallet = wallet;
+  }
+
+  function applyDay(data) {
+    if (data && data.day) state.day = data.day;
+  }
+
+  // ---------- 读取 ----------
+  async function loadTree() {
+    const data = await api('/life/tree');
+    applyTree(data);
+  }
+
+  async function loadDay() {
+    const data = await api(`/life/day/${encodeURIComponent(state.date)}`);
+    state.day = data.day;
+  }
+
+  async function loadShop() {
+    const data = await api('/life/shop');
+    state.shop = data;
+    state.wallet = data.wallet;
+  }
+
+  async function refresh(options = {}) {
+    const jobs = [loadTree(), loadDay()];
+    if (options.shop || state.tab === 'shop') jobs.push(loadShop());
+    await Promise.all(jobs);
+    renderAll();
+  }
+
+  // ---------- 渲染 ----------
+  function renderAll() {
+    renderWallet();
+    renderTabs();
+    renderDay();
+    for (const track of TRACKS) renderTrack(track);
+    renderShop();
+  }
+
+  function renderWallet() {
+    const root = rootsOf('main')[0] || null;
+    const items = TRACKS.map((track) => `
+      <div class="wallet-item" data-track="${track}">
+        <span>${TRACK_LABELS[track]}积分</span>
+        <strong>${state.wallet[track]}</strong>
+        <small>可兑换${TRACK_LABELS[track]}奖励</small>
+      </div>`).join('');
+    const meter = root
+      ? `<div class="meter" data-track="main">
+          <div class="meter-head">
+            <strong>主线进度</strong>
+            <span>${root.progress.percent}% · ${root.progress.done} / ${root.progress.total}</span>
+          </div>
+          <div class="meter-track" role="progressbar" aria-label="主线进度" aria-valuenow="${root.progress.percent}" aria-valuemin="0" aria-valuemax="100">
+            <div class="meter-fill" style="width:${root.progress.percent}%"></div>
+          </div>
+        </div>`
+      : `<div class="meter">
+          <div class="meter-empty">
+            <span>还没有设定人生主线。</span>
+            <button class="soft" type="button" data-action="add-root" data-track="main">设定主线</button>
+          </div>
+        </div>`;
+    el('walletBar').innerHTML = items + meter;
+  }
+
+  function renderTabs() {
+    el('tabBar').innerHTML = TABS.map((tab) => `
+      <button class="tab ${state.tab === tab.id ? 'active' : ''}" type="button" role="tab"
+        aria-selected="${state.tab === tab.id}" data-action="switch-tab" data-tab="${tab.id}">${tab.label}</button>`).join('');
+    for (const tab of TABS) el(`panel-${tab.id}`).classList.toggle('hidden', state.tab !== tab.id);
+  }
+
+  function scheduleLabel() {
+    return state.date === shanghaiDate() ? '排入今日清单' : `排入${shortDate(state.date)}清单`;
+  }
+
+  function nodeActions(node, scheduled) {
+    const buttons = [];
+    if (node.kind === 'goal' && node.status === 'active') {
+      buttons.push(`<button class="small ghost" type="button" data-action="add-child" data-id="${node.id}">添加子项</button>`);
+      if (node.canComplete) {
+        buttons.push(`<button class="small ${node.readyToClaim ? '' : 'soft'}" type="button" data-action="complete-node" data-id="${node.id}">${node.readyToClaim ? `领取 ${node.points} 分` : '完成目标'}</button>`);
+      } else {
+        buttons.push(`<button class="small ghost" type="button" disabled>还差 ${node.pendingCount} 项</button>`);
+      }
+    }
+    if (node.kind === 'task' && node.status === 'active') {
+      if (scheduled.has(node.id)) {
+        buttons.push('<span class="chip done">已在清单中</span>');
+      } else {
+        buttons.push(`<button class="small soft" type="button" data-action="schedule-node" data-id="${node.id}">${scheduleLabel()}</button>`);
+      }
+      if (node.repeat === 'once') {
+        buttons.push(`<button class="small ghost" type="button" data-action="complete-node" data-id="${node.id}">完成</button>`);
+      }
+    }
+    if (node.status === 'completed') {
+      buttons.push(`<button class="small ghost" type="button" data-action="reopen-node" data-id="${node.id}">撤销完成</button>`);
+    }
+    buttons.push(`<button class="small ghost" type="button" data-action="edit-node" data-id="${node.id}">编辑</button>`);
+    buttons.push(`<button class="small link" type="button" data-action="delete-node" data-id="${node.id}">删除</button>`);
+    return buttons.join('');
+  }
+
+  function renderNode(node, scheduled) {
+    const kids = childrenOf(node.id);
+    const collapsed = state.collapsed.has(node.id);
+    const done = node.status === 'completed';
+    const progress = node.kind === 'goal' && node.childCount > 0 && node.progress.total > 0
+      ? `<div class="node-progress">
+          <div class="meter-track"><div class="meter-fill" style="width:${node.progress.percent}%"></div></div>
+          <span>${node.progress.done} / ${node.progress.total} · ${node.progress.percent}%</span>
+        </div>`
+      : '';
+    const chips = [
+      `<span class="chip points">${node.points} 分</span>`,
+      node.repeat === 'daily' ? '<span class="chip">每天重复</span>' : '',
+      node.isRoutine ? '<span class="chip">每日固定</span>' : '',
+      done ? '<span class="chip done">已完成</span>' : '',
+      node.kind === 'goal' && node.status === 'active' && node.childCount > 0 && node.pendingCount === 0
+        ? '<span class="chip done">可以完成</span>'
+        : '',
+    ].join('');
+    return `
+      <div class="node ${done ? 'done' : ''}" data-track="${node.track}" data-node-id="${node.id}">
+        <div class="node-row">
+          <button class="node-toggle" type="button" data-action="toggle-node" data-id="${node.id}"
+            aria-label="${collapsed ? '展开' : '收起'} ${escapeHtml(node.title)}" ${kids.length ? '' : 'disabled'}>${kids.length ? (collapsed ? '▸' : '▾') : '·'}</button>
+          <div class="node-main">
+            <div class="node-title-line">
+              <span class="node-kind">${node.kind === 'goal' ? '目标' : '事情'}</span>
+              <strong class="node-title">${escapeHtml(node.title)}</strong>
+              ${chips}
+            </div>
+            ${node.description ? `<p class="node-desc">${escapeHtml(node.description)}</p>` : ''}
+            ${progress}
+          </div>
+          <div class="node-actions">${nodeActions(node, scheduled)}</div>
+        </div>
+        ${collapsed || !kids.length ? '' : `<div class="node-children">${kids.map((kid) => renderNode(kid, scheduled)).join('')}</div>`}
+      </div>`;
+  }
+
+  function renderTrack(track) {
+    const host = el(`tree-${track}`);
+    const roots = rootsOf(track);
+    if (!roots.length) {
+      host.innerHTML = `
+        <div class="empty">
+          ${EMPTY_TRACK[track].text}
+          <div><button type="button" data-action="add-root" data-track="${track}">${EMPTY_TRACK[track].button}</button></div>
+        </div>`;
+      return;
+    }
+    const scheduled = scheduledNodeIds();
+    host.innerHTML = roots.map((root) => renderNode(root, scheduled)).join('');
+  }
+
+  function renderDayItem(item, isFuture) {
+    const done = Boolean(item.doneAt);
+    const crumb = item.path.length ? item.path.join(' › ') : '（顶层）';
+    return `
+      <div class="day-item ${done ? 'done' : ''}" data-track="${item.track}">
+        <button class="day-check" type="button" aria-pressed="${done}"
+          aria-label="${done ? '撤销完成' : '标记完成'}：${escapeHtml(item.title)}"
+          data-action="toggle-done" data-item-id="${item.id}" ${isFuture ? 'disabled' : ''}>✓</button>
+        <div class="day-item-main">
+          <strong>${escapeHtml(item.title)}</strong>
+          <span class="crumb">${escapeHtml(crumb)}</span>
+        </div>
+        <div class="day-item-side">
+          <span class="chip points">${done ? `已得 ${item.earnedPoints ?? item.points} 分` : `+${item.points} 分`}</span>
+          ${item.repeat === 'daily' ? '<span class="chip">每天</span>' : ''}
+          ${done ? '' : `<button class="small link" type="button" data-action="remove-item" data-item-id="${item.id}">移出</button>`}
+        </div>
+      </div>`;
+  }
+
+  function renderDay() {
+    const day = state.day;
+    const today = shanghaiDate();
+    el('dateInput').value = state.date;
+    el('dateTitle').textContent = formatDateLabel(state.date);
+    const badge = el('dateBadge');
+    badge.textContent = state.date === today ? '今天' : state.date > today ? '未来计划' : '历史记录';
+    badge.classList.toggle('future', state.date > today);
+    el('dayFutureNote').classList.toggle('hidden', !(day && day.isFuture));
+
+    if (!day) {
+      el('daySummary').innerHTML = '';
+      el('dayGroups').innerHTML = '<div class="empty">正在读取清单...</div>';
+      return;
+    }
+
+    el('daySummary').innerHTML = TRACKS.map((track) => {
+      const summary = day.summary[track];
+      return `
+        <div class="wallet-item" data-track="${track}">
+          <span>${TRACK_LABELS[track]}</span>
+          <strong>${summary.done} / ${summary.total}</strong>
+          <small>当天获得 ${day.earned[track]} 分</small>
+        </div>`;
+    }).join('');
+
+    const groups = TRACKS.map((track) => {
+      const items = day.items.filter((item) => item.track === track);
+      if (!items.length) return '';
+      const summary = day.summary[track];
+      return `
+        <section class="day-group" data-track="${track}">
+          <h3>${TRACK_LABELS[track]}<span>完成 ${summary.done} / ${summary.total}</span></h3>
+          ${items.map((item) => renderDayItem(item, day.isFuture)).join('')}
+        </section>`;
+    }).join('');
+
+    el('dayGroups').innerHTML = groups || `
+      <div class="empty">
+        这一天的清单还是空的。把主线、支线或日常里的具体事情排进来，或者直接新建一件事。
+        <div><button type="button" data-action="open-picker">添加事情</button></div>
+      </div>`;
+  }
+
+  function renderReward(reward, balance) {
+    const soldOut = reward.stock !== null && reward.stock <= 0;
+    const short = balance < reward.cost;
+    const canRedeem = reward.isActive && !soldOut && !short;
+    let hint = '';
+    if (!reward.isActive) hint = '已下架';
+    else if (soldOut) hint = '已兑完';
+    else if (short) hint = `还差 ${reward.cost - balance} 分`;
+    return `
+      <div class="reward ${reward.isActive ? '' : 'off'}">
+        <div class="reward-top">
+          <strong>${escapeHtml(reward.title)}</strong>
+          <span class="chip points">${reward.cost} 分</span>
+        </div>
+        ${reward.description ? `<p>${escapeHtml(reward.description)}</p>` : ''}
+        <div class="reward-meta">
+          <span>${reward.stock === null ? '不限次数' : `剩余 ${reward.stock} 次`}</span>
+          <span>已兑换 ${reward.redeemedCount} 次</span>
+          ${hint ? `<span>${hint}</span>` : ''}
+        </div>
+        <div class="reward-actions">
+          <button class="small" type="button" data-action="redeem" data-id="${reward.id}" ${canRedeem ? '' : 'disabled'}>兑换</button>
+          <button class="small ghost" type="button" data-action="edit-reward" data-id="${reward.id}">编辑</button>
+          <button class="small link" type="button" data-action="delete-reward" data-id="${reward.id}">删除</button>
+        </div>
+      </div>`;
+  }
+
+  function renderShop() {
+    const shop = state.shop;
+    if (!shop) {
+      el('shopShelves').innerHTML = '<div class="empty">正在读取商店...</div>';
+      el('shopHistory').innerHTML = '';
+      return;
+    }
+
+    el('shopShelves').innerHTML = TRACKS.map((track) => {
+      const rewards = shop.rewards.filter((reward) => reward.track === track);
+      const balance = shop.wallet[track];
+      return `
+        <section class="shelf" data-track="${track}">
+          <div class="shelf-head">
+            <h3>${TRACK_LABELS[track]}奖励</h3>
+            <span>可用 ${balance} 分</span>
+          </div>
+          ${rewards.length ? rewards.map((reward) => renderReward(reward, balance)).join('') : '<div class="empty">还没有奖励。给自己设定一个想要的小奖励吧。</div>'}
+          <button class="soft" type="button" data-action="new-reward" data-track="${track}">新增${TRACK_LABELS[track]}奖励</button>
+        </section>`;
+    }).join('');
+
+    const redemptions = shop.redemptions.length
+      ? shop.redemptions.map((redemption) => `
+          <div class="history-row" data-track="${redemption.track}">
+            <div>
+              <strong>${escapeHtml(redemption.rewardTitle)}</strong>
+              <span>${TRACK_LABELS[redemption.track]}奖励 · ${redemption.cost} 分 · ${escapeHtml(String(redemption.redeemedAt).slice(0, 16))}${redemption.fulfilledAt ? ' · 已兑现' : ''}</span>
+            </div>
+            <button class="small link" type="button" data-action="fulfill" data-id="${redemption.id}" data-fulfilled="${redemption.fulfilledAt ? '0' : '1'}">${redemption.fulfilledAt ? '撤销兑现' : '标记已兑现'}</button>
+          </div>`).join('')
+      : '<div class="empty">还没有兑换记录。</div>';
+
+    const ledger = shop.ledger.length
+      ? shop.ledger.map((entry) => `
+          <div class="history-row" data-track="${entry.track}">
+            <div>
+              <strong>${escapeHtml(entry.title || '（已删除）')}</strong>
+              <span>${TRACK_LABELS[entry.track]} · ${REASON_LABELS[entry.reason] || entry.reason}${entry.planDate ? ` · ${escapeHtml(entry.planDate)}` : ''}</span>
+            </div>
+            <span class="delta ${entry.delta >= 0 ? 'plus' : 'minus'}">${entry.delta > 0 ? '+' : ''}${entry.delta}</span>
+          </div>`).join('')
+      : '<div class="empty">还没有积分记录。</div>';
+
+    el('shopHistory').innerHTML = `
+      <section class="panel"><h3>兑换记录</h3>${redemptions}</section>
+      <section class="panel"><h3>积分明细</h3>${ledger}</section>`;
+  }
+
+  // ---------- 弹窗 ----------
+  function openModal(id) {
+    el(id).classList.remove('hidden');
+  }
+
+  function closeModal(id) {
+    el(id).classList.add('hidden');
+  }
+
+  let confirmResolver = null;
+  function confirmDialog(title, text, yesText = '确认', destructive = true) {
+    el('confirmTitle').textContent = title;
+    el('confirmText').textContent = text;
+    const yes = el('confirmYesBtn');
+    yes.textContent = yesText;
+    yes.className = destructive ? 'danger' : '';
+    openModal('confirmModal');
+    yes.focus();
+    return new Promise((resolve) => { confirmResolver = resolve; });
+  }
+
+  function settleConfirm(value) {
+    if (!confirmResolver) return;
+    const resolve = confirmResolver;
+    confirmResolver = null;
+    closeModal('confirmModal');
+    resolve(value);
+  }
+
+  // ---------- 节点弹窗 ----------
+  function placementContext(track, parentId) {
+    const parent = parentId ? nodeById(parentId) : null;
+    if (parent) return `上级：${[...pathOf(parent), parent.title].join(' › ')}`;
+    if (track === 'main') return '将作为你的人生主线（每位用户只有一条）。';
+    return `将作为${TRACK_LABELS[track]}的顶层节点。`;
+  }
+
+  function fillParentSelect(track, selectedId) {
+    const options = [];
+    const mainRoot = rootsOf('main')[0] || null;
+    if (track === 'main') {
+      if (!mainRoot) options.push('<option value="">（设为人生主线）</option>');
+    } else {
+      options.push('<option value="">（作为顶层）</option>');
+    }
+    for (const goal of goalOptions(track)) {
+      const disabled = goal.status === 'completed';
+      options.push(`<option value="${goal.id}" ${goal.id === selectedId ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${escapeHtml(goal.label)}${disabled ? '（已完成）' : ''}</option>`);
+    }
+    el('nodeParent').innerHTML = options.join('');
+    if (track === 'main' && mainRoot && !selectedId) {
+      // 默认选第一个还能添加子项的目标；全部已完成时仍停在主线上，由 syncNodeForm 给出提示
+      const firstOpen = Array.from(el('nodeParent').options).find((option) => !option.disabled);
+      el('nodeParent').value = (firstOpen || el('nodeParent').options[0]).value;
+    }
+  }
+
+  function currentPlacement() {
+    const modal = state.nodeModal;
+    return {
+      track: modal.lockParent ? modal.track : el('nodeTrack').value,
+      parentId: modal.lockParent ? modal.parentId : el('nodeParent').value,
+    };
+  }
+
+  function syncNodeForm() {
+    const modal = state.nodeModal;
+    const { track, parentId } = currentPlacement();
+    const parent = parentId ? nodeById(parentId) : null;
+    const mainRootless = track === 'main' && !parent;
+
+    const kindSelect = el('nodeKind');
+    if (modal.lockKind) {
+      kindSelect.value = modal.lockKind;
+    } else if (mainRootless) {
+      kindSelect.value = 'goal';
+    }
+    const kindLocked = Boolean(modal.lockKind) || mainRootless || modal.kindLocked;
+    kindSelect.disabled = kindLocked;
+
+    const isTask = kindSelect.value === 'task';
+    el('nodeRepeatField').classList.toggle('hidden', !isTask);
+    el('nodeRepeat').disabled = !isTask || modal.statusLocked;
+    el('nodeRoutineField').classList.toggle('hidden', !(isTask && el('nodeRepeat').value === 'daily'));
+    el('nodeRoutine').disabled = modal.statusLocked;
+
+    el('nodePointsLabel').textContent = `完成积分（${TRACK_LABELS[track]}）`;
+    if (!modal.pointsTouched && modal.mode !== 'edit') {
+      el('nodePoints').value = parent ? parent.points : 10;
+    }
+    const blockedParent = Boolean(parent) && parent.status === 'completed' && !modal.lockParent;
+    el('nodeModalContext').textContent = blockedParent
+      ? `上级「${parent.title}」已完成，不能再添加子项；请先撤销它的完成状态，或改到其他轨道。`
+      : placementContext(track, parentId);
+  }
+
+  function openNodeModal(options) {
+    const { mode, nodeId = '', parentId = '', track = '', kind = '', fromPicker = false } = options;
+    const node = mode === 'edit' ? nodeById(nodeId) : null;
+    if (mode === 'edit' && !node) return;
+    const parent = parentId ? nodeById(parentId) : null;
+
+    state.nodeModal = {
+      mode,
+      nodeId: node ? node.id : '',
+      track: node ? node.track : parent ? parent.track : track,
+      parentId: node ? node.parentId || '' : parent ? parent.id : '',
+      lockParent: mode === 'edit' || Boolean(parent),
+      lockKind: fromPicker ? 'task' : '',
+      kindLocked: mode === 'edit' && (node.childCount > 0 || node.status === 'completed'),
+      statusLocked: mode === 'edit' && node.status === 'completed',
+      pointsTouched: mode === 'edit',
+    };
+    const modal = state.nodeModal;
+
+    el('nodeModalTitle').textContent = mode === 'edit'
+      ? `编辑${node.kind === 'goal' ? '目标' : '事情'}`
+      : parent ? `在「${parent.title}」下添加` : fromPicker ? '新建事情' : `新建${TRACK_LABELS[modal.track]}节点`;
+    el('nodePlacement').classList.toggle('hidden', modal.lockParent);
+    el('nodeDeleteBtn').classList.toggle('hidden', mode !== 'edit');
+    el('nodeSaveBtn').textContent = mode === 'edit' ? '保存修改' : '创建';
+
+    el('nodeTitle').value = node ? node.title : '';
+    el('nodeDescription').value = node ? node.description : '';
+    el('nodeKind').value = node ? node.kind : kind || (parent ? 'task' : 'goal');
+    el('nodePoints').value = node ? node.points : parent ? parent.points : 10;
+    el('nodeRepeat').value = node ? node.repeat : 'once';
+    el('nodeRoutine').checked = node ? node.isRoutine : false;
+
+    if (!modal.lockParent) {
+      el('nodeTrack').innerHTML = TRACKS.map((item) =>
+        `<option value="${item}" ${item === modal.track ? 'selected' : ''}>${TRACK_LABELS[item]}</option>`).join('');
+      fillParentSelect(modal.track, modal.parentId);
+    }
+
+    syncNodeForm();
+    openModal('nodeModal');
+    el('nodeTitle').focus();
+  }
+
+  async function submitNodeForm(event) {
+    event.preventDefault();
+    const modal = state.nodeModal;
+    if (!modal) return;
+    const title = el('nodeTitle').value.trim();
+    if (!title) {
+      toast('请填写名称', true);
+      return;
+    }
+    const payload = {
+      title,
+      description: el('nodeDescription').value.trim(),
+      kind: el('nodeKind').value,
+      points: el('nodePoints').value,
+      repeat: el('nodeRepeat').value,
+    };
+    const button = el('nodeSaveBtn');
+    setBusy(button, true, '保存中...');
+    try {
+      if (modal.mode === 'edit') {
+        const data = await api(`/life/nodes/${modal.nodeId}`, {
+          method: 'POST',
+          body: { ...payload, isRoutine: el('nodeRoutine').checked },
+        });
+        applyTree(data);
+        toast('修改已保存');
+      } else {
+        const { track, parentId } = currentPlacement();
+        const data = await api('/life/nodes', {
+          method: 'POST',
+          body: { ...payload, track, parentId },
+        });
+        applyTree(data);
+        state.lastTrack = track;
+        if (payload.kind === 'task' && el('nodeRoutine').checked) {
+          const updated = await api(`/life/nodes/${data.id}`, { method: 'POST', body: { isRoutine: true } });
+          applyTree(updated);
+        }
+        toast(payload.kind === 'goal' ? '目标已创建' : '事情已创建');
+      }
+      closeModal('nodeModal');
+      await refresh();
+    } catch (error) {
+      toast(userErrorMessage(error), true);
+    } finally {
+      setBusy(button, false);
+    }
+  }
+
+  async function deleteNode(nodeId) {
+    const node = nodeById(nodeId);
+    if (!node) return;
+    const suffix = node.childCount > 0 ? '它下面的所有子项和已排入清单的记录也会一并删除；已经获得的积分不会收回。' : '已排入清单的记录也会一并删除；已经获得的积分不会收回。';
+    const ok = await confirmDialog('删除节点', `确定删除「${node.title}」吗？${suffix}`, '删除');
+    if (!ok) return;
+    const data = await api(`/life/nodes/${nodeId}`, { method: 'DELETE' });
+    applyTree(data);
+    closeModal('nodeModal');
+    await refresh();
+    toast('已删除');
+  }
+
+  // ---------- 清单选择弹窗 ----------
+  function renderPicker() {
+    const query = el('pickerSearch').value.trim().toLowerCase();
+    const scheduled = scheduledNodeIds();
+    const tasks = state.nodes.filter((node) => node.kind === 'task' && node.status === 'active');
+    const groups = TRACKS.map((track) => {
+      const rows = tasks.filter((node) => {
+        if (node.track !== track) return false;
+        if (!query) return true;
+        return [node.title, ...pathOf(node)].some((text) => text.toLowerCase().includes(query));
+      });
+      if (!rows.length) return '';
+      return `
+        <div class="picker-group" data-track="${track}">
+          <h3>${TRACK_LABELS[track]}</h3>
+          ${rows.map((node) => `
+            <div class="picker-row" data-track="${node.track}">
+              <div class="day-item-main">
+                <strong>${escapeHtml(node.title)}</strong>
+                <span class="crumb">${escapeHtml(pathOf(node).join(' › ') || '（顶层）')}</span>
+              </div>
+              <span class="chip points">${node.points} 分</span>
+              ${scheduled.has(node.id)
+                ? '<span class="chip done">已加入</span>'
+                : `<button class="small" type="button" data-action="picker-add" data-id="${node.id}">加入</button>`}
+            </div>`).join('')}
+        </div>`;
+    }).join('');
+    el('pickerList').innerHTML = groups || '<div class="empty">没有可以添加的事情。点下方“新建事情”直接创建一个。</div>';
+  }
+
+  function openPicker() {
+    el('pickerModalContext').textContent = `添加到 ${formatDateLabel(state.date)} 的清单。只有具体事情可以排入清单；目标请在对应轨道里创建。`;
+    el('pickerSearch').value = '';
+    renderPicker();
+    openModal('pickerModal');
+    el('pickerSearch').focus();
+  }
+
+  // ---------- 奖励弹窗 ----------
+  function openRewardModal(options) {
+    const { mode, rewardId = '', track = 'main' } = options;
+    const reward = mode === 'edit' && state.shop ? state.shop.rewards.find((item) => item.id === rewardId) : null;
+    if (mode === 'edit' && !reward) return;
+    state.rewardModal = { mode, rewardId: reward ? reward.id : '' };
+    el('rewardModalTitle').textContent = mode === 'edit' ? '编辑奖励' : '新增奖励';
+    el('rewardModalContext').textContent = mode === 'edit'
+      ? `所属：${TRACK_LABELS[reward.track]}奖励。奖励类别创建后不可更改，它决定消耗哪一种积分。`
+      : '奖励的类别决定它消耗哪一种积分，三种积分互不通用。';
+    el('rewardTrackField').classList.toggle('hidden', mode === 'edit');
+    el('rewardActiveField').classList.toggle('hidden', mode !== 'edit');
+    el('rewardDeleteBtn').classList.toggle('hidden', mode !== 'edit');
+    el('rewardSaveBtn').textContent = mode === 'edit' ? '保存修改' : '创建';
+    el('rewardTrack').value = reward ? reward.track : track;
+    el('rewardTitle').value = reward ? reward.title : '';
+    el('rewardDescription').value = reward ? reward.description : '';
+    el('rewardCost').value = reward ? reward.cost : '';
+    el('rewardStock').value = reward && reward.stock !== null ? reward.stock : '';
+    el('rewardActive').checked = reward ? reward.isActive : true;
+    openModal('rewardModal');
+    el('rewardTitle').focus();
+  }
+
+  async function submitRewardForm(event) {
+    event.preventDefault();
+    const modal = state.rewardModal;
+    if (!modal) return;
+    const title = el('rewardTitle').value.trim();
+    if (!title) {
+      toast('请填写奖励名称', true);
+      return;
+    }
+    const stockValue = el('rewardStock').value;
+    const payload = {
+      title,
+      description: el('rewardDescription').value.trim(),
+      cost: el('rewardCost').value,
+      stock: stockValue === '' ? null : stockValue,
+    };
+    const button = el('rewardSaveBtn');
+    setBusy(button, true, '保存中...');
+    try {
+      if (modal.mode === 'edit') {
+        await api(`/life/rewards/${modal.rewardId}`, { method: 'POST', body: { ...payload, isActive: el('rewardActive').checked } });
+        toast('奖励已更新');
+      } else {
+        await api('/life/rewards', { method: 'POST', body: { ...payload, track: el('rewardTrack').value } });
+        toast('奖励已创建');
+      }
+      closeModal('rewardModal');
+      await loadShop();
+      renderWallet();
+      renderShop();
+    } catch (error) {
+      toast(userErrorMessage(error), true);
+    } finally {
+      setBusy(button, false);
+    }
+  }
+
+  // ---------- 操作 ----------
+  async function scheduleNode(nodeId) {
+    const node = nodeById(nodeId);
+    const data = await api(`/life/day/${encodeURIComponent(state.date)}/items`, { method: 'POST', body: { nodeId } });
+    applyDay(data);
+    applyTree(data);
+    renderAll();
+    if (!el('pickerModal').classList.contains('hidden')) renderPicker();
+    toast(`「${node ? node.title : '事情'}」已排入 ${shortDate(state.date)} 清单`);
+  }
+
+  async function handleAction(action, button) {
+    const id = button.dataset.id || '';
+    switch (action) {
+      case 'switch-tab': {
+        state.tab = button.dataset.tab;
+        renderTabs();
+        if (state.tab === 'shop' && !state.shop) {
+          await loadShop();
+          renderWallet();
+          renderShop();
+        }
+        return;
+      }
+      case 'shift-date':
+      case 'go-today': {
+        state.date = action === 'go-today' ? shanghaiDate() : addDays(state.date, Number(button.dataset.days || 0));
+        await loadDay();
+        renderAll();
+        return;
+      }
+      case 'toggle-node': {
+        if (state.collapsed.has(id)) state.collapsed.delete(id);
+        else state.collapsed.add(id);
+        renderAll();
+        return;
+      }
+      case 'add-root':
+        openNodeModal({ mode: 'create', track: button.dataset.track });
+        return;
+      case 'add-child':
+        openNodeModal({ mode: 'create', parentId: id });
+        return;
+      case 'edit-node':
+        openNodeModal({ mode: 'edit', nodeId: id });
+        return;
+      case 'delete-node':
+        await deleteNode(id);
+        return;
+      case 'complete-node': {
+        const node = nodeById(id);
+        const data = await api(`/life/nodes/${id}/complete`, { method: 'POST' });
+        applyTree(data);
+        await refresh();
+        const awarded = data.awarded;
+        toast(awarded
+          ? `完成「${node ? node.title : ''}」，+${awarded.points} ${TRACK_LABELS[awarded.track]}积分`
+          : `已完成「${node ? node.title : ''}」`);
+        return;
+      }
+      case 'reopen-node': {
+        const data = await api(`/life/nodes/${id}/reopen`, { method: 'POST' });
+        applyTree(data);
+        await refresh();
+        toast('已撤销完成状态，对应积分已收回');
+        return;
+      }
+      case 'schedule-node':
+        await scheduleNode(id);
+        return;
+      case 'toggle-done': {
+        const itemId = button.dataset.itemId;
+        const item = (state.day ? state.day.items : []).find((entry) => entry.id === itemId);
+        if (!item) return;
+        const next = !item.doneAt;
+        const data = await api(`/life/day/${encodeURIComponent(state.date)}/items/${itemId}/done`, {
+          method: 'POST',
+          body: { done: next },
+        });
+        applyDay(data);
+        applyTree(data);
+        renderAll();
+        if (next) {
+          const awarded = data.awarded;
+          toast(awarded
+            ? `完成「${item.title}」，+${awarded.points} ${TRACK_LABELS[awarded.track]}积分`
+            : `已完成「${item.title}」`);
+        } else {
+          toast(`已撤销「${item.title}」的完成记录`);
+        }
+        return;
+      }
+      case 'remove-item': {
+        const itemId = button.dataset.itemId;
+        const data = await api(`/life/day/${encodeURIComponent(state.date)}/items/${itemId}`, { method: 'DELETE' });
+        applyDay(data);
+        applyTree(data);
+        renderAll();
+        toast('已移出清单');
+        return;
+      }
+      case 'open-picker':
+        openPicker();
+        return;
+      case 'picker-add':
+        await scheduleNode(id);
+        return;
+      case 'picker-new':
+        closeModal('pickerModal');
+        openNodeModal({ mode: 'create', kind: 'task', track: state.lastTrack, fromPicker: true });
+        return;
+      case 'new-reward':
+        openRewardModal({ mode: 'create', track: button.dataset.track });
+        return;
+      case 'edit-reward':
+        openRewardModal({ mode: 'edit', rewardId: id });
+        return;
+      case 'delete-reward': {
+        const reward = state.shop ? state.shop.rewards.find((item) => item.id === id) : null;
+        if (!reward) return;
+        const ok = await confirmDialog('删除奖励', `确定删除奖励「${reward.title}」吗？已有的兑换记录会保留。`, '删除');
+        if (!ok) return;
+        await api(`/life/rewards/${id}`, { method: 'DELETE' });
+        closeModal('rewardModal');
+        await loadShop();
+        renderWallet();
+        renderShop();
+        toast('奖励已删除');
+        return;
+      }
+      case 'redeem': {
+        const reward = state.shop ? state.shop.rewards.find((item) => item.id === id) : null;
+        if (!reward) return;
+        const ok = await confirmDialog(
+          '兑换奖励',
+          `确定用 ${reward.cost} ${TRACK_LABELS[reward.track]}积分兑换「${reward.title}」吗？`,
+          '确认兑换',
+          false
+        );
+        if (!ok) return;
+        const data = await api(`/life/rewards/${id}/redeem`, { method: 'POST' });
+        state.wallet = data.wallet;
+        await loadShop();
+        renderWallet();
+        renderShop();
+        toast(`兑换成功：${reward.title}`);
+        return;
+      }
+      case 'fulfill': {
+        await api(`/life/redemptions/${id}/fulfill`, {
+          method: 'POST',
+          body: { fulfilled: button.dataset.fulfilled === '1' },
+        });
+        await loadShop();
+        renderShop();
+        toast(button.dataset.fulfilled === '1' ? '已标记为已兑现' : '已撤销兑现标记');
+        return;
+      }
+      case 'close-modal':
+        closeModal(button.dataset.modal);
+        return;
+      case 'confirm-yes':
+        settleConfirm(true);
+        return;
+      case 'confirm-no':
+        settleConfirm(false);
+        return;
+      default:
+        return;
+    }
+  }
+
+  // ---------- 事件绑定 ----------
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-action]');
+    if (!button || button.disabled) return;
+    handleAction(button.dataset.action, button).catch((error) => toast(userErrorMessage(error), true));
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (!el('confirmModal').classList.contains('hidden')) settleConfirm(false);
+    else if (!el('nodeModal').classList.contains('hidden')) closeModal('nodeModal');
+    else if (!el('rewardModal').classList.contains('hidden')) closeModal('rewardModal');
+    else if (!el('pickerModal').classList.contains('hidden')) closeModal('pickerModal');
+  });
+
+  for (const modalId of ['nodeModal', 'rewardModal', 'pickerModal', 'confirmModal']) {
+    el(modalId).addEventListener('click', (event) => {
+      if (event.target !== el(modalId)) return;
+      if (modalId === 'confirmModal') settleConfirm(false);
+      else closeModal(modalId);
+    });
+  }
+
+  el('dateInput').addEventListener('change', (event) => {
+    const value = event.target.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      event.target.value = state.date;
+      return;
+    }
+    state.date = value;
+    loadDay().then(renderAll).catch((error) => toast(userErrorMessage(error), true));
+  });
+
+  el('nodeTrack').addEventListener('change', () => {
+    const track = el('nodeTrack').value;
+    fillParentSelect(track, '');
+    state.nodeModal.pointsTouched = false;
+    syncNodeForm();
+  });
+  el('nodeParent').addEventListener('change', () => {
+    state.nodeModal.pointsTouched = false;
+    syncNodeForm();
+  });
+  el('nodeKind').addEventListener('change', syncNodeForm);
+  el('nodeRepeat').addEventListener('change', syncNodeForm);
+  el('nodePoints').addEventListener('input', () => { state.nodeModal.pointsTouched = true; });
+  el('nodeForm').addEventListener('submit', submitNodeForm);
+  el('nodeDeleteBtn').addEventListener('click', () => {
+    const modal = state.nodeModal;
+    if (modal && modal.mode === 'edit') deleteNode(modal.nodeId).catch((error) => toast(userErrorMessage(error), true));
+  });
+
+  el('pickerSearch').addEventListener('input', renderPicker);
+  el('rewardForm').addEventListener('submit', submitRewardForm);
+  el('rewardDeleteBtn').addEventListener('click', () => {
+    const modal = state.rewardModal;
+    if (!modal || modal.mode !== 'edit') return;
+    handleAction('delete-reward', { dataset: { id: modal.rewardId } }).catch((error) => toast(userErrorMessage(error), true));
+  });
+
+  // ---------- 启动 ----------
+  async function bootstrap() {
+    try {
+      const me = await api('/auth/me');
+      if (!me.loggedIn) {
+        el('whoami').textContent = '当前未登录';
+        el('authGate').classList.remove('hidden');
+        el('lifeApp').classList.add('hidden');
+        return;
+      }
+      state.user = me.user;
+      el('whoami').textContent = `当前用户：${me.user.username}`;
+      el('authGate').classList.add('hidden');
+      el('lifeApp').classList.remove('hidden');
+      await refresh();
+    } catch (error) {
+      el('whoami').textContent = '连接失败';
+      el('authGate').classList.remove('hidden');
+      el('lifeApp').classList.add('hidden');
+      toast(userErrorMessage(error), true);
+    }
+  }
+
+  bootstrap();
+})();

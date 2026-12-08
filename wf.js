@@ -4527,7 +4527,7 @@ async function submitAuth(event) {
     await api('/auth/login', { method: 'POST', body: { username, password } });
     el('loginPass').value = '';
     const nextPage = new URLSearchParams(location.search).get('next') || '';
-    if (/^(paca\.html|worldbook\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
+    if (/^(life\.html|worldbook\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
       location.href = './' + nextPage;
       return;
     }

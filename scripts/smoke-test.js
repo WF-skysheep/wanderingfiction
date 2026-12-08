@@ -58,7 +58,7 @@ async function main() {
   assert.ok(!newKnowledge.text.includes('已删除功能的系统元数据'));
 
   const siteRoot = path.resolve(__dirname, '..');
-  const mainPages = ['index.html', 'wf.html', 'worldbook.html', 'paca.html'];
+  const mainPages = ['index.html', 'wf.html', 'worldbook.html', 'life.html'];
   for (const fileName of mainPages) {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
     assert.ok(html.includes('site-assistant.css') && html.includes('site-assistant.js'), `${fileName} 缺少 AI 助手`);

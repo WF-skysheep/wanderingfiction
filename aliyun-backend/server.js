@@ -79,6 +79,7 @@ app.get('/health', (_req, res) => {
     wf: true,
     worldbooks: true,
     paca: true,
+    lifeProgress: true,
     assistant: true,
     creatorWorkspace: true,
     creatorNotifications: true,

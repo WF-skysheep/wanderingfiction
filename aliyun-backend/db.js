@@ -66,6 +66,7 @@ function runMigrations(db) {
   ensureWritingDraftOutlineColumns(db);
   ensureWorldbookTables(db);
   ensurePacaTables(db);
+  ensureLifeTables(db);
   ensureOperationalIndexes(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
@@ -862,6 +863,12 @@ function ensurePacaTables(db) {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_paca_sessions_one_active_task
       ON paca_action_sessions(task_id) WHERE ended_at IS NULL;
   `);
+}
+
+function ensureLifeTables(db) {
+  // 人生进度条：独立 SQL 文件，幂等建表，重复执行安全。
+  const sqlPath = path.join(__dirname, 'migrations', '002_life.sql');
+  db.exec(fs.readFileSync(sqlPath, 'utf8'));
 }
 
 function ensureOperationalIndexes(db) {
