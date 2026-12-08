@@ -86,4 +86,4 @@ files_changed:
 - **A 股 --rise 与 --fall 是领域契约**（红涨绿跌），不可统一为全站朱砂。
 - **主站规则与 trade 的隔离靠 :not([data-wf-page="trade"])**：在 site-ui.css 新增 body[data-wf-page] 规则时必须带该限定。
 - **未跟踪文件 .workbuddy/ 与 a-share-daily-review-20261208.html 不得纳入提交**。
-- **本轮验收账号 ui-verify-214911**：站点无自助注销接口，该账号仍存在于生产库（如需清理，按上一轮 2026-12-08 1551 的先例执行软删除 users.deleted_at 并删除其会话）。
+- **本轮验收账号 ui-verify-214911**：站点无自助注销接口。**用户已明确表示由其自行删除该账号**，后续 Agent 不得再对该账号执行软删除、重置密码或任何写操作；如需确认其状态，只做只读查询。
