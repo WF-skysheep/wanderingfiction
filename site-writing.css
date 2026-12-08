@@ -20,7 +20,7 @@
     radial-gradient(ellipse 68% 46% at 88% -4%, rgba(201, 70, 40, 0.14) 0%, transparent 62%),
     radial-gradient(ellipse 56% 40% at 8% 100%, rgba(207, 169, 104, 0.08) 0%, transparent 60%),
     linear-gradient(180deg, #0b0c10 0%, #090a0d 100%);
-  --home-serif: "Songti SC", "Noto Serif SC", "STSong", "Playfair Display", Georgia, serif;
+  --home-serif: "Songti SC", "Noto Serif SC", "STSong", "Playfair Display", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
 }
 
 /* Entry notices modal */
@@ -598,6 +598,12 @@ body:has(.continuation-dialog[open]) { overflow: hidden; }
     flex-basis: 100%;
     border-top: 1px solid var(--home-border);
     padding-inline: 3px;
+  }
+
+  /* 手机端导航触控目标不低于 44px */
+  .home-nav a,
+  .home-return {
+    min-height: 44px;
   }
 
   body.writing-page {

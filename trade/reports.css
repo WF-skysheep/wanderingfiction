@@ -32,7 +32,7 @@
 .review-paper { padding: clamp(16px, 3vw, 28px); display: grid; gap: 16px; align-content: start; }
 .paper-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px 12px; align-items: baseline; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .paper-head h2 {
-  font-family: "Songti SC", "Noto Serif SC", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-size: clamp(1.25rem, 3vw, 1.66rem);
   letter-spacing: .02em;
   color: #faf4e8;

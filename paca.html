@@ -5,7 +5,12 @@
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
   <script defer src="./scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>WF · PACA</title>
+  <title>PACA 每日节律 | 流浪地</title>
+  <meta name="description" content="PACA：按日期私密存档的每日节律工具，围绕计划、行动、复盘与奖励四个阶段记录投入与评分。">
+  <meta name="theme-color" content="#090a0d">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="PACA 每日节律 | 流浪地">
+  <meta property="og:description" content="计划、行动、复盘、奖励四阶段的每日节律记录。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 11h14v2.5H9zm0 6h9v2.5H9z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne1">
   <style>
@@ -786,9 +791,10 @@
 
     .toast {
       position: fixed;
-      right: 16px;
-      bottom: 16px;
+      left: 50%;
+      bottom: max(24px, env(safe-area-inset-bottom));
       z-index: 50;
+      width: max-content;
       max-width: min(380px, calc(100vw - 32px));
       border-radius: 3px;
       border: 1px solid var(--gold-line);
@@ -797,13 +803,18 @@
       background: #1a1e28;
       box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
       font-size: 13px;
+      text-align: center;
       opacity: 0;
-      transform: translateY(8px);
+      transform: translate(-50%, 8px);
       pointer-events: none;
       transition: opacity .18s ease, transform .18s ease;
     }
 
-    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    /* 手机端上移，避免被右下角 AI 助手悬浮按钮遮挡 */
+    @media (max-width: 660px) {
+      .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+    }
     .toast.err { background: #5a1c1c; border-color: rgba(244, 123, 123, 0.5); }
 
     .hidden { display: none !important; }
@@ -861,11 +872,12 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="./site-ui.css?v=20261205-nocturne1">
-  <link rel="stylesheet" href="./site-writing.css?v=nocturne2">
+  <link rel="stylesheet" href="./site-ui.css?v=20261208-ui2">
+  <link rel="stylesheet" href="./site-writing.css?v=20261208-ui2">
   <script defer src="./site-notices.js?v=entry1"></script>
 </head>
 <body data-wf-page="paca" class="writing-page">
+  <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
     <a class="home-brand" href="./" aria-label="流浪地首页">
       <span class="home-brand-mark" aria-hidden="true">WF</span>
@@ -879,7 +891,7 @@
     <a class="home-return" href="./">返回主页</a>
   </header>
 
-  <main class="wrap">
+  <main class="wrap" id="main">
     <header class="topbar panel writing-page-banner">
       <div class="brand">
         <h1>PACA</h1>
@@ -1228,6 +1240,17 @@
       toastTimer = setTimeout(() => node.classList.remove("show"), 2600);
     }
 
+    // 将浏览器/网络原始报错转换为用户可读的中文提示；原始信息仍可在控制台排查
+    const userErrorMessage = (error) => {
+      const raw = String((error && error.message) || error || '').trim();
+      if (error && error.name === 'AbortError') return '请求已取消';
+      if (/failed to fetch|networkerror|network request failed|load failed|network error|fetch failed/i.test(raw)) return '网络连接失败，请检查网络后重试';
+      if (/timed? ?out/i.test(raw)) return '请求超时，请稍后重试';
+      if (/unexpected token|invalid json|is not valid json|json parse/i.test(raw)) return '服务器返回数据异常，请稍后重试';
+      if (/^HTTP \d{3}$/.test(raw)) return `请求失败（${raw}）`;
+      return raw || '操作失败，请稍后重试';
+    };
+
     function setBusy(button, busy, busyText = "处理中...") {
       if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
       button.disabled = busy;
@@ -1569,7 +1592,7 @@
       try {
         await loadDay(date);
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     }
 
@@ -1594,7 +1617,7 @@
         clearTaskForm();
         toast(task ? "任务已更新" : "任务已创建");
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       } finally {
         setBusy(button, false);
       }
@@ -1612,7 +1635,7 @@
         clearTaskForm();
         toast("任务已删除");
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       } finally {
         setBusy(button, false);
       }
@@ -1626,7 +1649,7 @@
         await loadDay(state.selectedDate);
         toast(action === "stop" ? "计时已结束" : "计时已开始");
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       } finally {
         setBusy(button, false);
       }
@@ -1645,7 +1668,7 @@
         await loadDay(state.selectedDate);
         toast(actualScore === null ? "任务评分已清除" : "任务评分已保存");
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       } finally {
         setBusy(button, false);
       }
@@ -1669,7 +1692,7 @@
         await loadDay(state.selectedDate);
         toast("任务复盘已保存");
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       } finally {
         setBusy(button, false);
       }
@@ -1687,7 +1710,7 @@
         await loadDay(state.selectedDate);
         toast("奖励设置已保存");
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       } finally {
         setBusy(button, false);
       }
@@ -1699,7 +1722,7 @@
         await loadDay(state.selectedDate);
         toast(`${threshold} 分奖励已领取`);
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     }
 
@@ -1714,7 +1737,7 @@
         toast("每日报告已生成");
       } catch (error) {
         el("reportOutput").textContent = state.day?.report || "报告生成失败。";
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       } finally {
         setBusy(button, false);
       }
@@ -1765,7 +1788,7 @@
       } catch (error) {
         el("whoami").textContent = "连接失败";
         el("authGate").classList.remove("hidden");
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     }
 
@@ -1783,7 +1806,7 @@
       if (el("dateInput").value) selectDate(el("dateInput").value);
     });
     el("monthInput").addEventListener("change", () => {
-      if (el("monthInput").value) loadArchive(el("monthInput").value).catch((error) => toast(error.message, true));
+      if (el("monthInput").value) loadArchive(el("monthInput").value).catch((error) => toast(userErrorMessage(error), true));
     });
     el("newTaskBtn").addEventListener("click", () => {
       clearTaskForm();

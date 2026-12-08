@@ -29,6 +29,17 @@ const toast = (text, isErr = false) => {
   setTimeout(() => node.classList.remove('show'), 1800);
 };
 
+// 将浏览器/网络原始报错转换为用户可读的中文提示；原始信息仍可在控制台排查
+const userErrorMessage = (error) => {
+  const raw = String((error && error.message) || error || '').trim();
+  if (error && error.name === 'AbortError') return '请求已取消';
+  if (/failed to fetch|networkerror|network request failed|load failed|network error|fetch failed/i.test(raw)) return '网络连接失败，请检查网络后重试';
+  if (/timed? ?out/i.test(raw)) return '请求超时，请稍后重试';
+  if (/unexpected token|invalid json|is not valid json|json parse/i.test(raw)) return '服务器返回数据异常，请稍后重试';
+  if (/^HTTP \d{3}$/.test(raw)) return `请求失败（${raw}）`;
+  return raw || '操作失败，请稍后重试';
+};
+
 async function api(path, options = {}) {
   let lastError = null;
   for (const base of API_CANDIDATES) {
@@ -79,7 +90,7 @@ async function bootstrap() {
   } catch (err) {
     authVisible(false);
     el('whoami').textContent = '暂时无法确认登录状态，请刷新重试';
-    toast(err.message, true);
+    toast(userErrorMessage(err), true);
     return;
   }
   state.user = me.user || null;
@@ -101,7 +112,7 @@ async function bootstrap() {
     }),
     refreshUnreadDot().catch(() => {}),
     refreshCreatorWorkspace(),
-    admin && refreshAdminData().catch((error) => toast(error.message, true)),
+    admin && refreshAdminData().catch((error) => toast(userErrorMessage(error), true)),
   ]);
   if (requestedProjectId && state.selectedProjectId !== requestedProjectId) {
     await selectProjectById(requestedProjectId).catch(() => {});
@@ -290,7 +301,7 @@ async function openWritingAwardsModal() {
   } catch (error) {
     if (reqId !== writingAwardsRequestId) return;
     if (loading) {
-      loading.textContent = '读取写作勋章失败：' + error.message;
+      loading.textContent = '读取写作勋章失败：' + userErrorMessage(error);
       loading.classList.remove('hidden');
     }
     if (body && !writingAwardsData) body.innerHTML = '';
@@ -323,7 +334,7 @@ async function equipWritingAward(awardKey, trigger) {
     }
   } catch (error) {
     setButtonBusy(trigger, false);
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   }
 }
 
@@ -386,7 +397,7 @@ function bindCreatorWorkspaceActions(root) {
       try {
         await loadProjectDetail(projectId);
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   });
@@ -441,7 +452,7 @@ async function refreshProjects() {
     await loadProjectDetail(state.selectedProjectId);
   } catch (error) {
     detail.innerHTML = '<p class="muted">故事内容加载失败，请稍后重试。</p>';
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   }
 }
 
@@ -463,7 +474,7 @@ async function loadRemainingProjects() {
       state.projectsHasMore = Boolean(data.hasMore);
     }
   } catch (error) {
-    if (generation === lobbyGeneration) { lobbyRetry = true; toast(error.message, true); }
+    if (generation === lobbyGeneration) { lobbyRetry = true; toast(userErrorMessage(error), true); }
   } finally {
     if (generation === lobbyGeneration) { state.projectsLoadingMore = false; renderProjectBriefList(); }
   }
@@ -552,7 +563,7 @@ function renderProjectBriefList() {
       loadProjectDetail(projectId).catch((error) => {
         if (state.selectedProjectId !== projectId) return;
         el('projectDetail').innerHTML = '<p class="muted">故事内容加载失败，请稍后重试。</p>';
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       });
     };
   });
@@ -1029,7 +1040,7 @@ function bindProjectActions(pid) {
           await loadProjectDetail(pid);
           toast(chosenId ? '世界书已挂载到本作' : '已解除世界书绑定');
         } catch (error) {
-          toast(error.message, true);
+          toast(userErrorMessage(error), true);
         } finally {
           setButtonBusy(attachSaveBtn, false);
         }
@@ -1061,7 +1072,7 @@ function bindProjectActions(pid) {
           toast(subscribed ? '已取消追更' : '已追更，更新会进入动态和创作通知');
         } catch (error) {
           setButtonBusy(subscriptionBtn, false);
-          toast(error.message, true);
+          toast(userErrorMessage(error), true);
         }
       };
     }
@@ -1161,7 +1172,7 @@ function bindProjectActions(pid) {
         if (state.selectedProjectId === pid) state.focusWriteAfterRender = pid;
         await refreshProjectsAndWorkspace();
       } catch (e) {
-        toast(e.message, true);
+        toast(userErrorMessage(e), true);
       } finally {
         setButtonBusy(claimBtn, false);
       }
@@ -1478,7 +1489,7 @@ function bindProjectActions(pid) {
       } catch (e) {
         draftSubmitted = false;
         scheduleContinuationDraft();
-        toast(e.message, true);
+        toast(userErrorMessage(e), true);
       } finally {
         if (!draftSubmitted) {
           setButtonBusy(submitBtn, false);
@@ -1495,7 +1506,7 @@ function bindProjectActions(pid) {
         await api('/projects/' + pid + '/complete', { method: 'POST' });
         toast('项目已完成');
         await refreshProjectsAndWorkspace();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
 
     const delBtn = card.querySelector('.js-del-project');
@@ -1507,7 +1518,7 @@ function bindProjectActions(pid) {
         if (state.selectedProjectId === pid) state.selectedProjectId = null;
         await refreshProjectsAndWorkspace();
         if (state.user.role === 'admin') await refreshAdminData();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
 
     const reopenBtn = card.querySelector('.js-reopen');
@@ -1517,7 +1528,7 @@ function bindProjectActions(pid) {
         toast('项目已重新开放');
         await refreshProjectsAndWorkspace();
         await refreshAdminData();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
 
     const readerBtn = card.querySelector('.js-reader');
@@ -1530,7 +1541,7 @@ function bindProjectActions(pid) {
           await api('/continuations/' + id, { method: 'DELETE' });
           toast('续写已删除');
           await refreshProjectsAndWorkspace();
-        } catch (e) { toast(e.message, true); }
+        } catch (e) { toast(userErrorMessage(e), true); }
       };
     });
 }
@@ -1767,7 +1778,7 @@ async function deleteThreadComment(pid, cid, button, status) {
     await refreshThread(pid, cid, true);
   } catch (error) {
     // Never write an old error into a dialog that has since switched paragraphs.
-    if (button.isConnected) status.textContent = '删除失败：' + error.message;
+    if (button.isConnected) status.textContent = '删除失败：' + userErrorMessage(error);
   } finally {
     deletingComments.delete(path);
     button.disabled = false;
@@ -1830,7 +1841,7 @@ function refreshThread(pid, cid, afterWrite = false) {
 }
 
 function showCommentLoadError(error) {
-  el('continuationCommentsStatus').textContent = '评论加载失败：' + error.message;
+  el('continuationCommentsStatus').textContent = '评论加载失败：' + userErrorMessage(error);
   el('continuationComments').replaceChildren();
   el('continuationCommentForm').hidden = true;
   el('retryContinuationComments').hidden = false;
@@ -1890,7 +1901,7 @@ el('continuationCommentForm').onsubmit = async (event) => {
     }
     await refreshThread(view.projectId, view.continuationId, true);
   } catch (error) {
-    if (currentComments(view)) el('continuationCommentsStatus').textContent = '评论发布失败：' + error.message;
+    if (currentComments(view)) el('continuationCommentsStatus').textContent = '评论发布失败：' + userErrorMessage(error);
   } finally {
     if (currentComments(view)) {
       view.saving = input.disabled = false;
@@ -1946,7 +1957,7 @@ function renderRevisionHistory(view, data) {
         snapshots.delete(version.revisionId);
         if (!currentRevision(view)) return;
         delete details.dataset.loaded;
-        output.textContent = error.message + '（收起后展开可重试）';
+        output.textContent = userErrorMessage(error) + '（收起后展开可重试）';
       }
     };
   });
@@ -1982,7 +1993,7 @@ async function openRevision(projectId, continuationId, editing = false) {
     renderRevisionHistory(view, data);
   } catch (error) {
     if (!currentRevision(view)) return;
-    el('revisionLoading').textContent = '版本加载失败：' + error.message;
+    el('revisionLoading').textContent = '版本加载失败：' + userErrorMessage(error);
     el('retryRevision').hidden = false;
   }
 }
@@ -2024,13 +2035,13 @@ el('saveRevision').onclick = async () => {
     communityDetail = null;
     if (state.selectedProjectId === view.projectId) {
       loadProjectDetail(view.projectId).catch(error => {
-        if (state.selectedProjectId === view.projectId) toast('项目刷新失败：' + error.message, true);
+        if (state.selectedProjectId === view.projectId) toast('项目刷新失败：' + userErrorMessage(error), true);
       });
     }
     if (currentRevision(view)) await openRevision(view.projectId, view.continuationId);
   } catch (error) {
     if (!currentRevision(view)) return;
-    el('revisionLoading').textContent = '保存失败：' + error.message;
+    el('revisionLoading').textContent = '保存失败：' + userErrorMessage(error);
     el('retryRevision').hidden = false;
   } finally {
     if (currentRevision(view)) { view.saving = false; setButtonBusy(button, false); }
@@ -2175,7 +2186,7 @@ async function openMessageCenter(forceOpen) {
         const message = state.messages.find(
           (item) => item.id === button.dataset.messageAction
         );
-        openNotificationTarget(message).catch((error) => toast(error.message, true));
+        openNotificationTarget(message).catch((error) => toast(userErrorMessage(error), true));
       };
     });
   }
@@ -2229,7 +2240,7 @@ async function refreshAdminData() {
         await api('/admin/users/' + btn.dataset.id, { method: 'DELETE' });
         toast('账号已删除');
         await refreshAdminData();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
   });
 
@@ -2241,7 +2252,7 @@ async function refreshAdminData() {
         toast('项目已强制删除');
         await refreshAdminData();
         await refreshProjectsAndWorkspace();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
   });
 
@@ -2252,7 +2263,7 @@ async function refreshAdminData() {
         toast('项目已强制完成');
         await refreshAdminData();
         await refreshProjectsAndWorkspace();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
   });
 
@@ -2263,7 +2274,7 @@ async function refreshAdminData() {
         toast('项目已重新开放');
         await refreshAdminData();
         await refreshProjectsAndWorkspace();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
   });
 
@@ -2274,7 +2285,7 @@ async function refreshAdminData() {
         toast('已强制释放续写权，并已通知对应用户');
         await refreshAdminData();
         await refreshProjectsAndWorkspace();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
   });
 
@@ -2285,7 +2296,7 @@ async function refreshAdminData() {
         toast('项目已置顶');
         await refreshAdminData();
         await refreshProjectsAndWorkspace();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
   });
 
@@ -2296,7 +2307,7 @@ async function refreshAdminData() {
         toast('项目已取消置顶');
         await refreshAdminData();
         await refreshProjectsAndWorkspace();
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { toast(userErrorMessage(e), true); }
     };
   });
 }
@@ -2357,7 +2368,7 @@ function bindCollaborationRequestActions(root, refresh) {
         await refresh();
       } catch (error) {
         setButtonBusy(button, false);
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   });
@@ -2375,7 +2386,7 @@ function bindCollaborationRequestActions(root, refresh) {
         await refresh();
       } catch (error) {
         setButtonBusy(button, false);
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   });
@@ -2683,7 +2694,7 @@ function showRecruitmentApplicationForm(projectId, trigger) {
       await loadCommunityRecruitments();
     } catch (error) {
       setButtonBusy(button, false);
-      toast(error.message, true);
+      toast(userErrorMessage(error), true);
     }
   };
 }
@@ -2762,7 +2773,7 @@ function renderCommunitySubscriptions() {
         }
       } catch (error) {
         setButtonBusy(button, false);
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   });
@@ -2992,11 +3003,11 @@ async function showCommunityInviteForm(creatorId, trigger) {
         toast('合作邀请已发送');
       } catch (error) {
         setButtonBusy(button, false);
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setButtonBusy(trigger, false);
   }
@@ -3064,7 +3075,7 @@ async function showCommunityCreator(creatorId) {
     renderCommunityCreatorDetail();
   } catch (error) {
     if (requestId !== communityDetailRequestId) return;
-    el('communityCreatorDetail').innerHTML = `<p class="community-empty">${escapeHtml(error.message)}</p>`;
+    el('communityCreatorDetail').innerHTML = `<p class="community-empty">${escapeHtml(userErrorMessage(error))}</p>`;
   }
 }
 
@@ -3086,7 +3097,7 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
     }
   } catch (error) {
     setButtonBusy(button, false);
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   }
 }
 
@@ -3126,9 +3137,9 @@ function setCommunityTab(tab, load = true) {
       ? loadCommunityProfile()
       : loadCommunityCreators();
   task.catch((error) => {
-    el('communityLoading').textContent = error.message;
+    el('communityLoading').textContent = userErrorMessage(error);
     el('communityLoading').classList.remove('hidden');
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   });
 }
 
@@ -3166,7 +3177,7 @@ el('communityModal').addEventListener('click', (event) => {
 });
 el('searchCreators').onclick = () => {
   showCommunityCreatorList();
-  loadCommunityCreators().catch((error) => toast(error.message, true));
+  loadCommunityCreators().catch((error) => toast(userErrorMessage(error), true));
 };
 el('communitySearch').addEventListener('keydown', (event) => {
   if (event.key !== 'Enter') return;
@@ -3176,7 +3187,7 @@ el('communitySearch').addEventListener('keydown', (event) => {
 if (el('searchRecruitments')) {
   el('searchRecruitments').onclick = () => {
     communityLoaded.delete('recruitments');
-    loadCommunityRecruitments().catch((error) => toast(error.message, true));
+    loadCommunityRecruitments().catch((error) => toast(userErrorMessage(error), true));
   };
 }
 if (el('communityRecruitmentSearch')) {
@@ -3209,7 +3220,7 @@ el('saveCommunityProfile').onclick = async () => {
     communityDetail = null;
     toast('创作者名片已保存');
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setButtonBusy(button, false);
   }
@@ -3416,7 +3427,7 @@ function renderCollaborationTeam() {
         await loadCollaboration(collaborationProjectId);
       } catch (error) {
         setButtonBusy(button, false);
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   });
@@ -3449,7 +3460,7 @@ function renderCollaborationTeam() {
         await loadCollaboration(collaborationProjectId);
       } catch (error) {
         setButtonBusy(saveRecruitment, false);
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   }
@@ -3474,7 +3485,7 @@ function renderCollaborationTeam() {
         await loadCollaboration(collaborationProjectId);
       } catch (error) {
         setButtonBusy(submitApplication, false);
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
       }
     };
   }
@@ -3513,8 +3524,8 @@ function openCollaboration(projectId) {
   setCollaborationTab('team');
   loadCollaboration(projectId).catch((error) => {
     if (collaborationProjectId !== projectId) return;
-    el('collaborationLoading').textContent = error.message;
-    toast(error.message, true);
+    el('collaborationLoading').textContent = userErrorMessage(error);
+    toast(userErrorMessage(error), true);
   });
 }
 
@@ -3725,7 +3736,7 @@ async function loadWbDrawerRevisions() {
         </div>
       </article>`).join('');
   } catch (error) {
-    panel.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+    panel.innerHTML = `<p class="muted">${escapeHtml(userErrorMessage(error))}</p>`;
   }
 }
 
@@ -3838,7 +3849,7 @@ async function loadWbDrawerProposals() {
           toast('词条补充建议已提交给世界书创建者');
           await loadWbDrawerProposals();
         } catch (error) {
-          toast(error.message, true);
+          toast(userErrorMessage(error), true);
         } finally {
           setButtonBusy(btn, false);
         }
@@ -3865,7 +3876,7 @@ async function loadWbDrawerProposals() {
           await loadWbDrawerProposals();
         } catch (error) {
           setButtonBusy(btn, false);
-          toast(error.message, true);
+          toast(userErrorMessage(error), true);
         }
       };
     });
@@ -3881,12 +3892,12 @@ async function loadWbDrawerProposals() {
           await loadWbDrawerProposals();
         } catch (error) {
           setButtonBusy(btn, false);
-          toast(error.message, true);
+          toast(userErrorMessage(error), true);
         }
       };
     });
   } catch (error) {
-    panel.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+    panel.innerHTML = `<p class="muted">${escapeHtml(userErrorMessage(error))}</p>`;
   }
 }
 
@@ -3917,7 +3928,7 @@ function renderWbDrawerUniverse() {
     btn.onclick = () => {
       const targetPid = btn.dataset.projectId;
       closeWorldbookDrawer();
-      selectProjectById(targetPid).catch((err) => toast(err.message, true));
+      selectProjectById(targetPid).catch((err) => toast(userErrorMessage(err), true));
     };
   });
   const newNovelBtn = panel.querySelector('.js-wb-new-universe-novel');
@@ -4524,10 +4535,10 @@ async function submitAuth(event) {
     window.dispatchEvent(new Event('wf-signed-in'));
   } catch (error) {
     if (accountCreated) {
-      el('loginStatus').textContent = '账号已创建，请登录。' + error.message;
+      el('loginStatus').textContent = '账号已创建，请登录。' + userErrorMessage(error);
       el('loginPass').focus();
     } else {
-      el(registering ? 'registerStatus' : 'loginStatus').textContent = error.message;
+      el(registering ? 'registerStatus' : 'loginStatus').textContent = userErrorMessage(error);
     }
   } finally {
     setButtonBusy(submitButton, false);
@@ -4547,7 +4558,7 @@ el('btnLogout').onclick = async () => {
     location.reload();
   } catch (error) {
     button.disabled = false;
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   }
 };
 
@@ -4560,7 +4571,7 @@ el('generateDraft').onclick = async () => {
   el('createProject').disabled = true;
   try {
     await generateProjectDraft();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(userErrorMessage(e), true); }
   finally { el('createProject').disabled = false; }
 };
 
@@ -4626,7 +4637,7 @@ el('createProject').onclick = async () => {
   } catch (e) {
     openingDraftSubmitted = false;
     if (openingDraftHasContent(currentOpeningDraft()) || pendingOpeningDraft) scheduleOpeningDraft();
-    toast(e.message, true);
+    toast(userErrorMessage(e), true);
     return;
   } finally {
     el('openingFields').disabled = false;
@@ -4652,7 +4663,7 @@ el('btnAdmin').onclick = () => {
 el('btnMessages').onclick = async () => {
   try {
     await openMessageCenter(true);
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(userErrorMessage(e), true); }
 };
 
 if (el('btnAwards')) {
@@ -4676,7 +4687,7 @@ el('markAllRead').onclick = async () => {
     await refreshUnreadDot();
     await refreshCreatorWorkspace();
     toast('已全部标记为已读');
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(userErrorMessage(e), true); }
 };
 
 el('closeMsg').onclick = () => {
@@ -4695,7 +4706,7 @@ el('sendMsg').onclick = async () => {
     el('msgContent').value = '';
     toast('消息已发送（不会覆盖历史消息）');
     await refreshAdminData();
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { toast(userErrorMessage(e), true); }
 };
 
 el('msgTarget').addEventListener('change', () => {

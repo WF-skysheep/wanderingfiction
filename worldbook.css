@@ -684,9 +684,10 @@ label {
 
 .toast {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
   z-index: 50;
+  width: max-content;
   max-width: min(380px, calc(100vw - 32px));
   border-radius: 3px;
   border: 1px solid var(--gold-line);
@@ -695,13 +696,14 @@ label {
   background: #1a1e28;
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
   font-size: 13px;
+  text-align: center;
   opacity: 0;
-  transform: translateY(8px);
+  transform: translate(-50%, 8px);
   pointer-events: none;
   transition: opacity .18s ease, transform .18s ease;
 }
 
-.toast.show { opacity: 1; transform: translateY(0); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: #5a1c1c; border-color: rgba(244, 123, 123, 0.5); }
 
 .hidden { display: none !important; }
@@ -843,11 +845,9 @@ label {
 .writing-page :is(.detail, .modal) :is(input, select, textarea) { font-weight: 400; font-size: 15px; }
 .writing-page :is(.detail, .modal) textarea { font-size: 16px; line-height: 1.75; }
 body.writing-page :is(.book-row, .entry-row) { content-visibility: visible; }
-.writing-page .toast { left: 50%; right: auto; bottom: 20px; transform: translate(-50%, 8px); width: max-content; }
-.writing-page .toast.show { transform: translate(-50%, 0); }
-
-@media (max-width: 620px) {
-  .writing-page .toast { bottom: 80px; }
+/* 手机端上移，避免被右下角 AI 助手悬浮按钮遮挡 */
+@media (max-width: 660px) {
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
 
 .overview-footer {

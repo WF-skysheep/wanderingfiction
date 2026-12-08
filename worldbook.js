@@ -51,6 +51,17 @@ function toast(message, isError = false) {
   toastTimer = setTimeout(() => node.classList.remove("show"), 2600);
 }
 
+// 将浏览器/网络原始报错转换为用户可读的中文提示；原始信息仍可在控制台排查
+const userErrorMessage = (error) => {
+  const raw = String((error && error.message) || error || '').trim();
+  if (error && error.name === 'AbortError') return '请求已取消';
+  if (/failed to fetch|networkerror|network request failed|load failed|network error|fetch failed/i.test(raw)) return '网络连接失败，请检查网络后重试';
+  if (/timed? ?out/i.test(raw)) return '请求超时，请稍后重试';
+  if (/unexpected token|invalid json|is not valid json|json parse/i.test(raw)) return '服务器返回数据异常，请稍后重试';
+  if (/^HTTP \d{3}$/.test(raw)) return `请求失败（${raw}）`;
+  return raw || '操作失败，请稍后重试';
+};
+
 function escapeHtml(value) {
   return String(value || "")
     .replaceAll("&", "&amp;")
@@ -228,7 +239,7 @@ async function loadPublicWorldbooks(page = state.publicPage) {
     el("publicPrevious").disabled = page === 1;
     el("publicNext").disabled = !data.hasMore;
   } catch (error) {
-    if (request === state.publicListRequest) status.textContent = `加载失败，点击搜索可重试。${error.message}`;
+    if (request === state.publicListRequest) status.textContent = `加载失败，点击搜索可重试。${userErrorMessage(error)}`;
   }
 }
 
@@ -329,7 +340,7 @@ async function syncPublicReader() {
         `).join("")}
       </section>` : ""}`;
   } catch (error) {
-    if (dialog.open && request === state.publicReaderRequest) content.textContent = error.message;
+    if (dialog.open && request === state.publicReaderRequest) content.textContent = userErrorMessage(error);
   }
 }
 
@@ -451,7 +462,7 @@ async function selectWorldbook(id) {
       el("detailTitle").focus();
     }
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   }
 }
 
@@ -494,7 +505,7 @@ function renderLinkedProjectsWall(book) {
         await loadWorldbooks(state.selectedId);
         toast("已解除小说挂载");
       } catch (error) {
-        toast(error.message, true);
+        toast(userErrorMessage(error), true);
         setBusy(btn, false);
       }
     };
@@ -600,7 +611,7 @@ async function attachSelectedProject() {
     await loadWorldbooks(state.selectedId);
     toast("小说已挂载到当前世界书");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -634,7 +645,7 @@ async function saveOverview() {
     if (state.publicListRequest) loadPublicWorldbooks(1);
     toast(locked ? "正典总览已修订并通知续写作者" : "世界书总览已保存");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -703,13 +714,13 @@ async function loadProposalsTab() {
           await loadWorldbookDetail(state.selectedId);
           setTab("proposals");
         } catch (error) {
-          toast(error.message, true);
+          toast(userErrorMessage(error), true);
           setBusy(btn, false);
         }
       };
     });
   } catch (error) {
-    list.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+    list.innerHTML = `<p class="muted">${escapeHtml(userErrorMessage(error))}</p>`;
   }
 }
 
@@ -737,7 +748,7 @@ async function loadRevisionsTab() {
       </article>
     `).join("");
   } catch (error) {
-    list.innerHTML = `<p class="muted">${escapeHtml(error.message)}</p>`;
+    list.innerHTML = `<p class="muted">${escapeHtml(userErrorMessage(error))}</p>`;
   }
 }
 
@@ -841,7 +852,7 @@ async function saveEntry(event) {
     editEntry(entryId);
     toast(locked && state.selectedEntryId ? "正典词条已修订并留痕" : "设定条目已保存");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -859,7 +870,7 @@ async function deleteEntry() {
     clearEntryForm();
     toast("设定条目已删除");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -956,7 +967,7 @@ async function saveRelation(event) {
     setTab("relations");
     toast("关系已保存");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -970,7 +981,7 @@ async function deleteRelation(id) {
     setTab("relations");
     toast("关系已删除");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   }
 }
 
@@ -1014,8 +1025,8 @@ async function runAi(event) {
     }
   } catch (error) {
     if (bookId !== state.selectedId) return;
-    el("aiOutput").textContent = error.message;
-    toast(error.message, true);
+    el("aiOutput").textContent = userErrorMessage(error);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
     updateAiMode();
@@ -1066,7 +1077,7 @@ async function downloadExport() {
     }
     throw lastError || new Error("导出失败");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -1114,7 +1125,7 @@ async function createWorldbook(event) {
     if (state.publicListRequest) loadPublicWorldbooks(1);
     toast("世界书已创建");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -1133,7 +1144,7 @@ async function deleteWorldbook() {
     if (state.publicListRequest) loadPublicWorldbooks(1);
     toast("世界书已删除");
   } catch (error) {
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   } finally {
     setBusy(button, false);
   }
@@ -1170,7 +1181,7 @@ async function bootstrap() {
     syncShelfView();
     el("whoami").textContent = "连接失败，请刷新重试";
     el("authGate").classList.remove("hidden");
-    toast(error.message, true);
+    toast(userErrorMessage(error), true);
   }
 }
 

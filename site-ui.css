@@ -29,14 +29,27 @@ body[data-wf-page] {
   -moz-osx-font-smoothing: grayscale;
 }
 
-body[data-wf-page]::before {
-  background-image:
-    linear-gradient(rgba(9, 10, 13, 0.86), rgba(9, 10, 13, 0.92)),
-    url("./school-of-athens-bg.jpg");
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: cover;
-  transform: none;
+/* 跳转正文链接：仅键盘聚焦时可见 */
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 3px;
+  color: #0d0f14;
+  background: #f2ece1;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform 150ms ease;
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+  outline: 2px solid var(--wf-ui-primary-ink);
+  outline-offset: 2px;
 }
 
 body[data-wf-page]::after {
@@ -113,7 +126,7 @@ body[data-wf-page] :where(
 
 body[data-wf-page] :where(.brand h1, .hero h1, .top h1, h1.title) {
   margin-bottom: 6px;
-  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-size: 28px;
   line-height: 1.15;
 }
@@ -187,12 +200,6 @@ body[data-wf-page] :where(
 }
 
 @media (max-width: 600px) {
-  body[data-wf-page]::before {
-    background-image:
-      linear-gradient(rgba(9, 10, 13, 0.88), rgba(9, 10, 13, 0.94)),
-      url("./school-of-athens-bg-mobile.jpg");
-  }
-
   body[data-wf-page] :where(button, .btn) {
     min-height: 40px;
   }

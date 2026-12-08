@@ -383,7 +383,7 @@ input:focus, select:focus, textarea:focus {
 }
 .line-content {
   margin: 6px 0 0;
-  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-size: 17px;
   line-height: 1.92;
   color: #efe9dc;
@@ -1058,7 +1058,7 @@ button.ghost.root-disclosure:hover {
   background: rgba(201, 70, 40, 0.2);
   border: 1px solid rgba(240, 128, 96, 0.4);
   color: #f4a48b;
-  font-family: "Songti SC", "Noto Serif SC", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-weight: 800;
 }
 .creator-name { margin: 0; font-size: 16px; color: var(--wf-text); overflow-wrap: anywhere; }
@@ -1222,9 +1222,10 @@ button.ghost.root-disclosure:hover {
 
 .toast {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
-  max-width: 360px;
+  left: 50%;
+  bottom: max(24px, env(safe-area-inset-bottom));
+  width: max-content;
+  max-width: min(420px, calc(100vw - 32px));
   background: #1a1e28;
   color: #faf4e8;
   border: 1px solid rgba(207, 169, 104, 0.42);
@@ -1232,13 +1233,18 @@ button.ghost.root-disclosure:hover {
   border-radius: 3px;
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
   font-size: 13px;
+  text-align: center;
   opacity: 0;
-  transform: translateY(8px);
+  transform: translate(-50%, 8px);
   transition: .2s ease;
   z-index: 1000;
   pointer-events: none;
 }
-.toast.show { opacity: 1; transform: translateY(0); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* 手机端上移，避免被右下角 AI 助手悬浮按钮遮挡 */
+@media (max-width: 660px) {
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
 
 .hero,
 .card { animation: wfCardUp .42s ease-out both; }
@@ -1316,7 +1322,7 @@ button.ghost.root-disclosure:hover {
 
 /* 开篇创作 */
 .composer-title {
-  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-size: 26px;
   font-weight: 700;
   color: #faf4e8;
@@ -1334,7 +1340,7 @@ button.ghost.root-disclosure:hover {
 
 .composer-opening,
 #aiOpeningText {
-  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-size: 17px;
   line-height: 1.95;
   min-height: 380px;
@@ -1504,7 +1510,7 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   margin: 0 0 8px;
   font-size: 32px;
   line-height: 1.25;
-  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   color: #faf4e8;
   letter-spacing: 0.03em;
 }
@@ -1518,7 +1524,7 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 }
 
 .reader-body {
-  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   color: #eee8da;
   line-height: 2;
 }
