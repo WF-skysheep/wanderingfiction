@@ -1,22 +1,23 @@
+/* 别名层：全部指向 site-tokens.css 唯一真源，保留原变量名以免改动调用点 */
 :root {
   color-scheme: dark;
-  --bg: #090a0d;
-  --panel: #111318;
-  --panel-strong: #171a21;
-  --border: rgba(240, 232, 218, 0.11);
-  --border-strong: rgba(240, 232, 218, 0.21);
-  --text: #f2ece1;
-  --muted: #9e9688;
-  --primary: #c94628;
-  --primary-hover: #dc5435;
-  --primary-ink: #f08060;
-  --primary-soft: rgba(201, 70, 40, 0.16);
-  --gold: #cfa968;
-  --gold-soft: rgba(207, 169, 104, 0.13);
-  --gold-line: rgba(207, 169, 104, 0.34);
-  --danger: #f47b7b;
-  --danger-soft: rgba(184, 50, 50, 0.2);
-  --shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+  --bg: var(--wf-bg);
+  --panel: var(--wf-panel);
+  --panel-strong: var(--wf-surface);
+  --border: var(--wf-border);
+  --border-strong: var(--wf-border-strong);
+  --text: var(--wf-text);
+  --muted: var(--wf-muted);
+  --primary: var(--wf-primary);
+  --primary-hover: var(--wf-primary-hover);
+  --primary-ink: var(--wf-primary-ink);
+  --primary-soft: var(--wf-primary-soft);
+  --gold: var(--wf-gold);
+  --gold-soft: var(--wf-gold-soft);
+  --gold-line: var(--wf-gold-line);
+  --danger: var(--wf-danger);
+  --danger-soft: var(--wf-danger-soft);
+  --shadow: var(--wf-shadow-md);
 }
 
 * { box-sizing: border-box; }
@@ -718,7 +719,7 @@ label {
   to { opacity: 1; transform: translateY(0); }
 }
 
-@media (max-width: 920px) {
+@media (max-width: 940px) {
   .shell { grid-template-columns: 1fr; }
   .rail { max-height: 310px; }
   .worldbook-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -732,7 +733,7 @@ label {
   }
 }
 
-@media (max-width: 620px) {
+@media (max-width: 660px) {
   body { padding: 10px 10px 26px; }
   .topbar, .editor { padding: 12px; }
   .brand h1 { font-size: 21px; }
@@ -865,7 +866,7 @@ button.entry-row { width: 100%; display: block; color: var(--text); background: 
 button.entry-row:hover { transform: none; }
 .entry-row span { font-weight: normal; font-size: 13px; }
 
-@media (max-width: 920px) {
+@media (max-width: 940px) {
   .shelf-contents.collapsed { display: none; }
   .rail { max-height: none; }
   .shelf-toggle {
@@ -879,7 +880,7 @@ button.entry-row:hover { transform: none; }
   .shelf-contents .worldbook-list { max-height: 220px; }
 }
 
-@media (max-width: 620px) {
+@media (max-width: 660px) {
   .writing-page .topbar.writing-page-banner { gap: 14px; }
   .public-search { width: 100%; }
   .detail .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
@@ -1052,7 +1053,7 @@ button.entry-row:hover { transform: none; }
   background: rgba(62, 196, 143, 0.14);
   color: #6ce3b1;
 }
-@media (max-width: 620px) {
+@media (max-width: 660px) {
   .wb-diff-grid { grid-template-columns: 1fr; }
 }
 

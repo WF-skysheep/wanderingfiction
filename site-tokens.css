@@ -1,0 +1,110 @@
+/* ============================================================
+   WF Design Tokens · 全站唯一令牌源
+   ------------------------------------------------------------
+   本文件是全站颜色 / 排版 / 间距 / 圆角 / 阴影 / 动效的唯一真源。
+   任何页面 CSS 都不得再硬编码这些值，只能引用此处定义的令牌。
+
+   约定：
+   - 页面 CSS 保留原有变量名（如 --bg / --panel），但值改为指向本文件的别名，
+     以免改动上百处 var() 调用点。
+   - --wf-primary（朱砂 #c94628）对深底对比度仅 3.88:1，
+     仅可用于实心按钮底色或 18px 以上大字；
+     暗底上的小字号文字必须用 --wf-primary-ink（7.04:1）。
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* ── 基础色板 ── */
+  --wf-bg:            #090a0d;
+  --wf-bg-elevated:   #0e1015;
+  --wf-panel:         #111318;
+  --wf-surface:       #171a21;
+  --wf-surface-2:     #1f232c;
+  --wf-nav:           #0c0f15;
+
+  /* ── 文字 ── */
+  --wf-text:          #f2ece1;
+  --wf-muted:         #9e9688;
+  --wf-faint:         #746d62;
+
+  /* ── 描边 ── */
+  --wf-border:        rgba(240, 232, 218, 0.11);
+  --wf-border-strong: rgba(240, 232, 218, 0.21);
+
+  /* ── 主强调：朱砂 ── */
+  --wf-primary:       #c94628;   /* 仅实心底/大字，对比度 3.88 */
+  --wf-primary-hover: #dc5435;
+  --wf-primary-ink:   #f08060;   /* 暗底文字色，对比度 7.04 */
+  --wf-primary-soft:  rgba(201, 70, 40, 0.16);
+  --wf-primary-line:  rgba(240, 128, 96, 0.36);
+
+  /* ── 鎏金 ── */
+  --wf-gold:          #cfa968;
+  --wf-gold-soft:     rgba(207, 169, 104, 0.13);
+  --wf-gold-line:     rgba(207, 169, 104, 0.34);
+
+  /* ── 语义色 ── */
+  --wf-danger:        #f47b7b;
+  --wf-danger-soft:   rgba(184, 50, 50, 0.20);
+  --wf-ok:            #3ec48f;
+  --wf-focus:         rgba(217, 83, 52, 0.38);
+
+  /* ── 排版 ── */
+  --wf-font-sans: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --wf-font-serif: "Songti SC", "Noto Serif SC", "STSong", "Playfair Display", Georgia,
+                   "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
+  --wf-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* ── 字号阶梯 ── */
+  --wf-text-xs: 11px;
+  --wf-text-sm: 13px;
+  --wf-text-md: 14px;
+  --wf-text-lg: 16px;
+  --wf-text-xl: 20px;
+  --wf-text-2xl: 28px;
+
+  /* ── 间距 ── */
+  --wf-space-1: 4px;
+  --wf-space-2: 8px;
+  --wf-space-3: 12px;
+  --wf-space-4: 16px;
+  --wf-space-5: 24px;
+  --wf-space-6: 32px;
+  --wf-space-7: 48px;
+
+  /* ── 圆角（全站两档） ── */
+  --wf-radius-sm: 3px;
+  --wf-radius-md: 4px;
+
+  /* ── 阴影 ── */
+  --wf-shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.32);
+  --wf-shadow-md: 0 18px 44px rgba(0, 0, 0, 0.44);
+  --wf-shadow-lg: 0 34px 90px rgba(0, 0, 0, 0.65);
+
+  /* ── 动效 ── */
+  --wf-ease: cubic-bezier(0.2, 0, 0, 1);
+  --wf-dur-fast: 150ms;
+  --wf-dur-base: 170ms;
+  --wf-dur-slow: 320ms;
+
+  /* ── 层级 ── */
+  --wf-z-sticky: 20;
+  --wf-z-panel: 40;
+  --wf-z-modal: 60;
+  --wf-z-assistant: 2147483000;
+
+  /* ── PACA 四阶段语义色（领域专属，不与全站主色混用） ── */
+  --wf-paca-action:      #63a4f5;
+  --wf-paca-action-soft: rgba(99, 164, 245, 0.14);
+  --wf-paca-check:       #dc7693;
+  --wf-paca-check-soft:  rgba(220, 118, 147, 0.14);
+  --wf-paca-award:       #dfb560;
+  --wf-paca-award-soft:  rgba(223, 181, 96, 0.14);
+
+  /* ── A 股涨跌习惯色（领域契约，红涨绿跌，不可统一为全站朱砂） ── */
+  --wf-market-rise:      #f25c62;
+  --wf-market-rise-soft: rgba(242, 92, 98, 0.16);
+  --wf-market-fall:      #29c78f;
+  --wf-market-fall-soft: rgba(41, 199, 143, 0.15);
+}

@@ -12,33 +12,35 @@
   <meta property="og:title" content="PACA 每日节律 | 流浪地">
   <meta property="og:description" content="计划、行动、复盘、奖励四阶段的每日节律记录。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 11h14v2.5H9zm0 6h9v2.5H9z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./site-assistant.css?v=nocturne1">
+  <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
   <style>
+    /* 别名层：全部指向 site-tokens.css 唯一真源；
+       PACA 四阶段色为领域语义色，保留独立令牌（已提升至 site-tokens.css）。 */
     :root {
       color-scheme: dark;
-      --bg: #090a0d;
-      --panel: #111318;
-      --panel-strong: #171a21;
-      --border: rgba(240, 232, 218, 0.11);
-      --border-strong: rgba(240, 232, 218, 0.21);
-      --text: #f2ece1;
-      --muted: #9e9688;
-      --primary: #c94628;
-      --primary-hover: #dc5435;
-      --primary-ink: #f08060;
-      --primary-soft: rgba(201, 70, 40, 0.16);
-      --gold: #cfa968;
-      --gold-soft: rgba(207, 169, 104, 0.13);
-      --gold-line: rgba(207, 169, 104, 0.34);
-      --action: #63a4f5;
-      --action-soft: rgba(99, 164, 245, 0.14);
-      --check: #dc7693;
-      --check-soft: rgba(220, 118, 147, 0.14);
-      --award: #dfb560;
-      --award-soft: rgba(223, 181, 96, 0.14);
-      --danger: #f47b7b;
-      --danger-soft: rgba(184, 50, 50, 0.2);
-      --shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
+      --bg: var(--wf-bg);
+      --panel: var(--wf-panel);
+      --panel-strong: var(--wf-surface);
+      --border: var(--wf-border);
+      --border-strong: var(--wf-border-strong);
+      --text: var(--wf-text);
+      --muted: var(--wf-muted);
+      --primary: var(--wf-primary);
+      --primary-hover: var(--wf-primary-hover);
+      --primary-ink: var(--wf-primary-ink);
+      --primary-soft: var(--wf-primary-soft);
+      --gold: var(--wf-gold);
+      --gold-soft: var(--wf-gold-soft);
+      --gold-line: var(--wf-gold-line);
+      --action: var(--wf-paca-action);
+      --action-soft: var(--wf-paca-action-soft);
+      --check: var(--wf-paca-check);
+      --check-soft: var(--wf-paca-check-soft);
+      --award: var(--wf-paca-award);
+      --award-soft: var(--wf-paca-award-soft);
+      --danger: var(--wf-danger);
+      --danger-soft: var(--wf-danger-soft);
+      --shadow: var(--wf-shadow-md);
     }
 
     * {
@@ -872,8 +874,9 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="./site-ui.css?v=20261208-ui2">
-  <link rel="stylesheet" href="./site-writing.css?v=20261208-ui2">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
+  <link rel="stylesheet" href="./site-writing.css?v=20261208-ui3">
   <script defer src="./site-notices.js?v=entry1"></script>
 </head>
 <body data-wf-page="paca" class="writing-page">
@@ -887,14 +890,16 @@
       <a href="wf.html">流浪小说</a>
       <a href="worldbook.html">流浪世界书</a>
       <a href="paca.html" aria-current="page">PACA</a>
+      <a href="trade/">A 股模拟盘</a>
     </nav>
-    <a class="home-return" href="./">返回主页</a>
+    <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
   </header>
 
   <main class="wrap" id="main">
     <header class="topbar panel writing-page-banner">
       <div class="brand">
         <h1>PACA</h1>
+        <p class="banner-pitch">计划 · 行动 · 复盘 · 奖励，每日四阶段节律</p>
         <p id="whoami" class="muted">正在检查登录状态...</p>
       </div>
     </header>
@@ -1134,6 +1139,16 @@
         </section>
       </section>
     </section>
+
+    <footer class="site-footer" aria-label="站点说明">
+      <h2>关于 PACA 每日节律</h2>
+      <p>PACA 把每天拆成计划、行动、复盘与奖励四个环节：按权重分配计划总分、用专注计时记录真实投入、写下完成评估与改进，最后达成 60 / 80 / 100 分三档触发 AI 复盘报告。记录按日期私密存档，并与安卓端实时同步。</p>
+      <div class="site-footer-links">
+        <a href="wf.html">前往流浪小说</a>
+        <a href="worldbook.html">前往流浪世界书</a>
+        <a href="trade/">前往 A 股模拟盘</a>
+      </div>
+    </footer>
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

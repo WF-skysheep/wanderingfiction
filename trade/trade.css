@@ -1,22 +1,24 @@
+/* 别名层：底色/文字/描边指向 site-tokens.css 唯一真源；
+   --accent 保留终端鎏金，--rise/--fall 为 A 股红涨绿跌领域契约，不可改为全站朱砂。 */
 :root {
   color-scheme: dark;
-  --bg: #080a0e;
-  --panel: #11141b;
-  --ink: #f1ece2;
-  --muted: #9a9387;
-  --subtle: #787268;
-  --line: rgba(240, 232, 218, 0.10);
-  --line-strong: rgba(240, 232, 218, 0.20);
-  --soft: #171b24;
-  --nav: #0c0f15;
-  --accent: #d4aa62;
-  --accent-strong: #c94628;
-  --accent-soft: rgba(212, 170, 98, 0.14);
-  --rise: #f25c62;
-  --rise-soft: rgba(242, 92, 98, 0.16);
-  --fall: #29c78f;
-  --fall-soft: rgba(41, 199, 143, 0.15);
-  font-family: "Geist", "Inter", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --bg: var(--wf-bg);
+  --panel: var(--wf-panel);
+  --ink: var(--wf-text);
+  --muted: var(--wf-muted);
+  --subtle: var(--wf-faint);
+  --line: var(--wf-border);
+  --line-strong: var(--wf-border-strong);
+  --soft: var(--wf-surface);
+  --nav: var(--wf-nav);
+  --accent: var(--wf-gold);
+  --accent-strong: var(--wf-primary);
+  --accent-soft: var(--wf-gold-soft);
+  --rise: var(--wf-market-rise);
+  --rise-soft: var(--wf-market-rise-soft);
+  --fall: var(--wf-market-fall);
+  --fall-soft: var(--wf-market-fall-soft);
+  font-family: "Geist", "Inter", var(--wf-font-sans);
   font-size: 16px;
   font-variant-numeric: tabular-nums;
 }
@@ -199,8 +201,9 @@ select {
 .index-move { border-radius: 2px; font-size: .8125rem; font-weight: 650; padding: 4px 7px; background: var(--soft); white-space: nowrap; }
 .index-move.rise { background: var(--rise-soft); }
 .index-move.fall { background: var(--fall-soft); }
-.rise { color: var(--rise) !important; }
-.fall { color: var(--fall) !important; }
+/* A 股涨跌色：提高特异性以压过通用颜色规则，不使用 !important */
+.rise.rise { color: var(--rise); }
+.fall.fall { color: var(--fall); }
 
 /* Account Strip */
 .account-strip { display: grid; grid-template-columns: 1.25fr 1.2fr repeat(3, minmax(0, 1fr)); align-items: stretch; }
@@ -468,6 +471,20 @@ dialog::backdrop { background: rgba(5, 6, 9, 0.8); backdrop-filter: blur(6px); }
   #clock { margin-inline-start: auto; }
   .top-button { width: 30px; height: 29px; }
   .mode-switch button { padding-inline: 8px; }
+  /* 主站品牌与导航在窄屏独占一行，终端控件另起一行 */
+  body[data-wf-page="trade"] .trade-brand { order: 0; }
+  body[data-wf-page="trade"] .trade-nav {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: space-between;
+    gap: 4px 10px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+  body[data-wf-page="trade"] .trade-nav a { min-height: 44px; }
+  body[data-wf-page="trade"] .identity { order: 2; flex: 1; }
+  body[data-wf-page="trade"] .topbar-inner .research-link,
+  body[data-wf-page="trade"] .topbar-inner .market-status { margin-inline-start: 0; }
   .workspace { padding-block-start: 11px; gap: 10px; }
   .index-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .index-card { padding: 8px 9px; }
@@ -543,3 +560,108 @@ dialog::backdrop { background: rgba(5, 6, 9, 0.8); backdrop-filter: blur(6px); }
   .watch-columns button { position: relative; }
   .watch-columns button::after { content: ""; position: absolute; inset: -7px -2px; }
 }
+
+/* ===== 主站导航接入（作用域限定，避免污染终端界面） ===== */
+body[data-wf-page="trade"] .trade-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+body[data-wf-page="trade"] .trade-brand .home-brand-mark {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+  border-radius: 3px;
+}
+
+body[data-wf-page="trade"] .trade-brand strong {
+  display: block;
+  font: 700 14px/1.15 var(--wf-font-serif);
+  letter-spacing: .05em;
+}
+
+body[data-wf-page="trade"] .trade-brand small {
+  display: block;
+  margin-top: 2px;
+  color: var(--accent);
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  opacity: .9;
+}
+
+body[data-wf-page="trade"] .trade-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.4vw, 20px);
+  flex-shrink: 0;
+}
+
+body[data-wf-page="trade"] .trade-nav a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  text-decoration: none;
+  transition: color var(--wf-dur-base) ease;
+}
+
+body[data-wf-page="trade"] .trade-nav a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 3px;
+  height: 1.5px;
+  background: var(--wf-primary-ink);
+  transform: scaleX(0);
+  transition: transform var(--wf-dur-base) var(--wf-ease);
+}
+
+body[data-wf-page="trade"] .trade-nav a:hover {
+  color: var(--ink);
+}
+
+body[data-wf-page="trade"] .trade-nav a:hover::after,
+body[data-wf-page="trade"] .trade-nav a[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+body[data-wf-page="trade"] .trade-nav a[aria-current="page"] {
+  color: var(--ink);
+}
+
+body[data-wf-page="trade"] .trade-nav a[aria-current="page"]::after {
+  height: 2px;
+  background: var(--wf-primary);
+}
+
+body[data-wf-page="trade"] .trade-brand:focus-visible,
+body[data-wf-page="trade"] .trade-nav a:focus-visible {
+  outline: 2px solid var(--wf-primary-ink);
+  outline-offset: 3px;
+}
+
+/* 顶栏容纳品牌+导航后，终端自身的模式切换与状态区保持靠右 */
+body[data-wf-page="trade"] .topbar-inner {
+  gap: 20px;
+}
+
+body[data-wf-page="trade"] .topbar-inner .mode-switch {
+  margin-inline-start: 0;
+}
+
+body[data-wf-page="trade"] .topbar-inner .research-link,
+body[data-wf-page="trade"] .topbar-inner .market-status {
+  margin-inline-start: auto;
+}
+

@@ -63,6 +63,7 @@ async function main() {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
     assert.ok(html.includes('site-assistant.css') && html.includes('site-assistant.js'), `${fileName} 缺少 AI 助手`);
     assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
+    assert.ok(html.includes('site-tokens.css'), `${fileName} 缺少全站设计令牌`);
     assert.ok(html.includes('site-ui.css'), `${fileName} 缺少统一界面样式`);
     assert.ok(html.includes('site-writing.css'), `${fileName} 缺少创作主题样式`);
     assert.doesNotMatch(html, /site-(?:flow|theme|art)\.(?:css|js)/, `${fileName} 加载了后续版本的界面资源`);
@@ -72,6 +73,29 @@ async function main() {
   const writingTheme = fs.readFileSync(path.join(siteRoot, 'site-writing.css'), 'utf8');
   assert.ok(writingTheme.includes('school-of-athens-bg-mobile.jpg'), '创作主题缺少手机端轻量背景');
   assert.ok(fs.statSync(path.join(siteRoot, 'site-ui.css')).size < 8 * 1024);
+  // 全站唯一令牌源：trade 子站也必须加载
+  const tokenSheet = fs.readFileSync(path.join(siteRoot, 'site-tokens.css'), 'utf8');
+  assert.ok(tokenSheet.includes('--wf-primary:'), '令牌源缺少主强调色定义');
+  for (const tradePage of ['trade/index.html', 'trade/reports.html']) {
+    const tradeHtml = fs.readFileSync(path.join(siteRoot, tradePage), 'utf8');
+    assert.ok(tradeHtml.includes('site-tokens.css'), `${tradePage} 缺少全站设计令牌`);
+    assert.ok(tradeHtml.includes('data-wf-page="trade"'), `${tradePage} 缺少页面界面标识`);
+  }
+  // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
+  const styleFiles = [
+    'site-ui.css', 'site-writing.css', 'wf.css', 'worldbook.css',
+    'site-assistant.css', 'trade/trade.css', 'trade/reports.css',
+  ];
+  const allowedBreakpoints = new Set(['660', '720', '940', '1160']);
+  for (const styleFile of styleFiles) {
+    const text = fs.readFileSync(path.join(siteRoot, styleFile), 'utf8');
+    for (const match of text.matchAll(/@media \(max-width:\s*([0-9]+)px\)/g)) {
+      assert.ok(
+        allowedBreakpoints.has(match[1]),
+        `${styleFile} 出现未收敛的断点 ${match[1]}`
+      );
+    }
+  }
   const mobileBackgroundPath = path.join(siteRoot, 'school-of-athens-bg-mobile.jpg');
   assert.ok(fs.statSync(mobileBackgroundPath).size < 150 * 1024);
 

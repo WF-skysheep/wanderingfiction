@@ -317,7 +317,7 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 660px) {
   .wfai-root {
     right: max(10px, env(safe-area-inset-right));
     bottom: max(10px, env(safe-area-inset-bottom));

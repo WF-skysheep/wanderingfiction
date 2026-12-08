@@ -1,18 +1,21 @@
+/* 跨站语义别名层：全部指向 site-tokens.css 的唯一真源。
+   注意：--wf-ui-primary（朱砂实色）对比度 3.88，仅可作实心底色或大字；
+   暗底小字号文字请用 --wf-ui-primary-ink（7.04）。 */
 :root {
   color-scheme: dark;
-  --wf-ui-bg: #090a0d;
-  --wf-ui-panel: #111318;
-  --wf-ui-surface: #171a21;
-  --wf-ui-border: rgba(240, 232, 218, 0.11);
-  --wf-ui-border-strong: rgba(240, 232, 218, 0.22);
-  --wf-ui-text: #f2ece1;
-  --wf-ui-muted: #9e9688;
-  --wf-ui-primary: #c94628;
-  --wf-ui-primary-hover: #dc5435;
-  --wf-ui-primary-ink: #f08060;
-  --wf-ui-gold: #cfa968;
-  --wf-ui-focus: rgba(217, 83, 52, 0.38);
-  --wf-ui-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
+  --wf-ui-bg:            var(--wf-bg);
+  --wf-ui-panel:         var(--wf-panel);
+  --wf-ui-surface:       var(--wf-surface);
+  --wf-ui-border:        var(--wf-border);
+  --wf-ui-border-strong: var(--wf-border-strong);
+  --wf-ui-text:          var(--wf-text);
+  --wf-ui-muted:         var(--wf-muted);
+  --wf-ui-primary:       var(--wf-primary);
+  --wf-ui-primary-hover: var(--wf-primary-hover);
+  --wf-ui-primary-ink:   var(--wf-primary-ink);
+  --wf-ui-gold:          var(--wf-gold);
+  --wf-ui-focus:         var(--wf-focus);
+  --wf-ui-shadow:        var(--wf-shadow-md);
 }
 
 ::selection {
@@ -20,7 +23,7 @@
   color: #fff8f0;
 }
 
-body[data-wf-page] {
+body[data-wf-page]:not([data-wf-page="trade"]) {
   color: var(--wf-ui-text);
   background-color: var(--wf-ui-bg);
   font-family: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -52,16 +55,17 @@ body[data-wf-page] {
   outline-offset: 2px;
 }
 
-body[data-wf-page]::after {
-  display: none !important;
+/* 旧版残留伪元素，内容为空，直接隐藏即可，无需 !important */
+body[data-wf-page]:not([data-wf-page="trade"])::after {
+  display: none;
 }
 
-body[data-wf-page] :where(button, .btn, input, select, textarea) {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn, input, select, textarea) {
   font: inherit;
   letter-spacing: 0;
 }
 
-body[data-wf-page] :where(button, .btn) {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
   min-height: 36px;
   border-radius: 3px;
   padding: 8px 13px;
@@ -75,17 +79,17 @@ body[data-wf-page] :where(button, .btn) {
     color 160ms ease;
 }
 
-body[data-wf-page] :where(input, select, textarea) {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(input, select, textarea) {
   border-radius: 3px;
   border-color: var(--wf-ui-border-strong);
 }
 
-body[data-wf-page] :where(button, .btn, input, select, textarea):focus-visible {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn, input, select, textarea):focus-visible {
   outline: 2px solid var(--wf-ui-primary-ink);
   outline-offset: 2px;
 }
 
-body[data-wf-page] :where(
+body[data-wf-page]:not([data-wf-page="trade"]) :where(
   .top-strip,
   .strip-col,
   .tile,
@@ -108,7 +112,9 @@ body[data-wf-page] :where(
   backdrop-filter: none;
 }
 
-body[data-wf-page] :where(
+/* 统一入场动画节奏：本选择器特异性高于各页面 CSS 的单类名规则，
+   因此无需 !important 即可覆盖。 */
+body[data-wf-page]:not([data-wf-page="trade"]) :where(
   .wrap,
   .container,
   .shell,
@@ -120,18 +126,18 @@ body[data-wf-page] :where(
   .hero,
   .auth-gate
 ) {
-  animation-delay: 0s !important;
-  animation-duration: 320ms !important;
+  animation-delay: 0s;
+  animation-duration: 320ms;
 }
 
-body[data-wf-page] :where(.brand h1, .hero h1, .top h1, h1.title) {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(.brand h1, .hero h1, .top h1, h1.title) {
   margin-bottom: 6px;
   font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-size: 28px;
   line-height: 1.15;
 }
 
-body[data-wf-page] :where(.eyebrow, .kicker, .module-kicker) {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(.eyebrow, .kicker, .module-kicker) {
   color: var(--wf-ui-gold);
   font-size: 11px;
   font-weight: 700;
@@ -139,22 +145,22 @@ body[data-wf-page] :where(.eyebrow, .kicker, .module-kicker) {
   text-transform: uppercase;
 }
 
-body[data-wf-page] :where(.muted, .desc, .meta) {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(.muted, .desc, .meta) {
   color: var(--wf-ui-muted);
 }
 
-body[data-wf-page] :where(.icon-button, .wf-icon-button) {
+body[data-wf-page]:not([data-wf-page="trade"]) :where(.icon-button, .wf-icon-button) {
   width: 36px;
   min-width: 36px;
   height: 36px;
   padding: 0;
 }
 
-body[data-wf-page] .tile .btn {
+body[data-wf-page]:not([data-wf-page="trade"]) .tile .btn {
   border-radius: 3px;
 }
 
-body[data-wf-page] .wfai-launcher {
+body[data-wf-page]:not([data-wf-page="trade"]) .wfai-launcher {
   width: 54px;
   min-width: 54px;
   height: 54px;
@@ -164,7 +170,7 @@ body[data-wf-page] .wfai-launcher {
   font-size: 14px;
 }
 
-body[data-wf-page] .wfai-icon-button {
+body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
   width: 34px;
   min-width: 34px;
   height: 34px;
@@ -174,18 +180,18 @@ body[data-wf-page] .wfai-icon-button {
   font-size: 20px;
 }
 
-body[data-wf-page] .wfai-input,
-body[data-wf-page] .wfai-send {
+body[data-wf-page]:not([data-wf-page="trade"]) .wfai-input,
+body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
   border-radius: 3px;
 }
 
-body[data-wf-page] .wfai-send {
+body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
   min-height: 42px;
   padding: 0;
   font-size: 20px;
 }
 
-body[data-wf-page] :where(
+body[data-wf-page]:not([data-wf-page="trade"]) :where(
   .tile,
   .book-item,
   .project-brief,
@@ -199,44 +205,47 @@ body[data-wf-page] :where(
   contain-intrinsic-size: auto 96px;
 }
 
-@media (max-width: 600px) {
-  body[data-wf-page] :where(button, .btn) {
-    min-height: 40px;
+@media (max-width: 660px) {
+  /* 移动端触控目标统一不低于 44px（与导航、trade 子站一致） */
+  body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
+    min-height: 44px;
   }
 
-  body[data-wf-page] :where(.icon-button, .wf-icon-button) {
-    width: 40px;
-    min-width: 40px;
-    height: 40px;
+  body[data-wf-page]:not([data-wf-page="trade"]) :where(.icon-button, .wf-icon-button) {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
   }
 
-  body[data-wf-page] .wfai-launcher {
+  body[data-wf-page]:not([data-wf-page="trade"]) .wfai-launcher {
     width: 52px;
     min-width: 52px;
     height: 52px;
     min-height: 52px;
   }
 
-  body[data-wf-page] .wfai-icon-button {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    min-height: 34px;
+  /* AI 助手面板内控件：移动端触控目标统一到 44px */
+  body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
   }
 
-  body[data-wf-page] .wfai-send {
-    min-height: 42px;
+  body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
+    min-height: 44px;
+    width: 44px;
   }
 
-  body[data-wf-page] :where(.brand h1, .hero h1, .top h1, h1.title) {
+  body[data-wf-page]:not([data-wf-page="trade"]) :where(.brand h1, .hero h1, .top h1, h1.title) {
     font-size: 26px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body[data-wf-page] *,
-  body[data-wf-page] *::before,
-  body[data-wf-page] *::after {
+  body[data-wf-page]:not([data-wf-page="trade"]) *,
+  body[data-wf-page]:not([data-wf-page="trade"]) *::before,
+  body[data-wf-page]:not([data-wf-page="trade"]) *::after {
     scroll-behavior: auto !important;
     animation: none !important;
     transition: none !important;

@@ -1,22 +1,23 @@
+/* 别名层：全部指向 site-tokens.css 唯一真源，保留原变量名以免改动调用点 */
 :root {
   color-scheme: dark;
-  --bg: #090a0d;
-  --card: #111318;
-  --surface: #171a21;
-  --ink: #f2ece1;
-  --muted: #9e9688;
-  --line: rgba(240, 232, 218, 0.11);
-  --brand: #c94628;
-  --brand-2: #dc5435;
-  --danger: #b83232;
-  --ok: #3ec48f;
-  --wf-border: rgba(240, 232, 218, 0.11);
-  --wf-primary: #c94628;
-  --wf-primary-hover: #dc5435;
-  --wf-primary-ink: #f08060;
-  --wf-gold: #cfa968;
-  --wf-text: #f2ece1;
-  --wf-muted: #9e9688;
+  --bg: var(--wf-bg);
+  --card: var(--wf-panel);
+  --surface: var(--wf-surface);
+  --ink: var(--wf-text);
+  --muted: var(--wf-muted);
+  --line: var(--wf-border);
+  --brand: var(--wf-primary);
+  --brand-2: var(--wf-primary-hover);
+  --danger: var(--wf-danger);
+  --ok: var(--wf-ok);
+  --wf-border: var(--wf-border);
+  --wf-primary: var(--wf-primary);
+  --wf-primary-hover: var(--wf-primary-hover);
+  --wf-primary-ink: var(--wf-primary-ink);
+  --wf-gold: var(--wf-gold);
+  --wf-text: var(--wf-text);
+  --wf-muted: var(--wf-muted);
 }
 
 * { box-sizing: border-box; }
@@ -680,7 +681,7 @@ input:focus, select:focus, textarea:focus {
   gap: 6px;
   margin-top: 8px;
 }
-@media (max-width: 640px) {
+@media (max-width: 660px) {
   .awards-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1189,7 +1190,7 @@ button.ghost.root-disclosure:hover {
   border-bottom: 1px solid var(--wf-border);
 }
 
-@media (max-width: 640px) {
+@media (max-width: 660px) {
   .collaboration-head { padding: 14px 14px 10px; }
   .collaboration-body { padding: 14px; }
   .collaboration-tab { font-size: 12px; }
@@ -1307,7 +1308,7 @@ button.ghost.root-disclosure:hover {
   scrollbar-width: thin;
 }
 .relay-reference .relay-reference-toggle { display: none; }
-@media (max-width: 719px) {
+@media (max-width: 720px) {
   .relay-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .relay-reference .relay-reference-toggle { display: inline-block; }
   .relay-reference-toggle[aria-expanded="false"] + .relay-reference-body { display: none; }
@@ -1315,7 +1316,7 @@ button.ghost.root-disclosure:hover {
   .relay-reference-text { max-height: 30dvh; }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 660px) {
   .outline-compose,
   .outline-node-editor-fields { grid-template-columns: 1fr; }
 }
@@ -1554,7 +1555,7 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   letter-spacing: 0.22em;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 660px) {
   .reader-paper { padding: 26px 18px 72px; border-inline: 0; }
   .reader-bar-title { font-size: 13px; }
 }
@@ -1636,10 +1637,11 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   padding: 6px 12px;
   font-size: 12.5px;
 }
+/* 提案按钮：状态色以令牌承载，不使用 !important */
 .wb-proposal-pill-btn {
-  background: rgba(201, 70, 40, 0.2) !important;
-  border-color: rgba(240, 128, 96, 0.48) !important;
-  color: #f6b09a !important;
+  background: var(--wf-primary-soft);
+  border-color: var(--wf-primary-line);
+  color: var(--wf-primary-ink);
 }
 .wb-attach-bar {
   margin: 10px 0 12px;
@@ -1667,37 +1669,39 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 }
 
 /* 正文词条高亮标注 */
-body[data-wf-page] .line-content button.wb-term,
-body[data-wf-page] .reader-body button.wb-term,
-button.wb-term {
-  display: inline !important;
-  min-height: 0 !important;
-  padding: 0 1px !important;
-  margin: 0 !important;
-  border: 0 !important;
-  border-bottom: 1.5px dashed rgba(207, 169, 104, 0.56) !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  color: inherit !important;
-  font: inherit !important;
-  line-height: inherit !important;
-  letter-spacing: inherit !important;
-  text-align: inherit !important;
-  box-shadow: none !important;
-  transform: none !important;
+/* 词条高亮：正文内联按钮，需压过 site-ui.css 的通用按钮规则。
+   以更高特异性（body + 双类名）取代 !important，避免影响其他按钮。 */
+body[data-wf-page]:not([data-wf-page="trade"]) .line-content button.wb-term,
+body[data-wf-page]:not([data-wf-page="trade"]) .reader-body button.wb-term,
+body[data-wf-page]:not([data-wf-page="trade"]) button.wb-term {
+  display: inline;
+  min-height: 0;
+  padding: 0 1px;
+  margin: 0;
+  border: 0;
+  border-bottom: 1.5px dashed rgba(207, 169, 104, 0.56);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  box-shadow: none;
+  transform: none;
   cursor: pointer;
   vertical-align: baseline;
   transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
 }
-body[data-wf-page] .line-content button.wb-term:hover,
-body[data-wf-page] .line-content button.wb-term:focus-visible,
-body[data-wf-page] .reader-body button.wb-term:hover,
-body[data-wf-page] .reader-body button.wb-term:focus-visible,
-button.wb-term:hover,
-button.wb-term:focus-visible {
-  background: rgba(207, 169, 104, 0.18) !important;
-  border-bottom: 1.5px solid var(--wf-gold) !important;
-  color: #fff6e5 !important;
+body[data-wf-page]:not([data-wf-page="trade"]) .line-content button.wb-term:hover,
+body[data-wf-page]:not([data-wf-page="trade"]) .line-content button.wb-term:focus-visible,
+body[data-wf-page]:not([data-wf-page="trade"]) .reader-body button.wb-term:hover,
+body[data-wf-page]:not([data-wf-page="trade"]) .reader-body button.wb-term:focus-visible,
+body[data-wf-page]:not([data-wf-page="trade"]) button.wb-term:hover,
+body[data-wf-page]:not([data-wf-page="trade"]) button.wb-term:focus-visible {
+  background: rgba(207, 169, 104, 0.18);
+  border-bottom: 1.5px solid var(--wf-gold);
+  color: #fff6e5;
   outline: none;
 }
 
@@ -2002,7 +2006,7 @@ body[data-wf-page] .relay-ref-tabs .relay-ref-tab.active {
   margin-top: 10px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 660px) {
   .wb-drawer-modal > .wb-drawer-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

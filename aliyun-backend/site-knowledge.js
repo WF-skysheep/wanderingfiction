@@ -72,6 +72,8 @@ const ANDROID_GUIDE = `
 `.trim();
 
 const WITHDRAWN_PAGES = new Set(['library.html', 'keeper.html', 'tavern-login.html']);
+// 知识库只收录正式站点页面，避免把工作区根目录的临时 HTML 产物当成站点页面。
+const SITE_PAGES = new Set(['index.html', 'wf.html', 'worldbook.html', 'paca.html']);
 const cachedKnowledge = new Map();
 const KNOWLEDGE_STAT_TTL_MS = 10 * 1000;
 
@@ -170,12 +172,16 @@ function extractPage(filePath, fileName) {
 }
 
 function listHtmlFiles(siteRoot) {
+  // 站点根目录只收录正式站点页面，避免把工作区根目录的临时 HTML 产物当成站点页面；
+  // 其他目录（如测试夹具目录）仍按通用规则扫描全部 HTML。
+  const isSiteRoot = path.basename(siteRoot) === path.basename(path.resolve(__dirname, '..'));
   return fs
     .readdirSync(siteRoot, { withFileTypes: true })
     .filter((entry) =>
       entry.isFile() &&
       !entry.name.startsWith('.') &&
       !WITHDRAWN_PAGES.has(entry.name.toLowerCase()) &&
+      (!isSiteRoot || SITE_PAGES.has(entry.name.toLowerCase())) &&
       entry.name.toLowerCase().endsWith('.html')
     )
     .map((entry) => entry.name)

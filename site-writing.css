@@ -1,26 +1,27 @@
+/* 别名层：全部指向 site-tokens.css 唯一真源，保留原变量名以免改动调用点 */
 :root {
   color-scheme: dark;
-  --home-paper: #111318;
-  --home-surface: #171a21;
-  --home-surface-2: #1f232c;
-  --home-border: rgba(240, 232, 218, 0.11);
-  --home-border-strong: rgba(240, 232, 218, 0.21);
-  --home-text: #f2ece1;
-  --home-muted: #9e9688;
-  --home-faint: #746d62;
-  --home-accent: #c94628;
-  --home-accent-hover: #dc5435;
-  --home-accent-ink: #f08060;
-  --home-accent-soft: rgba(201, 70, 40, 0.16);
-  --home-accent-line: rgba(240, 128, 96, 0.36);
-  --home-gold: #cfa968;
-  --home-gold-soft: rgba(207, 169, 104, 0.13);
-  --home-gold-line: rgba(207, 169, 104, 0.34);
+  --home-paper: var(--wf-panel);
+  --home-surface: var(--wf-surface);
+  --home-surface-2: var(--wf-surface-2);
+  --home-border: var(--wf-border);
+  --home-border-strong: var(--wf-border-strong);
+  --home-text: var(--wf-text);
+  --home-muted: var(--wf-muted);
+  --home-faint: var(--wf-faint);
+  --home-accent: var(--wf-primary);
+  --home-accent-hover: var(--wf-primary-hover);
+  --home-accent-ink: var(--wf-primary-ink);
+  --home-accent-soft: var(--wf-primary-soft);
+  --home-accent-line: var(--wf-primary-line);
+  --home-gold: var(--wf-gold);
+  --home-gold-soft: var(--wf-gold-soft);
+  --home-gold-line: var(--wf-gold-line);
   --home-background:
-    radial-gradient(ellipse 68% 46% at 88% -4%, rgba(201, 70, 40, 0.14) 0%, transparent 62%),
-    radial-gradient(ellipse 56% 40% at 8% 100%, rgba(207, 169, 104, 0.08) 0%, transparent 60%),
-    linear-gradient(180deg, #0b0c10 0%, #090a0d 100%);
-  --home-serif: "Songti SC", "Noto Serif SC", "STSong", "Playfair Display", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
+    radial-gradient(ellipse 68% 46% at 88% -4%, var(--wf-primary-soft) 0%, transparent 62%),
+    radial-gradient(ellipse 56% 40% at 8% 100%, var(--wf-gold-soft) 0%, transparent 60%),
+    linear-gradient(180deg, var(--wf-bg-elevated) 0%, var(--wf-bg) 100%);
+  --home-serif: var(--wf-font-serif);
 }
 
 /* Entry notices modal */
@@ -165,7 +166,7 @@
 }
 
 .home-nav a,
-.home-return {
+.home-action {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -212,7 +213,8 @@
   box-shadow: 0 0 10px rgba(217, 83, 52, 0.55);
 }
 
-.home-return {
+/* 右侧动作位：全站统一承载「下载安卓版」 */
+.home-action {
   padding: 0 14px;
   border: 1px solid var(--home-border-strong);
   border-radius: 3px;
@@ -222,7 +224,7 @@
   white-space: nowrap;
 }
 
-.home-return:hover {
+.home-action:hover {
   background: var(--home-gold-soft);
   border-color: var(--home-gold-line);
   color: #f3d79e;
@@ -274,10 +276,81 @@ body.writing-page {
   background-repeat: no-repeat;
 }
 
+/* 空态留白修复：body 纵向弹性布局，主内容撑满视口，
+   内容不足一屏时不再在底部堆积大片空白。 */
+body.writing-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
 body.writing-page .wrap {
   width: min(1320px, 100%);
   max-width: none;
   margin: clamp(14px, 2vw, 24px) auto 0;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 横幅价值主张：消除横幅内信息空洞 */
+.writing-page .writing-page-banner .banner-pitch {
+  margin: 10px 0 0;
+  max-width: 46em;
+  color: var(--home-gold);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+}
+
+/* 站内说明页脚：填白而非拉高卡片 */
+.site-footer {
+  flex-shrink: 0;
+  margin-top: clamp(20px, 3vw, 34px);
+  padding: 18px clamp(16px, 2.4vw, 28px);
+  border: 1px solid var(--home-border);
+  border-top-color: var(--home-gold-line);
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(23, 26, 33, 0.62), rgba(16, 18, 24, 0.62));
+}
+
+.site-footer h2 {
+  margin: 0 0 8px;
+  font-family: var(--home-serif);
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  color: var(--home-text);
+}
+
+.site-footer p {
+  margin: 0;
+  max-width: 68em;
+  color: var(--home-muted);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.site-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--home-border);
+}
+
+.site-footer-links a {
+  color: var(--home-gold);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color var(--wf-dur-base) ease;
+}
+
+.site-footer-links a:hover {
+  color: #f3d79e;
+  text-decoration: underline;
 }
 
 .writing-page :is(.wrap, .modal-mask) :is(h1, h2, h3),
@@ -600,9 +673,9 @@ body:has(.continuation-dialog[open]) { overflow: hidden; }
     padding-inline: 3px;
   }
 
-  /* 手机端导航触控目标不低于 44px */
+  /* 手机端导航与动作位触控目标不低于 44px */
   .home-nav a,
-  .home-return {
+  .home-action {
     min-height: 44px;
   }
 
