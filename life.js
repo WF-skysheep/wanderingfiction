@@ -515,12 +515,22 @@
   }
 
   // ---------- 弹窗 ----------
+  const MODAL_IDS = ['nodeModal', 'rewardModal', 'pickerModal', 'confirmModal'];
+
+  // 弹窗打开时让 AI 助手悬浮按钮让位：它的层级高于弹窗遮罩，窄视口下会盖住弹窗底部的主按钮
+  function syncModalState() {
+    const open = MODAL_IDS.some((id) => !el(id).classList.contains('hidden'));
+    document.body.classList.toggle('life-modal-open', open);
+  }
+
   function openModal(id) {
     el(id).classList.remove('hidden');
+    syncModalState();
   }
 
   function closeModal(id) {
     el(id).classList.add('hidden');
+    syncModalState();
   }
 
   let confirmResolver = null;
@@ -1003,7 +1013,7 @@
     else if (!el('pickerModal').classList.contains('hidden')) closeModal('pickerModal');
   });
 
-  for (const modalId of ['nodeModal', 'rewardModal', 'pickerModal', 'confirmModal']) {
+  for (const modalId of MODAL_IDS) {
     el(modalId).addEventListener('click', (event) => {
       if (event.target !== el(modalId)) return;
       if (modalId === 'confirmModal') settleConfirm(false);

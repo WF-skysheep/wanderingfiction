@@ -245,6 +245,9 @@ body[data-wf-page="life"] .muted { color: var(--life-muted); }
 
 /* ---------- 弹窗 ---------- */
 
+/* AI 助手悬浮按钮的层级高于弹窗遮罩，弹窗打开时让它让位 */
+body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
+
 .modal-mask {
   position: fixed;
   inset: 0;
