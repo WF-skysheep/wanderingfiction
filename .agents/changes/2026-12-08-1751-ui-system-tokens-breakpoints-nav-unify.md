@@ -49,7 +49,7 @@ files_changed:
 - `site-assistant.css`：断点 560px 改 660px。
 - `trade/trade.css`：:root 改别名（底色/文字/描边/面板/导航条指向 --wf-*），--rise 与 --fall 保留为 var(--wf-market-rise/fall)（A 股红涨绿跌是领域契约，不可统一为全站朱砂）；.rise 与 .fall 的 2 处 important 改为提高特异性（.rise.rise）；新增 body[data-wf-page="trade"] 作用域下的主站品牌与导航样式（含移动端独占一行规则）。
 - `index.html` / `wf.html` / `worldbook.html` / `paca.html`：页头统一为「品牌印章 + 4 个主入口（流浪小说/流浪世界书/PACA/A 股模拟盘）+ 1 个动作位（下载安卓版）」；移除各页「返回主页」按钮（品牌印章已链接首页并带 aria-label="流浪地首页"）；新增「A 股模拟盘」入口使 trade 不再是孤岛；当前页用 aria-current="page"。三页横幅新增 .banner-pitch 价值主张文案；worldbook.html 与 paca.html 新增 .site-footer 常驻页脚。
-- `trade/index.html` / `trade/reports.html`：引入 ../site-tokens.css 与 ../site-ui.css；页头追加主站品牌与 4 个主入口链接；新增 data-wf-page="trade" 标识。
+- `trade/index.html` / `trade/reports.html`：引入 ../site-tokens.css 与 ../site-ui.css；页头追加主站品牌与 4 个主入口链接；新增 data-wf-page="trade" 标识、main#main 地标、.skip-link 跳转链接与 meta description；修正 reports.html 的样式表顺序（trade.css 必须后于 site-ui.css）。
 - `aliyun-backend/site-knowledge.js`：listHtmlFiles() 增加 SITE_PAGES 白名单，且仅在站点根目录场景生效（path.basename(siteRoot) === path.basename(path.resolve(__dirname,".."))），测试夹具目录仍走通用扫描。原因见第 4 节「已知问题」。
 - `scripts/smoke-test.js`：新增断言——四主页面与 trade 两页均须加载 site-tokens.css、trade 两页须有 data-wf-page="trade"、令牌源须定义 --wf-primary:、全站 CSS 断点仅允许 660/720/940/1160 四档（正则捕获纯数字，与白名单比对）。
 - `scripts/test-continuation-ui.js` / `scripts/test-relay-reference.js`：同步缓存号断言。
@@ -84,8 +84,9 @@ files_changed:
   - 入场动画节奏验证：animation-duration 0.32s、animation-delay 0s，去除 important 后仍被正确覆盖。
   - 体积：site-ui.css 6515 字节（小于 8192 断言）；site-tokens.css 3868 字节。
   - 断点唯一值实测：660px / 720px / 940px / 1160px 四档。
+  - 线上最终复核（部署后，CDP 实测六页面）：横向溢出 0；导航均 4 项；main#main 地标 1 个；跳转链接与 meta description 齐全；--wf-primary 令牌解析为 #c94628；底部空白 index 5%、wf 10.9%、worldbook 10.8%、paca 10.7%、trade 0%、trade/reports 4.9%，全部低于 15%。
 - **已知问题（非本轮引入，已修复测试稳健性）**：scripts/smoke-test.js 的 pageCount 断言（assert.equal(result.data.pageCount, mainPages.length)）此前会被工作区根目录的未跟踪文件 a-share-daily-review-20261208.html 触发失败（知识库扫描到第 5 页）。已用「临时移出该文件后 smoke-test 通过、再移回」严格证实该失败与本轮改动无关；修复方式是在 listHtmlFiles() 增加站点根目录白名单，未跟踪文件本身未被修改或删除。
-- **Git 状态**：基准提交 4e6ae01；本轮改动提交为 a93f610，已推送至 origin/main。
+- **Git 状态**：基准提交 4e6ae01；本轮改动提交为 a93f610（主体）与 e19b6d1（trade 无障碍基线补充与样式表顺序修正），均已推送至 origin/main。
 - **线上部署状态**：deployed-aliyun（14 个静态文件已同步至 39.97.40.93:/var/www/wanderingfiction，本地与远程 SHA-256 逐文件比对全部一致；发布前原文件备份位于服务器 ~/wf-ui-20261208-tokens/old/；未修改后端路由与 Nginx 配置，仅 site-knowledge.js 的扫描范围变更需重启 API 进程后生效）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
