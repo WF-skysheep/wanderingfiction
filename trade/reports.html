@@ -6,15 +6,17 @@
   <script defer src="../scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="A 股模拟盘的操盘日志与市场简报：按交易日查看持仓记录、委托流水与 AI 生成的复盘总结。">
   <meta name="theme-color" content="#080a0e">
   <title>操盘日志与市场简报 · WF</title>
-  <link rel="stylesheet" href="./trade.css?v=5">
   <link rel="stylesheet" href="../site-tokens.css?v=20261208-tokens1">
   <link rel="stylesheet" href="../site-ui.css?v=20261208-ui3">
+  <link rel="stylesheet" href="./trade.css?v=5">
   <link rel="stylesheet" href="./reports.css?v=3">
   <script type="module" src="./reports.js?v=2"></script>
 </head>
 <body data-wf-page="trade">
+  <a class="skip-link" href="#main">跳到正文</a>
   <header class="topbar">
     <div class="shell topbar-inner reports-header">
       <a class="home-brand trade-brand" href="../" aria-label="流浪地首页">
@@ -31,7 +33,7 @@
       <a href="./" class="research-link">返回交易</a>
     </div>
   </header>
-  <main class="shell research">
+  <main class="shell research" id="main">
     <nav class="tabs research-nav" aria-label="复盘工作台">
       <button type="button" data-view="market" aria-pressed="true">市场简报</button>
       <button type="button" data-view="journal" aria-pressed="false">我的操盘日志</button>

@@ -80,6 +80,9 @@ async function main() {
     const tradeHtml = fs.readFileSync(path.join(siteRoot, tradePage), 'utf8');
     assert.ok(tradeHtml.includes('site-tokens.css'), `${tradePage} 缺少全站设计令牌`);
     assert.ok(tradeHtml.includes('data-wf-page="trade"'), `${tradePage} 缺少页面界面标识`);
+    assert.ok(tradeHtml.includes('id="main"'), `${tradePage} 缺少 main 地标`);
+    assert.ok(tradeHtml.includes('class="skip-link"'), `${tradePage} 缺少跳转正文链接`);
+    assert.ok(tradeHtml.includes('meta name="description"'), `${tradePage} 缺少页面描述`);
   }
   // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
   const styleFiles = [

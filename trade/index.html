@@ -6,6 +6,7 @@
   <script defer src="../scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="A 股模拟盘：实时模拟与历史回放双模式，行情分时与日 K 走势、持仓委托记录与 AI 盘面简报。">
   <meta name="theme-color" content="#080a0e">
   <title>A 股模拟盘 · WF</title>
   <link rel="stylesheet" href="../site-tokens.css?v=20261208-tokens1">
@@ -14,6 +15,7 @@
   <script type="module" src="./trade.js?v=5"></script>
 </head>
 <body data-wf-page="trade">
+  <a class="skip-link" href="#main">跳到正文</a>
   <header class="topbar">
     <div class="shell topbar-inner">
       <a class="home-brand trade-brand" href="../" aria-label="流浪地首页">
@@ -40,7 +42,7 @@
     </div>
   </header>
 
-  <main class="shell workspace">
+  <main class="shell workspace" id="main">
     <section id="replay-bar" class="replay-bar" aria-label="回放控制" hidden>
       <div class="replay-info"><strong>回放时间</strong><span id="replay-clock">选择交易日后开始</span></div>
       <div class="replay-controls">
