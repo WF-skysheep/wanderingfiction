@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-08 17:51:56 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "4e6ae01"
 summary: "全站 UI 系统化精修：统一设计令牌至 site-tokens.css、断点收敛为四档、页头导航一致化并让 trade 接入主站导航，修复空态留白与横幅空洞"
 files_changed:
@@ -85,8 +85,8 @@ files_changed:
   - 体积：site-ui.css 6515 字节（小于 8192 断言）；site-tokens.css 3868 字节。
   - 断点唯一值实测：660px / 720px / 940px / 1160px 四档。
 - **已知问题（非本轮引入，已修复测试稳健性）**：scripts/smoke-test.js 的 pageCount 断言（assert.equal(result.data.pageCount, mainPages.length)）此前会被工作区根目录的未跟踪文件 a-share-daily-review-20261208.html 触发失败（知识库扫描到第 5 页）。已用「临时移出该文件后 smoke-test 通过、再移回」严格证实该失败与本轮改动无关；修复方式是在 listHtmlFiles() 增加站点根目录白名单，未跟踪文件本身未被修改或删除。
-- **Git 状态**：基准提交 4e6ae01；本轮改动已本地 git commit，尚未 git push。
-- **线上部署状态**：committed-local（尚未发布至阿里云）。
+- **Git 状态**：基准提交 4e6ae01；本轮改动提交为 a93f610，已推送至 origin/main。
+- **线上部署状态**：deployed-aliyun（14 个静态文件已同步至 39.97.40.93:/var/www/wanderingfiction，本地与远程 SHA-256 逐文件比对全部一致；发布前原文件备份位于服务器 ~/wf-ui-20261208-tokens/old/；未修改后端路由与 Nginx 配置，仅 site-knowledge.js 的扫描范围变更需重启 API 进程后生效）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
