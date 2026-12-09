@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-09 23:10:43 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "da5f80f"
 summary: "日常轨道去掉长期目标层：前端平铺列出全部日常具体事情并隐藏类型与上级，后端拒绝在日常建目标、挂在上级下或改成目标，同步文案、助手知识与测试"
 files_changed:
@@ -57,8 +57,9 @@ files_changed:
 - **已执行检查**：`git diff --check`、`npm run check`、`node scripts/test-life-progress.js`、`npm test` 全部通过。
 - **本地实机验收**：临时环境 `/tmp/wf-life-ui`（8789 真实后端 + 8788 注入会话的静态代理，一次性账号 `life_ui`，验收后已拆除）。seed 时建日常目标返回 `409`；日常标签平铺 4 条 task（0 个 goal、0 个 `.node-children`、0 个「添加子项」按钮，折叠按钮与类型标签 `display: none`），标签计数 4；「新建日常」弹窗标题与提示正确，类型与上级字段隐藏、类型锁为 task；编辑日常事情同样隐藏；支线弹窗的类型字段正常显示，切到日常后类型隐藏并锁成 task、上级只剩「（作为顶层）」；清单选择弹窗里日常行的 crumb 显示「日常」；通过弹窗创建「验收：浇花」（每天重复）成功。控制台与网络无 error、无失败请求。
 - **未覆盖**：没有在真机手机浏览器上验收；本轮未改移动端规则。
-- **Git 状态**：基准提交 `da5f80f`；本轮 8 个文件与本文档一起 commit 并 push 到 `origin/main`。
-- **线上部署状态**：`committed-local`。尚未同步到阿里云 `39.97.40.93:/var/www/wanderingfiction`；线上仍是 `life.css?v=3` / `life.js?v=3`，后端未含日常限制。部署需用户确认；本轮含后端 `routes/life.js`、`site-knowledge.js`、`ai-provider.js`，同步后要 `pm2 restart wanderingfiction-api --update-env`。
+- **Git 状态**：基准提交 `da5f80f`；本轮 8 个文件与本文档一起 commit 并 push 到 `origin/main`（`461748f`）；本条部署与验收记录随后单独提交推送。
+- **线上部署状态**：`deployed-aliyun`。用户确认后于 2026-12-09 23:13–23:14（北京时间）执行：先用 better-sqlite3 在线备份生产库（`aliyun-backend/data/backups/wf.db.pre-life-daily-20261209-231302.bak`，`integrity_check` 通过），再按 `git show --name-only HEAD` 清单（排除 `.agents/`）`rsync` 同步 8 个文件并比对 md5 一致，然后 `pm2 restart wanderingfiction-api --update-env`。本机与公网 `/health` 的 `lifeProgress: true`；公网 `life.html`、`life.css?v=4`、`life.js?v=4` 均 200。
+- **线上验收**：真实登录账号 `Tianyang`（内置浏览器已有登录态）。日常分区平铺 2 条既有事情（0 个目标、0 个层级、「添加子项」按钮 0 个，折叠按钮与类型标签 `display: none`），标签计数 2；「新建日常」弹窗标题与提示正确，类型与上级字段隐藏、类型锁为 task；创建临时事情「验收：日常平铺」后列表新增一条；用同一会话直接调接口验证拦截——日常建目标 `409 日常只有具体事情，没有长期目标`、在事情下再拆 `409 具体事情下面不能再拆分，请选择目标作为上级`、把事情改成目标 `409 日常只有具体事情，没有长期目标`，随后读树确认没有产生任何目标或子项；最后通过界面删除临时事情并回读，服务器只读查询确认 `life_nodes` 回到 3 条（2 条日常 task + 1 条主线 goal），没有「验收」字样节点，临时节点的清单项与积分流水均为 0。控制台无 error / warn；网络里唯一的 4xx 是故意触发的三条 409。未在真机手机浏览器上验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
