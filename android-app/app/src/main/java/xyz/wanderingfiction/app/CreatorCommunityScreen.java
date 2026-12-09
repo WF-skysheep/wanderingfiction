@@ -566,7 +566,7 @@ public final class CreatorCommunityScreen implements AppScreen {
             activity,
             complete ? "已完结" : "连载中",
             complete ? Ui.MUTED : Ui.PRIMARY_DARK,
-            complete ? Color.rgb(240, 242, 241) : Ui.SOFT_GREEN
+            complete ? Ui.SURFACE_2 : Ui.SOFT_GREEN
         ));
         panel.addView(top);
 
@@ -652,7 +652,7 @@ public final class CreatorCommunityScreen implements AppScreen {
         JSONArray myAwards = ScreenTools.array(profile, "awards");
         JSONObject myEquipped = profile.optJSONObject("equippedAward");
         LinearLayout awardsCard = Ui.panel(activity);
-        awardsCard.setBackground(Ui.background(Color.rgb(252, 249, 242), Color.rgb(230, 214, 184), 8, activity));
+        awardsCard.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
         LinearLayout awardsTop = Ui.row(activity);
         LinearLayout awardsCopy = Ui.column(activity);
         awardsCopy.addView(Ui.heading(activity, "写作里程碑与称号", 16));
@@ -903,8 +903,8 @@ public final class CreatorCommunityScreen implements AppScreen {
 
         TextView avatar = Ui.heading(activity, initial(creator), 18);
         avatar.setGravity(Gravity.CENTER);
-        avatar.setTextColor(Ui.PRIMARY);
-        avatar.setBackground(Ui.background(Ui.SOFT_GREEN, Color.TRANSPARENT, 40, activity));
+        avatar.setTextColor(Ui.ON_PRIMARY);
+        avatar.setBackground(Ui.background(Ui.PRIMARY, Ui.GOLD_LINE, 4, activity));
         top.addView(avatar, new LinearLayout.LayoutParams(
             Ui.dp(activity, 44), Ui.dp(activity, 44)
         ));
@@ -977,7 +977,7 @@ public final class CreatorCommunityScreen implements AppScreen {
             return Ui.badge(activity, "看项目而定", Ui.GOLD, Ui.SOFT_GOLD);
         }
         if ("unavailable".equals(status)) {
-            return Ui.badge(activity, "暂不合作", Ui.MUTED, Color.rgb(240, 242, 241));
+            return Ui.badge(activity, "暂不合作", Ui.MUTED, Ui.SURFACE_2);
         }
         return Ui.badge(activity, "欢迎合作", Ui.PRIMARY_DARK, Ui.SOFT_GREEN);
     }

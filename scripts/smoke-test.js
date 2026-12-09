@@ -94,7 +94,7 @@ async function main() {
   }
   // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
   const styleFiles = [
-    'site-ui.css', 'site-writing.css', 'wf.css', 'worldbook.css',
+    'site-ui.css', 'site-writing.css', 'wf.css', 'worldbook.css', 'life.css',
     'site-assistant.css', 'trade/trade.css', 'trade/reports.css',
   ];
   const allowedBreakpoints = new Set(['660', '720', '940', '1160']);

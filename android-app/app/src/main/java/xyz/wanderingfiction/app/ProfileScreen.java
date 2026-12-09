@@ -40,7 +40,7 @@ public final class ProfileScreen implements AppScreen {
         if (!activity.isLoggedIn()) {
             LinearLayout panel = Ui.panel(activity);
             panel.addView(Ui.heading(activity, "登录后同步全部数据", 21));
-            TextView detail = Ui.text(activity, "流浪小说、世界书与 PACA使用同一账号。", 14, Ui.MUTED);
+            TextView detail = Ui.text(activity, "流浪小说、流浪世界书与人生进度条使用同一账号。", 14, Ui.MUTED);
             detail.setPadding(0, Ui.dp(activity, 9), 0, Ui.dp(activity, 18));
             panel.addView(detail);
             Button login = Ui.button(activity, "登录或注册", true);
@@ -58,8 +58,8 @@ public final class ProfileScreen implements AppScreen {
         LinearLayout row = Ui.row(activity);
         TextView avatar = Ui.heading(activity, firstCharacter(), 22);
         avatar.setGravity(Gravity.CENTER);
-        avatar.setTextColor(Ui.PRIMARY_DARK);
-        avatar.setBackground(Ui.background(Ui.SOFT_GREEN, Ui.PRIMARY, 40, activity));
+        avatar.setTextColor(Ui.ON_PRIMARY);
+        avatar.setBackground(Ui.background(Ui.PRIMARY, Ui.GOLD_LINE, 4, activity));
         row.addView(avatar, new LinearLayout.LayoutParams(Ui.dp(activity, 54), Ui.dp(activity, 54)));
         LinearLayout names = Ui.column(activity);
         names.setPadding(Ui.dp(activity, 13), 0, 0, 0);

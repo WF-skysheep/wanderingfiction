@@ -881,8 +881,12 @@ button.entry-row:hover { transform: none; }
 }
 
 @media (max-width: 660px) {
-  .writing-page .topbar.writing-page-banner { gap: 14px; }
+  .writing-page .topbar.writing-page-banner { gap: 10px; }
+  .shelf-nav { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shelf-nav a { text-align: center; padding: 10px 8px; }
   .public-search { width: 100%; }
+  .attach-project-row { flex-direction: column; align-items: stretch; }
+  .attach-project-row > * { width: 100%; }
   .detail .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
   .detail .tab { padding-inline: 4px; min-width: 0; font-size: 12.5px; }
   .writing-page :is(.detail, .modal, .public-search, .rail) :is(input, select, textarea) { font-size: 16px; }

@@ -81,27 +81,43 @@ public final class HomeScreen implements AppScreen {
         boolean compact = Ui.isCompact(activity);
         LinearLayout page = Ui.page(activity, 18, 28);
 
-        LinearLayout intro = Ui.row(activity);
-        LinearLayout introText = Ui.column(activity);
-        if (!compact) {
-            TextView brand = Ui.heading(activity, "流浪地", 28);
-            introText.addView(brand);
-        }
+        LinearLayout hero = Ui.column(activity);
+        hero.setPadding(
+            Ui.dp(activity, compact ? 14 : 18),
+            Ui.dp(activity, compact ? 14 : 18),
+            Ui.dp(activity, compact ? 14 : 18),
+            Ui.dp(activity, compact ? 14 : 18)
+        );
+        hero.setBackground(Ui.leftAccentCard(Ui.PANEL, Ui.GOLD_LINE, Ui.PRIMARY, activity));
+        hero.addView(Ui.eyebrow(activity, "NOCTURNE ARCHIVE · WANDERINGFICTION"));
+        TextView brand = Ui.heading(activity, "流浪地", compact ? 24 : 28);
+        brand.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        hero.addView(brand);
         String greeting = activity.isLoggedIn()
-            ? activity.user().optString("username") + "，今天想从哪里开始？"
-            : "把故事、计划与生活收进同一个地方";
-        TextView subtitle = compact
-            ? Ui.heading(activity, greeting, 14)
-            : Ui.text(activity, greeting, 14, Ui.MUTED);
-        subtitle.setPadding(0, compact ? 0 : Ui.dp(activity, 6), 0, 0);
-        introText.addView(subtitle);
-        intro.addView(introText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            ? activity.user().optString("username") + "，写一个新开篇，或推进今日进度。"
+            : "写一个新开篇，或接力续写已有的故事。";
+        TextView subtitle = Ui.text(activity, greeting, 13, Ui.MUTED);
+        subtitle.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 14));
+        hero.addView(subtitle);
+
+        LinearLayout heroActions = Ui.row(activity);
         if (!activity.isLoggedIn()) {
-            Button login = Ui.button(activity, "登录", false);
+            Button login = Ui.button(activity, "登录或注册", true);
             login.setOnClickListener(view -> activity.showAuthDialog(null));
-            intro.addView(login);
+            heroActions.addView(login, new LinearLayout.LayoutParams(0, Ui.dp(activity, 42), 1));
+        } else {
+            Button novelBtn = Ui.button(activity, "流浪小说", true);
+            novelBtn.setOnClickListener(view -> activity.navigate(new NovelScreen(activity)));
+            heroActions.addView(novelBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
+
+            Button lifeBtn = Ui.softButton(activity, "人生进度条");
+            lifeBtn.setOnClickListener(view -> activity.navigate(new LifeProgressScreen(activity)));
+            LinearLayout.LayoutParams lifeParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1);
+            lifeParams.leftMargin = Ui.dp(activity, 8);
+            heroActions.addView(lifeBtn, lifeParams);
         }
-        page.addView(intro);
+        hero.addView(heroActions);
+        page.addView(hero);
 
         if (activity.isLoggedIn()) {
             page.addView(Ui.sectionTitle(activity, "创作工作台"));
@@ -187,12 +203,7 @@ public final class HomeScreen implements AppScreen {
 
     private View renderCreatorWorkspace(JSONObject workspace) {
         LinearLayout panel = Ui.panel(activity);
-        panel.setBackground(Ui.background(
-            Color.rgb(250, 252, 251),
-            Color.rgb(204, 219, 211),
-            8,
-            activity
-        ));
+        panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
 
         JSONObject writingAwards = workspace.optJSONObject("writingAwards");
         if (writingAwards != null) {
@@ -273,22 +284,42 @@ public final class HomeScreen implements AppScreen {
             ))
         );
 
-        JSONObject todayPaca = workspace.optJSONObject("todayPaca");
-        JSONObject totals = todayPaca == null ? null : todayPaca.optJSONObject("totals");
-        int actualScore = totals == null ? 0 : totals.optInt("actualScore");
-        int plannedScore = totals == null ? 0 : totals.optInt("plannedScore");
-        int taskCount = totals == null ? 0 : totals.optInt("taskCount");
-        JSONObject activeTimer = todayPaca == null ? null : todayPaca.optJSONObject("activeTimer");
-        addWorkspaceRow(
+        TextView lifeMeta = addWorkspaceRowWithMeta(
             panel,
-            activeTimer == null
-                ? "今日 PACA"
-                : "正在进行：" + activeTimer.optString("taskTitle"),
-            actualScore + " / " + plannedScore + " 分 · " + taskCount + " 项任务",
-            "PACA",
-            activeTimer != null,
-            () -> activity.navigate(new PacaScreen(activity))
+            "人生进度条",
+            "正在同步今日清单...",
+            "打开",
+            false,
+            () -> activity.navigate(new LifeProgressScreen(activity))
         );
+        activity.api().get("/life/day/" + ScreenTools.today(), new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                JSONObject day = data.optJSONObject("day");
+                JSONObject summary = day == null ? null : day.optJSONObject("summary");
+                if (summary == null) {
+                    lifeMeta.setText("主线、支线、日常与生命商店");
+                    return;
+                }
+                int total = 0;
+                int done = 0;
+                for (String track : new String[]{"main", "side", "daily"}) {
+                    JSONObject bucket = summary.optJSONObject(track);
+                    if (bucket != null) {
+                        total += bucket.optInt("total");
+                        done += bucket.optInt("done");
+                    }
+                }
+                lifeMeta.setText(total == 0
+                    ? "今日暂无待办 · 点击添加事项"
+                    : "今日已完成 " + done + " / " + total + " 项");
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                lifeMeta.setText("主线、支线、日常与生命商店");
+            }
+        });
 
         int unread = workspace.optInt("unreadCount");
         activity.setUnreadCount(unread);
@@ -326,6 +357,17 @@ public final class HomeScreen implements AppScreen {
         boolean primary,
         Runnable action
     ) {
+        addWorkspaceRowWithMeta(panel, title, detail, actionLabel, primary, action);
+    }
+
+    private TextView addWorkspaceRowWithMeta(
+        LinearLayout panel,
+        String title,
+        String detail,
+        String actionLabel,
+        boolean primary,
+        Runnable action
+    ) {
         if (panel.getChildCount() > 0) panel.addView(Ui.divider(activity));
         LinearLayout row = Ui.row(activity);
         row.setPadding(0, Ui.dp(activity, 11), 0, Ui.dp(activity, 11));
@@ -342,26 +384,29 @@ public final class HomeScreen implements AppScreen {
             ViewGroup.LayoutParams.WRAP_CONTENT,
             1
         ));
-        Button button = Ui.button(activity, actionLabel, primary);
+        Button button = primary
+            ? Ui.smallButton(activity, actionLabel, true)
+            : Ui.smallSoftButton(activity, actionLabel);
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            Ui.dp(activity, 42)
+            Ui.dp(activity, 36)
         );
         buttonParams.leftMargin = Ui.dp(activity, 10);
         row.addView(button, buttonParams);
         button.setOnClickListener(view -> action.run());
         panel.addView(row);
+        return meta;
     }
 
     private View buildCityPanel() {
         City city = dailyCity();
         LinearLayout panel = Ui.panel(activity);
-        panel.setBackground(Ui.background(Color.rgb(236, 242, 239), Color.rgb(204, 219, 211), 8, activity));
+        panel.setBackground(Ui.leftAccentCard(Ui.SURFACE, Ui.BORDER_STRONG, Ui.GOLD, activity));
 
         LinearLayout top = Ui.row(activity);
-        TextView cityName = Ui.heading(activity, city.name() + " · " + city.country(), 21);
+        TextView cityName = Ui.heading(activity, city.name() + " · " + city.country(), 20);
         top.addView(cityName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView date = Ui.badge(activity, cityDate(), Ui.PRIMARY_DARK, Color.rgb(218, 234, 226));
+        TextView date = Ui.badge(activity, cityDate(), Ui.GOLD, Ui.SOFT_GOLD);
         top.addView(date);
         panel.addView(top);
 

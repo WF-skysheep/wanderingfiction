@@ -220,8 +220,8 @@ public final class WorldbookScreen implements AppScreen {
         top.addView(Ui.badge(
             activity,
             book.optInt("entryCount") + " 条设定",
-            Color.rgb(103, 70, 138),
-            Color.rgb(239, 235, 246)
+            Ui.GOLD,
+            Ui.SOFT_GOLD
         ));
         panel.addView(top);
 
@@ -376,14 +376,7 @@ public final class WorldbookScreen implements AppScreen {
     }
 
     static Spinner spinner(MainActivity activity, List<String> values) {
-        Spinner spinner = new Spinner(activity);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-            activity, android.R.layout.simple_spinner_dropdown_item, values
-        );
-        spinner.setAdapter(adapter);
-        spinner.setPadding(Ui.dp(activity, 10), 0, Ui.dp(activity, 10), 0);
-        spinner.setBackground(Ui.background(Ui.SURFACE, Ui.BORDER, 6, activity));
-        return spinner;
+        return Ui.darkSpinner(activity, values);
     }
 
     static String join(String separator, String... values) {
@@ -724,8 +717,8 @@ public final class WorldbookScreen implements AppScreen {
             text.addView(Ui.badge(
                 activity,
                 categoryLabel(entry.optString("category")),
-                Color.rgb(103, 70, 138),
-                Color.rgb(239, 235, 246)
+                Ui.GOLD,
+                Ui.SOFT_GOLD
             ));
             TextView title = Ui.heading(activity, entry.optString("title"), 17);
             title.setPadding(0, Ui.dp(activity, 8), 0, 0);
@@ -920,18 +913,18 @@ public final class WorldbookScreen implements AppScreen {
         }
 
         private void setMode(Button entry, Button review, boolean reviewSelected) {
-            entry.setTextColor(reviewSelected ? Ui.TEXT : Color.WHITE);
+            entry.setTextColor(reviewSelected ? Ui.TEXT : Ui.ON_PRIMARY);
             entry.setBackground(Ui.background(
-                reviewSelected ? Ui.SURFACE : Ui.PRIMARY,
-                reviewSelected ? Ui.BORDER : Ui.PRIMARY,
-                6,
+                reviewSelected ? Ui.SURFACE_2 : Ui.PRIMARY,
+                reviewSelected ? Ui.BORDER_STRONG : Ui.PRIMARY,
+                3,
                 activity
             ));
-            review.setTextColor(reviewSelected ? Color.WHITE : Ui.TEXT);
+            review.setTextColor(reviewSelected ? Ui.ON_PRIMARY : Ui.TEXT);
             review.setBackground(Ui.background(
-                reviewSelected ? Ui.PRIMARY : Ui.SURFACE,
-                reviewSelected ? Ui.PRIMARY : Ui.BORDER,
-                6,
+                reviewSelected ? Ui.PRIMARY : Ui.SURFACE_2,
+                reviewSelected ? Ui.PRIMARY : Ui.BORDER_STRONG,
+                3,
                 activity
             ));
         }

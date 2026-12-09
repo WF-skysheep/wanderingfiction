@@ -339,8 +339,8 @@ public final class WorldbookCanonScreen implements AppScreen {
             top.addView(Ui.badge(
                 activity,
                 categoryLabel(entry.optString("category")),
-                Color.rgb(103, 70, 138),
-                Color.rgb(239, 235, 246)
+                Ui.GOLD,
+                Ui.SOFT_GOLD
             ));
             TextView title = Ui.heading(activity, entry.optString("title"), 16);
             title.setPadding(Ui.dp(activity, 8), 0, 0, 0);
@@ -565,7 +565,7 @@ public final class WorldbookCanonScreen implements AppScreen {
         if ("accepted".equals(status)) return Ui.badge(activity, "已采纳", Ui.PRIMARY_DARK, Ui.SOFT_GREEN);
         if ("rejected".equals(status)) return Ui.badge(activity, "未采纳", Ui.RED, Ui.SOFT_RED);
         if ("withdrawn".equals(status)) {
-            return Ui.badge(activity, "已撤回", Ui.MUTED, Color.rgb(240, 242, 241));
+            return Ui.badge(activity, "已撤回", Ui.MUTED, Ui.SURFACE_2);
         }
         return Ui.badge(activity, "待审阅", Ui.GOLD, Ui.SOFT_GOLD);
     }
@@ -955,8 +955,8 @@ public final class WorldbookCanonScreen implements AppScreen {
         body.addView(Ui.badge(
             activity,
             categoryLabel(entry.optString("category")),
-            Color.rgb(103, 70, 138),
-            Color.rgb(239, 235, 246)
+            Ui.GOLD,
+            Ui.SOFT_GOLD
         ));
         TextView content = Ui.text(
             activity,

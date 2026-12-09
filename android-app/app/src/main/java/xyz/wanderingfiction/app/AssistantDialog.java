@@ -24,8 +24,8 @@ public final class AssistantDialog {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout root = Ui.column(activity);
-        root.setPadding(Ui.dp(activity, 18), Ui.dp(activity, 16), Ui.dp(activity, 18), Ui.dp(activity, 16));
-        root.setBackgroundColor(Ui.BG);
+        root.setPadding(Ui.dp(activity, 16), Ui.dp(activity, 14), Ui.dp(activity, 16), Ui.dp(activity, 14));
+        root.setBackgroundColor(Ui.PANEL);
 
         LinearLayout header = Ui.row(activity);
         LinearLayout headerText = Ui.column(activity);
@@ -126,14 +126,11 @@ public final class AssistantDialog {
         String text,
         boolean user
     ) {
-        TextView bubble = Ui.text(activity, text, 14, user ? Color.WHITE : Ui.TEXT);
+        TextView bubble = Ui.text(activity, text, 14, user ? Ui.ON_PRIMARY : Ui.TEXT);
         bubble.setPadding(Ui.dp(activity, 13), Ui.dp(activity, 10), Ui.dp(activity, 13), Ui.dp(activity, 10));
-        bubble.setBackground(Ui.background(
-            user ? Ui.PRIMARY : Ui.SURFACE,
-            user ? Ui.PRIMARY : Ui.BORDER,
-            8,
-            activity
-        ));
+        bubble.setBackground(user
+            ? Ui.background(Ui.PRIMARY, Ui.PRIMARY_LINE, 4, activity)
+            : Ui.leftAccentCard(Ui.SURFACE, Ui.BORDER, Ui.GOLD, activity));
         bubble.setMaxWidth(Ui.dp(activity, 320));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,

@@ -5,7 +5,7 @@ import android.view.View;
 public interface AppScreen {
     String NAV_HOME = "home";
     String NAV_FEATURES = "features";
-    String NAV_PACA = "paca";
+    String NAV_LIFE = "life";
     String NAV_PROFILE = "profile";
 
     String title();

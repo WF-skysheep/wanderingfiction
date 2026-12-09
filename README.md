@@ -112,7 +112,7 @@ npm test
 
 ## Android APK
 
-Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`。主要功能为小说接力、世界书和 PACA（旧版每日节律）；人生进度条目前只在网页端提供。正式版本以下载清单为准。
+Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`。采用与网站一致的暗夜活字（墨玉与朱砂）深色风格，主要功能为流浪小说、流浪世界书和人生进度条，数据与网页端实时同步。正式版本以下载清单为准。
 
 应用启动时最多每 6 小时自动读取一次 `downloads/android-release.json` 检查更新，并展示版本号、发布日期和更新说明；“我的”页面也可手动检查。每次发布必须同步更新 `android-app/version.properties` 和 `android-app/release-notes.json`，再运行构建与发布脚本。
 
@@ -120,7 +120,9 @@ Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`�
 
 最新版安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-latest.apk`
 
-V1.1.25 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.25.apk`
+V1.1.26 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.26.apk`
+
+V1.1.25 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.25.apk`
 
 V1.1.24 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.24.apk`
 

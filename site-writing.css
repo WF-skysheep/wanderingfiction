@@ -661,16 +661,41 @@ body:has(.continuation-dialog[open]) { overflow: hidden; }
 
 @media (max-width: 660px) {
   .home-header {
-    gap: 8px 12px;
+    gap: 8px 10px;
     padding: 10px 12px 4px;
+  }
+
+  .home-brand {
+    gap: 9px;
+  }
+
+  .home-brand-mark {
+    width: 34px;
+    height: 34px;
+    font-size: 14px;
+  }
+
+  .home-brand strong {
+    font-size: 17px;
+  }
+
+  .home-brand small {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+  }
+
+  .home-action {
+    padding: 0 10px;
+    font-size: 12px;
   }
 
   .home-nav {
     order: 1;
-    justify-content: space-between;
+    justify-content: space-around;
+    gap: 4px 10px;
     flex-basis: 100%;
     border-top: 1px solid var(--home-border);
-    padding-inline: 3px;
+    padding-inline: 2px;
   }
 
   /* 手机端导航与动作位触控目标不低于 44px */
@@ -681,12 +706,43 @@ body:has(.continuation-dialog[open]) { overflow: hidden; }
 
   body.writing-page {
     --writing-banner-art: url("./school-of-athens-bg-mobile.jpg");
-    padding-top: 12px;
+    padding: 10px 12px calc(78px + env(safe-area-inset-bottom));
   }
 
   .writing-page .writing-page-banner {
-    min-height: 132px;
+    min-height: 0;
+    padding: 16px;
     background-size: auto, auto, cover, auto;
     background-position: center, center, 65% center, center;
+  }
+
+  .writing-page .writing-page-banner h1 {
+    font-size: 26px;
+  }
+
+  .writing-page .writing-page-banner .banner-pitch {
+    margin-top: 6px;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+  }
+
+  /* 防止 iOS 浏览器聚焦输入框时自动放大页面 */
+  .writing-page :is(.wrap, .modal-mask, dialog) :is(input, select, textarea) {
+    font-size: 16px;
+  }
+
+  .focus-editor {
+    padding: 14px 12px calc(32px + env(safe-area-inset-bottom));
+  }
+
+  .site-footer {
+    margin-top: 18px;
+    padding: 14px;
+  }
+
+  .site-footer-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
   }
 }

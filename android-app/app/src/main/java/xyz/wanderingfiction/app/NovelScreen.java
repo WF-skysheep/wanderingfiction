@@ -260,8 +260,8 @@ public final class NovelScreen implements AppScreen {
             TextView wbBadge = Ui.badge(
                 activity,
                 "世界观 · " + wbTitle,
-                Color.rgb(103, 70, 138),
-                Color.rgb(239, 235, 246)
+                Ui.GOLD,
+                Ui.SOFT_GOLD
             );
             LinearLayout.LayoutParams wbParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -373,10 +373,8 @@ public final class NovelScreen implements AppScreen {
                         selectPos = worldbookIds.size() - 1;
                     }
                 }
-                android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(
-                    activity, android.R.layout.simple_spinner_dropdown_item, worldbookLabels
-                );
-                worldbookSpinner.setAdapter(adapter);
+                Spinner updated = Ui.darkSpinner(activity, worldbookLabels);
+                worldbookSpinner.setAdapter(updated.getAdapter());
                 worldbookSpinner.setSelection(selectPos);
             }
 
@@ -675,15 +673,15 @@ public final class NovelScreen implements AppScreen {
         private void setMode(boolean value, boolean recordChange) {
             aiMode = value;
             if (value) {
-                ai.setTextColor(Color.WHITE);
-                ai.setBackground(Ui.background(Ui.PRIMARY, Ui.PRIMARY, 6, activity));
+                ai.setTextColor(Ui.ON_PRIMARY);
+                ai.setBackground(Ui.background(Ui.PRIMARY, Ui.PRIMARY, 3, activity));
                 manual.setTextColor(Ui.TEXT);
-                manual.setBackground(Ui.background(Ui.SURFACE, Ui.BORDER, 6, activity));
+                manual.setBackground(Ui.background(Ui.SURFACE_2, Ui.BORDER_STRONG, 3, activity));
             } else {
-                manual.setTextColor(Color.WHITE);
-                manual.setBackground(Ui.background(Ui.PRIMARY, Ui.PRIMARY, 6, activity));
+                manual.setTextColor(Ui.ON_PRIMARY);
+                manual.setBackground(Ui.background(Ui.PRIMARY, Ui.PRIMARY, 3, activity));
                 ai.setTextColor(Ui.TEXT);
-                ai.setBackground(Ui.background(Ui.SURFACE, Ui.BORDER, 6, activity));
+                ai.setBackground(Ui.background(Ui.SURFACE_2, Ui.BORDER_STRONG, 3, activity));
             }
             int visibility = value ? View.VISIBLE : View.GONE;
             requirement.setVisibility(visibility);
@@ -1412,7 +1410,7 @@ public final class NovelScreen implements AppScreen {
         private View buildWorldbookNameplate(JSONObject wb) {
             String wbId = wb.optString("id");
             LinearLayout panel = Ui.panel(activity);
-            panel.setBackground(Ui.background(Color.rgb(248, 246, 252), Color.rgb(219, 211, 232), 8, activity));
+            panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
 
             LinearLayout top = Ui.row(activity);
             TextView heading = Ui.heading(activity, "世界书正典 · 《" + wb.optString("title", "世界书") + "》", 16);
@@ -1571,8 +1569,8 @@ public final class NovelScreen implements AppScreen {
                 TextView chip = Ui.badge(
                     activity,
                     WorldbookCanonScreen.categoryLabel(entry.optString("category")) + " · " + entry.optString("title"),
-                    Color.rgb(103, 70, 138),
-                    Color.rgb(239, 235, 246)
+                    Ui.GOLD,
+                    Ui.SOFT_GOLD
                 );
                 chip.setClickable(true);
                 chip.setFocusable(true);
@@ -1660,7 +1658,7 @@ public final class NovelScreen implements AppScreen {
                         activity,
                         "本段及上文命中词条（点击查看）：",
                         12,
-                        Color.rgb(103, 70, 138)
+                        Ui.GOLD
                     ));
                     finalLiveBox.addView(buildTermChipsRow(worldbook, hits));
                 };
@@ -2968,7 +2966,7 @@ public final class NovelScreen implements AppScreen {
                 int statusBackground = "adopted".equals(discussionStatus)
                     ? Ui.SOFT_GREEN
                     : ("closed".equals(discussionStatus)
-                        ? Color.rgb(240, 242, 241)
+                        ? Ui.SURFACE_2
                         : Ui.SOFT_BLUE);
                 top.addView(Ui.badge(
                     activity,
@@ -3133,7 +3131,7 @@ public final class NovelScreen implements AppScreen {
                     : ("closed".equals(status) ? Ui.MUTED : Ui.BLUE),
                 "adopted".equals(status)
                     ? Ui.SOFT_GREEN
-                    : ("closed".equals(status) ? Color.rgb(240, 242, 241) : Ui.SOFT_BLUE)
+                    : ("closed".equals(status) ? Ui.SURFACE_2 : Ui.SOFT_BLUE)
             ));
             content.addView(statusRow);
             TextView time = Ui.text(
@@ -4292,7 +4290,7 @@ public final class NovelScreen implements AppScreen {
                 recruitmentPanel.addView(
                     recruitment.optBoolean("isOpen")
                         ? Ui.badge(activity, "招募中", Ui.PRIMARY_DARK, Ui.SOFT_GREEN)
-                        : Ui.badge(activity, "未开放", Ui.MUTED, Color.rgb(240, 242, 241))
+                        : Ui.badge(activity, "未开放", Ui.MUTED, Ui.SURFACE_2)
                 );
                 String pitchText = recruitment.optString("pitch").trim();
                 TextView pitch = Ui.text(
@@ -4544,11 +4542,11 @@ public final class NovelScreen implements AppScreen {
         @Override
         public View createView() {
             LinearLayout root = Ui.column(activity);
-            root.setBackgroundColor(Color.rgb(251, 250, 247));
+            root.setBackgroundColor(Ui.READER_BG);
 
             LinearLayout toolbar = Ui.row(activity);
             toolbar.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 8), Ui.dp(activity, 14), Ui.dp(activity, 8));
-            toolbar.setBackgroundColor(Ui.SURFACE);
+            toolbar.setBackgroundColor(Ui.PANEL);
             Button smaller = Ui.button(activity, "A−", false);
             Button larger = Ui.button(activity, "A+", false);
             Button authors = Ui.button(activity, "作者标记", false);
@@ -4609,12 +4607,14 @@ public final class NovelScreen implements AppScreen {
                 JSONObject line = lines.optJSONObject(i);
                 if (line == null) continue;
                 if (showAuthors) {
-                    TextView author = Ui.text(activity, line.optString("authorName") + " · " + (i + 1), 12, Ui.MUTED);
+                    TextView author = Ui.text(activity, "·  " + line.optString("authorName") + " · " + (i + 1) + "  ·", 12, Ui.GOLD);
+                    author.setGravity(Gravity.CENTER);
                     author.setPadding(0, i == 0 ? 0 : Ui.dp(activity, 22), 0, Ui.dp(activity, 8));
                     paragraphs.addView(author);
                 }
-                TextView content = Ui.text(activity, line.optString("content"), textSize, Color.rgb(43, 40, 35));
-                content.setLineSpacing(Ui.dp(activity, 9), 1f);
+                TextView content = Ui.text(activity, line.optString("content"), textSize, Ui.READER_TEXT);
+                content.setTypeface(android.graphics.Typeface.SERIF);
+                content.setLineSpacing(Ui.dp(activity, 10), 1f);
                 paragraphs.addView(content);
             }
         }

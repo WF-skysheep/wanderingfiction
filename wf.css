@@ -1556,8 +1556,22 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 }
 
 @media (max-width: 660px) {
-  .reader-paper { padding: 26px 18px 72px; border-inline: 0; }
-  .reader-bar-title { font-size: 13px; }
+  .reader-bar { flex-wrap: wrap; padding: 10px 12px; }
+  .reader-bar-title { font-size: 13px; flex: 1 1 100%; }
+  .reader-tools { width: 100%; justify-content: space-between; }
+  .reader-paper { padding: 24px 16px calc(72px + env(safe-area-inset-bottom)); border-inline: 0; }
+  .writing-page .writing-page-banner .writing-menu .btn-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+  .writing-page .writing-page-banner .hero-top {
+    width: 100%;
+  }
+  .card { padding: 14px; }
+  .wb-nameplate { padding: 12px; }
+  .wb-nameplate-actions { width: 100%; }
 }
 
 /* ===== 世界书 × 小说强关联（Nocturne Atelier） ===== */

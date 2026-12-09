@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="wf_background">#F7F8F6</color>
-    <color name="wf_primary">#1E705A</color>
+    <color name="wf_background">#090A0D</color>
+    <color name="wf_panel">#111318</color>
+    <color name="wf_surface">#171A21</color>
+    <color name="wf_primary">#C94628</color>
+    <color name="wf_primary_ink">#F08060</color>
+    <color name="wf_gold">#CFA968</color>
+    <color name="wf_text">#F2ECE1</color>
 </resources>

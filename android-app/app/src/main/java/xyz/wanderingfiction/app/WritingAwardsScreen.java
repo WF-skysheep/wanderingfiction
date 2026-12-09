@@ -153,9 +153,9 @@ public final class WritingAwardsScreen implements AppScreen {
         boolean equipped = item.optBoolean("equipped");
         LinearLayout panel = Ui.panel(activity);
         if (equipped) {
-            panel.setBackground(Ui.background(Color.rgb(253, 249, 242), Ui.GOLD, 8, activity));
+            panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD, Ui.GOLD, activity));
         } else if (!unlocked) {
-            panel.setAlpha(0.76f);
+            panel.setAlpha(0.68f);
         }
 
         LinearLayout top = Ui.row(activity);
@@ -248,17 +248,17 @@ public final class WritingAwardsScreen implements AppScreen {
         int fg;
         int bg;
         if ("bronze".equals(tier)) {
-            fg = Color.rgb(138, 86, 42);
-            bg = Color.rgb(248, 238, 228);
+            fg = Color.rgb(218, 160, 114);
+            bg = Color.argb(42, 200, 128, 72);
         } else if ("silver".equals(tier)) {
-            fg = Color.rgb(74, 88, 110);
-            bg = Color.rgb(235, 240, 246);
+            fg = Color.rgb(192, 206, 224);
+            bg = Color.argb(38, 160, 180, 204);
         } else if ("vermilion".equals(tier)) {
-            fg = Color.rgb(176, 54, 34);
-            bg = Color.rgb(252, 235, 230);
+            fg = Ui.PRIMARY_INK;
+            bg = Ui.PRIMARY_SOFT;
         } else if ("obsidian".equals(tier)) {
             fg = Color.rgb(248, 218, 146);
-            bg = Color.rgb(34, 31, 26);
+            bg = Color.rgb(16, 14, 12);
         } else {
             fg = Ui.GOLD;
             bg = Ui.SOFT_GOLD;
@@ -268,7 +268,7 @@ public final class WritingAwardsScreen implements AppScreen {
 
     public static View buildStrip(MainActivity activity, JSONObject summary) {
         LinearLayout panel = Ui.panel(activity);
-        panel.setBackground(Ui.background(Color.rgb(252, 249, 242), Color.rgb(230, 214, 184), 8, activity));
+        panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
 
         LinearLayout top = Ui.row(activity);
         LinearLayout copy = Ui.column(activity);

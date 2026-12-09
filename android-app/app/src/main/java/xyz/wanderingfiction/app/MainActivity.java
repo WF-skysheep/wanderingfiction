@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private int unreadCount;
     private FrameLayout content;
     private TextView title;
+    private TextView brandMark;
     private ImageButton backButton;
     private LinearLayout bottomBar;
     private AppScreen currentScreen;
@@ -405,27 +406,34 @@ public final class MainActivity extends Activity {
 
         LinearLayout top = Ui.row(this);
         top.setPadding(
-            Ui.dp(this, compact ? 5 : 8),
+            Ui.dp(this, compact ? 6 : 10),
             Ui.dp(this, compact ? 4 : 6),
-            Ui.dp(this, compact ? 5 : 8),
+            Ui.dp(this, compact ? 6 : 10),
             Ui.dp(this, compact ? 4 : 6)
         );
-        top.setBackgroundColor(Ui.SURFACE);
+        top.setBackgroundColor(Ui.PANEL);
         shell.addView(top, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, compact ? 50 : 58)
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, compact ? 52 : 58)
         ));
 
         backButton = Ui.iconButton(this, R.drawable.ic_back, "返回");
         backButton.setOnClickListener(view -> handleBackNavigation());
         top.addView(backButton);
 
-        title = Ui.heading(this, "流浪地", compact ? 17 : 18);
+        brandMark = Ui.brandMark(this, compact ? 28 : 32);
+        LinearLayout.LayoutParams markParams = (LinearLayout.LayoutParams) brandMark.getLayoutParams();
+        markParams.leftMargin = Ui.dp(this, 4);
+        markParams.rightMargin = Ui.dp(this, 10);
+        top.addView(brandMark, markParams);
+
+        title = Ui.heading(this, "流浪地", compact ? 17 : 19);
         title.setGravity(Gravity.CENTER_VERTICAL);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         ImageButton assistant = Ui.iconButton(this, R.drawable.ic_assistant, "AI 助手");
+        assistant.setImageTintList(ColorStateList.valueOf(Ui.GOLD));
         assistant.setOnClickListener(view -> AssistantDialog.show(this));
         top.addView(assistant);
 
@@ -440,18 +448,24 @@ public final class MainActivity extends Activity {
         ));
 
         content = new FrameLayout(this);
+        content.setBackgroundColor(Ui.BG);
         shell.addView(content, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1
+        ));
+
+        View bottomBorder = new View(this);
+        bottomBorder.setBackgroundColor(Ui.BORDER);
+        shell.addView(bottomBorder, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 1)
         ));
 
         bottomBar = Ui.row(this);
         bottomBar.setGravity(Gravity.CENTER);
         int bottomPadding = Ui.dp(this, compact ? 2 : 4);
         bottomBar.setPadding(bottomPadding, bottomPadding, bottomPadding, bottomPadding);
-        bottomBar.setBackgroundColor(Ui.SURFACE);
-        bottomBar.setElevation(Ui.dp(this, 8));
+        bottomBar.setBackgroundColor(Ui.PANEL);
         shell.addView(bottomBar, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, compact ? 58 : 66)
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, compact ? 58 : 64)
         ));
         addNavItem(
             "首页",
@@ -466,10 +480,10 @@ public final class MainActivity extends Activity {
             () -> showRoot(new FeaturesScreen(this))
         );
         addNavItem(
-            "PACA",
-            R.drawable.ic_timer,
-            AppScreen.NAV_PACA,
-            () -> requireLogin(() -> showRoot(new PacaScreen(this)))
+            "进度",
+            R.drawable.ic_life,
+            AppScreen.NAV_LIFE,
+            () -> requireLogin(() -> showRoot(new LifeProgressScreen(this)))
         );
         addNavItem(
             "我的",
@@ -531,8 +545,13 @@ public final class MainActivity extends Activity {
 
     private RippleDrawable navBackground(boolean selected) {
         return new RippleDrawable(
-            ColorStateList.valueOf(Color.argb(34, 30, 112, 90)),
-            Ui.background(selected ? Ui.SOFT_GREEN : Color.TRANSPARENT, Color.TRANSPARENT, 6, this),
+            ColorStateList.valueOf(Color.argb(46, 201, 70, 40)),
+            Ui.background(
+                selected ? Ui.PRIMARY_SOFT : Color.TRANSPARENT,
+                selected ? Ui.PRIMARY_LINE : Color.TRANSPARENT,
+                3,
+                this
+            ),
             null
         );
     }
@@ -541,7 +560,7 @@ public final class MainActivity extends Activity {
         String activeSection = screen.navSection();
         for (NavItem item : navItems) {
             boolean selected = item.section.equals(activeSection);
-            int color = selected ? Ui.PRIMARY : Ui.MUTED;
+            int color = selected ? Ui.PRIMARY_INK : Ui.MUTED;
             item.root.setSelected(selected);
             item.label.setTextColor(color);
             item.icon.setImageTintList(ColorStateList.valueOf(color));
@@ -552,7 +571,9 @@ public final class MainActivity extends Activity {
     private void display(AppScreen screen) {
         currentScreen = screen;
         title.setText(screen.title());
-        backButton.setVisibility(history.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean isRoot = history.isEmpty();
+        backButton.setVisibility(isRoot ? View.GONE : View.VISIBLE);
+        if (brandMark != null) brandMark.setVisibility(isRoot ? View.VISIBLE : View.GONE);
         updateNavSelection(screen);
         content.removeAllViews();
         View view;
@@ -573,21 +594,17 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false);
             window.setStatusBarColor(Color.TRANSPARENT);
-            window.setNavigationBarColor(Ui.BG);
+            window.setNavigationBarColor(Ui.PANEL);
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
                 int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(flags, flags);
+                controller.setSystemBarsAppearance(0, flags);
             }
         } else {
-            window.setStatusBarColor(Ui.SURFACE);
-            window.setNavigationBarColor(Ui.SURFACE);
-            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            }
-            window.getDecorView().setSystemUiVisibility(flags);
+            window.setStatusBarColor(Ui.PANEL);
+            window.setNavigationBarColor(Ui.PANEL);
+            window.getDecorView().setSystemUiVisibility(0);
         }
     }
 

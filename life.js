@@ -12,14 +12,8 @@
     { id: 'shop', label: '生命商店' },
   ];
   const EMPTY_TRACK = {
-    main: {
-      text: '还没有设定人生主线。先想清楚这一生最想推进的一条线，再把它拆成长期目标和具体的事情。',
-      button: '设定人生主线',
-    },
-    side: {
-      text: '还没有支线。想探索的新领域、新技能都可以开一条支线，结构和主线一样。',
-      button: '新建支线',
-    },
+    main: { text: '尚未设定人生主线', button: '设定主线' },
+    side: { text: '暂无支线', button: '新建支线' },
   };
 
   const ICONS = {
@@ -87,7 +81,6 @@
   });
   const dateLabelFormatter = new Intl.DateTimeFormat('zh-CN', {
     timeZone: 'Asia/Shanghai',
-    year: 'numeric',
     month: 'long',
     day: 'numeric',
     weekday: 'short',
@@ -104,7 +97,10 @@
   }
 
   function formatDateLabel(dateKey) {
-    return dateLabelFormatter.format(new Date(`${dateKey}T12:00:00+08:00`));
+    const year = dateKey.slice(0, 4);
+    const currentYear = shanghaiDate().slice(0, 4);
+    const label = dateLabelFormatter.format(new Date(`${dateKey}T12:00:00+08:00`));
+    return year === currentYear ? label : `${year}年${label}`;
   }
 
   function shortDate(dateKey) {
@@ -131,7 +127,6 @@
     toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
   }
 
-  // 把浏览器/网络原始报错转换为用户可读的中文提示
   function userErrorMessage(error) {
     const raw = String((error && error.message) || error || '').trim();
     if (error && error.name === 'AbortError') return '请求已取消';
@@ -143,9 +138,18 @@
   }
 
   function setBusy(button, busy, busyText = '处理中...') {
+    if (!button) return;
     if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
     button.disabled = busy;
     button.textContent = busy ? busyText : button.dataset.idleText;
+  }
+
+  function setModalContext(id, text) {
+    const node = el(id);
+    if (!node) return;
+    const clean = String(text || '').trim();
+    node.textContent = clean;
+    node.classList.toggle('hidden', !clean);
   }
 
   // ---------- 状态 ----------
@@ -162,6 +166,7 @@
     nodeModal: null,
     rewardModal: null,
     insert: null,
+    dailyQuick: { title: '', points: '10', daily: false, busy: false },
   };
 
   function nodeById(id) {
@@ -210,31 +215,28 @@
 
   // ---------- 插入（任务树） ----------
 
-  // 同一层的兄弟节点，按显示顺序
   function siblingsOf(node) {
     return node.parentId ? childrenOf(node.parentId) : rootsOf(node.track);
   }
 
-  // 这个节点的上方 / 下方 / 里面可以怎么加：主线根不能有同级；已完成的目标不能再往里加；上级已完成时不能再加同级
   function insertOptions(node) {
     const isMainRoot = node.track === 'main' && !node.parentId;
     const parent = node.parentId ? nodeById(node.parentId) : null;
     const canAddSibling = !isMainRoot && (!parent || parent.status === 'active');
     const options = [];
-    if (canAddSibling) {
-      options.push({ place: 'before', kind: 'goal', label: '上方加目标' });
-      options.push({ place: 'after', kind: 'goal', label: '下方加目标' });
-    }
     if (node.kind === 'goal' && node.status === 'active') {
-      options.push({ place: 'inside', kind: 'goal', label: '里面加目标' });
-      options.push({ place: 'inside', kind: 'task', label: '里面加事情' });
+      options.push({ place: 'inside', kind: 'task', label: '＋子事情' });
+      options.push({ place: 'inside', kind: 'goal', label: '＋子目标' });
+    }
+    if (canAddSibling) {
+      options.push({ place: 'before', kind: 'goal', label: '↑上方目标' });
+      options.push({ place: 'after', kind: 'goal', label: '↓下方目标' });
     }
     if (canAddSibling && node.kind === 'task' && node.status === 'active') {
-      options.push({ place: 'before', kind: 'task', label: '上方加事情' });
-      options.push({ place: 'after', kind: 'task', label: '下方加事情' });
+      options.push({ place: 'before', kind: 'task', label: '↑上方事情' });
+      options.push({ place: 'after', kind: 'task', label: '↓下方事情' });
     }
-    // 由下到上：在这个节点上方套一层新目标
-    options.push({ place: 'wrap', kind: 'goal', label: '套一层目标' });
+    options.push({ place: 'wrap', kind: 'goal', label: '⤴套上层目标' });
     return options;
   }
 
@@ -244,15 +246,15 @@
       || options[0];
   }
 
-  function insertPlaceholder(option) {
-    if (option.place === 'wrap') return '新目标的名称';
-    return option.kind === 'goal' ? '目标名称' : '具体的事情';
+  function defaultPointsForInsert(node, place) {
+    if (place === 'inside') return node ? Number(node.points || 0) : 10;
+    const parent = node && node.parentId ? nodeById(node.parentId) : null;
+    return parent ? Number(parent.points || 0) : 10;
   }
 
-  function insertHint(option, node) {
-    if (option.place === 'wrap') return `新目标会顶替「${node.title}」原来的位置，「${node.title}」变成它的子项。`;
-    if (option.kind === 'task') return '事情创建后自动加入今天的清单；今天没做完会顺延到明天。';
-    return '新目标会出现在这里，之后可以在它下面继续添加目标或事情。';
+  function insertPlaceholder(option, node) {
+    if (option.place === 'wrap') return `新上层目标名称（包裹「${node.title}」）`;
+    return option.kind === 'goal' ? '目标名称' : '具体事情（自动加入今日清单）';
   }
 
   function renderInsertPanel(node) {
@@ -266,14 +268,14 @@
     const canMove = !(node.track === 'main' && !node.parentId) && siblings.length > 1;
     const moves = canMove
       ? `<div class="insert-moves">
-          <button class="small ghost" type="button" data-action="move-node" data-id="${node.id}" data-direction="up" ${index <= 0 ? 'disabled' : ''}>上移</button>
-          <button class="small ghost" type="button" data-action="move-node" data-id="${node.id}" data-direction="down" ${index >= siblings.length - 1 ? 'disabled' : ''}>下移</button>
+          <button class="small ghost" type="button" data-action="move-node" data-id="${node.id}" data-direction="up" ${index <= 0 ? 'disabled' : ''}>↑上移</button>
+          <button class="small ghost" type="button" data-action="move-node" data-id="${node.id}" data-direction="down" ${index >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>
         </div>`
       : '';
     return `
       <div class="node-insert" data-node-id="${node.id}">
         <div class="insert-head">
-          <span class="insert-title">在「${escapeHtml(node.title)}」这里添加</span>
+          <span class="insert-title">在「${escapeHtml(node.title)}」处添加</span>
           ${moves}
         </div>
         <div class="insert-places" role="group" aria-label="添加位置">
@@ -284,16 +286,16 @@
         </div>
         <form class="insert-form" data-node-id="${node.id}">
           <input class="insert-input" type="text" maxlength="120" autocomplete="off" aria-label="名称"
-            placeholder="${insertPlaceholder(selected)}" value="${escapeHtml(current.draft || '')}">
+            placeholder="${escapeHtml(insertPlaceholder(selected, node))}" value="${escapeHtml(current.draft || '')}">
+          <input class="insert-points" type="number" min="0" max="100000" step="1" aria-label="积分"
+            title="完成积分" placeholder="积分" value="${escapeHtml(current.points ?? defaultPointsForInsert(node, selected.place))}">
           <button class="small" type="submit">创建</button>
-          <button class="small ghost" type="button" data-action="insert-detail">详细设置</button>
+          <button class="small ghost" type="button" data-action="insert-detail">详细</button>
           <button class="small link" type="button" data-action="insert-cancel">取消</button>
         </form>
-        <p class="insert-hint">${escapeHtml(insertHint(selected, node))}</p>
       </div>`;
   }
 
-  // 按位置创建：before / after 用参照节点定位，inside 用上级，wrap 由下到上套一层目标
   async function createNodeAt({ place, kind, anchor, title, description = '', points, repeat = 'once', isRoutine = false, planDate = '' }) {
     if (place === 'wrap') {
       const data = await api(`/life/nodes/${anchor.id}/wrap`, {
@@ -324,17 +326,18 @@
   }
 
   function creationMessage(result) {
-    if (result.wrapped) return `已在「${result.wrapped.title}」上方套了一层目标`;
+    if (result.wrapped) return `已为「${result.wrapped.title}」套上层目标`;
     if (result.kind === 'goal') return '目标已创建';
-    if (result.isRoutine) return '事情已创建，每天自动进入清单';
-    if (result.scheduled) return `事情已创建并加入${shortDate(result.planDate || shanghaiDate())}的清单`;
-    return '事情已创建（当天清单已满，没有自动加入）';
+    if (result.isRoutine) return '已创建，每日自动加入清单';
+    if (result.scheduled) return `已创建并加入 ${shortDate(result.planDate || shanghaiDate())} 清单`;
+    return '已创建（当天清单已满）';
   }
 
   async function submitInsert(form) {
     const insert = state.insert;
     if (!insert || insert.busy) return;
     const input = form.querySelector('.insert-input');
+    const pointsInput = form.querySelector('.insert-points');
     const title = (input ? input.value : '').trim();
     if (!title) {
       toast('请填写名称', true);
@@ -348,11 +351,18 @@
       return;
     }
     const { place, kind } = insert;
+    const pointsRaw = pointsInput ? pointsInput.value.trim() : '';
     const button = form.querySelector('button[type="submit"]');
     insert.busy = true;
     setBusy(button, true, '创建中...');
     try {
-      const result = await createNodeAt({ place, kind, anchor, title });
+      const result = await createNodeAt({
+        place,
+        kind,
+        anchor,
+        title,
+        points: pointsRaw === '' ? undefined : pointsRaw,
+      });
       state.lastTrack = anchor.track;
       if (place === 'inside') state.collapsed.delete(anchor.id);
       if (state.insert && state.insert.nodeId === anchor.id) {
@@ -361,7 +371,6 @@
       }
       await refresh();
       toast(creationMessage(result));
-      // 连续添加：创建完把焦点留在输入框里
       if (state.insert && state.insert.nodeId === anchor.id) {
         const next = document.querySelector('.node-insert .insert-input');
         if (next) next.focus();
@@ -372,7 +381,41 @@
     }
   }
 
-  // 插入栏收起后把焦点还给这一行的「插入」按钮
+  async function submitDailyQuick(form) {
+    const quick = state.dailyQuick;
+    if (quick.busy) return;
+    const titleInput = form.querySelector('.daily-quick-title');
+    const pointsInput = form.querySelector('.daily-quick-points');
+    const repeatInput = form.querySelector('.daily-quick-repeat');
+    const title = (titleInput ? titleInput.value : '').trim();
+    if (!title) {
+      toast('请输入日常事项', true);
+      if (titleInput) titleInput.focus();
+      return;
+    }
+    const points = pointsInput && pointsInput.value.trim() !== '' ? pointsInput.value.trim() : '10';
+    const repeat = repeatInput && repeatInput.checked ? 'daily' : 'once';
+    const button = form.querySelector('button[type="submit"]');
+    quick.busy = true;
+    setBusy(button, true, '添加中...');
+    try {
+      const data = await api(`/life/day/${encodeURIComponent(state.date)}/daily`, {
+        method: 'POST',
+        body: { title, description: '', points, repeat },
+      });
+      applyDay(data);
+      applyTree(data);
+      quick.title = '';
+      renderAll();
+      toast(repeat === 'daily' ? '已添加为每日重复日常' : `已加入 ${shortDate(state.date)} 日常`);
+      const nextInput = document.querySelector('.daily-quick-title');
+      if (nextInput) nextInput.focus();
+    } finally {
+      quick.busy = false;
+      setBusy(button, false);
+    }
+  }
+
   function focusInsertToggle(nodeId) {
     const toggle = document.querySelector(`[data-action="toggle-insert"][data-id="${nodeId}"]`);
     if (toggle) toggle.focus();
@@ -386,7 +429,6 @@
     return (state.day ? state.day.items : []).find((item) => item.id === itemId) || null;
   }
 
-  // 日常节点不在目标树里：编辑和删除直接用清单项里的数据拼出节点
   function dailyNodeFromItem(item) {
     return {
       id: item.nodeId,
@@ -405,7 +447,6 @@
 
   function applyTree(data) {
     if (!data) return;
-    // 读取接口直接返回 { nodes, wallet }；写操作返回 { tree: { nodes, wallet }, wallet }
     const tree = data.tree || (Array.isArray(data.nodes) ? data : null);
     if (tree) state.nodes = tree.nodes || [];
     const wallet = data.wallet || (tree && tree.wallet);
@@ -442,27 +483,29 @@
 
   // ---------- 渲染 ----------
   function renderAll() {
-    // 整棵目标树重绘后焦点会丢：插入栏开着且焦点在输入框里时，重绘后把焦点还回去
     const active = document.activeElement;
-    const keepInsertFocus = Boolean(active && active.classList && active.classList.contains('insert-input'));
+    const keepSelector = active && active.classList && active.classList.contains('insert-input')
+      ? '.node-insert .insert-input'
+      : active && active.classList && active.classList.contains('daily-quick-title')
+        ? '.daily-quick-title'
+        : '';
     renderWallet();
     renderTabs();
     renderDay();
     for (const track of TREE_TRACKS) renderTrack(track);
     renderShop();
-    if (keepInsertFocus) {
-      const input = document.querySelector('.node-insert .insert-input');
-      if (input) input.focus();
+    if (keepSelector) {
+      const target = document.querySelector(keepSelector);
+      if (target) target.focus();
     }
   }
 
-  // 数字从上一次的值过渡到新值；只在数值真的变化时播放，减少动效干扰
   const lastCounts = new Map();
   function animateCounts() {
     const reduce = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     for (const node of el('walletBar').querySelectorAll('[data-count-to]')) {
       const to = Number(node.dataset.countTo || 0);
-      const key = `${node.closest('[data-track]').dataset.track}:${node.tagName}`;
+      const key = node.dataset.countKey || `${node.closest('[data-track]')?.dataset.track || 'main'}:${node.tagName}`;
       const from = lastCounts.has(key) ? lastCounts.get(key) : to;
       lastCounts.set(key, to);
       if (reduce || from === to) {
@@ -482,35 +525,34 @@
 
   function renderWallet() {
     const root = rootsOf('main')[0] || null;
-    const earnedLabel = state.date === shanghaiDate() ? '今日获得' : `${shortDate(state.date)}获得`;
+    const isToday = state.date === shanghaiDate();
+    const earnedPrefix = isToday ? '今日' : shortDate(state.date);
     const items = TRACKS.map((track) => {
       const value = Number(state.wallet[track] || 0);
       const earned = state.day && state.day.earned ? Number(state.day.earned[track] || 0) : 0;
       return `
-      <div class="wallet-item" data-track="${track}">
+      <button class="wallet-item" type="button" data-track="${track}" data-action="switch-tab" data-tab="shop" title="前往生命商店">
         <span class="wallet-label">${ICONS[track]}${TRACK_LABELS[track]}积分</span>
-        <strong data-count-to="${value}">${value}</strong>
-        <small>${earnedLabel} ${earned} 分 · 可兑换${TRACK_LABELS[track]}奖励</small>
-      </div>`;
+        <span class="wallet-num-row">
+          <strong data-count-to="${value}" data-count-key="wallet:${track}">${value}</strong>
+          ${earned > 0 ? `<small>${earnedPrefix} +${earned}</small>` : ''}
+        </span>
+      </button>`;
     }).join('');
     const mainLine = root
-      ? `<div class="line-card" data-track="main">
-          <div class="line-head">
-            <div class="line-title">
-              <span class="eyebrow">人生主线</span>
-              <strong>${escapeHtml(root.title)}</strong>
-            </div>
-            <div class="line-figure"><span>已获得</span><b data-count-to="${earnedOf(root)}">${earnedOf(root)}</b><i>分</i></div>
-          </div>
-          <p class="line-foot">统计这条线下已完成的目标和事情拿到的积分。</p>
-        </div>`
-      : `<div class="line-card line-empty">
+      ? `<div class="line-card clickable" data-track="main" role="button" tabindex="0" data-action="switch-tab" data-tab="main" title="查看主线">
           <div class="line-title">
             <span class="eyebrow">人生主线</span>
-            <strong>还没有设定</strong>
+            <strong>${escapeHtml(root.title)}</strong>
           </div>
-          <p>先想清楚这一生最想推进的一条线，再把它拆成长期目标和具体的事情。</p>
-          <button class="soft" type="button" data-action="add-root" data-track="main">设定主线</button>
+          <div class="line-figure"><span>已获得</span><b data-count-to="${earnedOf(root)}" data-count-key="main:earned">${earnedOf(root)}</b><i>分</i></div>
+        </div>`
+      : `<div class="line-card">
+          <div class="line-title">
+            <span class="eyebrow">人生主线</span>
+            <strong>尚未设定</strong>
+          </div>
+          <button class="soft small" type="button" data-action="add-root" data-track="main">设定主线</button>
         </div>`;
     el('walletBar').innerHTML = items + mainLine;
     animateCounts();
@@ -537,12 +579,10 @@
       const count = rootsOf(tab.id).length;
       return count ? String(count) : '';
     }
-    // 主线只有一条：不再显示完成百分比，积分汇总在上面的主线卡片里
     return '';
   }
 
   function renderTabs() {
-    // 标签栏整体重绘后焦点会丢失：重绘前焦点在标签栏内时，重绘后把焦点还给当前标签
     const hadFocus = document.activeElement && el('tabBar').contains(document.activeElement);
     el('tabBar').innerHTML = TABS.map((tab) => {
       const active = state.tab === tab.id;
@@ -561,23 +601,23 @@
   }
 
   function scheduleLabel() {
-    return state.date === shanghaiDate() ? '排入今日清单' : `排入${shortDate(state.date)}清单`;
+    return state.date === shanghaiDate() ? '排入今日' : `排入${shortDate(state.date)}`;
   }
 
   function nodeActions(node, scheduled) {
     const buttons = [];
     const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
-    buttons.push(`<button class="small ${insertOpen ? 'soft' : 'ghost'}" type="button" data-action="toggle-insert" data-id="${node.id}" aria-expanded="${insertOpen}">${insertOpen ? '收起' : '插入'}</button>`);
+    buttons.push(`<button class="small ${insertOpen ? 'soft' : 'ghost'}" type="button" data-action="toggle-insert" data-id="${node.id}" aria-expanded="${insertOpen}">${insertOpen ? '收起' : '＋插入'}</button>`);
     if (node.kind === 'goal' && node.status === 'active') {
       if (node.canComplete) {
         buttons.push(`<button class="small ${node.readyToClaim ? '' : 'soft'}" type="button" data-action="complete-node" data-id="${node.id}">${node.readyToClaim ? `领取 ${node.points} 分` : '完成目标'}</button>`);
       } else {
-        buttons.push(`<button class="small ghost" type="button" disabled>还差 ${node.pendingCount} 项</button>`);
+        buttons.push(`<button class="small ghost" type="button" disabled>待完成 ${node.pendingCount}</button>`);
       }
     }
     if (node.kind === 'task' && node.status === 'active') {
       if (scheduled.has(node.id)) {
-        buttons.push('<span class="chip done">已在清单中</span>');
+        buttons.push('<span class="chip done">已在清单</span>');
       } else {
         buttons.push(`<button class="small soft" type="button" data-action="schedule-node" data-id="${node.id}">${scheduleLabel()}</button>`);
       }
@@ -586,14 +626,13 @@
       }
     }
     if (node.status === 'completed') {
-      buttons.push(`<button class="small ghost" type="button" data-action="reopen-node" data-id="${node.id}">撤销完成</button>`);
+      buttons.push(`<button class="small ghost" type="button" data-action="reopen-node" data-id="${node.id}">撤销</button>`);
     }
     buttons.push(`<button class="small ghost" type="button" data-action="edit-node" data-id="${node.id}">编辑</button>`);
     buttons.push(`<button class="small link" type="button" data-action="delete-node" data-id="${node.id}">删除</button>`);
     return buttons.join('');
   }
 
-  // 节点下面显示的「已获得」：后端按积分流水统计好的、子树里已完成的目标和事情拿到的积分总和
   function earnedOf(node) {
     return Number(node && node.earnedPoints ? node.earnedPoints : 0);
   }
@@ -603,7 +642,6 @@
     const collapsed = state.collapsed.has(node.id);
     const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
     const done = node.status === 'completed';
-    // 有下级的目标：显示这棵子树里已获得的积分
     const earned = node.kind === 'goal' && node.childCount > 0
       ? `<div class="node-earned"><span>已获得</span><b>${earnedOf(node)}</b><i>分</i></div>`
       : '';
@@ -613,7 +651,7 @@
       node.isRoutine ? '<span class="chip">每日固定</span>' : '',
       done ? '<span class="chip done">已完成</span>' : '',
       node.kind === 'goal' && node.status === 'active' && node.childCount > 0 && node.pendingCount === 0
-        ? '<span class="chip done">可以完成</span>'
+        ? '<span class="chip done">可领取</span>'
         : '',
     ].join('');
     return `
@@ -637,14 +675,27 @@
       </div>`;
   }
 
+  function collapsibleIdsOf(track) {
+    return state.nodes
+      .filter((node) => node.track === track && childrenOf(node.id).length > 0)
+      .map((node) => node.id);
+  }
+
   function renderTrack(track) {
     const host = el(`tree-${track}`);
+    const toggleBtn = el(track === 'main' ? 'toggleAllMainBtn' : 'toggleAllSideBtn');
+    const collapsible = collapsibleIdsOf(track);
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('hidden', collapsible.length === 0);
+      const anyExpanded = collapsible.some((id) => !state.collapsed.has(id));
+      toggleBtn.textContent = anyExpanded ? '全部收起' : '全部展开';
+    }
     const roots = rootsOf(track);
     if (!roots.length) {
       host.innerHTML = `
         <div class="empty">
-          ${EMPTY_TRACK[track].text}
-          <div><button type="button" data-action="add-root" data-track="${track}">${EMPTY_TRACK[track].button}</button></div>
+          <span>${EMPTY_TRACK[track].text}</span>
+          <button type="button" data-action="add-root" data-track="${track}">${EMPTY_TRACK[track].button}</button>
         </div>`;
       return;
     }
@@ -655,9 +706,8 @@
   function renderDayItem(item, isFuture) {
     const done = Boolean(item.doneAt);
     const isDaily = item.track === 'daily';
-    const crumb = item.path.length ? item.path.join(' › ') : isDaily ? '' : '（顶层）';
+    const crumb = item.path.length ? item.path.join(' › ') : '';
     const actions = [];
-    // 只属于这一天的日常没有「移出」（移出就是删除），每天重复的日常可以只跳过这一天
     if (!done && !(isDaily && item.repeat !== 'daily')) {
       actions.push(`<button class="small link" type="button" data-action="remove-item" data-item-id="${item.id}">移出</button>`);
     }
@@ -676,11 +726,27 @@
         </div>
         <div class="day-item-side">
           ${item.carriedFrom ? `<span class="chip carried">顺延自 ${shortDate(item.carriedFrom)}</span>` : ''}
-          <span class="chip points">${done ? `已得 ${item.earnedPoints ?? item.points} 分` : `+${item.points} 分`}</span>
+          <span class="chip points">${done ? `+${item.earnedPoints ?? item.points} 分` : `${item.points} 分`}</span>
           ${item.repeat === 'daily' ? '<span class="chip">每天</span>' : ''}
           ${actions.join('')}
         </div>
       </div>`;
+  }
+
+  function renderDailyQuickForm() {
+    const q = state.dailyQuick;
+    return `
+      <form class="daily-quick-form">
+        <input class="daily-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="快速添加日常"
+          placeholder="快速添加日常，回车即入清单" value="${escapeHtml(q.title)}">
+        <input class="daily-quick-points" type="number" min="0" max="100000" step="1" aria-label="日常积分"
+          title="完成积分" value="${escapeHtml(q.points)}">
+        <label class="check daily-repeat-toggle" title="每天自动加入清单">
+          <input class="daily-quick-repeat" type="checkbox" ${q.daily ? 'checked' : ''}>
+          每天
+        </label>
+        <button class="small" type="submit">添加</button>
+      </form>`;
   }
 
   function renderDay() {
@@ -689,8 +755,10 @@
     el('dateInput').value = state.date;
     el('dateTitle').textContent = formatDateLabel(state.date);
     const badge = el('dateBadge');
-    badge.textContent = state.date === today ? '今天' : state.date > today ? '未来计划' : '历史记录';
+    badge.textContent = state.date === today ? '今天' : state.date > today ? '未来' : '历史';
     badge.classList.toggle('future', state.date > today);
+    const todayBtn = el('goTodayBtn');
+    if (todayBtn) todayBtn.classList.toggle('hidden', state.date === today);
     el('dayFutureNote').classList.toggle('hidden', !(day && day.isFuture));
 
     if (!day) {
@@ -702,54 +770,51 @@
     el('daySummary').innerHTML = TRACKS.map((track) => {
       const summary = day.summary[track];
       const percent = summary.total ? Math.round((summary.done / summary.total) * 100) : 0;
+      const gained = Number(day.earned[track] || 0);
       return `
         <div class="day-stat" data-track="${track}">
           <div class="day-stat-head">
             <span>${TRACK_LABELS[track]}</span>
-            <b>${summary.done} / ${summary.total}</b>
+            <span><b>${summary.done}/${summary.total}</b>${gained > 0 ? ` <small>+${gained}</small>` : ''}</span>
           </div>
           <div class="meter-track"><div class="meter-fill" style="width:${percent}%"></div></div>
-          <small>当天获得 ${day.earned[track]} 分</small>
         </div>`;
     }).join('');
 
     const groups = TRACKS.map((track) => {
       const items = day.items.filter((item) => item.track === track);
-      // 日常分组常驻：日常只在每天的清单里新建
       if (!items.length && track !== 'daily') return '';
       const summary = day.summary[track];
-      const body = items.length
+      const quickBar = track === 'daily' ? renderDailyQuickForm() : '';
+      const listHtml = items.length
         ? items.map((item) => renderDayItem(item, day.isFuture)).join('')
-        : '<p class="day-group-empty">这一天还没有日常。点「新建日常」把当天要做的小事写进来；设为每天重复，就会每天自动出现。</p>';
+        : '<p class="day-group-empty">暂无日常</p>';
       return `
         <section class="day-group" data-track="${track}">
           <div class="day-group-head">
-            <h3>${TRACK_LABELS[track]}<span>完成 ${summary.done} / ${summary.total}</span></h3>
-            ${track === 'daily' ? '<button class="small soft" type="button" data-action="new-daily">新建日常</button>' : ''}
+            <h3>${TRACK_LABELS[track]}<span>${summary.done} / ${summary.total}</span></h3>
+            ${track === 'daily' ? '<button class="small ghost" type="button" data-action="new-daily">详细新建</button>' : ''}
           </div>
-          ${body}
+          ${quickBar}
+          ${listHtml}
         </section>`;
     }).join('');
 
-    const emptyNote = day.items.length
-      ? ''
-      : '<p class="day-empty-note">在主线、支线里添加的具体事情会自动出现在这里；也可以点「添加事情」直接新建一件事。</p>';
-    // 之前没做完、顺延到这一天的事情
     const carriedCount = day.items.filter((item) => item.carriedFrom && !item.doneAt).length;
     const carriedNote = carriedCount
-      ? `<p class="day-carried-note">有 ${carriedCount} 件事是从之前顺延过来的：今天做完，或者移出清单，就不会再出现。</p>`
+      ? `<p class="day-carried-note">含 ${carriedCount} 项往日顺延事项</p>`
       : '';
-    el('dayGroups').innerHTML = carriedNote + groups + emptyNote;
+    el('dayGroups').innerHTML = carriedNote + groups;
   }
 
   function renderReward(reward, balance) {
     const soldOut = reward.stock !== null && reward.stock <= 0;
     const short = balance < reward.cost;
     const canRedeem = reward.isActive && !soldOut && !short;
-    let hint = '';
-    if (!reward.isActive) hint = '已下架';
-    else if (soldOut) hint = '已兑完';
-    else if (short) hint = `还差 ${reward.cost - balance} 分`;
+    let btnLabel = '兑换';
+    if (!reward.isActive) btnLabel = '已下架';
+    else if (soldOut) btnLabel = '已兑完';
+    else if (short) btnLabel = `还差 ${reward.cost - balance} 分`;
     const afford = Math.max(0, Math.min(100, Math.round((balance / reward.cost) * 100)));
     return `
       <div class="reward ${reward.isActive ? '' : 'off'}" data-track="${reward.track}">
@@ -759,15 +824,14 @@
         </div>
         ${reward.description ? `<p>${escapeHtml(reward.description)}</p>` : ''}
         ${short && reward.isActive && !soldOut
-          ? `<div class="reward-progress" title="当前积分可覆盖 ${afford}%"><div class="meter-track"><div class="meter-fill" style="width:${afford}%"></div></div></div>`
+          ? `<div class="reward-progress"><div class="meter-track"><div class="meter-fill" style="width:${afford}%"></div></div></div>`
           : ''}
         <div class="reward-meta">
-          <span>${reward.stock === null ? '不限次数' : `剩余 ${reward.stock} 次`}</span>
-          <span>已兑换 ${reward.redeemedCount} 次</span>
-          ${hint ? `<span class="reward-hint">${hint}</span>` : ''}
+          <span>${reward.stock === null ? '不限' : `剩 ${reward.stock} 次`}</span>
+          <span>已兑 ${reward.redeemedCount} 次</span>
         </div>
         <div class="reward-actions">
-          <button class="small" type="button" data-action="redeem" data-id="${reward.id}" ${canRedeem ? '' : 'disabled'}>兑换</button>
+          <button class="small" type="button" data-action="redeem" data-id="${reward.id}" ${canRedeem ? '' : 'disabled'}>${btnLabel}</button>
           <button class="small ghost" type="button" data-action="edit-reward" data-id="${reward.id}">编辑</button>
           <button class="small link" type="button" data-action="delete-reward" data-id="${reward.id}">删除</button>
         </div>
@@ -791,32 +855,32 @@
             <h3>${ICONS[track]}${TRACK_LABELS[track]}奖励</h3>
             <span>可用 <b>${balance}</b> 分</span>
           </div>
-          ${rewards.length ? rewards.map((reward) => renderReward(reward, balance)).join('') : '<div class="empty">还没有奖励。给自己设定一个想要的小奖励吧。</div>'}
-          <button class="soft" type="button" data-action="new-reward" data-track="${track}">新增${TRACK_LABELS[track]}奖励</button>
+          ${rewards.length ? rewards.map((reward) => renderReward(reward, balance)).join('') : '<div class="empty">暂无奖励</div>'}
+          <button class="soft small" type="button" data-action="new-reward" data-track="${track}">＋新增${TRACK_LABELS[track]}奖励</button>
         </section>`;
     }).join('');
 
     const redemptions = shop.redemptions.length
-      ? shop.redemptions.map((redemption) => `
+      ? `<div class="history-scroll">${shop.redemptions.map((redemption) => `
           <div class="history-row" data-track="${redemption.track}">
             <div>
               <strong>${escapeHtml(redemption.rewardTitle)}</strong>
-              <span>${TRACK_LABELS[redemption.track]}奖励 · ${redemption.cost} 分 · ${escapeHtml(String(redemption.redeemedAt).slice(0, 16))}${redemption.fulfilledAt ? ' · 已兑现' : ''}</span>
+              <span>${TRACK_LABELS[redemption.track]} · ${redemption.cost} 分 · ${escapeHtml(String(redemption.redeemedAt).slice(0, 16))}${redemption.fulfilledAt ? ' · 已兑现' : ''}</span>
             </div>
-            <button class="small link" type="button" data-action="fulfill" data-id="${redemption.id}" data-fulfilled="${redemption.fulfilledAt ? '0' : '1'}">${redemption.fulfilledAt ? '撤销兑现' : '标记已兑现'}</button>
-          </div>`).join('')
-      : '<div class="empty">还没有兑换记录。</div>';
+            <button class="small link" type="button" data-action="fulfill" data-id="${redemption.id}" data-fulfilled="${redemption.fulfilledAt ? '0' : '1'}">${redemption.fulfilledAt ? '撤销兑现' : '已兑现'}</button>
+          </div>`).join('')}</div>`
+      : '<div class="empty">暂无兑换记录</div>';
 
     const ledger = shop.ledger.length
-      ? shop.ledger.map((entry) => `
+      ? `<div class="history-scroll">${shop.ledger.map((entry) => `
           <div class="history-row" data-track="${entry.track}">
             <div>
               <strong>${escapeHtml(entry.title || '（已删除）')}</strong>
               <span>${TRACK_LABELS[entry.track]} · ${REASON_LABELS[entry.reason] || entry.reason}${entry.planDate ? ` · ${escapeHtml(entry.planDate)}` : ''}</span>
             </div>
             <span class="delta ${entry.delta >= 0 ? 'plus' : 'minus'}">${entry.delta > 0 ? '+' : ''}${entry.delta}</span>
-          </div>`).join('')
-      : '<div class="empty">还没有积分记录。</div>';
+          </div>`).join('')}</div>`
+      : '<div class="empty">暂无积分记录</div>';
 
     el('shopHistory').innerHTML = `
       <section class="panel"><h3>兑换记录</h3>${redemptions}</section>
@@ -826,7 +890,6 @@
   // ---------- 弹窗 ----------
   const MODAL_IDS = ['nodeModal', 'rewardModal', 'pickerModal', 'confirmModal'];
 
-  // 弹窗打开时让 AI 助手悬浮按钮让位：它的层级高于弹窗遮罩，窄视口下会盖住弹窗底部的主按钮
   function syncModalState() {
     const open = MODAL_IDS.some((id) => !el(id).classList.contains('hidden'));
     document.body.classList.toggle('life-modal-open', open);
@@ -865,10 +928,9 @@
   // ---------- 节点弹窗 ----------
   function placementContext(track, parentId) {
     const parent = parentId ? nodeById(parentId) : null;
-    if (track === 'daily') return '日常只在加入的这一天出现；设为每天重复后，每天自动进入清单。';
+    if (track === 'daily') return shortDate(state.date);
     if (parent) return `上级：${[...pathOf(parent), parent.title].join(' › ')}`;
-    if (track === 'main') return '将作为你的人生主线（每位用户只有一条）。';
-    return `将作为${TRACK_LABELS[track]}的顶层节点。`;
+    return '';
   }
 
   function fillParentSelect(track, selectedId) {
@@ -885,7 +947,6 @@
     }
     el('nodeParent').innerHTML = options.join('');
     if (track === 'main' && mainRoot && !selectedId) {
-      // 默认选第一个还能添加子项的目标；全部已完成时仍停在主线上，由 syncNodeForm 给出提示
       const firstOpen = Array.from(el('nodeParent').options).find((option) => !option.disabled);
       el('nodeParent').value = (firstOpen || el('nodeParent').options[0]).value;
     }
@@ -922,45 +983,40 @@
     const isTask = kindSelect.value === 'task';
     el('nodeRepeatField').classList.toggle('hidden', isWrap || !isTask);
     el('nodeRepeat').disabled = !isTask || modal.statusLocked;
-    // 日常的「每天重复」本身就是每天自动进清单，不需要单独开关
     el('nodeRoutineField').classList.toggle('hidden', isWrap || isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
     el('nodeRoutine').disabled = modal.statusLocked;
 
-    el('nodePointsLabel').textContent = `完成积分（${TRACK_LABELS[track]}）`;
+    el('nodePointsLabel').textContent = `积分（${TRACK_LABELS[track]}）`;
     if (!modal.pointsTouched && modal.mode !== 'edit') {
       el('nodePoints').value = parent ? parent.points : 10;
     }
     const blockedParent = Boolean(parent) && parent.status === 'completed' && !modal.lockParent;
     let context = placementContext(track, parentId);
     if (isWrap) {
-      context = `新目标会顶替「${modal.node.title}」原来的位置，「${modal.node.title}」变成它的子项。`;
+      context = `包裹「${modal.node.title}」`;
     } else if (modal.anchorId) {
       const anchor = nodeById(modal.anchorId);
       if (anchor) {
         context = modal.place === 'inside'
-          ? `位置：作为「${anchor.title}」的子项。`
-          : `位置：紧挨在「${anchor.title}」的${modal.place === 'before' ? '上方' : '下方'}，和它同级。`;
+          ? `上级：${anchor.title}`
+          : `位于「${anchor.title}」${modal.place === 'before' ? '上方' : '下方'}`;
       }
     }
-    if (!isWrap && !isDaily && modal.mode === 'create' && kindSelect.value === 'task') {
-      context += ` 事情创建后自动加入${modal.fromPicker ? shortDate(state.date) : '今天'}的清单。`;
-    }
-    el('nodeModalContext').textContent = blockedParent
-      ? `上级「${parent.title}」已完成，不能再添加子项；请先撤销它的完成状态，或改到其他轨道。`
-      : context;
+    setModalContext(
+      'nodeModalContext',
+      blockedParent ? `「${parent.title}」已完成，请先撤销完成或更换上级。` : context
+    );
   }
 
   function openNodeModal(options) {
     const {
       mode, nodeId = '', parentId = '', track = '', kind = '', fromPicker = false,
-      node: givenNode = null, place = '', anchorId = '',
+      node: givenNode = null, place = '', anchorId = '', initialTitle = '', initialPoints = '',
     } = options;
     const node = mode === 'edit' ? givenNode || nodeById(nodeId) : null;
     if (mode === 'edit' && !node) return;
-    // 按位置添加：参照节点决定上级与轨道
     const anchor = place ? nodeById(anchorId) : null;
     if (place && !anchor) return;
-    // 由下到上：在这个节点上方套一层新目标
     const wrapNode = mode === 'wrap' ? anchor || nodeById(nodeId) : null;
     if (mode === 'wrap' && !wrapNode) return;
     const parent = parentId ? nodeById(parentId) : null;
@@ -979,38 +1035,36 @@
       place,
       anchorId: anchor ? anchor.id : '',
       fromPicker,
-      // 日常没有上级、也不换轨道：直接锁定为当天的顶层
       lockParent: mode === 'edit' || Boolean(parent) || Boolean(anchor) || Boolean(wrapNode) || isDaily,
       lockKind: fromPicker ? 'task' : place && kind ? kind : '',
       kindLocked: mode === 'edit' && (node.childCount > 0 || node.status === 'completed'),
       statusLocked: mode === 'edit' && node.status === 'completed',
-      pointsTouched: mode === 'edit',
+      pointsTouched: mode === 'edit' || initialPoints !== '',
     };
     const modal = state.nodeModal;
 
     el('nodeModalTitle').textContent = mode === 'edit'
       ? isDaily ? '编辑日常' : `编辑${node.kind === 'goal' ? '目标' : '事情'}`
-      : mode === 'wrap' ? `在「${wrapNode.title}」上方套一层目标`
-      : place === 'before' ? `在「${anchor.title}」上方添加`
-      : place === 'after' ? `在「${anchor.title}」下方添加`
-      : place === 'inside' ? `在「${anchor.title}」下添加`
-      : parent ? `在「${parent.title}」下添加`
+      : mode === 'wrap' ? '套上层目标'
+      : place === 'before' ? '上方添加'
+      : place === 'after' ? '下方添加'
+      : place === 'inside' ? '添加子项'
       : fromPicker ? '新建事情'
       : isDaily ? '新建日常'
-      : `新建${TRACK_LABELS[modal.track]}节点`;
+      : modal.track === 'main' && !rootsOf('main').length ? '设定人生主线'
+      : `新建${TRACK_LABELS[modal.track]}`;
     el('nodePlacement').classList.toggle('hidden', modal.lockParent);
     el('nodeDeleteBtn').classList.toggle('hidden', mode !== 'edit');
-    el('nodeSaveBtn').textContent = mode === 'edit' ? '保存修改' : mode === 'wrap' ? '套上这一层' : '创建';
+    el('nodeSaveBtn').textContent = mode === 'edit' ? '保存' : mode === 'wrap' ? '确认套入' : '创建';
 
-    el('nodeTitle').value = node ? node.title : '';
+    el('nodeTitle').value = node ? node.title : initialTitle;
     el('nodeDescription').value = node ? node.description : '';
     el('nodeKind').value = node ? node.kind : kind || (parent ? 'task' : 'goal');
-    el('nodePoints').value = node ? node.points : parent ? parent.points : 10;
+    el('nodePoints').value = node ? node.points : initialPoints !== '' ? initialPoints : parent ? parent.points : 10;
     el('nodeRepeat').value = node ? node.repeat : 'once';
     el('nodeRoutine').checked = node ? node.isRoutine : false;
 
     if (!modal.lockParent) {
-      // 这里新建的事情只属于主线或支线；日常在清单的「日常」分组里新建
       el('nodeTrack').innerHTML = TREE_TRACKS.map((item) =>
         `<option value="${item}" ${item === modal.track ? 'selected' : ''}>${TRACK_LABELS[item]}</option>`).join('');
       fillParentSelect(modal.track, modal.parentId);
@@ -1045,13 +1099,11 @@
       if (modal.mode === 'edit') {
         const data = await api(`/life/nodes/${modal.nodeId}`, {
           method: 'POST',
-          // 日常的「每天重复」自带每天自动进清单，不传 isRoutine
           body: isDaily ? payload : { ...payload, isRoutine: el('nodeRoutine').checked },
         });
         applyTree(data);
-        toast('修改已保存');
+        toast('已保存');
       } else if (isDaily) {
-        // 日常只在每天的清单里新建：直接建到当前查看的这一天
         const data = await api(`/life/day/${encodeURIComponent(state.date)}/daily`, {
           method: 'POST',
           body: {
@@ -1063,7 +1115,7 @@
         });
         applyDay(data);
         applyTree(data);
-        toast(`日常已加入 ${shortDate(state.date)} 的清单`);
+        toast(`已加入 ${shortDate(state.date)} 日常`);
       } else if (modal.mode === 'wrap') {
         const data = await api(`/life/nodes/${modal.nodeId}/wrap`, {
           method: 'POST',
@@ -1073,10 +1125,9 @@
         if (state.insert && state.insert.nodeId === modal.nodeId) state.insert = null;
         toast(creationMessage({ wrapped: modal.node }));
       } else if (modal.anchorId) {
-        // 按位置添加：上方 / 下方 / 里面
         const anchor = nodeById(modal.anchorId);
         if (!anchor) {
-          toast('参照的节点已不存在', true);
+          toast('参照节点已不存在', true);
           return;
         }
         const result = await createNodeAt({
@@ -1094,7 +1145,6 @@
         state.insert = null;
         toast(creationMessage(result));
       } else {
-        // 「每天自动加入清单」随创建一起生效；新建的事情自动进清单（从清单里新建时进当前查看的那一天）
         const body = { ...payload, track, parentId, isRoutine: el('nodeRoutine').checked };
         if (modal.fromPicker) body.planDate = state.date;
         const data = await api('/life/nodes', { method: 'POST', body });
@@ -1119,8 +1169,8 @@
 
   async function deleteNode(nodeId, node = nodeById(nodeId)) {
     if (!node) return;
-    const suffix = node.childCount > 0 ? '它下面的所有子项和已排入清单的记录也会一并删除；已经获得的积分不会收回。' : '已排入清单的记录也会一并删除；已经获得的积分不会收回。';
-    const ok = await confirmDialog('删除节点', `确定删除「${node.title}」吗？${suffix}`, '删除');
+    const suffix = node.childCount > 0 ? '其下所有子项与排期也会删除，已获积分保留。' : '排期也会删除，已获积分保留。';
+    const ok = await confirmDialog('删除节点', `确定删除「${node.title}」？${suffix}`, '删除');
     if (!ok) return;
     if (state.insert && state.insert.nodeId === nodeId) state.insert = null;
     const data = await api(`/life/nodes/${nodeId}`, { method: 'DELETE' });
@@ -1134,7 +1184,6 @@
   function renderPicker() {
     const query = el('pickerSearch').value.trim().toLowerCase();
     const scheduled = scheduledNodeIds();
-    // 日常不在这里出现：日常只在每天的清单里新建
     const tasks = state.nodes.filter((node) => node.kind === 'task' && node.status === 'active' && node.track !== 'daily');
     const groups = TREE_TRACKS.map((track) => {
       const rows = tasks.filter((node) => {
@@ -1150,7 +1199,7 @@
             <div class="picker-row" data-track="${node.track}">
               <div class="day-item-main">
                 <strong>${escapeHtml(node.title)}</strong>
-                <span class="crumb">${escapeHtml(pathOf(node).join(' › ') || '（顶层）')}</span>
+                ${pathOf(node).length ? `<span class="crumb">${escapeHtml(pathOf(node).join(' › '))}</span>` : ''}
               </div>
               <span class="chip points">${node.points} 分</span>
               ${scheduled.has(node.id)
@@ -1159,11 +1208,11 @@
             </div>`).join('')}
         </div>`;
     }).join('');
-    el('pickerList').innerHTML = groups || '<div class="empty">没有可以添加的事情。点下方“新建事情”直接创建一个。</div>';
+    el('pickerList').innerHTML = groups || '<div class="empty">暂无可排入事情，可直接点左下角「新建事情」。</div>';
   }
 
   function openPicker() {
-    el('pickerModalContext').textContent = `添加到 ${formatDateLabel(state.date)} 的清单。从主线、支线里选择具体事情，或直接新建一件事；日常请在清单的「日常」分组里新建。`;
+    setModalContext('pickerModalContext', formatDateLabel(state.date));
     el('pickerSearch').value = '';
     renderPicker();
     openModal('pickerModal');
@@ -1177,13 +1226,11 @@
     if (mode === 'edit' && !reward) return;
     state.rewardModal = { mode, rewardId: reward ? reward.id : '' };
     el('rewardModalTitle').textContent = mode === 'edit' ? '编辑奖励' : '新增奖励';
-    el('rewardModalContext').textContent = mode === 'edit'
-      ? `所属：${TRACK_LABELS[reward.track]}奖励。奖励类别创建后不可更改，它决定消耗哪一种积分。`
-      : '奖励的类别决定它消耗哪一种积分，三种积分互不通用。';
+    setModalContext('rewardModalContext', mode === 'edit' ? `${TRACK_LABELS[reward.track]}奖励` : '');
     el('rewardTrackField').classList.toggle('hidden', mode === 'edit');
     el('rewardActiveField').classList.toggle('hidden', mode !== 'edit');
     el('rewardDeleteBtn').classList.toggle('hidden', mode !== 'edit');
-    el('rewardSaveBtn').textContent = mode === 'edit' ? '保存修改' : '创建';
+    el('rewardSaveBtn').textContent = mode === 'edit' ? '保存' : '创建';
     el('rewardTrack').value = reward ? reward.track : track;
     el('rewardTitle').value = reward ? reward.title : '';
     el('rewardDescription').value = reward ? reward.description : '';
@@ -1215,7 +1262,7 @@
     try {
       if (modal.mode === 'edit') {
         await api(`/life/rewards/${modal.rewardId}`, { method: 'POST', body: { ...payload, isActive: el('rewardActive').checked } });
-        toast('奖励已更新');
+        toast('已更新');
       } else {
         await api('/life/rewards', { method: 'POST', body: { ...payload, track: el('rewardTrack').value } });
         toast('奖励已创建');
@@ -1239,14 +1286,16 @@
     applyTree(data);
     renderAll();
     if (!el('pickerModal').classList.contains('hidden')) renderPicker();
-    toast(`「${node ? node.title : '事情'}」已排入 ${shortDate(state.date)} 清单`);
+    toast(`「${node ? node.title : '事情'}」已排入 ${shortDate(state.date)}`);
   }
 
   async function handleAction(action, button) {
     const id = button.dataset.id || '';
     switch (action) {
       case 'switch-tab': {
-        state.tab = button.dataset.tab;
+        const nextTab = button.dataset.tab;
+        if (!nextTab) return;
+        state.tab = nextTab;
         renderTabs();
         if (state.tab === 'shop' && !state.shop) {
           await loadShop();
@@ -1268,6 +1317,17 @@
         renderAll();
         return;
       }
+      case 'toggle-all-tree': {
+        const track = button.dataset.track;
+        const collapsible = collapsibleIdsOf(track);
+        const anyExpanded = collapsible.some((nodeId) => !state.collapsed.has(nodeId));
+        for (const nodeId of collapsible) {
+          if (anyExpanded) state.collapsed.add(nodeId);
+          else state.collapsed.delete(nodeId);
+        }
+        renderTrack(track);
+        return;
+      }
       case 'add-root':
         openNodeModal({ mode: 'create', track: button.dataset.track });
         return;
@@ -1282,7 +1342,15 @@
         const options = node ? insertOptions(node) : [];
         if (!options.length) return;
         const preferred = defaultInsertOption(options);
-        state.insert = { nodeId: id, place: preferred.place, kind: preferred.kind, draft: '', busy: false };
+        state.insert = {
+          nodeId: id,
+          place: preferred.place,
+          kind: preferred.kind,
+          draft: '',
+          points: String(defaultPointsForInsert(node, preferred.place)),
+          pointsTouched: false,
+          busy: false,
+        };
         renderAll();
         const input = document.querySelector('.node-insert .insert-input');
         if (input) input.focus();
@@ -1304,11 +1372,14 @@
         const option = { place: insert.place, kind: insert.kind };
         const input = panel.querySelector('.insert-input');
         if (input) {
-          input.placeholder = insertPlaceholder(option);
+          input.placeholder = insertPlaceholder(option, node);
           input.focus();
         }
-        const hint = panel.querySelector('.insert-hint');
-        if (hint) hint.textContent = insertHint(option, node);
+        if (!insert.pointsTouched) {
+          insert.points = String(defaultPointsForInsert(node, insert.place));
+          const pointsInput = panel.querySelector('.insert-points');
+          if (pointsInput) pointsInput.value = insert.points;
+        }
         return;
       }
       case 'insert-cancel': {
@@ -1327,6 +1398,8 @@
           place: insert.place,
           anchorId: node.id,
           kind: insert.kind,
+          initialTitle: insert.draft || '',
+          initialPoints: insert.points || '',
         });
         return;
       }
@@ -1336,10 +1409,9 @@
         applyTree(data);
         renderAll();
         if (!data.moved) {
-          toast(direction === 'up' ? '已经在最上面了' : '已经在最下面了');
+          toast(direction === 'up' ? '已在最上方' : '已在最下方');
           return;
         }
-        // 连续移动时把焦点留在同一个按钮上
         const next = document.querySelector(`.node-insert [data-action="move-node"][data-direction="${direction}"]`);
         if (next && !next.disabled) next.focus();
         return;
@@ -1380,7 +1452,7 @@
         const data = await api(`/life/nodes/${id}/reopen`, { method: 'POST' });
         applyTree(data);
         await refresh();
-        toast('已撤销完成状态，对应积分已收回');
+        toast('已撤销完成，对应积分已收回');
         return;
       }
       case 'schedule-node':
@@ -1404,7 +1476,7 @@
             ? `完成「${item.title}」，+${awarded.points} ${TRACK_LABELS[awarded.track]}积分`
             : `已完成「${item.title}」`);
         } else {
-          toast(`已撤销「${item.title}」的完成记录`);
+          toast(`已撤销「${item.title}」`);
         }
         return;
       }
@@ -1415,7 +1487,7 @@
         applyDay(data);
         applyTree(data);
         renderAll();
-        toast(item && item.carriedFrom ? '已移出清单，以后不再顺延' : '已移出清单');
+        toast(item && item.carriedFrom ? '已移出清单，不再顺延' : '已移出清单');
         return;
       }
       case 'open-picker':
@@ -1437,14 +1509,14 @@
       case 'delete-reward': {
         const reward = state.shop ? state.shop.rewards.find((item) => item.id === id) : null;
         if (!reward) return;
-        const ok = await confirmDialog('删除奖励', `确定删除奖励「${reward.title}」吗？已有的兑换记录会保留。`, '删除');
+        const ok = await confirmDialog('删除奖励', `确定删除「${reward.title}」？已有兑换记录保留。`, '删除');
         if (!ok) return;
         await api(`/life/rewards/${id}`, { method: 'DELETE' });
         closeModal('rewardModal');
         await loadShop();
         renderWallet();
         renderShop();
-        toast('奖励已删除');
+        toast('已删除');
         return;
       }
       case 'redeem': {
@@ -1452,7 +1524,7 @@
         if (!reward) return;
         const ok = await confirmDialog(
           '兑换奖励',
-          `确定用 ${reward.cost} ${TRACK_LABELS[reward.track]}积分兑换「${reward.title}」吗？`,
+          `消耗 ${reward.cost} ${TRACK_LABELS[reward.track]}积分兑换「${reward.title}」？`,
           '确认兑换',
           false
         );
@@ -1462,7 +1534,7 @@
         await loadShop();
         renderWallet();
         renderShop();
-        toast(`兑换成功：${reward.title}`);
+        toast(`已兑换：${reward.title}`);
         return;
       }
       case 'fulfill': {
@@ -1472,7 +1544,7 @@
         });
         await loadShop();
         renderShop();
-        toast(button.dataset.fulfilled === '1' ? '已标记为已兑现' : '已撤销兑现标记');
+        toast(button.dataset.fulfilled === '1' ? '已标记兑现' : '已撤销兑现');
         return;
       }
       case 'close-modal':
@@ -1496,19 +1568,49 @@
     handleAction(button.dataset.action, button).catch((error) => toast(userErrorMessage(error), true));
   });
 
-  // 插入栏的行内表单：回车直接创建
-  document.addEventListener('submit', (event) => {
-    const form = event.target && event.target.closest ? event.target.closest('.insert-form') : null;
-    if (!form) return;
+  // 支持主线汇总卡片键盘回车/空格触发
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const card = event.target && event.target.closest ? event.target.closest('.line-card.clickable[data-action]') : null;
+    if (!card) return;
     event.preventDefault();
-    submitInsert(form).catch((error) => toast(userErrorMessage(error), true));
+    handleAction(card.dataset.action, card).catch((error) => toast(userErrorMessage(error), true));
   });
 
-  // 重绘会清掉输入框：把正在输入的内容记下来
+  document.addEventListener('submit', (event) => {
+    const insertForm = event.target && event.target.closest ? event.target.closest('.insert-form') : null;
+    if (insertForm) {
+      event.preventDefault();
+      submitInsert(insertForm).catch((error) => toast(userErrorMessage(error), true));
+      return;
+    }
+    const dailyForm = event.target && event.target.closest ? event.target.closest('.daily-quick-form') : null;
+    if (dailyForm) {
+      event.preventDefault();
+      submitDailyQuick(dailyForm).catch((error) => toast(userErrorMessage(error), true));
+    }
+  });
+
   document.addEventListener('input', (event) => {
     const target = event.target;
-    if (!target || !target.classList || !target.classList.contains('insert-input')) return;
-    if (state.insert) state.insert.draft = target.value;
+    if (!target || !target.classList) return;
+    if (target.classList.contains('insert-input') && state.insert) {
+      state.insert.draft = target.value;
+    } else if (target.classList.contains('insert-points') && state.insert) {
+      state.insert.points = target.value;
+      state.insert.pointsTouched = true;
+    } else if (target.classList.contains('daily-quick-title')) {
+      state.dailyQuick.title = target.value;
+    } else if (target.classList.contains('daily-quick-points')) {
+      state.dailyQuick.points = target.value;
+    }
+  });
+
+  document.addEventListener('change', (event) => {
+    const target = event.target;
+    if (target && target.classList && target.classList.contains('daily-quick-repeat')) {
+      state.dailyQuick.daily = target.checked;
+    }
   });
 
   document.addEventListener('keydown', (event) => {
@@ -1533,7 +1635,6 @@
     });
   }
 
-  // 标签栏支持左右方向键与 Home / End 切换
   el('tabBar').addEventListener('keydown', (event) => {
     const moves = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' };
     const move = moves[event.key];
