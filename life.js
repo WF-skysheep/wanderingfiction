@@ -21,7 +21,7 @@
       button: '新建支线',
     },
     daily: {
-      text: '还没有日常。把琐碎但重要的小事放进来，可以按分类整理，也可以设成每天重复。',
+      text: '还没有日常。把琐碎但重要的小事直接列出来，可以设成每天重复、每天自动进入清单。',
       button: '新建日常',
     },
   };
@@ -344,9 +344,16 @@
         && state.shop.wallet[reward.track] >= reward.cost).length;
       return ready ? String(ready) : '';
     }
-    const roots = rootsOf(tab.id);
-    if (!roots.length) return '';
-    return tab.id === 'main' ? `${roots[0].progress.percent}%` : String(roots.length);
+    if (tab.id === 'daily') {
+      const count = dailyTasks().length;
+      return count ? String(count) : '';
+    }
+    if (tab.id !== 'main') {
+      const count = rootsOf(tab.id).length;
+      return count ? String(count) : '';
+    }
+    const mainRoot = rootsOf('main')[0];
+    return mainRoot ? `${mainRoot.progress.percent}%` : '';
   }
 
   function renderTabs() {
@@ -440,9 +447,14 @@
       </div>`;
   }
 
+  // 日常只有具体事情：全部平铺，不画目标树
+  function dailyTasks() {
+    return state.nodes.filter((node) => node.track === 'daily' && node.kind === 'task');
+  }
+
   function renderTrack(track) {
     const host = el(`tree-${track}`);
-    const roots = rootsOf(track);
+    const roots = track === 'daily' ? dailyTasks() : rootsOf(track);
     if (!roots.length) {
       host.innerHTML = `
         <div class="empty">
@@ -457,7 +469,7 @@
 
   function renderDayItem(item, isFuture) {
     const done = Boolean(item.doneAt);
-    const crumb = item.path.length ? item.path.join(' › ') : '（顶层）';
+    const crumb = item.path.length ? item.path.join(' › ') : item.track === 'daily' ? '日常' : '（顶层）';
     return `
       <div class="day-item ${done ? 'done' : ''}" data-track="${item.track}">
         <button class="day-check" type="button" aria-pressed="${done}"
@@ -646,12 +658,17 @@
   // ---------- 节点弹窗 ----------
   function placementContext(track, parentId) {
     const parent = parentId ? nodeById(parentId) : null;
+    if (track === 'daily') return '日常是平铺的具体事情，没有长期目标。';
     if (parent) return `上级：${[...pathOf(parent), parent.title].join(' › ')}`;
     if (track === 'main') return '将作为你的人生主线（每位用户只有一条）。';
     return `将作为${TRACK_LABELS[track]}的顶层节点。`;
   }
 
   function fillParentSelect(track, selectedId) {
+    if (track === 'daily') {
+      el('nodeParent').innerHTML = '<option value="">（作为顶层）</option>';
+      return;
+    }
     const options = [];
     const mainRoot = rootsOf('main')[0] || null;
     if (track === 'main') {
@@ -686,13 +703,17 @@
     const mainRootless = track === 'main' && !parent;
 
     const kindSelect = el('nodeKind');
+    const isDaily = track === 'daily';
     if (modal.lockKind) {
       kindSelect.value = modal.lockKind;
     } else if (mainRootless) {
       kindSelect.value = 'goal';
+    } else if (isDaily) {
+      kindSelect.value = 'task';
     }
-    const kindLocked = Boolean(modal.lockKind) || mainRootless || modal.kindLocked;
+    const kindLocked = Boolean(modal.lockKind) || mainRootless || modal.kindLocked || isDaily;
     kindSelect.disabled = kindLocked;
+    el('nodeKindField').classList.toggle('hidden', isDaily);
 
     const isTask = kindSelect.value === 'task';
     el('nodeRepeatField').classList.toggle('hidden', !isTask);
@@ -731,8 +752,8 @@
 
     el('nodeModalTitle').textContent = mode === 'edit'
       ? `编辑${node.kind === 'goal' ? '目标' : '事情'}`
-      : parent ? `在「${parent.title}」下添加` : fromPicker ? '新建事情' : `新建${TRACK_LABELS[modal.track]}节点`;
-    el('nodePlacement').classList.toggle('hidden', modal.lockParent);
+      : parent ? `在「${parent.title}」下添加` : fromPicker ? '新建事情' : modal.track === 'daily' ? '新建日常' : `新建${TRACK_LABELS[modal.track]}节点`;
+    el('nodePlacement').classList.toggle('hidden', modal.lockParent || modal.track === 'daily');
     el('nodeDeleteBtn').classList.toggle('hidden', mode !== 'edit');
     el('nodeSaveBtn').textContent = mode === 'edit' ? '保存修改' : '创建';
 
@@ -835,7 +856,7 @@
             <div class="picker-row" data-track="${node.track}">
               <div class="day-item-main">
                 <strong>${escapeHtml(node.title)}</strong>
-                <span class="crumb">${escapeHtml(pathOf(node).join(' › ') || '（顶层）')}</span>
+                <span class="crumb">${escapeHtml(pathOf(node).join(' › ') || (node.track === 'daily' ? '日常' : '（顶层）'))}</span>
               </div>
               <span class="chip points">${node.points} 分</span>
               ${scheduled.has(node.id)

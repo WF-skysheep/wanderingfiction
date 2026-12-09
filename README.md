@@ -7,7 +7,7 @@
 - `index.html`：主页
 - `wf.html` / `wf.css` / `wf.js`：流浪小说协作页面及独立样式、脚本
 - `worldbook.html` / `worldbook.css` / `worldbook.js`：世界观、角色关系与时间线工作台及独立样式、脚本
-- `life.html` / `life.css` / `life.js`：人生进度条（主线、支线、日常三条目标树、每日清单、三种积分与生命商店）；`paca.html` 仅保留跳转
+- `life.html` / `life.css` / `life.js`：人生进度条（主线与支线目标树、平铺的日常、每日清单、三种积分与生命商店）；`paca.html` 仅保留跳转
 - `trade/`：独立 A 股模拟盘与市场简报/操盘复盘终端
 - `site-config.js`：全站统一的 API 域名发现与容错回退配置
 - `site-ui.css` / `site-writing.css`：全站共享界面规格、移动端触控尺寸与写作页样式

@@ -460,6 +460,11 @@ function registerLifeRoutes(app, ctx) {
         }
       }
 
+      // 日常只有具体事情：不能建目标，也不能挂在任何上级下面
+      if (track === 'daily' && (kind !== 'task' || parent)) {
+        return { ok: false, code: 409, error: '日常只有具体事情，没有长期目标' };
+      }
+
       const points = parsePoints(req.body?.points, parent ? Number(parent.points || 0) : DEFAULT_POINTS);
       if (points === null) {
         return { ok: false, code: 400, error: `积分应为 0 到 ${MAX_LIFE_POINTS} 的整数` };
@@ -517,6 +522,9 @@ function registerLifeRoutes(app, ctx) {
       if (req.body?.kind !== undefined && String(req.body.kind) !== node.kind) {
         const nextKind = String(req.body.kind);
         if (!LIFE_NODE_KINDS.includes(nextKind)) return { ok: false, code: 400, error: '类型无效' };
+        if (node.track === 'daily' && nextKind !== 'task') {
+          return { ok: false, code: 409, error: '日常只有具体事情，没有长期目标' };
+        }
         if (kids > 0) return { ok: false, code: 409, error: '已有子项的节点只能保持目标类型' };
         if (node.status !== 'active') {
           return { ok: false, code: 409, error: '已完成的节点不能切换类型，请先撤销完成' };

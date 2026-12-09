@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=3">
+  <link rel="stylesheet" href="./life.css?v=4">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry1"></script>
 </head>
@@ -60,7 +60,7 @@
         </div>
         <div class="intro-card" data-track="daily">
           <strong><i>03</i>日常</strong>
-          <p>琐碎但重要的日常小事，可以按分类整理，也可以设成每天重复、每天自动进入清单。</p>
+          <p>琐碎但重要的小事，直接列出来就行，没有长期目标；可以设成每天重复、每天自动进入清单。</p>
         </div>
         <div class="intro-card">
           <strong><i>04</i>生命商店</strong>
@@ -136,7 +136,7 @@
             <div>
               <p class="eyebrow">Routines</p>
               <h2>日常</h2>
-              <p>日常是琐碎但重要的小事。可以按分类整理，也可以把某件事设成每天重复、每天自动进入清单。</p>
+              <p>日常是琐碎但重要的小事，直接列出要做的事，没有长期目标。可以把某件事设成每天重复、每天自动进入清单。</p>
             </div>
             <button type="button" data-action="add-root" data-track="daily">新建日常</button>
           </div>
@@ -161,7 +161,7 @@
 
     <footer class="site-footer" aria-label="站点说明">
       <h2>关于人生进度条</h2>
-      <p>人生进度条把想做的事分成三条轨道：一条人生主线、若干条探索世界的支线，以及琐碎的日常。每条轨道都可以层层分出长期目标和具体事情；具体事情排进每日清单，完成后获得你提前设定好的积分，完成长期目标同样有积分。三种积分各自独立，在生命商店里兑换对应类别的奖励。</p>
+      <p>人生进度条把想做的事分成三条轨道：一条人生主线、若干条探索世界的支线，以及琐碎的日常。主线和支线可以层层分出长期目标和具体事情；日常直接列出具体事情，没有长期目标。具体事情排进每日清单，完成后获得你提前设定好的积分，完成长期目标同样有积分。三种积分各自独立，在生命商店里兑换对应类别的奖励。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
         <a href="worldbook.html">前往流浪世界书</a>
@@ -189,7 +189,7 @@
           名称
           <input id="nodeTitle" maxlength="120" placeholder="目标或具体的事情" required>
         </label>
-        <label>
+        <label id="nodeKindField">
           类型
           <select id="nodeKind">
             <option value="goal">长期目标（可以再分）</option>
@@ -299,7 +299,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=3"></script>
+  <script src="./life.js?v=4"></script>
   <script src="./site-assistant.js?v=visible1" defer></script>
 </body>
 </html>

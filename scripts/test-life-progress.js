@@ -112,9 +112,19 @@ async function run() {
     // 3. 支线与日常
     const sideRoot = await createNode(alice, { track: 'side', kind: 'goal', title: '探索摄影', points: 80 });
     const sideTask = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '拍一组夜景', points: 40 });
-    const dailyRoot = await createNode(alice, { track: 'daily', kind: 'goal', title: '日常', points: 0 });
-    const chore = await createNode(alice, { parentId: dailyRoot, kind: 'task', title: '整理房间', points: 5 });
-    const habit = await createNode(alice, { parentId: dailyRoot, kind: 'task', title: '背 20 个单词', points: 3, repeat: 'daily' });
+    // 日常只有具体事情，没有长期目标：不能建目标、不能改成目标、也不能再往下拆
+    const dailyGoal = await call('/wf/api/life/nodes', {
+      method: 'POST', cookie: alice, body: { track: 'daily', kind: 'goal', title: '日常目标' },
+    });
+    assert.equal(dailyGoal.response.status, 409);
+    const chore = await createNode(alice, { track: 'daily', kind: 'task', title: '整理房间', points: 5 });
+    const habit = await createNode(alice, { track: 'daily', kind: 'task', title: '背 20 个单词', points: 3, repeat: 'daily' });
+    const underChore = await call('/wf/api/life/nodes', {
+      method: 'POST', cookie: alice, body: { parentId: chore, kind: 'task', title: '更细的一步' },
+    });
+    assert.equal(underChore.response.status, 409);
+    const choreToGoal = await call(`/wf/api/life/nodes/${chore}`, { method: 'POST', cookie: alice, body: { kind: 'goal' } });
+    assert.equal(choreToGoal.response.status, 409);
 
     // 4. 每日清单：只能排具体事情，且不能重复
     const goalScheduled = await schedule(alice, today, career);
@@ -314,11 +324,11 @@ async function run() {
 
     // 13. 输入校验
     const badPoints = await call('/wf/api/life/nodes', {
-      method: 'POST', cookie: alice, body: { parentId: dailyRoot, kind: 'task', title: '离谱积分', points: -5 },
+      method: 'POST', cookie: alice, body: { track: 'daily', kind: 'task', title: '离谱积分', points: -5 },
     });
     assert.equal(badPoints.response.status, 400);
     const emptyTitle = await call('/wf/api/life/nodes', {
-      method: 'POST', cookie: alice, body: { parentId: dailyRoot, kind: 'task', title: '   ' },
+      method: 'POST', cookie: alice, body: { track: 'daily', kind: 'task', title: '   ' },
     });
     assert.equal(emptyTitle.response.status, 400);
     const badCost = await call('/wf/api/life/rewards', {
@@ -328,8 +338,9 @@ async function run() {
     const badDate = await call('/wf/api/life/day/2026-13-45', { cookie: alice });
     assert.equal(badDate.response.status, 400);
 
-    // 14. 层级上限
-    let parentId = dailyRoot;
+    // 14. 层级上限（主线与支线的目标树）
+    const deepRoot = await createNode(alice, { track: 'side', kind: 'goal', title: '层级测试' });
+    let parentId = deepRoot;
     for (let depth = 1; depth <= 9; depth += 1) {
       parentId = await createNode(alice, { parentId, kind: 'goal', title: `第 ${depth} 层` });
     }

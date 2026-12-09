@@ -593,6 +593,12 @@ body[data-wf-page="life"] .node-toggle:hover:not(:disabled) {
 .node[data-depth="0"] > .node-row .node-progress-text { font-size: 12px; }
 .node[data-depth="0"] > .node-row .node-progress-percent { font: 700 18px/1 var(--life-serif); }
 
+/* 日常是平铺的具体事情：紧凑行，不显示折叠按钮和类型标签 */
+.node[data-track="daily"] { background: var(--life-surface); }
+.node[data-track="daily"] > .node-row .node-title { font-size: var(--wf-text-md); }
+.node[data-track="daily"] > .node-row > .node-toggle,
+.node[data-track="daily"] .node-kind { display: none; }
+
 /* ---------- 每日清单 ---------- */
 
 .day-panel { display: grid; gap: 14px; padding: clamp(14px, 2vw, 20px); }
