@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-10 00:02:49 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "11d3427"
 summary: "移除全站顶部导航与页脚中的 A 股模拟盘可见入口，保留 /trade/ 直达访问并新增防回归冒烟断言"
 files_changed:
@@ -44,8 +44,12 @@ files_changed:
   - `git diff --check`：通过，无空白符问题。
   - `npm run check`：通过（52 JS files, 2 inline HTML scripts）。
   - `npm test`：全部 11 项测试通过（`smoke-test` / `paragraph-comments` / `paragraph-previews` / `writer-lock-timeout` / `life-progress` / `worldbook-canon` / `writing-awards` / `writing-guide` / `city-cache` / `trade` / `server-hardening`）。
-- **Git 状态**：基准提交 `11d3427`，准备提交本次改动与交接文档并推送至 `origin/main`（未跟踪文件 `.workbuddy/` 与 `a-share-daily-review-20261208.html` 不纳入提交）。
-- **线上部署状态**：`committed-local`（待推送后同步 6 个 HTML 文件至阿里云 `39.97.40.93:/var/www/wanderingfiction` 并复核公网页面）。
+- **Git 状态**：基准提交 `11d3427`，本次改动与交接文档已提交并推送至 `origin/main`（`47f07cf`），随后提交更新部署状态（未跟踪文件 `.workbuddy/` 与 `a-share-daily-review-20261208.html` 未纳入提交）。
+- **线上部署状态**：`deployed-aliyun`。已按文件清单使用 `rsync -aR` 将 6 个 HTML 文件（`index.html`、`wf.html`、`worldbook.html`、`life.html`、`trade/index.html`、`trade/reports.html`）同步至 `39.97.40.93:/var/www/wanderingfiction/`，本地与远程 SHA-256 校验全部一致。
+- **公网核对**：
+  - `https://wanderingfiction.xyz/`、`wf.html`、`worldbook.html`、`life.html` 均返回 `200`，均不含 `trade/` 链接与「A 股模拟盘」文案。
+  - `https://wanderingfiction.xyz/trade/` 与 `trade/reports.html` 仍返回 `200`（直达访问正常），保留 `noindex, nofollow`，且 `.trade-nav` 不再列出「A 股模拟盘」。
+  - `https://api.wanderingfiction.xyz/wf/api/assistant/status` 返回 `200`（`knowledgeVersion: ccb394c7838a0261`，`pageCount: 4`）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
