@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=5">
+  <link rel="stylesheet" href="./life.css?v=6">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry1"></script>
 </head>
@@ -51,11 +51,11 @@
       <div class="intro-grid">
         <div class="intro-card" data-track="main">
           <strong><i>01</i>主线</strong>
-          <p>每位用户一条人生主线。主线下分出长期目标和分支，分支还能再分，直到具体的事情。</p>
+          <p>每位用户一条人生主线。目标可以插在任意位置，也可以在已有节点上方再套一层更大的目标，直到具体的事情。</p>
         </div>
         <div class="intro-card" data-track="side">
           <strong><i>02</i>支线</strong>
-          <p>用来探索更广阔的天地的支线，可以有很多条，结构和主线完全一样。</p>
+          <p>用来探索更广阔的天地的支线，可以有很多条，结构和主线完全一样；添加的具体事情自动进入当天清单。</p>
         </div>
         <div class="intro-card" data-track="daily">
           <strong><i>03</i>日常</strong>
@@ -80,7 +80,7 @@
             <div>
               <p class="eyebrow">Today</p>
               <h2>今日清单</h2>
-              <p>把具体的事情排到某一天，完成后自动获得对应轨道的积分；日常直接在这一天新建。</p>
+              <p>在主线、支线里添加的事情会自动出现在当天清单，今天没做完会顺延到明天；日常直接在这一天新建。</p>
             </div>
             <button id="openPickerBtn" type="button" data-action="open-picker">添加事情</button>
           </div>
@@ -108,7 +108,7 @@
             <div>
               <p class="eyebrow">Main Line</p>
               <h2>主线</h2>
-              <p>每位用户只有一条人生主线。主线下可以分出长期目标，分支下面还能再分，直到具体的事情。</p>
+              <p>每位用户只有一条人生主线。点任意节点右侧的「插入」，可以在它的上方、下方或里面加目标，也能由下到上给它套一层新目标；加进去的具体事情会自动进入清单。</p>
             </div>
           </div>
           <div id="tree-main"></div>
@@ -121,7 +121,7 @@
             <div>
               <p class="eyebrow">Side Quests</p>
               <h2>支线</h2>
-              <p>支线用来探索更广阔的世界，可以有很多条，结构和主线一样：支线、分支、具体的事情。</p>
+              <p>支线用来探索更广阔的世界，可以有很多条，结构和主线一样：点「插入」在任意位置加目标或事情，套一层目标把已有的节点收进去。</p>
             </div>
             <button type="button" data-action="add-root" data-track="side">新建支线</button>
           </div>
@@ -146,7 +146,7 @@
 
     <footer class="site-footer" aria-label="站点说明">
       <h2>关于人生进度条</h2>
-      <p>人生进度条把想做的事分成三条轨道：一条人生主线、若干条探索世界的支线，以及琐碎的日常。主线和支线可以层层分出长期目标和具体事情；日常没有长期目标，只在每天的清单里出现。具体事情排进每日清单，完成后获得你提前设定好的积分，完成长期目标同样有积分。三种积分各自独立，在生命商店里兑换对应类别的奖励。</p>
+      <p>人生进度条把想做的事分成三条轨道：一条人生主线、若干条探索世界的支线，以及琐碎的日常。主线和支线是一棵任务树：目标可以插在任意节点的上方、下方或里面，也可以在已有节点上方再套一层更大的目标；每个目标下面都能添加具体事情，事情一添加就自动进入当天清单，没做完会顺延到第二天。日常没有长期目标，只在每天的清单里出现。完成事情和长期目标都会获得你提前设定好的积分，三种积分各自独立，在生命商店里兑换对应类别的奖励。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
         <a href="worldbook.html">前往流浪世界书</a>
@@ -283,7 +283,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=5"></script>
+  <script src="./life.js?v=6"></script>
   <script src="./site-assistant.js?v=visible1" defer></script>
 </body>
 </html>

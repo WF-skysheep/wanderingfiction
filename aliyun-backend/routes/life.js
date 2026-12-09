@@ -109,6 +109,39 @@ function registerLifeRoutes(app, ctx) {
     );
   }
 
+  // 同一上级下的兄弟节点，按显示顺序排列（顶层节点按轨道分组）
+  function loadSiblings(userId, parentId, track) {
+    return db
+      .prepare(
+        `SELECT id FROM life_nodes
+         WHERE owner_id = ? AND parent_id IS ? AND track = ?
+         ORDER BY sort_order ASC, created_at ASC, id ASC`
+      )
+      .all(userId, parentId || null, track);
+  }
+
+  function writeSiblingOrder(userId, ids) {
+    const update = db.prepare('UPDATE life_nodes SET sort_order = ? WHERE id = ? AND owner_id = ?');
+    ids.forEach((id, index) => update.run(index, id, userId));
+  }
+
+  // 节点子树里最深的层数（叶子为 0），用于判断套一层目标后会不会超出层级上限
+  function subtreeRelativeDepth(nodeId, userId) {
+    const rows = db.prepare('SELECT id, parent_id FROM life_nodes WHERE owner_id = ?').all(userId);
+    const children = new Map();
+    for (const row of rows) {
+      const key = row.parent_id || '';
+      if (!children.has(key)) children.set(key, []);
+      children.get(key).push(row.id);
+    }
+    const walk = (id, depth) => {
+      let deepest = depth;
+      for (const kid of children.get(id) || []) deepest = Math.max(deepest, walk(kid, depth + 1));
+      return deepest;
+    };
+    return walk(nodeId, 0);
+  }
+
   // 目标下尚未完成、且会阻塞目标完成的子项数量；每天重复的事情属于长期习惯，不阻塞。
   function pendingChildCount(nodeId, userId) {
     return Number(
@@ -252,7 +285,7 @@ function registerLifeRoutes(app, ctx) {
 
     const rows = db
       .prepare(
-        `SELECT i.id, i.node_id, i.source, i.done_at,
+        `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
                 n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status
          FROM life_day_items i
          JOIN life_nodes n ON n.id = i.node_id
@@ -260,6 +293,33 @@ function registerLifeRoutes(app, ctx) {
          ORDER BY i.sort_order ASC, i.created_at ASC, i.id ASC`
       )
       .all(userId, date);
+
+    // 顺延：主线 / 支线里更早日期没做完的事情，在今天（以及更早的历史日期）继续出现在清单里；
+    // 未来的日期不提前堆进来；日常与每日固定项有自己的规则，不参与顺延
+    const carriedRows = date <= beijingDateKey()
+      ? db
+          .prepare(
+            `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
+                    n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status
+             FROM life_day_items i
+             JOIN life_nodes n ON n.id = i.node_id
+             WHERE i.owner_id = ? AND i.plan_date < ? AND i.is_skipped = 0 AND i.done_at IS NULL
+               AND i.source = 'manual' AND n.track <> 'daily' AND n.status = 'active'
+               AND NOT EXISTS (
+                 SELECT 1 FROM life_day_items x
+                 WHERE x.owner_id = i.owner_id AND x.node_id = i.node_id AND x.plan_date = ?
+               )
+             ORDER BY i.plan_date ASC, i.sort_order ASC, i.created_at ASC, i.id ASC`
+          )
+          .all(userId, date, date)
+      : [];
+    const carriedSeen = new Set();
+    const allRows = rows.slice();
+    for (const row of carriedRows) {
+      if (carriedSeen.has(row.node_id)) continue;
+      carriedSeen.add(row.node_id);
+      allRows.push(row);
+    }
 
     // 路径只来自主线 / 支线的上级；日常没有上级，不必把累积的日常节点全读进来
     const byId = new Map(
@@ -279,7 +339,7 @@ function registerLifeRoutes(app, ctx) {
         .all(userId, date)
         .map((row) => [row.node_id, Number(row.total || 0)])
     );
-    const items = rows.map((row) => {
+    const items = allRows.map((row) => {
       const path = [];
       let cursor = byId.get(row.node_id);
       let guard = 0;
@@ -302,6 +362,7 @@ function registerLifeRoutes(app, ctx) {
         source: row.source,
         status: row.status,
         doneAt: row.done_at || null,
+        carriedFrom: row.plan_date < date ? row.plan_date : null,
         path,
       };
     });
@@ -343,16 +404,51 @@ function registerLifeRoutes(app, ctx) {
     };
   }
 
+  // 节点在 date 这天清单里显示的那一条未完成记录：当天自己的记录优先，其次是更早日期顺延过来的
+  function findOpenItemForDay(nodeId, userId, date) {
+    const own = db
+      .prepare(
+        `SELECT id, plan_date FROM life_day_items
+         WHERE owner_id = ? AND node_id = ? AND plan_date = ? AND is_skipped = 0 AND done_at IS NULL`
+      )
+      .get(userId, nodeId, date);
+    if (own) return own;
+    if (date > beijingDateKey()) return null;
+    return (
+      db
+        .prepare(
+          `SELECT i.id, i.plan_date
+           FROM life_day_items i
+           JOIN life_nodes n ON n.id = i.node_id
+           WHERE i.owner_id = ? AND i.node_id = ? AND i.plan_date < ? AND i.is_skipped = 0 AND i.done_at IS NULL
+             AND i.source = 'manual' AND n.track <> 'daily' AND n.status = 'active'
+             AND NOT EXISTS (
+               SELECT 1 FROM life_day_items x
+               WHERE x.owner_id = i.owner_id AND x.node_id = i.node_id AND x.plan_date = ?
+             )
+           ORDER BY i.plan_date ASC, i.sort_order ASC, i.created_at ASC, i.id ASC
+           LIMIT 1`
+        )
+        .get(userId, nodeId, date, date) || null
+    );
+  }
+
   function getOwnedDayItem(itemId, date, userId) {
-    return db
+    const row = db
       .prepare(
         `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
                 n.track, n.kind, n.title, n.points, n.repeat_mode, n.status, n.parent_id
          FROM life_day_items i
          JOIN life_nodes n ON n.id = i.node_id
-         WHERE i.id = ? AND i.plan_date = ? AND i.owner_id = ?`
+         WHERE i.id = ? AND i.owner_id = ?`
       )
-      .get(String(itemId || ''), date, userId);
+      .get(String(itemId || ''), userId);
+    if (!row) return null;
+    if (row.plan_date === date) return { ...row, carried: false };
+    // 顺延过来的记录：只有它确实是 date 这天显示的那一条时才能操作
+    const open = findOpenItemForDay(row.node_id, userId, date);
+    if (!open || open.id !== row.id) return null;
+    return { ...row, carried: true };
   }
 
   // ---------- 写入辅助 ----------
@@ -431,6 +527,12 @@ function registerLifeRoutes(app, ctx) {
     const parentId = req.body?.parentId ? String(req.body.parentId).trim() : '';
     const requestedTrack = String(req.body?.track || '').trim();
     const requestedRepeat = String(req.body?.repeat || 'once');
+    // 参照节点：新节点插在它的上方（beforeId）或下方（afterId），上级与轨道跟它一致
+    const beforeId = req.body?.beforeId ? String(req.body.beforeId).trim() : '';
+    const afterId = req.body?.afterId ? String(req.body.afterId).trim() : '';
+    const requestedPlanDate = req.body?.planDate === undefined || req.body?.planDate === null || req.body?.planDate === ''
+      ? ''
+      : String(req.body.planDate).trim();
 
     if (!title) return fail(res, 400, '名称不能为空');
     if (title.length > MAX_LIFE_TITLE_LENGTH) {
@@ -440,21 +542,32 @@ function registerLifeRoutes(app, ctx) {
       return fail(res, 400, `说明不能超过 ${MAX_LIFE_DESCRIPTION_LENGTH} 个字符`);
     }
     if (!LIFE_NODE_KINDS.includes(kind)) return fail(res, 400, '请选择类型：目标或具体事情');
+    if (beforeId && afterId) return fail(res, 400, '只能指定一个参照节点');
+    if (requestedPlanDate && !isValidLifeDate(requestedPlanDate)) return fail(res, 400, '日期格式应为 YYYY-MM-DD');
 
     const tx = db.transaction(() => {
       let parent = null;
       let track = requestedTrack;
       let depth = 0;
-      if (parentId) {
+      let anchor = null;
+      if (beforeId || afterId) {
+        anchor = getOwnedNode(beforeId || afterId, userId);
+        if (!anchor) return { ok: false, code: 404, error: '参照的节点不存在' };
+        if (anchor.track === 'daily') return { ok: false, code: 409, error: '日常只在每天的清单里新建' };
+        track = anchor.track;
+        parent = anchor.parent_id ? getOwnedNode(anchor.parent_id, userId) : null;
+      } else if (parentId) {
         parent = getOwnedNode(parentId, userId);
         if (!parent) return { ok: false, code: 404, error: '上级不存在' };
+        track = parent.track;
+      }
+      if (parent) {
         if (parent.kind !== 'goal') {
           return { ok: false, code: 409, error: '具体事情下面不能再拆分，请选择目标作为上级' };
         }
         if (parent.status !== 'active') {
           return { ok: false, code: 409, error: '已完成的目标不能继续添加子项，请先撤销完成' };
         }
-        track = parent.track;
         depth = nodeDepth(parent) + 1;
         if (depth >= MAX_LIFE_NODE_DEPTH) {
           return { ok: false, code: 409, error: `层级最多 ${MAX_LIFE_NODE_DEPTH} 层` };
@@ -484,6 +597,11 @@ function registerLifeRoutes(app, ctx) {
         return { ok: false, code: 400, error: `积分应为 0 到 ${MAX_LIFE_POINTS} 的整数` };
       }
       const repeat = kind === 'task' && LIFE_REPEAT_MODES.includes(requestedRepeat) ? requestedRepeat : 'once';
+      const today = beijingDateKey();
+      const planDate = requestedPlanDate || today;
+      // 「每天自动加入清单」随创建一起生效；固定项从计划日期（不早于今天）开始每天出现
+      const isRoutine = kind === 'task' && repeat === 'daily' && req.body?.isRoutine ? 1 : 0;
+      const routineFrom = planDate > today ? planDate : today;
 
       // 日常按天累积，不占目标树的节点额度
       const total = Number(
@@ -493,25 +611,60 @@ function registerLifeRoutes(app, ctx) {
         return { ok: false, code: 409, error: `节点总数不能超过 ${MAX_LIFE_NODES_PER_USER} 个` };
       }
 
-      const nextOrder = parentId
-        ? db
-            .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_nodes WHERE owner_id = ? AND parent_id = ?')
-            .get(userId, parentId).n
-        : db
-            .prepare(
-              'SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_nodes WHERE owner_id = ? AND parent_id IS NULL AND track = ?'
-            )
-            .get(userId, track).n;
-
       const id = uuidv4();
       const t = nowIso();
+      // 有参照节点时插在它的上方 / 下方并重排同级；否则追加到这一层的末尾
+      const orderedIds = anchor ? loadSiblings(userId, anchor.parent_id, anchor.track).map((row) => row.id) : null;
+      const insertAt = anchor ? Math.max(0, orderedIds.indexOf(anchor.id)) + (beforeId ? 0 : 1) : 0;
+      const nextOrder = anchor
+        ? insertAt
+        : parent
+          ? db
+              .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_nodes WHERE owner_id = ? AND parent_id = ?')
+              .get(userId, parent.id).n
+          : db
+              .prepare(
+                'SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_nodes WHERE owner_id = ? AND parent_id IS NULL AND track = ?'
+              )
+              .get(userId, track).n;
+
       db.prepare(
         `INSERT INTO life_nodes
            (id, owner_id, track, parent_id, kind, title, description, points, repeat_mode,
             is_routine, routine_from, status, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 'active', ?, ?, ?)`
-      ).run(id, userId, track, parentId || null, kind, title, description, points, repeat, Number(nextOrder || 0), t, t);
-      return { ok: true, id };
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
+      ).run(
+        id, userId, track, parent ? parent.id : null, kind, title, description, points, repeat,
+        isRoutine, isRoutine ? routineFrom : null, Number(nextOrder || 0), t, t
+      );
+      if (orderedIds) {
+        orderedIds.splice(insertAt, 0, id);
+        writeSiblingOrder(userId, orderedIds);
+      }
+
+      // 新建的事情自动进清单：默认今天；从清单里「新建事情」时进当前查看的那一天
+      let scheduled = false;
+      if (kind === 'task' && !isRoutine) {
+        const count = Number(
+          db
+            .prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND is_skipped = 0')
+            .get(userId, planDate).n || 0
+        );
+        if (count < MAX_LIFE_DAY_ITEMS) {
+          const nextItemOrder = Number(
+            db
+              .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ?')
+              .get(userId, planDate).n || 0
+          );
+          db.prepare(
+            `INSERT INTO life_day_items
+               (id, owner_id, node_id, plan_date, source, is_skipped, sort_order, done_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'manual', 0, ?, NULL, ?, ?)`
+          ).run(uuidv4(), userId, id, planDate, nextItemOrder, t, t);
+          scheduled = true;
+        }
+      }
+      return { ok: true, id, scheduled, planDate };
     });
 
     let result;
@@ -521,6 +674,102 @@ function registerLifeRoutes(app, ctx) {
       if (isUniqueConstraintError(error)) return fail(res, 409, '人生主线只能有一条');
       throw error;
     }
+    if (!result.ok) return fail(res, result.code, result.error);
+    res.json({
+      ok: true,
+      id: result.id,
+      scheduled: result.scheduled,
+      planDate: result.planDate,
+      tree: buildTree(userId),
+      wallet: getWallet(userId),
+    });
+  });
+
+  // 在同一上级里上移 / 下移一格
+  app.post('/wf/api/life/nodes/:id/move', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const nodeId = String(req.params.id || '');
+    const direction = String(req.body?.direction || '');
+    if (direction !== 'up' && direction !== 'down') return fail(res, 400, '移动方向无效');
+
+    const tx = db.transaction(() => {
+      const node = getOwnedNode(nodeId, userId);
+      if (!node) return { ok: false, code: 404, error: '节点不存在' };
+      if (node.track === 'daily') return { ok: false, code: 409, error: '日常只在每天的清单里新建' };
+      const ids = loadSiblings(userId, node.parent_id, node.track).map((row) => row.id);
+      const index = ids.indexOf(node.id);
+      const target = direction === 'up' ? index - 1 : index + 1;
+      if (index < 0 || target < 0 || target >= ids.length) return { ok: true, moved: false };
+      ids.splice(index, 1);
+      ids.splice(target, 0, node.id);
+      writeSiblingOrder(userId, ids);
+      return { ok: true, moved: true };
+    });
+    const result = tx.immediate();
+    if (!result.ok) return fail(res, result.code, result.error);
+    res.json({ ok: true, moved: result.moved, tree: buildTree(userId), wallet: getWallet(userId) });
+  });
+
+  // 由下到上：在这个节点上方套一层新目标，让它成为新目标的子项（主线根节点套完仍是唯一的一条主线）
+  app.post('/wf/api/life/nodes/:id/wrap', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const nodeId = String(req.params.id || '');
+    const title = String(req.body?.title || '').trim();
+    const description = String(req.body?.description || '').trim();
+    if (!title) return fail(res, 400, '名称不能为空');
+    if (title.length > MAX_LIFE_TITLE_LENGTH) {
+      return fail(res, 400, `名称不能超过 ${MAX_LIFE_TITLE_LENGTH} 个字符`);
+    }
+    if (description.length > MAX_LIFE_DESCRIPTION_LENGTH) {
+      return fail(res, 400, `说明不能超过 ${MAX_LIFE_DESCRIPTION_LENGTH} 个字符`);
+    }
+
+    const tx = db.transaction(() => {
+      const node = getOwnedNode(nodeId, userId);
+      if (!node) return { ok: false, code: 404, error: '节点不存在' };
+      if (node.track === 'daily') return { ok: false, code: 409, error: '日常只在每天的清单里新建' };
+      const parent = node.parent_id ? getOwnedNode(node.parent_id, userId) : null;
+      const points = parsePoints(req.body?.points, parent ? Number(parent.points || 0) : DEFAULT_POINTS);
+      if (points === null) {
+        return { ok: false, code: 400, error: `积分应为 0 到 ${MAX_LIFE_POINTS} 的整数` };
+      }
+      if (nodeDepth(node) + 1 + subtreeRelativeDepth(node.id, userId) >= MAX_LIFE_NODE_DEPTH) {
+        return { ok: false, code: 409, error: `层级最多 ${MAX_LIFE_NODE_DEPTH} 层` };
+      }
+      const total = Number(
+        db.prepare("SELECT COUNT(*) AS n FROM life_nodes WHERE owner_id = ? AND track <> 'daily'").get(userId).n || 0
+      );
+      if (total >= MAX_LIFE_NODES_PER_USER) {
+        return { ok: false, code: 409, error: `节点总数不能超过 ${MAX_LIFE_NODES_PER_USER} 个` };
+      }
+
+      const siblings = loadSiblings(userId, node.parent_id, node.track).map((row) => row.id);
+      const index = Math.max(0, siblings.indexOf(node.id));
+      const id = uuidv4();
+      const t = nowIso();
+      const insert = db.prepare(
+        `INSERT INTO life_nodes
+           (id, owner_id, track, parent_id, kind, title, description, points, repeat_mode,
+            is_routine, routine_from, status, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'goal', ?, ?, ?, 'once', 0, NULL, 'active', ?, ?, ?)`
+      );
+      if (node.parent_id) {
+        insert.run(id, userId, node.track, node.parent_id, title, description, points, index, t, t);
+        db.prepare('UPDATE life_nodes SET parent_id = ?, sort_order = 0, updated_at = ? WHERE id = ? AND owner_id = ?')
+          .run(id, t, node.id, userId);
+      } else {
+        // 顶层节点：先挂在它下面（避开「主线只能有一条根」的唯一索引），再把它挪进新目标，最后把新目标放回顶层
+        insert.run(id, userId, node.track, node.id, title, description, points, 0, t, t);
+        db.prepare('UPDATE life_nodes SET parent_id = ?, sort_order = 0, updated_at = ? WHERE id = ? AND owner_id = ?')
+          .run(id, t, node.id, userId);
+        db.prepare('UPDATE life_nodes SET parent_id = NULL, updated_at = ? WHERE id = ? AND owner_id = ?')
+          .run(t, id, userId);
+      }
+      siblings.splice(index, 1, id);
+      writeSiblingOrder(userId, siblings);
+      return { ok: true, id };
+    });
+    const result = tx.immediate();
     if (!result.ok) return fail(res, result.code, result.error);
     res.json({ ok: true, id: result.id, tree: buildTree(userId), wallet: getWallet(userId) });
   });
@@ -655,9 +904,12 @@ function registerLifeRoutes(app, ctx) {
         db.prepare(
           "UPDATE life_nodes SET status = 'completed', completed_at = ?, updated_at = ? WHERE id = ? AND owner_id = ?"
         ).run(t, t, node.id, userId);
-        db.prepare(
-          'UPDATE life_day_items SET done_at = ?, updated_at = ? WHERE node_id = ? AND owner_id = ? AND plan_date = ? AND done_at IS NULL'
-        ).run(t, t, node.id, userId, today);
+        // 今天清单里显示的那一条（当天自己的，或更早日期顺延过来的）标记完成
+        const openItem = findOpenItemForDay(node.id, userId, today);
+        if (openItem) {
+          db.prepare('UPDATE life_day_items SET plan_date = ?, done_at = ?, updated_at = ? WHERE id = ?')
+            .run(today, t, t, openItem.id);
+        }
         db.prepare(
           'DELETE FROM life_day_items WHERE node_id = ? AND owner_id = ? AND done_at IS NULL AND plan_date <> ?'
         ).run(node.id, userId, today);
@@ -835,14 +1087,8 @@ function registerLifeRoutes(app, ctx) {
     if (!isValidLifeDate(date)) return fail(res, 400, '日期格式应为 YYYY-MM-DD');
 
     const tx = db.transaction(() => {
-      const item = db
-        .prepare(
-          `SELECT i.id, i.node_id, i.source, i.done_at, n.track, n.repeat_mode
-           FROM life_day_items i
-           JOIN life_nodes n ON n.id = i.node_id
-           WHERE i.id = ? AND i.owner_id = ? AND i.plan_date = ?`
-        )
-        .get(itemId, userId, date);
+      // 顺延过来的记录也允许在这里移出：删掉它原来的那条记录，以后不再顺延
+      const item = getOwnedDayItem(itemId, date, userId);
       if (!item) return { ok: false, code: 404, error: '清单项不存在' };
       if (item.done_at) {
         return { ok: false, code: 409, error: '已完成的事情不能移出清单，请先撤销完成' };
@@ -883,9 +1129,14 @@ function registerLifeRoutes(app, ctx) {
         if (item.done_at) return { ok: true, already: true };
         if (item.status !== 'active') return { ok: false, code: 409, error: '该事情已完成' };
 
-        const marked = db
-          .prepare('UPDATE life_day_items SET done_at = ?, updated_at = ? WHERE id = ? AND done_at IS NULL')
-          .run(t, t, item.id);
+        // 顺延过来的记录在完成时挪到当天：积分与记录都落在真正完成的这天
+        const marked = item.carried
+          ? db
+              .prepare('UPDATE life_day_items SET plan_date = ?, done_at = ?, updated_at = ? WHERE id = ? AND done_at IS NULL')
+              .run(date, t, t, item.id)
+          : db
+              .prepare('UPDATE life_day_items SET done_at = ?, updated_at = ? WHERE id = ? AND done_at IS NULL')
+              .run(t, t, item.id);
         if (!marked.changes) return { ok: true, already: true };
 
         if (!isDailyTask(item)) {

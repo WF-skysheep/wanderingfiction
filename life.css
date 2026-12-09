@@ -300,6 +300,13 @@ body[data-wf-page="life"] .topbar .muted::before {
   font-variant-numeric: tabular-nums;
 }
 
+/* 从之前没做完顺延过来的事情 */
+.chip.carried {
+  color: var(--wf-gold);
+  border-color: var(--wf-gold-line);
+  background: var(--wf-gold-soft);
+}
+
 /* ---------- 进度条 ---------- */
 
 .meter-track {
@@ -567,6 +574,58 @@ body[data-wf-page="life"] .node-toggle:hover:not(:disabled) {
 
 .node-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 320px; }
 
+/* 插入栏：在节点的上方 / 下方 / 里面添加，或由下到上套一层目标 */
+.node-insert {
+  display: grid;
+  gap: 8px;
+  margin: 0 12px 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--track-line);
+  border-radius: var(--wf-radius-sm);
+  background: color-mix(in srgb, var(--track-soft) 55%, var(--life-surface));
+}
+
+.insert-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.insert-title { color: var(--life-muted); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.insert-moves { display: flex; align-items: center; gap: 6px; }
+.insert-places { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+body[data-wf-page="life"] .insert-place {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--life-border-strong);
+  border-radius: 999px;
+  color: var(--life-muted);
+  background: var(--life-surface);
+  box-shadow: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+body[data-wf-page="life"] .insert-place:hover:not(:disabled) {
+  color: var(--life-text);
+  background: var(--life-surface-2);
+  border-color: var(--track-line);
+}
+
+body[data-wf-page="life"] .insert-place.active,
+body[data-wf-page="life"] .insert-place.active:hover:not(:disabled) {
+  color: var(--track);
+  border-color: var(--track);
+  background: var(--track-soft);
+}
+
+.insert-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+body[data-wf-page="life"] .insert-form .insert-input {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  padding: 6px 10px;
+}
+
+.insert-hint { margin: 0; color: var(--life-muted); font-size: var(--wf-text-xs); line-height: 1.6; }
+
 /* 子节点：左侧脊线 + 指向每个子项的横线，线止于最后一个子项 */
 .node-children { display: grid; gap: 8px; margin: 0 12px 12px 25px; padding-left: 18px; }
 .node-children:empty { display: none; }
@@ -654,6 +713,17 @@ body[data-wf-page="life"] .date-controls input { width: auto; min-width: 150px; 
 
 .day-group-empty,
 .day-empty-note { margin: 0; color: var(--life-muted); font-size: var(--wf-text-sm); line-height: 1.7; }
+
+.day-carried-note {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px dashed var(--wf-gold-line);
+  border-radius: var(--wf-radius-sm);
+  color: var(--wf-gold);
+  background: var(--wf-gold-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
 
 .day-item {
   display: flex;
@@ -926,6 +996,7 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
 @media (max-width: 660px) {
   body[data-wf-page="life"] { padding: 12px 10px 30px; }
   body[data-wf-page="life"] :where(button, .btn).small { min-height: 40px; }
+  body[data-wf-page="life"] .insert-place { min-height: 40px; }
   .tabs { top: 6px; }
   /* 手机端：三个积分卡压成一行，把首屏留给下面的内容 */
   .wallet { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px; }

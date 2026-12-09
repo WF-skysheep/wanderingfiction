@@ -142,21 +142,21 @@ async function run() {
     assert.equal(nodeById(tree, chore), undefined);
     assert.equal(nodeById(tree, habit), undefined);
 
-    // 4. 每日清单：只能排具体事情，且不能重复
+    // 4. 每日清单：新建的事情自动进当天；只能排具体事情，且不能重复
     const goalScheduled = await schedule(alice, today, career);
     assert.equal(goalScheduled.response.status, 409);
-    assert.equal((await schedule(alice, today, readTask)).response.status, 200);
-    assert.equal((await schedule(alice, today, readTask)).response.status, 409);
-    assert.equal((await schedule(alice, tomorrow, readTask)).response.status, 200);
-    assert.equal((await schedule(alice, today, exercise)).response.status, 200);
-    assert.equal((await schedule(alice, today, sideTask)).response.status, 200);
-    assert.equal((await schedule(alice, today, chore)).response.status, 409, '日常不能从目标树排入清单');
 
     let day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
-    assert.deepEqual(day.items.map((item) => item.track), ['main', 'main', 'side', 'daily', 'daily']);
+    assert.deepEqual(day.items.map((item) => item.track), ['main', 'main', 'side', 'daily', 'daily'], '新建的事情自动排入当天');
     const readItem = itemFor(day, readTask);
     assert.deepEqual(readItem.path, ['我的人生主线', '事业分支', '考研子分支']);
     assert.equal(day.summary.main.total, 2);
+    assert.equal((await schedule(alice, today, readTask)).response.status, 409, '已在当天清单里');
+    assert.equal((await schedule(alice, tomorrow, readTask)).response.status, 200);
+    assert.equal((await schedule(alice, today, chore)).response.status, 409, '日常不能从目标树排入清单');
+    const tomorrowUnscheduled = (await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day;
+    assert.equal(itemFor(tomorrowUnscheduled, exercise), undefined, '不会提前堆到未来的日期');
+    assert.equal(itemFor(tomorrowUnscheduled, sideTask), undefined);
 
     // 未来日期不能完成
     const futureDay = (await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day;
@@ -240,7 +240,7 @@ async function run() {
 
     // 10. 主线 / 支线的每日固定：自动出现在清单里；当天移除只影响当天；关闭后不再自动出现
     const sideHabit = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '每天读十页', points: 2, repeat: 'daily' });
-    assert.equal((await schedule(alice, today, sideHabit)).response.status, 200);
+    assert.ok(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, sideHabit), '新建的事情自动进当天清单');
     const routineOn = await call(`/wf/api/life/nodes/${sideHabit}`, { method: 'POST', cookie: alice, body: { isRoutine: true } });
     assert.equal(routineOn.response.status, 200);
     const tomorrowRoutine = (await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day;
@@ -419,7 +419,162 @@ async function run() {
     assert.deepEqual(afterDelete.wallet, beforeDelete);
     assert.ok(afterDelete.ledger.some((entry) => entry.title === '拍一组夜景' && entry.delta === 40));
 
-    // 16. 旧版 PACA 接口继续可用（已安装的安卓客户端）
+    // 16. 任务树：任意位置插入、上移下移、套一层目标、事情自动进清单、没做完顺延
+    await call('/wf/api/auth/register', { method: 'POST', body: { username: 'life_carol', password: 'password123' } });
+    const carol = (await call('/wf/api/auth/login', { method: 'POST', body: { username: 'life_carol', password: 'password123' } })).cookie;
+    const carolId = db.prepare("SELECT id FROM users WHERE username = 'life_carol'").get().id;
+    const titlesUnder = async (parentId) =>
+      (await treeOf(carol)).nodes
+        .filter((node) => node.parentId === parentId)
+        .sort((left, right) => left.sortOrder - right.sortOrder)
+        .map((node) => node.title);
+
+    const cRoot = await createNode(carol, { track: 'main', kind: 'goal', title: '主线', points: 100 });
+    const cA = await createNode(carol, { parentId: cRoot, kind: 'goal', title: 'A', points: 10 });
+    const cB = await createNode(carol, { parentId: cRoot, kind: 'goal', title: 'B', points: 10 });
+    const cC = await createNode(carol, { parentId: cRoot, kind: 'goal', title: 'C', points: 10 });
+    assert.deepEqual(await titlesUnder(cRoot), ['A', 'B', 'C']);
+
+    // 上方插入 / 下方插入：位置跟着参照节点走，上级与轨道也跟它一致
+    await createNode(carol, { beforeId: cB, kind: 'goal', title: 'B上' });
+    assert.deepEqual(await titlesUnder(cRoot), ['A', 'B上', 'B', 'C']);
+    const belowB = await createNode(carol, { afterId: cB, kind: 'goal', title: 'B下' });
+    assert.deepEqual(await titlesUnder(cRoot), ['A', 'B上', 'B', 'B下', 'C']);
+    const cTask = await createNode(carol, { afterId: belowB, kind: 'task', title: 'B下的事情', points: 5 });
+    assert.deepEqual(await titlesUnder(cRoot), ['A', 'B上', 'B', 'B下', 'B下的事情', 'C']);
+    let cTree = await treeOf(carol);
+    assert.equal(nodeById(cTree, cTask).parentId, cRoot);
+    assert.equal(nodeById(cTree, cTask).track, 'main');
+    assert.equal(nodeById(cTree, cTask).depth, 1);
+
+    const missingAnchor = await call('/wf/api/life/nodes', { method: 'POST', cookie: carol, body: { beforeId: 'nope', kind: 'goal', title: 'x' } });
+    assert.equal(missingAnchor.response.status, 404);
+    const bothAnchors = await call('/wf/api/life/nodes', { method: 'POST', cookie: carol, body: { beforeId: cB, afterId: cC, kind: 'goal', title: 'x' } });
+    assert.equal(bothAnchors.response.status, 400);
+    const rootSibling = await call('/wf/api/life/nodes', { method: 'POST', cookie: carol, body: { afterId: cRoot, kind: 'goal', title: '第二条主线' } });
+    assert.equal(rootSibling.response.status, 409, '主线仍然只有一条');
+
+    // 上移 / 下移
+    const moveUp = await call(`/wf/api/life/nodes/${cC}/move`, { method: 'POST', cookie: carol, body: { direction: 'up' } });
+    assert.equal(moveUp.response.status, 200);
+    assert.equal(moveUp.data.moved, true);
+    assert.deepEqual(await titlesUnder(cRoot), ['A', 'B上', 'B', 'B下', 'C', 'B下的事情']);
+    const moveTop = await call(`/wf/api/life/nodes/${cA}/move`, { method: 'POST', cookie: carol, body: { direction: 'up' } });
+    assert.equal(moveTop.data.moved, false, '已经在最上面');
+    const badDirection = await call(`/wf/api/life/nodes/${cA}/move`, { method: 'POST', cookie: carol, body: { direction: 'left' } });
+    assert.equal(badDirection.response.status, 400);
+
+    // 套一层目标（由下到上）：新目标顶替原来的位置，原节点成为它的子项
+    const wrapB = await call(`/wf/api/life/nodes/${cB}/wrap`, { method: 'POST', cookie: carol, body: { title: 'B 的上级', points: 20 } });
+    assert.equal(wrapB.response.status, 200);
+    const wrapperId = wrapB.data.id;
+    cTree = await treeOf(carol);
+    assert.equal(nodeById(cTree, wrapperId).parentId, cRoot);
+    assert.equal(nodeById(cTree, wrapperId).kind, 'goal');
+    assert.equal(nodeById(cTree, wrapperId).points, 20);
+    assert.equal(nodeById(cTree, cB).parentId, wrapperId);
+    assert.deepEqual(await titlesUnder(cRoot), ['A', 'B上', 'B 的上级', 'B下', 'C', 'B下的事情']);
+    assert.deepEqual(await titlesUnder(wrapperId), ['B']);
+    const wrapEmpty = await call(`/wf/api/life/nodes/${cA}/wrap`, { method: 'POST', cookie: carol, body: { title: '  ' } });
+    assert.equal(wrapEmpty.response.status, 400);
+
+    // 主线根套一层：仍然只有一条主线
+    const wrapRoot = await call(`/wf/api/life/nodes/${cRoot}/wrap`, { method: 'POST', cookie: carol, body: { title: '更上层的主线' } });
+    assert.equal(wrapRoot.response.status, 200);
+    cTree = await treeOf(carol);
+    const mainRoots = cTree.nodes.filter((node) => node.track === 'main' && !node.parentId);
+    assert.equal(mainRoots.length, 1);
+    assert.equal(mainRoots[0].title, '更上层的主线');
+    assert.equal(nodeById(cTree, cRoot).parentId, wrapRoot.data.id);
+    assert.equal(nodeById(cTree, cRoot).depth, 1);
+
+    // 其他用户不能移动或套别人的节点
+    const bobMove = await call(`/wf/api/life/nodes/${cB}/move`, { method: 'POST', cookie: bob, body: { direction: 'up' } });
+    assert.equal(bobMove.response.status, 404);
+    const bobWrap = await call(`/wf/api/life/nodes/${cB}/wrap`, { method: 'POST', cookie: bob, body: { title: 'x' } });
+    assert.equal(bobWrap.response.status, 404);
+
+    // 事情自动进当天清单：不提前堆到未来，也不补到过去
+    let cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    assert.ok(itemFor(cDay, cTask), '新建的事情自动进今天的清单');
+    assert.equal(itemFor(cDay, cTask).source, 'manual');
+    assert.equal(itemFor(cDay, cTask).carriedFrom, null);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: carol })).data.day, cTask), undefined);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: carol })).data.day, cTask), undefined);
+    assert.equal((await schedule(carol, today, cTask)).response.status, 409, '已在当天清单里');
+
+    // 新建时带「每天自动加入清单」：固定项随创建一起生效
+    const cRoutine = await createNode(carol, { parentId: cA, kind: 'task', title: '每天读两页', points: 3, repeat: 'daily', isRoutine: true });
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    assert.equal(itemFor(cDay, cRoutine).source, 'routine');
+    assert.ok(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: carol })).data.day, cRoutine));
+
+    // 从清单里新建事情：进当前查看的那一天
+    const onTomorrow = await call('/wf/api/life/nodes', {
+      method: 'POST', cookie: carol, body: { parentId: cA, kind: 'task', title: '明天再做的', points: 4, planDate: tomorrow },
+    });
+    assert.equal(onTomorrow.response.status, 200);
+    assert.equal(onTomorrow.data.scheduled, true);
+    assert.equal(onTomorrow.data.planDate, tomorrow);
+    assert.ok(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: carol })).data.day, onTomorrow.data.id));
+    assert.equal(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day, onTomorrow.data.id), undefined);
+    const badPlanDate = await call('/wf/api/life/nodes', {
+      method: 'POST', cookie: carol, body: { parentId: cA, kind: 'task', title: '日期不对', planDate: '2026-13-45' },
+    });
+    assert.equal(badPlanDate.response.status, 400);
+
+    // 没做完顺延：把「B下的事情」的记录挪到昨天，今天继续出现
+    db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(yesterday, carolId, cTask);
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    const carried = itemFor(cDay, cTask);
+    assert.ok(carried, '昨天没做完的事情顺延到今天');
+    assert.equal(carried.carriedFrom, yesterday);
+    assert.equal(carried.doneAt, null);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: carol })).data.day, cTask), undefined, '未来的日期不提前出现');
+    assert.equal(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: carol })).data.day, cTask).carriedFrom, null);
+
+    // 日常与每日固定项不参与顺延
+    const cChore = await call(`/wf/api/life/day/${yesterday}/daily`, { method: 'POST', cookie: carol, body: { title: '昨天的日常', points: 2 } });
+    assert.equal(cChore.response.status, 200);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day, cChore.data.id), undefined, '一次性日常不带到第二天');
+    const wrapDaily = await call(`/wf/api/life/nodes/${cChore.data.id}/wrap`, { method: 'POST', cookie: carol, body: { title: 'x' } });
+    assert.equal(wrapDaily.response.status, 409);
+
+    // 在今天完成顺延过来的事情：记录挪到今天，积分记在今天
+    const doneCarried = await setDone(carol, today, carried.id, true);
+    assert.equal(doneCarried.response.status, 200);
+    assert.deepEqual(doneCarried.data.awarded, { track: 'main', points: 5 });
+    assert.ok(itemFor(doneCarried.data.day, cTask).doneAt);
+    assert.equal(itemFor(doneCarried.data.day, cTask).carriedFrom, null);
+    assert.equal(nodeById(doneCarried.data.tree, cTask).status, 'completed');
+    assert.equal(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: carol })).data.day, cTask), undefined, '原来的记录已挪到今天');
+    const undoCarried = await setDone(carol, today, carried.id, false);
+    assert.equal(undoCarried.response.status, 200);
+    assert.equal(nodeById(undoCarried.data.tree, cTask).status, 'active');
+    assert.equal(undoCarried.data.wallet.main, 0);
+
+    // 移出顺延过来的事情：以后不再顺延，事情本身还在树里
+    db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(yesterday, carolId, cTask);
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    const carriedAgain = itemFor(cDay, cTask);
+    assert.ok(carriedAgain);
+    const removeCarried = await call(`/wf/api/life/day/${today}/items/${carriedAgain.id}`, { method: 'DELETE', cookie: carol });
+    assert.equal(removeCarried.response.status, 200);
+    assert.equal(itemFor(removeCarried.data.day, cTask), undefined);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: carol })).data.day, cTask), undefined);
+    assert.equal(nodeById(await treeOf(carol), cTask).status, 'active');
+
+    // 未来的日期不能操作顺延过来的记录（上一条记录已被移出，先重新排进今天再挪到昨天）
+    const reschedule = await schedule(carol, today, cTask);
+    assert.equal(reschedule.response.status, 200, `reschedule failed: ${JSON.stringify(reschedule.data)}`);
+    db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(yesterday, carolId, cTask);
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    const carriedThird = itemFor(cDay, cTask);
+    assert.ok(carriedThird);
+    const futureAct = await setDone(carol, tomorrow, carriedThird.id, true);
+    assert.equal(futureAct.response.status, 404);
+
+    // 17. 旧版 PACA 接口继续可用（已安装的安卓客户端）
     const legacy = await call(`/wf/api/paca/days/${today}`, { cookie: alice });
     assert.equal(legacy.response.status, 200);
     assert.ok(legacy.data.day);
