@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-10 01:42 | `fullstack` | `deployed-aliyun` | 统一人生进度条与全站暗夜活字 UI、删除冗余说明并增强易用性（日常快加/行内设分/折叠展开/钱包直达），全面优化手机网页端适配，并发布暗夜活字风格 + 原生人生进度条 Android v1.1.26 | [2026-12-10-0142-life-ui-mobile-and-android-nocturne-v1-1-26.md](./2026-12-10-0142-life-ui-mobile-and-android-nocturne-v1-1-26.md) |
 | 2026-12-10 01:05 | `fullstack` | `deployed-aliyun` | 主线/支线和每个目标不再显示完成百分比进度条，改为显示这棵子树里已完成的目标和事情拿到的积分总和 | [2026-12-10-0105-life-earned-points-instead-of-percent.md](./2026-12-10-0105-life-earned-points-instead-of-percent.md) |
 | 2026-12-10 00:20 | `fullstack` | `deployed-aliyun` | 主线/支线改成可任意位置插入的任务树（上方/下方/里面加目标或事情、由下到上套一层目标、上移下移），新建事情自动进当天清单，没做完顺延到第二天 | [2026-12-10-0020-life-task-tree-insert-and-carry.md](./2026-12-10-0020-life-task-tree-insert-and-carry.md) |
 | 2026-12-10 00:02 | `frontend` | `deployed-aliyun` | 移除全站顶部导航与页脚中的 A 股模拟盘可见入口，保留 /trade/ 直达访问并新增防回归冒烟断言 | [2026-12-10-0002-hide-trade-visible-entries.md](./2026-12-10-0002-hide-trade-visible-entries.md) |
