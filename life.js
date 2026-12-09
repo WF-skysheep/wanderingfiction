@@ -2,13 +2,13 @@
   'use strict';
 
   const TRACKS = ['main', 'side', 'daily'];
+  const TREE_TRACKS = ['main', 'side']; // 有目标树的轨道；日常只在每天的清单里出现
   const TRACK_LABELS = { main: '主线', side: '支线', daily: '日常' };
   const REASON_LABELS = { task: '完成事情', goal: '完成目标', redeem: '兑换奖励' };
   const TABS = [
     { id: 'day', label: '今日清单' },
     { id: 'main', label: '主线' },
     { id: 'side', label: '支线' },
-    { id: 'daily', label: '日常' },
     { id: 'shop', label: '生命商店' },
   ];
   const EMPTY_TRACK = {
@@ -19,10 +19,6 @@
     side: {
       text: '还没有支线。想探索的新领域、新技能都可以开一条支线，结构和主线一样。',
       button: '新建支线',
-    },
-    daily: {
-      text: '还没有日常。把琐碎但重要的小事直接列出来，可以设成每天重复、每天自动进入清单。',
-      button: '新建日常',
     },
   };
 
@@ -215,6 +211,27 @@
     return new Set((state.day ? state.day.items : []).map((item) => item.nodeId));
   }
 
+  function dayItemById(itemId) {
+    return (state.day ? state.day.items : []).find((item) => item.id === itemId) || null;
+  }
+
+  // 日常节点不在目标树里：编辑和删除直接用清单项里的数据拼出节点
+  function dailyNodeFromItem(item) {
+    return {
+      id: item.nodeId,
+      track: 'daily',
+      parentId: null,
+      kind: 'task',
+      title: item.title,
+      description: item.description || '',
+      points: item.points,
+      repeat: item.repeat,
+      isRoutine: item.repeat === 'daily',
+      status: item.status || 'active',
+      childCount: 0,
+    };
+  }
+
   function applyTree(data) {
     if (!data) return;
     // 读取接口直接返回 { nodes, wallet }；写操作返回 { tree: { nodes, wallet }, wallet }
@@ -257,7 +274,7 @@
     renderWallet();
     renderTabs();
     renderDay();
-    for (const track of TRACKS) renderTrack(track);
+    for (const track of TREE_TRACKS) renderTrack(track);
     renderShop();
   }
 
@@ -343,10 +360,6 @@
         && (reward.stock === null || reward.stock > 0)
         && state.shop.wallet[reward.track] >= reward.cost).length;
       return ready ? String(ready) : '';
-    }
-    if (tab.id === 'daily') {
-      const count = dailyTasks().length;
-      return count ? String(count) : '';
     }
     if (tab.id !== 'main') {
       const count = rootsOf(tab.id).length;
@@ -447,14 +460,9 @@
       </div>`;
   }
 
-  // 日常只有具体事情：全部平铺，不画目标树
-  function dailyTasks() {
-    return state.nodes.filter((node) => node.track === 'daily' && node.kind === 'task');
-  }
-
   function renderTrack(track) {
     const host = el(`tree-${track}`);
-    const roots = track === 'daily' ? dailyTasks() : rootsOf(track);
+    const roots = rootsOf(track);
     if (!roots.length) {
       host.innerHTML = `
         <div class="empty">
@@ -469,7 +477,17 @@
 
   function renderDayItem(item, isFuture) {
     const done = Boolean(item.doneAt);
-    const crumb = item.path.length ? item.path.join(' › ') : item.track === 'daily' ? '日常' : '（顶层）';
+    const isDaily = item.track === 'daily';
+    const crumb = item.path.length ? item.path.join(' › ') : isDaily ? '' : '（顶层）';
+    const actions = [];
+    // 只属于这一天的日常没有「移出」（移出就是删除），每天重复的日常可以只跳过这一天
+    if (!done && !(isDaily && item.repeat !== 'daily')) {
+      actions.push(`<button class="small link" type="button" data-action="remove-item" data-item-id="${item.id}">移出</button>`);
+    }
+    if (isDaily) {
+      actions.push(`<button class="small ghost" type="button" data-action="edit-daily" data-item-id="${item.id}">编辑</button>`);
+      actions.push(`<button class="small link" type="button" data-action="delete-daily" data-item-id="${item.id}">删除</button>`);
+    }
     return `
       <div class="day-item ${done ? 'done' : ''}" data-track="${item.track}">
         <button class="day-check" type="button" aria-pressed="${done}"
@@ -477,12 +495,12 @@
           data-action="toggle-done" data-item-id="${item.id}" ${isFuture ? 'disabled' : ''}>✓</button>
         <div class="day-item-main">
           <strong>${escapeHtml(item.title)}</strong>
-          <span class="crumb">${escapeHtml(crumb)}</span>
+          ${crumb ? `<span class="crumb">${escapeHtml(crumb)}</span>` : ''}
         </div>
         <div class="day-item-side">
           <span class="chip points">${done ? `已得 ${item.earnedPoints ?? item.points} 分` : `+${item.points} 分`}</span>
           ${item.repeat === 'daily' ? '<span class="chip">每天</span>' : ''}
-          ${done ? '' : `<button class="small link" type="button" data-action="remove-item" data-item-id="${item.id}">移出</button>`}
+          ${actions.join('')}
         </div>
       </div>`;
   }
@@ -519,20 +537,26 @@
 
     const groups = TRACKS.map((track) => {
       const items = day.items.filter((item) => item.track === track);
-      if (!items.length) return '';
+      // 日常分组常驻：日常只在每天的清单里新建
+      if (!items.length && track !== 'daily') return '';
       const summary = day.summary[track];
+      const body = items.length
+        ? items.map((item) => renderDayItem(item, day.isFuture)).join('')
+        : '<p class="day-group-empty">这一天还没有日常。点「新建日常」把当天要做的小事写进来；设为每天重复，就会每天自动出现。</p>';
       return `
         <section class="day-group" data-track="${track}">
-          <h3>${TRACK_LABELS[track]}<span>完成 ${summary.done} / ${summary.total}</span></h3>
-          ${items.map((item) => renderDayItem(item, day.isFuture)).join('')}
+          <div class="day-group-head">
+            <h3>${TRACK_LABELS[track]}<span>完成 ${summary.done} / ${summary.total}</span></h3>
+            ${track === 'daily' ? '<button class="small soft" type="button" data-action="new-daily">新建日常</button>' : ''}
+          </div>
+          ${body}
         </section>`;
     }).join('');
 
-    el('dayGroups').innerHTML = groups || `
-      <div class="empty">
-        这一天的清单还是空的。把主线、支线或日常里的具体事情排进来，或者直接新建一件事。
-        <div><button type="button" data-action="open-picker">添加事情</button></div>
-      </div>`;
+    const emptyNote = day.items.length
+      ? ''
+      : '<p class="day-empty-note">把主线、支线里的具体事情排进来，或者点「添加事情」直接新建一件事。</p>';
+    el('dayGroups').innerHTML = groups + emptyNote;
   }
 
   function renderReward(reward, balance) {
@@ -658,17 +682,13 @@
   // ---------- 节点弹窗 ----------
   function placementContext(track, parentId) {
     const parent = parentId ? nodeById(parentId) : null;
-    if (track === 'daily') return '日常是平铺的具体事情，没有长期目标。';
+    if (track === 'daily') return '日常只在加入的这一天出现；设为每天重复后，每天自动进入清单。';
     if (parent) return `上级：${[...pathOf(parent), parent.title].join(' › ')}`;
     if (track === 'main') return '将作为你的人生主线（每位用户只有一条）。';
     return `将作为${TRACK_LABELS[track]}的顶层节点。`;
   }
 
   function fillParentSelect(track, selectedId) {
-    if (track === 'daily') {
-      el('nodeParent').innerHTML = '<option value="">（作为顶层）</option>';
-      return;
-    }
     const options = [];
     const mainRoot = rootsOf('main')[0] || null;
     if (track === 'main') {
@@ -718,7 +738,8 @@
     const isTask = kindSelect.value === 'task';
     el('nodeRepeatField').classList.toggle('hidden', !isTask);
     el('nodeRepeat').disabled = !isTask || modal.statusLocked;
-    el('nodeRoutineField').classList.toggle('hidden', !(isTask && el('nodeRepeat').value === 'daily'));
+    // 日常的「每天重复」本身就是每天自动进清单，不需要单独开关
+    el('nodeRoutineField').classList.toggle('hidden', isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
     el('nodeRoutine').disabled = modal.statusLocked;
 
     el('nodePointsLabel').textContent = `完成积分（${TRACK_LABELS[track]}）`;
@@ -732,17 +753,20 @@
   }
 
   function openNodeModal(options) {
-    const { mode, nodeId = '', parentId = '', track = '', kind = '', fromPicker = false } = options;
-    const node = mode === 'edit' ? nodeById(nodeId) : null;
+    const { mode, nodeId = '', parentId = '', track = '', kind = '', fromPicker = false, node: givenNode = null } = options;
+    const node = mode === 'edit' ? givenNode || nodeById(nodeId) : null;
     if (mode === 'edit' && !node) return;
     const parent = parentId ? nodeById(parentId) : null;
+    const isDaily = (node ? node.track : track) === 'daily';
 
     state.nodeModal = {
       mode,
+      node,
       nodeId: node ? node.id : '',
       track: node ? node.track : parent ? parent.track : track,
       parentId: node ? node.parentId || '' : parent ? parent.id : '',
-      lockParent: mode === 'edit' || Boolean(parent),
+      // 日常没有上级、也不换轨道：直接锁定为当天的顶层
+      lockParent: mode === 'edit' || Boolean(parent) || isDaily,
       lockKind: fromPicker ? 'task' : '',
       kindLocked: mode === 'edit' && (node.childCount > 0 || node.status === 'completed'),
       statusLocked: mode === 'edit' && node.status === 'completed',
@@ -751,9 +775,9 @@
     const modal = state.nodeModal;
 
     el('nodeModalTitle').textContent = mode === 'edit'
-      ? `编辑${node.kind === 'goal' ? '目标' : '事情'}`
-      : parent ? `在「${parent.title}」下添加` : fromPicker ? '新建事情' : modal.track === 'daily' ? '新建日常' : `新建${TRACK_LABELS[modal.track]}节点`;
-    el('nodePlacement').classList.toggle('hidden', modal.lockParent || modal.track === 'daily');
+      ? isDaily ? '编辑日常' : `编辑${node.kind === 'goal' ? '目标' : '事情'}`
+      : parent ? `在「${parent.title}」下添加` : fromPicker ? '新建事情' : isDaily ? '新建日常' : `新建${TRACK_LABELS[modal.track]}节点`;
+    el('nodePlacement').classList.toggle('hidden', modal.lockParent);
     el('nodeDeleteBtn').classList.toggle('hidden', mode !== 'edit');
     el('nodeSaveBtn').textContent = mode === 'edit' ? '保存修改' : '创建';
 
@@ -765,7 +789,8 @@
     el('nodeRoutine').checked = node ? node.isRoutine : false;
 
     if (!modal.lockParent) {
-      el('nodeTrack').innerHTML = TRACKS.map((item) =>
+      // 这里新建的事情只属于主线或支线；日常在清单的「日常」分组里新建
+      el('nodeTrack').innerHTML = TREE_TRACKS.map((item) =>
         `<option value="${item}" ${item === modal.track ? 'selected' : ''}>${TRACK_LABELS[item]}</option>`).join('');
       fillParentSelect(modal.track, modal.parentId);
     }
@@ -791,18 +816,34 @@
       points: el('nodePoints').value,
       repeat: el('nodeRepeat').value,
     };
+    const { track, parentId } = currentPlacement();
+    const isDaily = track === 'daily';
     const button = el('nodeSaveBtn');
     setBusy(button, true, '保存中...');
     try {
       if (modal.mode === 'edit') {
         const data = await api(`/life/nodes/${modal.nodeId}`, {
           method: 'POST',
-          body: { ...payload, isRoutine: el('nodeRoutine').checked },
+          // 日常的「每天重复」自带每天自动进清单，不传 isRoutine
+          body: isDaily ? payload : { ...payload, isRoutine: el('nodeRoutine').checked },
         });
         applyTree(data);
         toast('修改已保存');
+      } else if (isDaily) {
+        // 日常只在每天的清单里新建：直接建到当前查看的这一天
+        const data = await api(`/life/day/${encodeURIComponent(state.date)}/daily`, {
+          method: 'POST',
+          body: {
+            title: payload.title,
+            description: payload.description,
+            points: payload.points,
+            repeat: payload.repeat,
+          },
+        });
+        applyDay(data);
+        applyTree(data);
+        toast(`日常已加入 ${shortDate(state.date)} 的清单`);
       } else {
-        const { track, parentId } = currentPlacement();
         const data = await api('/life/nodes', {
           method: 'POST',
           body: { ...payload, track, parentId },
@@ -824,8 +865,7 @@
     }
   }
 
-  async function deleteNode(nodeId) {
-    const node = nodeById(nodeId);
+  async function deleteNode(nodeId, node = nodeById(nodeId)) {
     if (!node) return;
     const suffix = node.childCount > 0 ? '它下面的所有子项和已排入清单的记录也会一并删除；已经获得的积分不会收回。' : '已排入清单的记录也会一并删除；已经获得的积分不会收回。';
     const ok = await confirmDialog('删除节点', `确定删除「${node.title}」吗？${suffix}`, '删除');
@@ -841,8 +881,9 @@
   function renderPicker() {
     const query = el('pickerSearch').value.trim().toLowerCase();
     const scheduled = scheduledNodeIds();
-    const tasks = state.nodes.filter((node) => node.kind === 'task' && node.status === 'active');
-    const groups = TRACKS.map((track) => {
+    // 日常不在这里出现：日常只在每天的清单里新建
+    const tasks = state.nodes.filter((node) => node.kind === 'task' && node.status === 'active' && node.track !== 'daily');
+    const groups = TREE_TRACKS.map((track) => {
       const rows = tasks.filter((node) => {
         if (node.track !== track) return false;
         if (!query) return true;
@@ -856,7 +897,7 @@
             <div class="picker-row" data-track="${node.track}">
               <div class="day-item-main">
                 <strong>${escapeHtml(node.title)}</strong>
-                <span class="crumb">${escapeHtml(pathOf(node).join(' › ') || (node.track === 'daily' ? '日常' : '（顶层）'))}</span>
+                <span class="crumb">${escapeHtml(pathOf(node).join(' › ') || '（顶层）')}</span>
               </div>
               <span class="chip points">${node.points} 分</span>
               ${scheduled.has(node.id)
@@ -869,7 +910,7 @@
   }
 
   function openPicker() {
-    el('pickerModalContext').textContent = `添加到 ${formatDateLabel(state.date)} 的清单。只有具体事情可以排入清单；目标请在对应轨道里创建。`;
+    el('pickerModalContext').textContent = `添加到 ${formatDateLabel(state.date)} 的清单。从主线、支线里选择具体事情，或直接新建一件事；日常请在清单的「日常」分组里新建。`;
     el('pickerSearch').value = '';
     renderPicker();
     openModal('pickerModal');
@@ -986,6 +1027,21 @@
       case 'delete-node':
         await deleteNode(id);
         return;
+      case 'new-daily':
+        openNodeModal({ mode: 'create', track: 'daily' });
+        return;
+      case 'edit-daily': {
+        const item = dayItemById(button.dataset.itemId);
+        if (!item) return;
+        openNodeModal({ mode: 'edit', node: dailyNodeFromItem(item) });
+        return;
+      }
+      case 'delete-daily': {
+        const item = dayItemById(button.dataset.itemId);
+        if (!item) return;
+        await deleteNode(item.nodeId, dailyNodeFromItem(item));
+        return;
+      }
       case 'complete-node': {
         const node = nodeById(id);
         const data = await api(`/life/nodes/${id}/complete`, { method: 'POST' });
@@ -1174,7 +1230,7 @@
   el('nodeForm').addEventListener('submit', submitNodeForm);
   el('nodeDeleteBtn').addEventListener('click', () => {
     const modal = state.nodeModal;
-    if (modal && modal.mode === 'edit') deleteNode(modal.nodeId).catch((error) => toast(userErrorMessage(error), true));
+    if (modal && modal.mode === 'edit') deleteNode(modal.nodeId, modal.node).catch((error) => toast(userErrorMessage(error), true));
   });
 
   el('pickerSearch').addEventListener('input', renderPicker);

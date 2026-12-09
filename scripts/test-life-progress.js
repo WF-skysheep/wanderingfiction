@@ -71,6 +71,8 @@ async function run() {
       const anonymous = await call(urlPath);
       assert.equal(anonymous.response.status, 401, `${urlPath} must require login`);
     }
+    const anonymousDaily = await call(`/wf/api/life/day/${today}/daily`, { method: 'POST', body: { title: '未登录' } });
+    assert.equal(anonymousDaily.response.status, 401);
 
     await call('/wf/api/auth/register', { method: 'POST', body: { username: 'life_alice', password: 'password123' } });
     const alice = (await call('/wf/api/auth/login', { method: 'POST', body: { username: 'life_alice', password: 'password123' } })).cookie;
@@ -112,19 +114,33 @@ async function run() {
     // 3. 支线与日常
     const sideRoot = await createNode(alice, { track: 'side', kind: 'goal', title: '探索摄影', points: 80 });
     const sideTask = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '拍一组夜景', points: 40 });
-    // 日常只有具体事情，没有长期目标：不能建目标、不能改成目标、也不能再往下拆
+    // 日常只在每天的清单里新建：通用建节点接口不接受日常
     const dailyGoal = await call('/wf/api/life/nodes', {
       method: 'POST', cookie: alice, body: { track: 'daily', kind: 'goal', title: '日常目标' },
     });
     assert.equal(dailyGoal.response.status, 409);
-    const chore = await createNode(alice, { track: 'daily', kind: 'task', title: '整理房间', points: 5 });
-    const habit = await createNode(alice, { track: 'daily', kind: 'task', title: '背 20 个单词', points: 3, repeat: 'daily' });
+    const dailyTask = await call('/wf/api/life/nodes', {
+      method: 'POST', cookie: alice, body: { track: 'daily', kind: 'task', title: '日常事情' },
+    });
+    assert.equal(dailyTask.response.status, 409);
+    const createDaily = async (date, body) => {
+      const result = await call(`/wf/api/life/day/${date}/daily`, { method: 'POST', cookie: alice, body });
+      assert.equal(result.response.status, 200, `create daily failed: ${JSON.stringify(result.data)}`);
+      return result.data.id;
+    };
+    const chore = await createDaily(today, { title: '整理房间', points: 5 });
+    const habit = await createDaily(today, { title: '背 20 个单词', points: 3, repeat: 'daily' });
+    // 日常没有目标，也不能改成目标或再往下拆
+    const choreToGoal = await call(`/wf/api/life/nodes/${chore}`, { method: 'POST', cookie: alice, body: { kind: 'goal' } });
+    assert.equal(choreToGoal.response.status, 409);
     const underChore = await call('/wf/api/life/nodes', {
       method: 'POST', cookie: alice, body: { parentId: chore, kind: 'task', title: '更细的一步' },
     });
     assert.equal(underChore.response.status, 409);
-    const choreToGoal = await call(`/wf/api/life/nodes/${chore}`, { method: 'POST', cookie: alice, body: { kind: 'goal' } });
-    assert.equal(choreToGoal.response.status, 409);
+    // 日常不进目标树
+    tree = await treeOf(alice);
+    assert.equal(nodeById(tree, chore), undefined);
+    assert.equal(nodeById(tree, habit), undefined);
 
     // 4. 每日清单：只能排具体事情，且不能重复
     const goalScheduled = await schedule(alice, today, career);
@@ -134,10 +150,10 @@ async function run() {
     assert.equal((await schedule(alice, tomorrow, readTask)).response.status, 200);
     assert.equal((await schedule(alice, today, exercise)).response.status, 200);
     assert.equal((await schedule(alice, today, sideTask)).response.status, 200);
-    assert.equal((await schedule(alice, today, chore)).response.status, 200);
+    assert.equal((await schedule(alice, today, chore)).response.status, 409, '日常不能从目标树排入清单');
 
     let day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
-    assert.deepEqual(day.items.map((item) => item.track), ['main', 'main', 'side', 'daily']);
+    assert.deepEqual(day.items.map((item) => item.track), ['main', 'main', 'side', 'daily', 'daily']);
     const readItem = itemFor(day, readTask);
     assert.deepEqual(readItem.path, ['我的人生主线', '事业分支', '考研子分支']);
     assert.equal(day.summary.main.total, 2);
@@ -210,36 +226,36 @@ async function run() {
     const doneChore = await setDone(alice, today, itemFor(day, chore).id, true);
     assert.deepEqual(doneChore.data.wallet, { main: 200, side: 40, daily: 5 });
 
-    // 9. 每天重复的事情：每天完成都发分，节点保持进行中
-    assert.equal((await schedule(alice, today, habit)).response.status, 200);
-    assert.equal((await schedule(alice, yesterday, habit)).response.status, 200);
+    // 9. 每天重复的日常：新建当天就在清单里，之后每天自动出现；只在当天出现的日常不带到第二天
     day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
+    assert.equal(itemFor(day, habit).source, 'routine');
     const habitToday = await setDone(alice, today, itemFor(day, habit).id, true);
     assert.equal(habitToday.data.wallet.daily, 8);
-    const yesterdayDay = (await call(`/wf/api/life/day/${yesterday}`, { cookie: alice })).data.day;
-    const habitYesterday = await setDone(alice, yesterday, itemFor(yesterdayDay, habit).id, true);
-    assert.equal(habitYesterday.response.status, 200);
-    assert.equal(habitYesterday.data.wallet.daily, 11);
-    assert.equal(nodeById(habitYesterday.data.tree, habit).status, 'active');
-    assert.equal(habitYesterday.data.day.earned.daily, 3);
     assert.equal(habitToday.data.day.earned.daily, 8);
+    const tomorrowDay = (await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day;
+    assert.ok(itemFor(tomorrowDay, habit), '每天重复的日常第二天自动出现');
+    assert.equal(itemFor(tomorrowDay, habit).source, 'routine');
+    assert.equal(itemFor(tomorrowDay, chore), undefined, '只在今天出现的日常不会带到第二天');
+    assert.equal(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: alice })).data.day, habit), undefined, '不会补到加入之前的日子');
 
-    // 10. 每日固定：自动出现在清单里；当天移除只影响当天；关闭后不再自动出现
-    const routineOn = await call(`/wf/api/life/nodes/${habit}`, { method: 'POST', cookie: alice, body: { isRoutine: true } });
+    // 10. 主线 / 支线的每日固定：自动出现在清单里；当天移除只影响当天；关闭后不再自动出现
+    const sideHabit = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '每天读十页', points: 2, repeat: 'daily' });
+    assert.equal((await schedule(alice, today, sideHabit)).response.status, 200);
+    const routineOn = await call(`/wf/api/life/nodes/${sideHabit}`, { method: 'POST', cookie: alice, body: { isRoutine: true } });
     assert.equal(routineOn.response.status, 200);
     const tomorrowRoutine = (await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day;
-    const routineItem = itemFor(tomorrowRoutine, habit);
+    const routineItem = itemFor(tomorrowRoutine, sideHabit);
     assert.ok(routineItem, 'routine task is materialized automatically');
     assert.equal(routineItem.source, 'routine');
     const removed = await call(`/wf/api/life/day/${tomorrow}/items/${routineItem.id}`, { method: 'DELETE', cookie: alice });
     assert.equal(removed.response.status, 200);
-    assert.equal(itemFor(removed.data.day, habit), undefined);
+    assert.equal(itemFor(removed.data.day, sideHabit), undefined);
     const dayAfter = dateOffset(2);
-    assert.ok(itemFor((await call(`/wf/api/life/day/${dayAfter}`, { cookie: alice })).data.day, habit));
-    const routineOff = await call(`/wf/api/life/nodes/${habit}`, { method: 'POST', cookie: alice, body: { isRoutine: false } });
+    assert.ok(itemFor((await call(`/wf/api/life/day/${dayAfter}`, { cookie: alice })).data.day, sideHabit));
+    const routineOff = await call(`/wf/api/life/nodes/${sideHabit}`, { method: 'POST', cookie: alice, body: { isRoutine: false } });
     assert.equal(routineOff.response.status, 200);
-    assert.equal(itemFor((await call(`/wf/api/life/day/${dayAfter}`, { cookie: alice })).data.day, habit), undefined);
-    assert.ok(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: alice })).data.day, habit), 'history stays');
+    assert.equal(itemFor((await call(`/wf/api/life/day/${dayAfter}`, { cookie: alice })).data.day, sideHabit), undefined);
+    assert.ok(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, sideHabit), '今天排好的记录保留');
 
     // 已完成的清单项不能移出
     day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
@@ -252,6 +268,35 @@ async function run() {
     day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
     assert.equal(itemFor(day, chore).points, 9);
     assert.equal(itemFor(day, chore).earnedPoints, 5);
+    assert.equal(itemFor(day, chore).status, 'completed');
+
+    // 日常的移出：只属于这一天的日常移出即删除；每天重复的日常移出只跳过当天
+    const oneOff = await createDaily(today, { title: '取快递', points: 2 });
+    day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
+    const removedOneOff = await call(`/wf/api/life/day/${today}/items/${itemFor(day, oneOff).id}`, { method: 'DELETE', cookie: alice });
+    assert.equal(removedOneOff.response.status, 200);
+    assert.equal(itemFor(removedOneOff.data.day, oneOff), undefined);
+    const oneOffGone = await call(`/wf/api/life/nodes/${oneOff}`, { method: 'POST', cookie: alice, body: { title: '改掉' } });
+    assert.equal(oneOffGone.response.status, 404, '移出后这件事已被删除');
+    const tomorrowForSkip = (await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day;
+    const skipped = await call(`/wf/api/life/day/${tomorrow}/items/${itemFor(tomorrowForSkip, habit).id}`, { method: 'DELETE', cookie: alice });
+    assert.equal(skipped.response.status, 200);
+    assert.equal(itemFor(skipped.data.day, habit), undefined, '当天跳过');
+    assert.ok(itemFor((await call(`/wf/api/life/day/${dateOffset(2)}`, { cookie: alice })).data.day, habit), '后续日期仍自动出现');
+
+    // 日常改成每天重复：从它最早出现的那天起每天自动进清单；改回仅一次则保留今天、清掉明天起没做的
+    const plant = await createDaily(today, { title: '浇花', points: 4 });
+    const toRoutine = await call(`/wf/api/life/nodes/${plant}`, { method: 'POST', cookie: alice, body: { repeat: 'daily' } });
+    assert.equal(toRoutine.response.status, 200);
+    assert.ok(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day, plant));
+    const toOnce = await call(`/wf/api/life/nodes/${plant}`, { method: 'POST', cookie: alice, body: { repeat: 'once' } });
+    assert.equal(toOnce.response.status, 200);
+    assert.ok(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, plant), '今天这一次保留');
+    assert.equal(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day, plant), undefined);
+    // 日常不看「每天自动加入清单」开关
+    const ignoreRoutine = await call(`/wf/api/life/nodes/${plant}`, { method: 'POST', cookie: alice, body: { isRoutine: true } });
+    assert.equal(ignoreRoutine.response.status, 200);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day, plant), undefined);
 
     // 11. 生命商店：三种积分与三种奖励互不通用
     const reward = async (body) => {
@@ -261,7 +306,7 @@ async function run() {
     };
     const mainReward = await reward({ track: 'main', title: '换一台新电脑', cost: 150, stock: 1 });
     const sideReward = await reward({ track: 'side', title: '买一支镜头', cost: 30 });
-    const dailyReward = await reward({ track: 'daily', title: '喝一杯奶茶', cost: 10, stock: 0 });
+    const dailyReward = await reward({ track: 'daily', title: '喝一杯奶茶', cost: 5, stock: 0 });
     const sideBigReward = await reward({ track: 'side', title: '换一张演唱会门票', cost: 60 });
     const mainSecondReward = await reward({ track: 'main', title: '换一张人体工学椅', cost: 80 });
 
@@ -271,13 +316,13 @@ async function run() {
 
     const redeemedMain = await call(`/wf/api/life/rewards/${mainReward}/redeem`, { method: 'POST', cookie: alice });
     assert.equal(redeemedMain.response.status, 200);
-    assert.deepEqual(redeemedMain.data.wallet, { main: 50, side: 40, daily: 11 });
+    assert.deepEqual(redeemedMain.data.wallet, { main: 50, side: 40, daily: 8 });
     const mainSoldOut = await call(`/wf/api/life/rewards/${mainReward}/redeem`, { method: 'POST', cookie: alice });
     assert.equal(mainSoldOut.response.status, 409);
     const redeemedSide = await call(`/wf/api/life/rewards/${sideReward}/redeem`, { method: 'POST', cookie: alice });
-    assert.deepEqual(redeemedSide.data.wallet, { main: 50, side: 10, daily: 11 });
+    assert.deepEqual(redeemedSide.data.wallet, { main: 50, side: 10, daily: 8 });
 
-    // 三种积分互不通用：支线只有 10 分时，主线 50 分加日常 11 分也换不了 60 分的支线奖励
+    // 三种积分互不通用：支线只有 10 分时，主线 50 分加日常 8 分也换不了 60 分的支线奖励
     const sideShort = await call(`/wf/api/life/rewards/${sideBigReward}/redeem`, { method: 'POST', cookie: alice });
     assert.equal(sideShort.response.status, 409);
     assert.match(sideShort.data.error, /支线积分不足/);
@@ -319,18 +364,32 @@ async function run() {
     assert.equal(bobSteal.response.status, 404);
     const bobRedeem = await call(`/wf/api/life/rewards/${sideReward}/redeem`, { method: 'POST', cookie: bob });
     assert.equal(bobRedeem.response.status, 404);
+    const bobDaily = await call(`/wf/api/life/nodes/${chore}`, { method: 'POST', cookie: bob, body: { title: '改掉' } });
+    assert.equal(bobDaily.response.status, 404);
     const bobShop = (await call('/wf/api/life/shop', { cookie: bob })).data;
     assert.deepEqual(bobShop.wallet, { main: 0, side: 0, daily: 0 });
 
     // 13. 输入校验
     const badPoints = await call('/wf/api/life/nodes', {
-      method: 'POST', cookie: alice, body: { track: 'daily', kind: 'task', title: '离谱积分', points: -5 },
+      method: 'POST', cookie: alice, body: { track: 'side', kind: 'task', title: '离谱积分', points: -5 },
     });
     assert.equal(badPoints.response.status, 400);
     const emptyTitle = await call('/wf/api/life/nodes', {
-      method: 'POST', cookie: alice, body: { track: 'daily', kind: 'task', title: '   ' },
+      method: 'POST', cookie: alice, body: { track: 'side', kind: 'task', title: '   ' },
     });
     assert.equal(emptyTitle.response.status, 400);
+    const dailyBadPoints = await call(`/wf/api/life/day/${today}/daily`, {
+      method: 'POST', cookie: alice, body: { title: '离谱积分', points: -5 },
+    });
+    assert.equal(dailyBadPoints.response.status, 400);
+    const dailyEmptyTitle = await call(`/wf/api/life/day/${today}/daily`, {
+      method: 'POST', cookie: alice, body: { title: '   ' },
+    });
+    assert.equal(dailyEmptyTitle.response.status, 400);
+    const dailyBadDate = await call('/wf/api/life/day/2026-13-45/daily', {
+      method: 'POST', cookie: alice, body: { title: '日期不对' },
+    });
+    assert.equal(dailyBadDate.response.status, 400);
     const badCost = await call('/wf/api/life/rewards', {
       method: 'POST', cookie: alice, body: { track: 'main', title: '零元奖励', cost: 0 },
     });

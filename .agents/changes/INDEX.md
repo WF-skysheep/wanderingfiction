@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-09 23:41 | `fullstack` | `committed-local` | 日常只在每天的清单里体现：去掉日常标签页，日常按天新建/编辑/删除，只在加入当天出现，勾「每天重复」才每天自动进清单；后端新增按天建日常接口并拒绝通用入口 | [2026-12-09-2341-life-daily-only-in-day-list.md](./2026-12-09-2341-life-daily-only-in-day-list.md) |
 | 2026-12-09 23:10 | `fullstack` | `deployed-aliyun` | 日常轨道去掉长期目标层：前端平铺列出全部日常具体事情并隐藏类型与上级，后端拒绝在日常建目标、挂在上级下或改成目标，同步文案、助手知识与测试 | [2026-12-09-2310-life-daily-flat-tasks-no-goals.md](./2026-12-09-2310-life-daily-flat-tasks-no-goals.md) |
 | 2026-12-09 14:47 | `frontend` | `deployed-aliyun` | 人生进度条界面质感升级：总览仪表、图标标签栏、目标树连线、清单/商店卡片与移动端收敛，功能与接口不变 | [2026-12-09-1447-life-progress-bar-ui-premium.md](./2026-12-09-1447-life-progress-bar-ui-premium.md) |
 | 2026-12-09 00:53 | `fullstack` | `deployed-aliyun` | 把 PACA 大改并更名为「人生进度条」：新增 life_* 数据表与 /wf/api/life 接口、life.html/css/js 五个分区、主线/支线/日常三轨积分与生命商店，并同步全站导航、登录回跳与助手知识 | [2026-12-09-0053-life-progress-bar.md](./2026-12-09-0053-life-progress-bar.md) |
