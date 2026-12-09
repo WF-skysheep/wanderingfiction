@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-10 00:02 | `frontend` | `committed-local` | 移除全站顶部导航与页脚中的 A 股模拟盘可见入口，保留 /trade/ 直达访问并新增防回归冒烟断言 | [2026-12-10-0002-hide-trade-visible-entries.md](./2026-12-10-0002-hide-trade-visible-entries.md) |
 | 2026-12-09 23:41 | `fullstack` | `deployed-aliyun` | 日常只在每天的清单里体现：去掉日常标签页，日常按天新建/编辑/删除，只在加入当天出现，勾「每天重复」才每天自动进清单；后端新增按天建日常接口并拒绝通用入口 | [2026-12-09-2341-life-daily-only-in-day-list.md](./2026-12-09-2341-life-daily-only-in-day-list.md) |
 | 2026-12-09 23:10 | `fullstack` | `deployed-aliyun` | 日常轨道去掉长期目标层：前端平铺列出全部日常具体事情并隐藏类型与上级，后端拒绝在日常建目标、挂在上级下或改成目标，同步文案、助手知识与测试 | [2026-12-09-2310-life-daily-flat-tasks-no-goals.md](./2026-12-09-2310-life-daily-flat-tasks-no-goals.md) |
 | 2026-12-09 14:47 | `frontend` | `deployed-aliyun` | 人生进度条界面质感升级：总览仪表、图标标签栏、目标树连线、清单/商店卡片与移动端收敛，功能与接口不变 | [2026-12-09-1447-life-progress-bar-ui-premium.md](./2026-12-09-1447-life-progress-bar-ui-premium.md) |

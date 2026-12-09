@@ -68,8 +68,12 @@ async function main() {
     assert.ok(html.includes('site-writing.css'), `${fileName} 缺少创作主题样式`);
     assert.doesNotMatch(html, /site-(?:flow|theme|art)\.(?:css|js)/, `${fileName} 加载了后续版本的界面资源`);
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:library\.html|keeper\.html|tavern-login\.html|www\.wanderingfiction\.xyz)/, `${fileName} 包含已下线功能的入口`);
+    assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:^|\/)trade(?:\/|["'])/i, `${fileName} 不应包含 A 股模拟盘可见入口`);
+    assert.doesNotMatch(html, /A\s*股模拟盘/, `${fileName} 不应展示 A 股模拟盘入口文案`);
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
   }
+  const siteKnowledge = getSiteKnowledge(siteRoot, { forceRefresh: true });
+  assert.doesNotMatch(siteKnowledge.text, /A\s*股模拟盘|->\s*trade\//i, '全站 AI 助手扫描知识不应暴露 A 股模拟盘入口');
   const writingTheme = fs.readFileSync(path.join(siteRoot, 'site-writing.css'), 'utf8');
   assert.ok(writingTheme.includes('school-of-athens-bg-mobile.jpg'), '创作主题缺少手机端轻量背景');
   assert.ok(fs.statSync(path.join(siteRoot, 'site-ui.css')).size < 8 * 1024);
@@ -83,6 +87,10 @@ async function main() {
     assert.ok(tradeHtml.includes('id="main"'), `${tradePage} 缺少 main 地标`);
     assert.ok(tradeHtml.includes('class="skip-link"'), `${tradePage} 缺少跳转正文链接`);
     assert.ok(tradeHtml.includes('meta name="description"'), `${tradePage} 缺少页面描述`);
+    assert.ok(tradeHtml.includes('name="robots" content="noindex, nofollow"'), `${tradePage} 缺少防收录 meta`);
+    const tradeNavMatch = tradeHtml.match(/<nav class="home-nav trade-nav"[\s\S]*?<\/nav>/);
+    assert.ok(tradeNavMatch, `${tradePage} 缺少主站导航栏`);
+    assert.doesNotMatch(tradeNavMatch[0], /A\s*股模拟盘/, `${tradePage} 主站导航栏不应列出 A 股模拟盘`);
   }
   // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
   const styleFiles = [
