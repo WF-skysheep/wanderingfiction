@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-09 14:47 | `frontend` | `committed-local` | 人生进度条界面质感升级：总览仪表、图标标签栏、目标树连线、清单/商店卡片与移动端收敛，功能与接口不变 | [2026-12-09-1447-life-progress-bar-ui-premium.md](./2026-12-09-1447-life-progress-bar-ui-premium.md) |
+| 2026-12-09 14:47 | `frontend` | `deployed-aliyun` | 人生进度条界面质感升级：总览仪表、图标标签栏、目标树连线、清单/商店卡片与移动端收敛，功能与接口不变 | [2026-12-09-1447-life-progress-bar-ui-premium.md](./2026-12-09-1447-life-progress-bar-ui-premium.md) |
 | 2026-12-09 00:53 | `fullstack` | `deployed-aliyun` | 把 PACA 大改并更名为「人生进度条」：新增 life_* 数据表与 /wf/api/life 接口、life.html/css/js 五个分区、主线/支线/日常三轨积分与生命商店，并同步全站导航、登录回跳与助手知识 | [2026-12-09-0053-life-progress-bar.md](./2026-12-09-0053-life-progress-bar.md) |
 | 2026-12-08 22:04 | `frontend` | `deployed-aliyun` | 验收发现并修复 trade 子站移动端导航触控目标被基础规则覆盖的缺陷（34px→44px），并补齐登录态验收记录 | [2026-12-08-2204-ui-acceptance-fix-trade-mobile-touch-target.md](./2026-12-08-2204-ui-acceptance-fix-trade-mobile-touch-target.md) |
 | 2026-12-08 17:51 | `frontend` | `committed-local` | 全站 UI 系统化精修：统一设计令牌至 site-tokens.css、断点收敛为四档、页头导航一致化并让 trade 接入主站导航，修复空态留白与横幅空洞 | [2026-12-08-1751-ui-system-tokens-breakpoints-nav-unify.md](./2026-12-08-1751-ui-system-tokens-breakpoints-nav-unify.md) |

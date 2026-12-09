@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-09 14:47:12 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "4b5da66"
 summary: "人生进度条界面质感升级：总览仪表、图标标签栏、目标树连线、清单/商店卡片与移动端收敛，功能与接口不变"
 files_changed:
@@ -53,8 +53,9 @@ files_changed:
 - **已执行检查**：`git diff --check`、`npm run check`、`npm test` 全部通过。
 - **本地实机验收**：临时库 `/tmp/wf-life-ui` + 一次性账号 `life_ui`，8789 跑真实后端、8788 托管静态文件并给 `/wf/api` 注入会话 Cookie（验收后已拆除）。桌面 1280×720 与 390×844（同源 iframe 模拟视口）逐个分区截图检查；勾选清单项得分、钱包与主线进度联动、标签栏鼠标点击后焦点保持及方向键 / Home / End 切换、节点弹窗与清单选择弹窗无横向滚动条且打开时 AI 助手按钮让位；控制台与网络无 error、无失败请求。
 - **未覆盖**：没有在真机手机浏览器上验收，移动端结论来自 390 宽 iframe 模拟。
-- **Git 状态**：基准提交 `4b5da66`；本次改动（`life.html` / `life.css` / `life.js` / 本文档 / `INDEX.md`）已 commit 并 push 到 `origin/main`。
-- **线上部署状态**：`committed-local`，尚未同步至阿里云 `39.97.40.93:/var/www/wanderingfiction`。部署需用户确认后再做。
+- **Git 状态**：基准提交 `4b5da66`；界面升级已 commit 并 push 到 `origin/main`（`abfd380`），本条部署与验收记录随后单独提交推送。
+- **线上部署状态**：`deployed-aliyun`。用户确认后于 2026-12-09 22:55（北京时间）执行：先备份生产库（`aliyun-backend/data/backups/wf.db.pre-life-ui-20261209-225528.bak`），再按 `git show --name-only HEAD` 清单 `rsync` 同步 `life.html` / `life.css` / `life.js`（排除 `.agents/`）；未改后端，未重启 pm2。公网 `life.html`、`life.css?v=3`、`life.js?v=3` 均返回 200，`/health` 的 `lifeProgress: true`。
+- **线上验收**：真实登录账号 `Tianyang`（内置浏览器已有登录态）只读验收：总览三张积分卡与主线进度卡、五个标签页切换、主线树、生命商店空态与积分明细均按新界面渲染；控制台与网络无 error、无失败请求。验收全程未做写操作，没有创建测试数据，因此无需清理。仍未在真机手机浏览器上验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
