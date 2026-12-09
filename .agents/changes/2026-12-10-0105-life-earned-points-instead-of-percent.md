@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-10 01:05:08 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "5723adc"
 summary: "主线/支线和每个目标不再显示完成百分比进度条，改为显示这棵子树里已完成的目标和事情拿到的积分总和"
 files_changed:
@@ -46,8 +46,17 @@ files_changed:
   - `node --check`（life.js、routes/life.js、ai-provider.js、site-knowledge.js、测试脚本）通过；`git diff --check` 无问题；`node scripts/test-life-progress.js` 通过；`npm run check` 通过（52 个 JS 文件、2 个内联脚本）；`npm test` 全部通过。
   - 本地浏览器验收（临时环境：8789 真实后端 + 临时库，8788 静态 + 代理并注入一次性账号 `life_ui`）：空态卡片正常；建主线 / 分支 / 两件事情后，主线与分支行都显示「已获得 0 分」，主线标签无百分比徽标；完成事情一后主线 20、分支 20；再完成事情二后主线 50；领取分支 50 分后分支 70、主线 100；撤销分支后分支 20、主线 50；两条支线各自统计（支线一 10、支线二 0）。钱包区、主线 / 支线树与标签里没有任何 `%`，也没有残留的 `.meter` / `.node-progress`；控制台无 warn / error，网络无 failed / 4xx / 5xx。验收后已关闭标签页、停止临时服务（8788 / 8789 已释放）。
   - 未验证：手机端窄视口的实际渲染。
-- **Git 状态**：基准提交 `5723adc`；本次改动已 `git commit` 并 `git push` 到 `origin/main`（见本文件所在提交）。
-- **线上部署状态**：`committed-local`（尚未发布到阿里云 39.97.40.93:/var/www/wanderingfiction；线上仍是 `life.css?v=6` / `life.js?v=6` 的旧版）。
+- **Git 状态**：基准提交 `5723adc`；本次改动已 `git commit`（`5f93798`）并 `git push` 到 `origin/main`；本文件与 `INDEX.md` 的发布状态更新随部署后的提交一起推送。
+- **线上部署状态**：`deployed-aliyun`（2026-12-10 发布到 `39.97.40.93:/var/www/wanderingfiction`）：
+  - 部署前备份 `aliyun-backend/data/backups/wf.db.pre-life-earned-points-20261210-010631.bak`（`integrity_check` 为 ok）。
+  - `rsync` 同步本提交的 8 个文件，本地与远端 md5 全部一致；`pm2 restart wanderingfiction-api --update-env` 后进程 online，本机与公网 `/health` 均为 `lifeProgress: true`。
+  - 公网 `life.html`、`life.css?v=7`、`life.js?v=7` 均 200，线上 HTML 引用已是 `v=7`。
+- **线上真实账号验收**（账号 `Tianyang`；只操作本轮创建的「验收：」前缀节点，没有移动或套裹既有节点）：
+  - 新界面直接生效：主线卡片显示「已获得 0 分」，主线标签没有百分比徽标，有下级的目标行显示「已获得」；钱包区、标签和主线 / 支线树里没有任何 `%`，也没有残留的 `.meter` / `.node-progress`。
+  - 在主线根下建「验收：积分目标」（5 分）及其下的「验收：积分事情」（3 分，自动进当天清单）：完成事情后目标行 3、主线 3、卡片 3；领取目标 5 分后目标行 8、主线 8；撤销目标后回到 3。
+  - 支线各算各的：新建「验收：支线甲」「验收：支线乙」各带一件事，完成甲的事情后甲 2、乙 0；原有支线根没有下级，不显示这一行。
+  - 控制台无 warn / error；网络无 failed / 4xx / 5xx。
+  - 清理与回读：先撤销两件测试事情的完成（积分流水随之删除），再删除三个测试目标。页面与服务器只读查询（`life_nodes` / `life_day_items` / `life_point_ledger`）都没有「验收」残留，也没有孤儿清单项；原有 5 个主线节点、1 个支线根、2026-12-09 的 2 条已完成日常和 2026-12-10 的 6 条清单项不变，积分余额仍是主线 0 / 支线 0 / 日常 110（流水 2 条）。验收标签页已关闭。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
