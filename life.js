@@ -26,6 +26,14 @@
     },
   };
 
+  const ICONS = {
+    day: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.6M10.5 1.8v2.6"/></svg>',
+    main: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13 6.2 8.2l3 2.6L14 3.4"/><circle cx="14" cy="3.4" r="1.3"/></svg>',
+    side: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3.6" r="1.5"/><circle cx="4" cy="12.4" r="1.5"/><circle cx="12" cy="5.6" r="1.5"/><path d="M4 5.1v5.8M12 7.1c0 2.6-2.2 3.4-8 3.8"/></svg>',
+    daily: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8a5.4 5.4 0 1 1-1.7-3.9"/><path d="M12.3 1.7v2.9H9.4"/></svg>',
+    shop: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 5.6h10.8l-.8 7.9H3.4z"/><path d="M5.6 5.6V4.3a2.4 2.4 0 0 1 4.8 0v1.3"/></svg>',
+  };
+
   // ---------- API ----------
   function safeStorageGet(key) {
     try { return window.localStorage.getItem(key) || ''; } catch { return ''; }
@@ -253,38 +261,111 @@
     renderShop();
   }
 
+  // 数字从上一次的值过渡到新值；只在数值真的变化时播放，减少动效干扰
+  const lastCounts = new Map();
+  function animateCounts() {
+    const reduce = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    for (const node of el('walletBar').querySelectorAll('[data-count-to]')) {
+      const to = Number(node.dataset.countTo || 0);
+      const key = `${node.closest('[data-track]').dataset.track}:${node.tagName}`;
+      const from = lastCounts.has(key) ? lastCounts.get(key) : to;
+      lastCounts.set(key, to);
+      if (reduce || from === to) {
+        node.textContent = String(to);
+        continue;
+      }
+      const start = performance.now();
+      const step = (now) => {
+        const progress = Math.min(1, (now - start) / 420);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        node.textContent = String(Math.round(from + (to - from) * eased));
+        if (progress < 1 && node.isConnected) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+  }
+
   function renderWallet() {
     const root = rootsOf('main')[0] || null;
-    const items = TRACKS.map((track) => `
+    const earnedLabel = state.date === shanghaiDate() ? '今日获得' : `${shortDate(state.date)}获得`;
+    const items = TRACKS.map((track) => {
+      const value = Number(state.wallet[track] || 0);
+      const earned = state.day && state.day.earned ? Number(state.day.earned[track] || 0) : 0;
+      return `
       <div class="wallet-item" data-track="${track}">
-        <span>${TRACK_LABELS[track]}积分</span>
-        <strong>${state.wallet[track]}</strong>
-        <small>可兑换${TRACK_LABELS[track]}奖励</small>
-      </div>`).join('');
+        <span class="wallet-label">${ICONS[track]}${TRACK_LABELS[track]}积分</span>
+        <strong data-count-to="${value}">${value}</strong>
+        <small>${earnedLabel} ${earned} 分 · 可兑换${TRACK_LABELS[track]}奖励</small>
+      </div>`;
+    }).join('');
     const meter = root
       ? `<div class="meter" data-track="main">
           <div class="meter-head">
-            <strong>主线进度</strong>
-            <span>${root.progress.percent}% · ${root.progress.done} / ${root.progress.total}</span>
+            <div class="meter-title">
+              <span class="eyebrow">人生主线</span>
+              <strong>${escapeHtml(root.title)}</strong>
+            </div>
+            <div class="meter-figure"><b data-count-to="${root.progress.percent}">${root.progress.percent}</b><i>%</i></div>
           </div>
           <div class="meter-track" role="progressbar" aria-label="主线进度" aria-valuenow="${root.progress.percent}" aria-valuemin="0" aria-valuemax="100">
             <div class="meter-fill" style="width:${root.progress.percent}%"></div>
           </div>
-        </div>`
-      : `<div class="meter">
-          <div class="meter-empty">
-            <span>还没有设定人生主线。</span>
-            <button class="soft" type="button" data-action="add-root" data-track="main">设定主线</button>
+          <div class="meter-foot">
+            <span>已完成 ${root.progress.done} / ${root.progress.total} 项</span>
+            <span>${root.progress.percent >= 100 ? '主线已全部完成' : `还差 ${root.progress.total - root.progress.done} 项`}</span>
           </div>
+        </div>`
+      : `<div class="meter meter-empty">
+          <div class="meter-title">
+            <span class="eyebrow">人生主线</span>
+            <strong>还没有设定</strong>
+          </div>
+          <p>先想清楚这一生最想推进的一条线，再把它拆成长期目标和具体的事情。</p>
+          <button class="soft" type="button" data-action="add-root" data-track="main">设定主线</button>
         </div>`;
     el('walletBar').innerHTML = items + meter;
+    animateCounts();
+  }
+
+  function tabCount(tab) {
+    if (tab.id === 'day') {
+      if (!state.day) return '';
+      const pending = TRACKS.reduce((sum, track) => {
+        const summary = state.day.summary[track];
+        return sum + (summary.total - summary.done);
+      }, 0);
+      return pending ? String(pending) : '';
+    }
+    if (tab.id === 'shop') {
+      if (!state.shop) return '';
+      const ready = state.shop.rewards.filter((reward) =>
+        reward.isActive
+        && (reward.stock === null || reward.stock > 0)
+        && state.shop.wallet[reward.track] >= reward.cost).length;
+      return ready ? String(ready) : '';
+    }
+    const roots = rootsOf(tab.id);
+    if (!roots.length) return '';
+    return tab.id === 'main' ? `${roots[0].progress.percent}%` : String(roots.length);
   }
 
   function renderTabs() {
-    el('tabBar').innerHTML = TABS.map((tab) => `
-      <button class="tab ${state.tab === tab.id ? 'active' : ''}" type="button" role="tab"
-        aria-selected="${state.tab === tab.id}" data-action="switch-tab" data-tab="${tab.id}">${tab.label}</button>`).join('');
-    for (const tab of TABS) el(`panel-${tab.id}`).classList.toggle('hidden', state.tab !== tab.id);
+    // 标签栏整体重绘后焦点会丢失：重绘前焦点在标签栏内时，重绘后把焦点还给当前标签
+    const hadFocus = document.activeElement && el('tabBar').contains(document.activeElement);
+    el('tabBar').innerHTML = TABS.map((tab) => {
+      const active = state.tab === tab.id;
+      const count = tabCount(tab);
+      return `
+      <button class="tab ${active ? 'active' : ''}" type="button" role="tab" id="tab-${tab.id}"
+        aria-selected="${active}" aria-controls="panel-${tab.id}" tabindex="${active ? '0' : '-1'}"
+        data-action="switch-tab" data-tab="${tab.id}">${ICONS[tab.id]}<span class="tab-label">${tab.label}</span>${count ? `<span class="tab-count">${count}</span>` : ''}</button>`;
+    }).join('');
+    for (const tab of TABS) {
+      const panel = el(`panel-${tab.id}`);
+      panel.classList.toggle('hidden', state.tab !== tab.id);
+      panel.setAttribute('aria-labelledby', `tab-${tab.id}`);
+    }
+    if (hadFocus) el(`tab-${state.tab}`).focus();
   }
 
   function scheduleLabel() {
@@ -326,7 +407,8 @@
     const progress = node.kind === 'goal' && node.childCount > 0 && node.progress.total > 0
       ? `<div class="node-progress">
           <div class="meter-track"><div class="meter-fill" style="width:${node.progress.percent}%"></div></div>
-          <span>${node.progress.done} / ${node.progress.total} · ${node.progress.percent}%</span>
+          <span class="node-progress-text">${node.progress.done} / ${node.progress.total}</span>
+          <b class="node-progress-percent">${node.progress.percent}%</b>
         </div>`
       : '';
     const chips = [
@@ -339,7 +421,7 @@
         : '',
     ].join('');
     return `
-      <div class="node ${done ? 'done' : ''}" data-track="${node.track}" data-node-id="${node.id}">
+      <div class="node ${done ? 'done' : ''}" data-track="${node.track}" data-kind="${node.kind}" data-depth="${node.depth || 0}" data-node-id="${node.id}">
         <div class="node-row">
           <button class="node-toggle" type="button" data-action="toggle-node" data-id="${node.id}"
             aria-label="${collapsed ? '展开' : '收起'} ${escapeHtml(node.title)}" ${kids.length ? '' : 'disabled'}>${kids.length ? (collapsed ? '▸' : '▾') : '·'}</button>
@@ -411,10 +493,14 @@
 
     el('daySummary').innerHTML = TRACKS.map((track) => {
       const summary = day.summary[track];
+      const percent = summary.total ? Math.round((summary.done / summary.total) * 100) : 0;
       return `
-        <div class="wallet-item" data-track="${track}">
-          <span>${TRACK_LABELS[track]}</span>
-          <strong>${summary.done} / ${summary.total}</strong>
+        <div class="day-stat" data-track="${track}">
+          <div class="day-stat-head">
+            <span>${TRACK_LABELS[track]}</span>
+            <b>${summary.done} / ${summary.total}</b>
+          </div>
+          <div class="meter-track"><div class="meter-fill" style="width:${percent}%"></div></div>
           <small>当天获得 ${day.earned[track]} 分</small>
         </div>`;
     }).join('');
@@ -445,17 +531,21 @@
     if (!reward.isActive) hint = '已下架';
     else if (soldOut) hint = '已兑完';
     else if (short) hint = `还差 ${reward.cost - balance} 分`;
+    const afford = Math.max(0, Math.min(100, Math.round((balance / reward.cost) * 100)));
     return `
-      <div class="reward ${reward.isActive ? '' : 'off'}">
+      <div class="reward ${reward.isActive ? '' : 'off'}" data-track="${reward.track}">
         <div class="reward-top">
           <strong>${escapeHtml(reward.title)}</strong>
-          <span class="chip points">${reward.cost} 分</span>
+          <span class="reward-cost">${reward.cost}<i>分</i></span>
         </div>
         ${reward.description ? `<p>${escapeHtml(reward.description)}</p>` : ''}
+        ${short && reward.isActive && !soldOut
+          ? `<div class="reward-progress" title="当前积分可覆盖 ${afford}%"><div class="meter-track"><div class="meter-fill" style="width:${afford}%"></div></div></div>`
+          : ''}
         <div class="reward-meta">
           <span>${reward.stock === null ? '不限次数' : `剩余 ${reward.stock} 次`}</span>
           <span>已兑换 ${reward.redeemedCount} 次</span>
-          ${hint ? `<span>${hint}</span>` : ''}
+          ${hint ? `<span class="reward-hint">${hint}</span>` : ''}
         </div>
         <div class="reward-actions">
           <button class="small" type="button" data-action="redeem" data-id="${reward.id}" ${canRedeem ? '' : 'disabled'}>兑换</button>
@@ -479,8 +569,8 @@
       return `
         <section class="shelf" data-track="${track}">
           <div class="shelf-head">
-            <h3>${TRACK_LABELS[track]}奖励</h3>
-            <span>可用 ${balance} 分</span>
+            <h3>${ICONS[track]}${TRACK_LABELS[track]}奖励</h3>
+            <span>可用 <b>${balance}</b> 分</span>
           </div>
           ${rewards.length ? rewards.map((reward) => renderReward(reward, balance)).join('') : '<div class="empty">还没有奖励。给自己设定一个想要的小奖励吧。</div>'}
           <button class="soft" type="button" data-action="new-reward" data-track="${track}">新增${TRACK_LABELS[track]}奖励</button>
@@ -1020,6 +1110,22 @@
       else closeModal(modalId);
     });
   }
+
+  // 标签栏支持左右方向键与 Home / End 切换
+  el('tabBar').addEventListener('keydown', (event) => {
+    const moves = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' };
+    const move = moves[event.key];
+    if (move === undefined) return;
+    event.preventDefault();
+    const index = TABS.findIndex((tab) => tab.id === state.tab);
+    const next = move === 'first' ? 0
+      : move === 'last' ? TABS.length - 1
+        : (index + move + TABS.length) % TABS.length;
+    if (next === index) return;
+    handleAction('switch-tab', { dataset: { tab: TABS[next].id } })
+      .then(() => el(`tab-${TABS[next].id}`).focus())
+      .catch((error) => toast(userErrorMessage(error), true));
+  });
 
   el('dateInput').addEventListener('change', (event) => {
     const value = event.target.value;

@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=2">
+  <link rel="stylesheet" href="./life.css?v=3">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry1"></script>
 </head>
@@ -39,6 +39,7 @@
   <main class="wrap" id="main">
     <header class="topbar panel writing-page-banner">
       <div class="brand">
+        <p class="eyebrow">Life Progress</p>
         <h1>人生进度条</h1>
         <p class="banner-pitch">主线 · 支线 · 日常 —— 把想做的事拆成每天能推进的一小格</p>
         <p id="whoami" class="muted">正在检查登录状态...</p>
@@ -49,20 +50,20 @@
       <h2>欢迎使用人生进度条</h2>
       <p class="muted">把人生拆成可以推进的进度条：设定一条主线，开辟想探索的支线，照顾好琐碎的日常。完成事情和长期目标都会获得积分，积分可以在生命商店兑换你给自己设定的奖励。登录或注册 WF 账号后即可开始。</p>
       <div class="intro-grid">
-        <div class="intro-card">
-          <strong>01 · 主线</strong>
+        <div class="intro-card" data-track="main">
+          <strong><i>01</i>主线</strong>
           <p>每位用户一条人生主线。主线下分出长期目标和分支，分支还能再分，直到具体的事情。</p>
         </div>
-        <div class="intro-card">
-          <strong>02 · 支线</strong>
+        <div class="intro-card" data-track="side">
+          <strong><i>02</i>支线</strong>
           <p>用来探索更广阔的天地的支线，可以有很多条，结构和主线完全一样。</p>
         </div>
-        <div class="intro-card">
-          <strong>03 · 日常</strong>
+        <div class="intro-card" data-track="daily">
+          <strong><i>03</i>日常</strong>
           <p>琐碎但重要的日常小事，可以按分类整理，也可以设成每天重复、每天自动进入清单。</p>
         </div>
         <div class="intro-card">
-          <strong>04 · 生命商店</strong>
+          <strong><i>04</i>生命商店</strong>
           <p>主线、支线、日常三种积分各自独立，只能兑换对应类别的奖励，互不通用。</p>
         </div>
       </div>
@@ -78,6 +79,7 @@
         <section class="day-panel panel">
           <div class="section-head">
             <div>
+              <p class="eyebrow">Today</p>
               <h2>今日清单</h2>
               <p>把具体的事情排到某一天，完成后自动获得对应轨道的积分。</p>
             </div>
@@ -105,6 +107,7 @@
         <section class="tree-panel panel">
           <div class="section-head">
             <div>
+              <p class="eyebrow">Main Line</p>
               <h2>主线</h2>
               <p>每位用户只有一条人生主线。主线下可以分出长期目标，分支下面还能再分，直到具体的事情。</p>
             </div>
@@ -117,6 +120,7 @@
         <section class="tree-panel panel">
           <div class="section-head">
             <div>
+              <p class="eyebrow">Side Quests</p>
               <h2>支线</h2>
               <p>支线用来探索更广阔的世界，可以有很多条，结构和主线一样：支线、分支、具体的事情。</p>
             </div>
@@ -130,6 +134,7 @@
         <section class="tree-panel panel">
           <div class="section-head">
             <div>
+              <p class="eyebrow">Routines</p>
               <h2>日常</h2>
               <p>日常是琐碎但重要的小事。可以按分类整理，也可以把某件事设成每天重复、每天自动进入清单。</p>
             </div>
@@ -143,6 +148,7 @@
         <section class="tree-panel panel">
           <div class="section-head">
             <div>
+              <p class="eyebrow">Life Shop</p>
               <h2>生命商店</h2>
               <p>用完成事情和目标赚到的积分兑换奖励。主线、支线、日常三种积分与三类奖励一一对应，互不通用。</p>
             </div>
@@ -293,7 +299,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=2"></script>
+  <script src="./life.js?v=3"></script>
   <script src="./site-assistant.js?v=visible1" defer></script>
 </body>
 </html>
