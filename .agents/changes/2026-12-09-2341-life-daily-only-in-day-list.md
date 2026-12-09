@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-09 23:41:40 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "d7a19ec"
 summary: "日常只在每天的清单里体现：去掉日常标签页，日常按天新建/编辑/删除，只在加入当天出现，勾「每天重复」才每天自动进清单；后端新增按天建日常接口并拒绝通用入口"
 files_changed:
@@ -81,9 +81,19 @@ files_changed:
   - 空态：没有清单项的日期只显示日常分组与两条提示文案。
   - 选择弹窗只有主线、支线两组，不含日常，提示文案正确。
   - seed 时通用接口建日常返回 `409`；控制台无 warn / error，网络无 failed / 4xx / 5xx。
-- **未覆盖**：没有在真机手机浏览器上验收；线上登录态验收尚未做（未部署）。
-- **Git 状态**：基准提交 `d7a19ec`；本轮 8 个文件与本文档、`INDEX.md` 一起 commit 并 push 到 `origin/main`。
-- **线上部署状态**：`committed-local`，尚未发布到阿里云 `39.97.40.93:/var/www/wanderingfiction`。线上仍是上一版（有「日常」标签页，`life.css?v=4` / `life.js?v=4`，通用建节点接口只拒绝日常目标）。
+- **Git 状态**：基准提交 `d7a19ec`；本轮 8 个文件与本文档、`INDEX.md` 一起 commit 并 push 到 `origin/main`（`4b837d8`）；本条部署与验收记录随后单独提交推送。
+- **线上部署状态**：`deployed-aliyun`。用户确认后于 2026-12-09 23:43–23:45（北京时间）执行：先用 better-sqlite3 在线备份生产库（`aliyun-backend/data/backups/wf.db.pre-life-daily-in-day-20261209-234346.bak`，`integrity_check` 通过），再按 `git show --name-only HEAD` 清单（排除 `.agents/`）`rsync` 同步 8 个文件并比对 md5 一致，然后 `pm2 restart wanderingfiction-api --update-env`。本机与公网 `/health` 的 `lifeProgress: true`；公网 `life.html`、`life.css?v=5`、`life.js?v=5` 均 200。
+- **线上验收**：真实登录账号 `Tianyang`（内置浏览器已有登录态，页面显示「当前用户：Tianyang」）。
+  - 标签栏只有「今日清单 / 主线 0% / 支线 1 / 生命商店」，`#panel-daily`、`#tab-daily` 均为 0；主线 / 支线面板里没有日常节点。
+  - 日常分组常驻并带「新建日常」；既有 2 条日常（「整理并倒垃圾」「洗咖啡杯」，均已完成）显示「编辑」「删除」，已完成的不显示「移出」。
+  - 「新建日常」弹窗：标题与提示文案正确，轨道 / 上级、类型、「每天自动加入清单」都隐藏，重复默认「仅一次」，积分标签「完成积分（日常）」。
+  - 一次性日常「验收：日常按天」只在 12-09 出现，12-10 没有；每天重复的日常「验收：日常每天重复」在 12-09 带「每天」标签与「移出」，12-10 自动出现，12-08 不补；在 12-10「移出」后当天消失、12-09 仍在、再看 12-10 也不回来。
+  - 「验收：日常改回仅一次」（每天重复）改成「仅一次」后，12-09 保留（去掉「每天」标签与「移出」），12-10 清空。
+  - 删除三条测试日常后，12-09 只剩既有 2 条，12-10 为空。
+  - 选择弹窗提示文案正确、不含日常；该账号目标树里只有目标、没有可排入的具体事情，所以列表显示「没有可以添加的事情。点下方“新建事情”直接创建一个。」。
+  - 控制台无 warn / error；网络里唯一的 4xx 是我自己误用相对路径打到静态站点的两条 404（`wanderingfiction.xyz/wf/api/...`，未到后端），应用自身请求无失败。
+  - 服务器只读回读：`life_nodes` 没有「验收」字样节点（0），`life_point_ledger` 没有「验收」流水（0）；日常节点仍是原有 2 条（均为 completed / once），清单项只有 2026-12-09 的 2 条（均已完成、0 条跳过）；日常积分余额 110 未变；23:00 之后唯一的积分流水是既有的「洗咖啡杯」+10。
+- **未覆盖**：没有在真机手机浏览器上验收。线上没有直接调接口验证 `409 日常只在每天的清单里新建`：内置浏览器的页面脚本不允许跨站请求 `api.wanderingfiction.xyz`，我误用相对路径时打到了静态站点（返回 HTML 404）。该拦截由同一份代码（md5 一致）在本地真实后端与 `scripts/test-life-progress.js` 验证过。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
@@ -94,5 +104,6 @@ files_changed:
 - 日常改成「仅一次」时保留今天这一次，只清掉明天起未完成的项；改成「每天重复」从改的那天起算，不补到之前。
 - 日常节点不占 `MAX_LIFE_NODES_PER_USER`（2000），只受每天 `MAX_LIFE_DAY_ITEMS`（100）约束。日常按天累积会让 `life_nodes` 持续增长，以后若做清理或归档，注意别破坏 `life_day_items.node_id` 的引用。
 - 部署时 `life.html` 的 `?v=5` 必须与 `life.css` / `life.js` 一起同步，否则线上会拿到 7 天缓存的 v4。
+- 线上 API 基址是 `https://api.wanderingfiction.xyz`（`life.js` 的 `API_BASES` / `fallbackApiBases()`），静态站点 `wanderingfiction.xyz` 上没有 `/wf/api/...`；想在浏览器里用页面会话直接调接口时必须用绝对地址，否则会拿到 HTML 404。
 - 前序文档的约束继续有效：不要下调 `.wfai-root` 的 `z-index`；`.toast` 保持底部居中；不要把基础规则追加到 `life.css` 末尾去覆盖中段媒体查询；`.workbuddy/` 与 `a-share-daily-review-20261208.html` 不得纳入提交。
 - 安卓端仍是旧版 PACA 每日节律（`routes/paca.js`），本轮未涉及。
