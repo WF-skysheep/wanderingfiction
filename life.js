@@ -493,32 +493,26 @@
         <small>${earnedLabel} ${earned} 分 · 可兑换${TRACK_LABELS[track]}奖励</small>
       </div>`;
     }).join('');
-    const meter = root
-      ? `<div class="meter" data-track="main">
-          <div class="meter-head">
-            <div class="meter-title">
+    const mainLine = root
+      ? `<div class="line-card" data-track="main">
+          <div class="line-head">
+            <div class="line-title">
               <span class="eyebrow">人生主线</span>
               <strong>${escapeHtml(root.title)}</strong>
             </div>
-            <div class="meter-figure"><b data-count-to="${root.progress.percent}">${root.progress.percent}</b><i>%</i></div>
+            <div class="line-figure"><span>已获得</span><b data-count-to="${earnedOf(root)}">${earnedOf(root)}</b><i>分</i></div>
           </div>
-          <div class="meter-track" role="progressbar" aria-label="主线进度" aria-valuenow="${root.progress.percent}" aria-valuemin="0" aria-valuemax="100">
-            <div class="meter-fill" style="width:${root.progress.percent}%"></div>
-          </div>
-          <div class="meter-foot">
-            <span>已完成 ${root.progress.done} / ${root.progress.total} 项</span>
-            <span>${root.progress.percent >= 100 ? '主线已全部完成' : `还差 ${root.progress.total - root.progress.done} 项`}</span>
-          </div>
+          <p class="line-foot">统计这条线下已完成的目标和事情拿到的积分。</p>
         </div>`
-      : `<div class="meter meter-empty">
-          <div class="meter-title">
+      : `<div class="line-card line-empty">
+          <div class="line-title">
             <span class="eyebrow">人生主线</span>
             <strong>还没有设定</strong>
           </div>
           <p>先想清楚这一生最想推进的一条线，再把它拆成长期目标和具体的事情。</p>
           <button class="soft" type="button" data-action="add-root" data-track="main">设定主线</button>
         </div>`;
-    el('walletBar').innerHTML = items + meter;
+    el('walletBar').innerHTML = items + mainLine;
     animateCounts();
   }
 
@@ -543,8 +537,8 @@
       const count = rootsOf(tab.id).length;
       return count ? String(count) : '';
     }
-    const mainRoot = rootsOf('main')[0];
-    return mainRoot ? `${mainRoot.progress.percent}%` : '';
+    // 主线只有一条：不再显示完成百分比，积分汇总在上面的主线卡片里
+    return '';
   }
 
   function renderTabs() {
@@ -599,17 +593,19 @@
     return buttons.join('');
   }
 
+  // 节点下面显示的「已获得」：后端按积分流水统计好的、子树里已完成的目标和事情拿到的积分总和
+  function earnedOf(node) {
+    return Number(node && node.earnedPoints ? node.earnedPoints : 0);
+  }
+
   function renderNode(node, scheduled) {
     const kids = childrenOf(node.id);
     const collapsed = state.collapsed.has(node.id);
     const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
     const done = node.status === 'completed';
-    const progress = node.kind === 'goal' && node.childCount > 0 && node.progress.total > 0
-      ? `<div class="node-progress">
-          <div class="meter-track"><div class="meter-fill" style="width:${node.progress.percent}%"></div></div>
-          <span class="node-progress-text">${node.progress.done} / ${node.progress.total}</span>
-          <b class="node-progress-percent">${node.progress.percent}%</b>
-        </div>`
+    // 有下级的目标：显示这棵子树里已获得的积分
+    const earned = node.kind === 'goal' && node.childCount > 0
+      ? `<div class="node-earned"><span>已获得</span><b>${earnedOf(node)}</b><i>分</i></div>`
       : '';
     const chips = [
       `<span class="chip points">${node.points} 分</span>`,
@@ -632,7 +628,7 @@
               ${chips}
             </div>
             ${node.description ? `<p class="node-desc">${escapeHtml(node.description)}</p>` : ''}
-            ${progress}
+            ${earned}
           </div>
           <div class="node-actions">${nodeActions(node, scheduled)}</div>
         </div>

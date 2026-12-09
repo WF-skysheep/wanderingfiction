@@ -574,7 +574,59 @@ async function run() {
     const futureAct = await setDone(carol, tomorrow, carriedThird.id, true);
     assert.equal(futureAct.response.status, 404);
 
-    // 17. 旧版 PACA 接口继续可用（已安装的安卓客户端）
+    // 17. 已获得积分：每个目标统计自己这棵子树里已完成的目标和事情实际入账的积分
+    cTree = await treeOf(carol);
+    for (const node of cTree.nodes) assert.equal(node.earnedPoints, 0, `${node.title} 还没有积分`);
+
+    // 完成一件每天重复的事情：积分累计到它的每一个上级
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    const doneRoutine = await setDone(carol, today, itemFor(cDay, cRoutine).id, true);
+    assert.deepEqual(doneRoutine.data.awarded, { track: 'main', points: 3 });
+    cTree = doneRoutine.data.tree;
+    assert.equal(nodeById(cTree, cRoutine).earnedPoints, 3);
+    assert.equal(nodeById(cTree, cA).earnedPoints, 3);
+    assert.equal(nodeById(cTree, cRoot).earnedPoints, 3);
+    assert.equal(nodeById(cTree, wrapRoot.data.id).earnedPoints, 3);
+    assert.equal(nodeById(cTree, cB).earnedPoints, 0, '别的分支不受影响');
+
+    // 完成顺延过来的事情、叶子目标和它的上级：目标自己的积分和它下面已完成的子项都算
+    const doneTask = await setDone(carol, today, carriedThird.id, true);
+    assert.equal(doneTask.response.status, 200);
+    const doneLeafGoal = await call(`/wf/api/life/nodes/${cB}/complete`, { method: 'POST', cookie: carol });
+    assert.equal(doneLeafGoal.response.status, 200);
+    const doneWrapper = await call(`/wf/api/life/nodes/${wrapperId}/complete`, { method: 'POST', cookie: carol });
+    assert.equal(doneWrapper.response.status, 200);
+    cTree = doneWrapper.data.tree;
+    assert.equal(nodeById(cTree, cTask).earnedPoints, 5);
+    assert.equal(nodeById(cTree, cB).earnedPoints, 10);
+    assert.equal(nodeById(cTree, wrapperId).earnedPoints, 30, '目标自己的 20 分 + 已完成子目标的 10 分');
+    assert.equal(nodeById(cTree, cRoot).earnedPoints, 38, '3 + 5 + 30');
+    assert.equal(nodeById(cTree, wrapRoot.data.id).earnedPoints, 38);
+
+    // 撤销完成：积分同步收回
+    const reopenWrapper = await call(`/wf/api/life/nodes/${wrapperId}/reopen`, { method: 'POST', cookie: carol });
+    assert.equal(reopenWrapper.response.status, 200);
+    cTree = reopenWrapper.data.tree;
+    assert.equal(nodeById(cTree, wrapperId).earnedPoints, 10);
+    assert.equal(nodeById(cTree, cRoot).earnedPoints, 18);
+
+    // 每天重复的事情每完成一次算一次
+    db.prepare(
+      `INSERT INTO life_point_ledger (id, owner_id, track, delta, reason, node_id, title_snapshot, plan_date, created_at)
+       VALUES (?, ?, 'main', 3, 'task', ?, '每天读两页', ?, ?)`
+    ).run('life-test-ledger-extra', carolId, cRoutine, yesterday, formatBeijingTime(new Date()));
+    cTree = await treeOf(carol);
+    assert.equal(nodeById(cTree, cA).earnedPoints, 6);
+    assert.equal(nodeById(cTree, cRoot).earnedPoints, 21);
+
+    // 删除已完成的节点：钱包余额不变，但这条线不再统计它
+    const walletBeforeDelete = (await call('/wf/api/life/shop', { cookie: carol })).data.wallet;
+    const removedTask = await call(`/wf/api/life/nodes/${cTask}`, { method: 'DELETE', cookie: carol });
+    assert.equal(removedTask.response.status, 200);
+    assert.equal(nodeById(removedTask.data.tree, cRoot).earnedPoints, 16);
+    assert.deepEqual((await call('/wf/api/life/shop', { cookie: carol })).data.wallet, walletBeforeDelete);
+
+    // 18. 旧版 PACA 接口继续可用（已安装的安卓客户端）
     const legacy = await call(`/wf/api/paca/days/${today}`, { cookie: alice });
     assert.equal(legacy.response.status, 200);
     assert.ok(legacy.data.day);

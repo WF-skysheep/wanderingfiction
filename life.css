@@ -324,17 +324,7 @@ body[data-wf-page="life"] .topbar .muted::before {
   transition: width var(--wf-dur-slow) var(--life-ease);
 }
 
-.meter > .meter-track {
-  height: 10px;
-  -webkit-mask-image: repeating-linear-gradient(90deg, #000 0, #000 calc(10% - 2px), transparent calc(10% - 2px), transparent 10%);
-  mask-image: repeating-linear-gradient(90deg, #000 0, #000 calc(10% - 2px), transparent calc(10% - 2px), transparent 10%);
-}
-
-.meter[data-track="main"] > .meter-track > .meter-fill {
-  background: linear-gradient(90deg, var(--wf-primary), var(--wf-gold));
-}
-
-/* ---------- 积分与主线进度 ---------- */
+/* ---------- 积分与主线汇总 ---------- */
 
 .wallet { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.7fr); gap: 12px; padding: 14px; }
 
@@ -392,7 +382,7 @@ body[data-wf-page="life"] .topbar .muted::before {
 
 .wallet-item small { color: var(--life-muted); font-size: var(--wf-text-xs); }
 
-.meter {
+.line-card {
   display: grid;
   gap: 10px;
   align-content: center;
@@ -402,22 +392,26 @@ body[data-wf-page="life"] .topbar .muted::before {
   background: linear-gradient(135deg, var(--life-main-soft), transparent 58%), var(--life-surface);
 }
 
-.meter-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.meter-title { display: grid; gap: 3px; min-width: 0; }
-.meter-title strong { font: 700 16px/1.3 var(--life-serif); letter-spacing: 0.02em; overflow-wrap: anywhere; }
+.line-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.line-title { display: grid; gap: 3px; min-width: 0; }
+.line-title strong { font: 700 16px/1.3 var(--life-serif); letter-spacing: 0.02em; overflow-wrap: anywhere; }
 
-.meter-figure {
+.line-figure {
   flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   color: var(--life-main);
   font: 700 30px/1 var(--life-serif);
   font-variant-numeric: tabular-nums;
 }
 
-.meter-figure i { margin-left: 2px; color: var(--life-muted); font: 600 12px/1 var(--life-sans); font-style: normal; }
-.meter-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--life-muted); font-size: 12px; }
+.line-figure span,
+.line-figure i { color: var(--life-muted); font: 600 12px/1 var(--life-sans); font-style: normal; }
+.line-foot { margin: 0; color: var(--life-muted); font-size: 12px; line-height: 1.6; }
 
-.meter-empty { justify-items: start; }
-.meter-empty p { margin: 0; color: var(--life-muted); font-size: 12px; line-height: 1.7; }
+.line-empty { justify-items: start; }
+.line-empty p { margin: 0; color: var(--life-muted); font-size: 12px; line-height: 1.7; }
 
 /* ---------- 标签页 ---------- */
 
@@ -568,9 +562,10 @@ body[data-wf-page="life"] .node-toggle:hover:not(:disabled) {
 
 .node-desc { margin: 0; color: var(--life-muted); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
 
-.node-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; }
-.node-progress-text { color: var(--life-muted); font-size: var(--wf-text-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.node-progress-percent { color: var(--track); font-size: 12px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 目标下面显示这棵子树里已获得的积分 */
+.node-earned { display: flex; align-items: baseline; gap: 5px; color: var(--track); font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.node-earned span,
+.node-earned i { color: var(--life-muted); font-size: var(--wf-text-xs); font-weight: 600; font-style: normal; }
 
 .node-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 320px; }
 
@@ -643,14 +638,12 @@ body[data-wf-page="life"] .insert-form .insert-input {
   pointer-events: none;
 }
 
-/* 顶层节点：标题放大，进度条加粗 */
+/* 顶层节点：标题放大，积分数字放大 */
 .node[data-depth="0"] { background: linear-gradient(180deg, var(--track-soft), transparent 58%), var(--life-surface); }
 .node[data-depth="0"] > .node-row { padding: 14px; }
 .node[data-depth="0"] > .node-row .node-title { font: 700 17px/1.35 var(--life-serif); letter-spacing: 0.02em; }
-.node[data-depth="0"] > .node-row .node-progress { margin-top: 4px; }
-.node[data-depth="0"] > .node-row .node-progress .meter-track { height: 8px; }
-.node[data-depth="0"] > .node-row .node-progress-text { font-size: 12px; }
-.node[data-depth="0"] > .node-row .node-progress-percent { font: 700 18px/1 var(--life-serif); }
+.node[data-depth="0"] > .node-row .node-earned { margin-top: 4px; }
+.node[data-depth="0"] > .node-row .node-earned b { font: 700 18px/1 var(--life-serif); }
 
 /* ---------- 每日清单 ---------- */
 
@@ -978,7 +971,7 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
 @media (max-width: 1160px) {
   .shelves { grid-template-columns: 1fr; }
   .wallet { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .wallet .meter { grid-column: 1 / -1; }
+  .wallet .line-card { grid-column: 1 / -1; }
 }
 
 @media (max-width: 940px) {
@@ -1000,7 +993,7 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
   .tabs { top: 6px; }
   /* 手机端：三个积分卡压成一行，把首屏留给下面的内容 */
   .wallet { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 10px; }
-  .wallet .meter { grid-column: 1 / -1; }
+  .wallet .line-card { grid-column: 1 / -1; }
   .wallet-item { gap: 4px; padding: 10px; }
   .wallet-item strong { font-size: 24px; }
   .wallet-item small { display: none; }

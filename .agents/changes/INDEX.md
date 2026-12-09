@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-10 01:05 | `fullstack` | `committed-local` | 主线/支线和每个目标不再显示完成百分比进度条，改为显示这棵子树里已完成的目标和事情拿到的积分总和 | [2026-12-10-0105-life-earned-points-instead-of-percent.md](./2026-12-10-0105-life-earned-points-instead-of-percent.md) |
 | 2026-12-10 00:20 | `fullstack` | `deployed-aliyun` | 主线/支线改成可任意位置插入的任务树（上方/下方/里面加目标或事情、由下到上套一层目标、上移下移），新建事情自动进当天清单，没做完顺延到第二天 | [2026-12-10-0020-life-task-tree-insert-and-carry.md](./2026-12-10-0020-life-task-tree-insert-and-carry.md) |
 | 2026-12-10 00:02 | `frontend` | `deployed-aliyun` | 移除全站顶部导航与页脚中的 A 股模拟盘可见入口，保留 /trade/ 直达访问并新增防回归冒烟断言 | [2026-12-10-0002-hide-trade-visible-entries.md](./2026-12-10-0002-hide-trade-visible-entries.md) |
 | 2026-12-09 23:41 | `fullstack` | `deployed-aliyun` | 日常只在每天的清单里体现：去掉日常标签页，日常按天新建/编辑/删除，只在加入当天出现，勾「每天重复」才每天自动进清单；后端新增按天建日常接口并拒绝通用入口 | [2026-12-09-2341-life-daily-only-in-day-list.md](./2026-12-09-2341-life-daily-only-in-day-list.md) |

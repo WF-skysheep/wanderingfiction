@@ -184,6 +184,19 @@ function registerLifeRoutes(app, ctx) {
     const stats = new Map();
     const depthCache = new Map();
 
+    // 每个节点实际入账的积分：完成事情 / 目标时发放，撤销完成时删除；每天重复的事情每完成一次记一条
+    const awardByNode = new Map(
+      db
+        .prepare(
+          `SELECT node_id, COALESCE(SUM(delta), 0) AS total
+           FROM life_point_ledger
+           WHERE owner_id = ? AND node_id IS NOT NULL AND reason IN ('task', 'goal') AND delta > 0
+           GROUP BY node_id`
+        )
+        .all(userId)
+        .map((row) => [row.node_id, Number(row.total || 0)])
+    );
+
     function depthOf(row) {
       if (depthCache.has(row.id)) return depthCache.get(row.id);
       let depth = 0;
@@ -202,10 +215,13 @@ function registerLifeRoutes(app, ctx) {
       let done = 0;
       let pending = 0;
       let repeatChildCount = 0;
+      // 这棵子树里已获得的积分：自己 + 所有下级
+      let earned = Number(awardByNode.get(row.id) || 0);
       for (const kid of kids) {
         const kidStats = visit(kid);
         total += kidStats.total;
         done += kidStats.done;
+        earned += kidStats.earned;
         if (isDailyTask(kid)) repeatChildCount += 1;
         else if (kid.status !== 'completed') pending += 1;
       }
@@ -216,7 +232,7 @@ function registerLifeRoutes(app, ctx) {
         total += 1;
         if (row.status === 'completed') done += 1;
       }
-      const value = { total, done, pending, repeatChildCount, childCount: kids.length };
+      const value = { total, done, pending, repeatChildCount, childCount: kids.length, earned };
       stats.set(row.id, value);
       return value;
     }
@@ -256,6 +272,8 @@ function registerLifeRoutes(app, ctx) {
         repeatChildCount: stat.repeatChildCount,
         pendingCount: stat.pending,
         progress: { done: stat.done, total: stat.total, percent },
+        // 这棵子树里已完成的目标和事情实际拿到的积分总和（前端显示为「已获得」）
+        earnedPoints: stat.earned,
         canComplete,
         readyToClaim: row.kind === 'goal' && row.status === 'active' && stat.childCount > 0 && stat.pending === 0,
       };

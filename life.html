@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=6">
+  <link rel="stylesheet" href="./life.css?v=7">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry1"></script>
 </head>
@@ -70,7 +70,7 @@
     </section>
 
     <section id="lifeApp" class="hidden">
-      <section id="walletBar" class="wallet panel" aria-label="积分与主线进度"></section>
+      <section id="walletBar" class="wallet panel" aria-label="积分与主线汇总"></section>
 
       <nav id="tabBar" class="tabs" role="tablist" aria-label="人生进度条分区"></nav>
 
@@ -108,7 +108,7 @@
             <div>
               <p class="eyebrow">Main Line</p>
               <h2>主线</h2>
-              <p>每位用户只有一条人生主线。点任意节点右侧的「插入」，可以在它的上方、下方或里面加目标，也能由下到上给它套一层新目标；加进去的具体事情会自动进入清单。</p>
+              <p>每位用户只有一条人生主线。点任意节点右侧的「插入」，可以在它的上方、下方或里面加目标，也能由下到上给它套一层新目标；加进去的具体事情会自动进入清单。目标下显示的「已获得」，是它下面已完成的目标和事情拿到的积分总和。</p>
             </div>
           </div>
           <div id="tree-main"></div>
@@ -121,7 +121,7 @@
             <div>
               <p class="eyebrow">Side Quests</p>
               <h2>支线</h2>
-              <p>支线用来探索更广阔的世界，可以有很多条，结构和主线一样：点「插入」在任意位置加目标或事情，套一层目标把已有的节点收进去。</p>
+              <p>支线用来探索更广阔的世界，可以有很多条，结构和主线一样：点「插入」在任意位置加目标或事情，套一层目标把已有的节点收进去；每条支线各自统计已获得的积分。</p>
             </div>
             <button type="button" data-action="add-root" data-track="side">新建支线</button>
           </div>
@@ -146,7 +146,7 @@
 
     <footer class="site-footer" aria-label="站点说明">
       <h2>关于人生进度条</h2>
-      <p>人生进度条把想做的事分成三条轨道：一条人生主线、若干条探索世界的支线，以及琐碎的日常。主线和支线是一棵任务树：目标可以插在任意节点的上方、下方或里面，也可以在已有节点上方再套一层更大的目标；每个目标下面都能添加具体事情，事情一添加就自动进入当天清单，没做完会顺延到第二天。日常没有长期目标，只在每天的清单里出现。完成事情和长期目标都会获得你提前设定好的积分，三种积分各自独立，在生命商店里兑换对应类别的奖励。</p>
+      <p>人生进度条把想做的事分成三条轨道：一条人生主线、若干条探索世界的支线，以及琐碎的日常。主线和支线是一棵任务树：目标可以插在任意节点的上方、下方或里面，也可以在已有节点上方再套一层更大的目标；每个目标下面都能添加具体事情，事情一添加就自动进入当天清单，没做完会顺延到第二天。日常没有长期目标，只在每天的清单里出现。完成事情和长期目标都会获得你提前设定好的积分；主线、每条支线和每个目标下显示的「已获得」，就是它下面已完成的目标和事情拿到的积分总和。三种积分各自独立，在生命商店里兑换对应类别的奖励。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
         <a href="worldbook.html">前往流浪世界书</a>
@@ -283,7 +283,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=6"></script>
+  <script src="./life.js?v=7"></script>
   <script src="./site-assistant.js?v=visible1" defer></script>
 </body>
 </html>
