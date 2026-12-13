@@ -45,6 +45,7 @@
     ? window.WF_SITE_CONFIG.getApiBases()
     : fallbackApiBases();
 
+  let lifeRevision = 0;
   async function api(path, options = {}) {
     let lastError = null;
     for (const base of API_BASES) {
@@ -60,11 +61,16 @@
         if (!response.ok) {
           const error = new Error((data && data.error) || `HTTP ${response.status}`);
           error.responseReceived = true;
+          error.status = response.status;
           throw error;
         }
+        if (path.startsWith('/life/') && options.method && options.method !== 'GET') lifeRevision += 1;
         return data;
       } catch (error) {
         if (error.responseReceived) throw error;
+        if (options.method && options.method !== 'GET' && !options.body?.requestKey) {
+          throw new Error('未收到保存结果，请刷新核对后再操作');
+        }
         lastError = error;
       }
     }
@@ -120,6 +126,7 @@
   let toastTimer = null;
   function toast(message, isError = false) {
     const node = el('toast');
+    hideToast();
     node.textContent = message || '';
     node.classList.toggle('err', isError);
     node.classList.add('show');
@@ -139,7 +146,7 @@
 
   function setBusy(button, busy, busyText = '处理中...') {
     if (!button) return;
-    if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
+    if (busy && !button.disabled) button.dataset.idleText = button.textContent;
     button.disabled = busy;
     button.textContent = busy ? busyText : button.dataset.idleText;
   }
@@ -160,7 +167,9 @@
     nodes: [],
     wallet: { main: 0, side: 0, daily: 0 },
     day: null,
+    dayError: '',
     shop: null,
+    shopError: '',
     collapsed: new Set(),
     lastTrack: 'main',
     nodeModal: null,
@@ -364,14 +373,14 @@
         points: pointsRaw === '' ? undefined : pointsRaw,
       });
       state.lastTrack = anchor.track;
-      if (place === 'inside') state.collapsed.delete(anchor.id);
-      if (state.insert && state.insert.nodeId === anchor.id) {
+      if (place === 'inside' && !treeFiltering(anchor.track)) state.collapsed.delete(anchor.id);
+      if (state.insert === insert && insert.draft.trim() === title && insert.place === place && insert.kind === kind) {
         if (place === 'wrap') state.insert = null;
-        else state.insert.draft = '';
+        else insert.draft = '';
       }
       await refresh();
       toast(creationMessage(result));
-      if (state.insert && state.insert.nodeId === anchor.id) {
+      if (state.insert === insert && state.tab === anchor.track && document.activeElement === document.body) {
         const next = document.querySelector('.node-insert .insert-input');
         if (next) next.focus();
       }
@@ -383,7 +392,8 @@
 
   async function submitDailyQuick(form) {
     const quick = state.dailyQuick;
-    if (quick.busy) return;
+    if (quick.busy || !state.day) return;
+    const date = state.day.date;
     const titleInput = form.querySelector('.daily-quick-title');
     const pointsInput = form.querySelector('.daily-quick-points');
     const repeatInput = form.querySelector('.daily-quick-repeat');
@@ -399,20 +409,16 @@
     quick.busy = true;
     setBusy(button, true, '添加中...');
     try {
-      const data = await api(`/life/day/${encodeURIComponent(state.date)}/daily`, {
-        method: 'POST',
-        body: { title, description: '', points, repeat },
-      });
-      applyDay(data);
-      applyTree(data);
-      quick.title = '';
-      renderAll();
-      toast(repeat === 'daily' ? '已添加为每日重复日常' : `已加入 ${shortDate(state.date)} 日常`);
-      const nextInput = document.querySelector('.daily-quick-title');
-      if (nextInput) nextInput.focus();
+      await writeDay(date, '/daily', 'POST', { title, description: '', points, repeat });
+      if (state.day?.date === date) resetDayFilters();
+      if (quick.title.trim() === title) quick.title = '';
+      toast(repeat === 'daily' ? '已添加为每日重复日常' : `已加入 ${shortDate(date)} 日常`);
     } finally {
       quick.busy = false;
-      setBusy(button, false);
+      renderAll();
+    }
+    if (state.dailyQuick === quick && state.tab === 'day' && document.activeElement === document.body && !focusRoom.open) {
+      document.querySelector('.daily-quick-title')?.focus();
     }
   }
 
@@ -453,25 +459,94 @@
     if (wallet) state.wallet = wallet;
   }
 
-  function applyDay(data) {
-    if (data && data.day) state.day = data.day;
-  }
-
   // ---------- 读取 ----------
+  let treeRequest = 0;
   async function loadTree() {
+    const request = ++treeRequest;
+    const revision = lifeRevision;
     const data = await api('/life/tree');
+    if (request !== treeRequest || revision !== lifeRevision) return;
     applyTree(data);
   }
 
+  let dayRequest = 0;
   async function loadDay() {
-    const data = await api(`/life/day/${encodeURIComponent(state.date)}`);
-    state.day = data.day;
+    const date = state.date;
+    const request = ++dayRequest;
+    try {
+      const data = await api(`/life/day/${date}`);
+      if (request !== dayRequest) return false;
+      if (data.day?.date !== date) throw new Error('清单日期不符，请重试');
+      state.day = data.day;
+      state.dayError = '';
+    } catch (error) {
+      if (request !== dayRequest) return false;
+      state.day = null;
+      state.dayError = userErrorMessage(error);
+    }
+    return true;
   }
 
+  const quickDrafts = new Map();
+  async function selectDate(date) {
+    const input = el('dateInput');
+    if (!date || date < input.min || date > input.max) {
+      input.value = state.date;
+      return;
+    }
+    if (date !== state.date) {
+      hideToast();
+      resetDayFilters();
+      if (state.dailyQuick.title || state.dailyQuick.busy) quickDrafts.set(state.date, state.dailyQuick);
+      else quickDrafts.delete(state.date);
+      state.dailyQuick = quickDrafts.get(date) || { ...state.dailyQuick, title: '', busy: false };
+      quickDrafts.delete(date);
+      closeModal('pickerModal');
+      if (state.nodeModal?.date) closeModal('nodeModal');
+    }
+    state.date = date;
+    state.day = null;
+    state.dayError = '';
+    renderAll();
+    if (await loadDay()) renderAll();
+  }
+
+  async function writeDay(date, path, method, body) {
+    const request = ++dayRequest;
+    const data = await api(`/life/day/${date}${path}`, { method, body });
+    if (request === dayRequest && data.day?.date === state.date) {
+      state.day = data.day;
+      applyTree(data);
+      if (state.tab === 'shop') await loadShop();
+    } else {
+      // 顺延与每日重复可能影响新日期；重新读取，不能套用原日的写响应。
+      await refresh();
+    }
+    return data;
+  }
+
+  let shopRequest = 0;
   async function loadShop() {
-    const data = await api('/life/shop');
-    state.shop = data;
-    state.wallet = data.wallet;
+    const request = ++shopRequest;
+    const revision = lifeRevision;
+    try {
+      const data = await api('/life/shop');
+      if (request !== shopRequest) return;
+      // 读取期间有写入时，需取同一时刻的余额、库存与明细。
+      if (revision !== lifeRevision) return loadShop();
+      state.shop = data;
+      state.shopError = '';
+      state.wallet = data.wallet;
+      renderWallet();
+      renderTabs();
+      renderShop();
+    } catch (error) {
+      if (request !== shopRequest) return;
+      if (revision !== lifeRevision) return loadShop();
+      state.shopError = userErrorMessage(error);
+      renderTabs();
+      renderShop();
+    }
   }
 
   async function refresh(options = {}) {
@@ -503,7 +578,7 @@
   const lastCounts = new Map();
   function animateCounts() {
     const reduce = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    for (const node of el('walletBar').querySelectorAll('[data-count-to]')) {
+    for (const node of document.querySelectorAll('#walletBar [data-count-to], #mainLine [data-count-to]')) {
       const to = Number(node.dataset.countTo || 0);
       const key = node.dataset.countKey || `${node.closest('[data-track]')?.dataset.track || 'main'}:${node.tagName}`;
       const from = lastCounts.has(key) ? lastCounts.get(key) : to;
@@ -525,8 +600,7 @@
 
   function renderWallet() {
     const root = rootsOf('main')[0] || null;
-    const isToday = state.date === shanghaiDate();
-    const earnedPrefix = isToday ? '今日' : shortDate(state.date);
+    const earnedPrefix = state.date === shanghaiDate() ? '今日' : shortDate(state.date);
     const items = TRACKS.map((track) => {
       const value = Number(state.wallet[track] || 0);
       const earned = state.day && state.day.earned ? Number(state.day.earned[track] || 0) : 0;
@@ -554,7 +628,8 @@
           </div>
           <button class="soft small" type="button" data-action="add-root" data-track="main">设定主线</button>
         </div>`;
-    el('walletBar').innerHTML = items + mainLine;
+    el('walletBar').innerHTML = items;
+    el('mainLine').innerHTML = mainLine;
     animateCounts();
   }
 
@@ -568,11 +643,11 @@
       return pending ? String(pending) : '';
     }
     if (tab.id === 'shop') {
-      if (!state.shop) return '';
+      if (!state.shop || state.shopError) return '';
       const ready = state.shop.rewards.filter((reward) =>
         reward.isActive
         && (reward.stock === null || reward.stock > 0)
-        && state.shop.wallet[reward.track] >= reward.cost).length;
+        && state.wallet[reward.track] >= reward.cost).length;
       return ready ? String(ready) : '';
     }
     if (tab.id !== 'main') {
@@ -590,7 +665,7 @@
       return `
       <button class="tab ${active ? 'active' : ''}" type="button" role="tab" id="tab-${tab.id}"
         aria-selected="${active}" aria-controls="panel-${tab.id}" tabindex="${active ? '0' : '-1'}"
-        data-action="switch-tab" data-tab="${tab.id}">${ICONS[tab.id]}<span class="tab-label">${tab.label}</span>${count ? `<span class="tab-count">${count}</span>` : ''}</button>`;
+        data-action="switch-tab" data-tab="${tab.id}">${ICONS[tab.id]}<span class="tab-label">${tab.id === 'day' && state.date !== shanghaiDate() ? '每日清单' : tab.label}</span>${count ? `<span class="tab-count">${count}</span>` : ''}</button>`;
     }).join('');
     for (const tab of TABS) {
       const panel = el(`panel-${tab.id}`);
@@ -619,7 +694,7 @@
       if (scheduled.has(node.id)) {
         buttons.push('<span class="chip done">已在清单</span>');
       } else {
-        buttons.push(`<button class="small soft" type="button" data-action="schedule-node" data-id="${node.id}">${scheduleLabel()}</button>`);
+        buttons.push(`<button class="small soft" type="button" data-action="schedule-node" data-id="${node.id}" ${state.day ? '' : 'disabled'}>${scheduleLabel()}</button>`);
       }
       if (node.repeat === 'once') {
         buttons.push(`<button class="small ghost" type="button" data-action="complete-node" data-id="${node.id}">完成</button>`);
@@ -637,9 +712,10 @@
     return Number(node && node.earnedPoints ? node.earnedPoints : 0);
   }
 
-  function renderNode(node, scheduled) {
-    const kids = childrenOf(node.id);
-    const collapsed = state.collapsed.has(node.id);
+  function renderNode(node, view) {
+    const kids = view.children.get(node.id) || [];
+    const collapsed = !view.filtered && state.collapsed.has(node.id);
+    const contextOnly = view.filtered && !view.matches.has(node.id);
     const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
     const done = node.status === 'completed';
     const earned = node.kind === 'goal' && node.childCount > 0
@@ -654,11 +730,21 @@
         ? '<span class="chip done">可领取</span>'
         : '',
     ].join('');
+    const descendants = collapsed || !kids.length ? ''
+      : `<div class="node-children">${kids.map((kid) => renderNode(kid, view)).join('')}</div>`;
+    if (contextOnly) {
+      return `<div class="node tree-context" data-track="${node.track}" data-depth="${node.depth || 0}">
+        <div class="tree-context-label">上级 · ${escapeHtml(node.title)}</div>${descendants}
+      </div>`;
+    }
+    const toggle = !view.filtered && kids.length
+      ? `<button class="node-toggle" type="button" data-action="toggle-node" data-id="${node.id}"
+          aria-expanded="${!collapsed}" aria-label="${collapsed ? '展开' : '收起'} ${escapeHtml(node.title)}">${collapsed ? '▸' : '▾'}</button>`
+      : '';
     return `
       <div class="node ${done ? 'done' : ''}" data-track="${node.track}" data-kind="${node.kind}" data-depth="${node.depth || 0}" data-node-id="${node.id}">
         <div class="node-row">
-          <button class="node-toggle" type="button" data-action="toggle-node" data-id="${node.id}"
-            aria-label="${collapsed ? '展开' : '收起'} ${escapeHtml(node.title)}" ${kids.length ? '' : 'disabled'}>${kids.length ? (collapsed ? '▸' : '▾') : '·'}</button>
+          ${toggle}
           <div class="node-main">
             <div class="node-title-line">
               <span class="node-kind">${node.kind === 'goal' ? '目标' : '事情'}</span>
@@ -668,29 +754,97 @@
             ${node.description ? `<p class="node-desc">${escapeHtml(node.description)}</p>` : ''}
             ${earned}
           </div>
-          <div class="node-actions">${nodeActions(node, scheduled)}</div>
+          <div class="node-actions">${nodeActions(node, view.scheduled)}</div>
         </div>
         ${insertOpen ? renderInsertPanel(node) : ''}
-        ${collapsed || !kids.length ? '' : `<div class="node-children">${kids.map((kid) => renderNode(kid, scheduled)).join('')}</div>`}
+        ${descendants}
       </div>`;
   }
 
   function collapsibleIdsOf(track) {
     return state.nodes
-      .filter((node) => node.track === track && childrenOf(node.id).length > 0)
+      .filter((node) => node.track === track && node.childCount > 0)
       .map((node) => node.id);
+  }
+
+  // 两棵树各自保存查找条件。筛选时展开匹配路径，不改动手动折叠的节点。
+  const treeFilters = {};
+  for (const track of TREE_TRACKS) {
+    const tools = el(`tree-tools-${track}`);
+    const input = tools.querySelector('input');
+    const filter = treeFilters[track] = { tools, input, mode: 'all' };
+    input.addEventListener('input', () => renderTrack(track));
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') event.stopPropagation();
+    });
+    tools.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button.hasAttribute('data-tree-reset')) {
+        input.value = '';
+        input.focus();
+      }
+      filter.mode = button.dataset.treeFilter || 'all';
+      renderTrack(track);
+    });
+  }
+
+  function treeFiltering(track) {
+    const { input, mode } = treeFilters[track];
+    return mode !== 'all' || Boolean(input.value.trim());
+  }
+
+  function buildTreeView(track) {
+    const { input, mode } = treeFilters[track];
+    const query = input.value.trim().toLowerCase();
+    const children = new Map();
+    const matches = new Set();
+    for (const node of state.nodes) {
+      if (node.track !== track) continue;
+      if (!children.has(node.parentId)) children.set(node.parentId, []);
+      children.get(node.parentId).push(node);
+    }
+    const filtered = treeFiltering(track);
+    // 每层只遍历一次。匹配上级名称时，子树仍按所选状态过滤。
+    function keep(node, parentMatch) {
+      const titleMatch = parentMatch || node.title.toLowerCase().includes(query);
+      const textMatch = titleMatch || (node.description || '').toLowerCase().includes(query);
+      const statusMatch = mode === 'all' || (mode === 'ready' ? node.readyToClaim : node.status === 'active');
+      if (textMatch && statusMatch) matches.add(node.id);
+      const kids = children.get(node.id);
+      if (kids) children.set(node.id, kids.filter((kid) => keep(kid, titleMatch)));
+      return matches.has(node.id) || Boolean(children.get(node.id)?.length);
+    }
+    const roots = children.get(null) || [];
+    return {
+      roots: filtered ? roots.filter((root) => keep(root, false)) : roots,
+      children, matches, filtered, scheduled: scheduledNodeIds(),
+    };
   }
 
   function renderTrack(track) {
     const host = el(`tree-${track}`);
+    const { tools, mode } = treeFilters[track];
+    const view = buildTreeView(track);
+    const { roots, filtered, matches } = view;
+    tools.classList.toggle('hidden', !filtered && !roots.length);
+    for (const button of tools.querySelectorAll('[data-tree-filter]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.treeFilter === mode));
+    }
+    tools.querySelector('[data-tree-reset]').classList.toggle('hidden', !filtered);
+    tools.querySelector('[role="status"]').textContent = !filtered ? ''
+      : matches.size ? `找到 ${matches.size} 项` : '没有匹配的项目';
     const toggleBtn = el(track === 'main' ? 'toggleAllMainBtn' : 'toggleAllSideBtn');
     const collapsible = collapsibleIdsOf(track);
     if (toggleBtn) {
-      toggleBtn.classList.toggle('hidden', collapsible.length === 0);
+      toggleBtn.classList.toggle('hidden', filtered || collapsible.length === 0);
       const anyExpanded = collapsible.some((id) => !state.collapsed.has(id));
       toggleBtn.textContent = anyExpanded ? '全部收起' : '全部展开';
     }
-    const roots = rootsOf(track);
+    if (filtered && !roots.length) {
+      host.replaceChildren();
+      return;
+    }
     if (!roots.length) {
       host.innerHTML = `
         <div class="empty">
@@ -699,38 +853,172 @@
         </div>`;
       return;
     }
-    const scheduled = scheduledNodeIds();
-    host.innerHTML = roots.map((root) => renderNode(root, scheduled)).join('');
+    host.innerHTML = roots.map((root) => renderNode(root, view)).join('');
   }
 
+  const checking = new Set();
   function renderDayItem(item, isFuture) {
     const done = Boolean(item.doneAt);
-    const isDaily = item.track === 'daily';
-    const crumb = item.path.length ? item.path.join(' › ') : '';
-    const actions = [];
-    if (!done && !(isDaily && item.repeat !== 'daily')) {
-      actions.push(`<button class="small link" type="button" data-action="remove-item" data-item-id="${item.id}">移出</button>`);
-    }
-    if (isDaily) {
-      actions.push(`<button class="small ghost" type="button" data-action="edit-daily" data-item-id="${item.id}">编辑</button>`);
-      actions.push(`<button class="small link" type="button" data-action="delete-daily" data-item-id="${item.id}">删除</button>`);
-    }
+    const daily = item.track === 'daily';
+    const repeat = item.repeat === 'daily';
+    const removable = !done && (!daily || repeat);
+    const meta = [
+      item.carriedFrom ? '顺延自 ' + shortDate(item.carriedFrom) : '',
+      repeat ? '每天' : '',
+      ...item.path,
+    ].filter(Boolean).map(escapeHtml).join(' · ');
     return `
       <div class="day-item ${done ? 'done' : ''}" data-track="${item.track}">
         <button class="day-check" type="button" aria-pressed="${done}"
           aria-label="${done ? '撤销完成' : '标记完成'}：${escapeHtml(item.title)}"
-          data-action="toggle-done" data-item-id="${item.id}" ${isFuture ? 'disabled' : ''}>✓</button>
-        <div class="day-item-main">
+          data-action="toggle-done" data-item-id="${item.id}" ${isFuture || checking.has(item.id) ? 'disabled' : ''}>✓</button>
+        <div class="day-item-main" data-points="${item.points} 分">
           <strong>${escapeHtml(item.title)}</strong>
-          ${crumb ? `<span class="crumb">${escapeHtml(crumb)}</span>` : ''}
+          ${meta ? `<span class="crumb">${meta}</span>` : ''}
+          ${item.description ? `<details class="day-note"><summary>备注</summary><p>${escapeHtml(item.description)}</p></details>` : ''}
         </div>
         <div class="day-item-side">
-          ${item.carriedFrom ? `<span class="chip carried">顺延自 ${shortDate(item.carriedFrom)}</span>` : ''}
-          <span class="chip points">${done ? `+${item.earnedPoints ?? item.points} 分` : `${item.points} 分`}</span>
-          ${item.repeat === 'daily' ? '<span class="chip">每天</span>' : ''}
-          ${actions.join('')}
+          <span class="day-points">${done ? '+' + item.earnedPoints : item.points} 分</span>
+          ${!done && state.day.date === shanghaiDate() ? `<button class="small ghost start-focus" type="button" data-action="focus" data-item-id="${item.id}">${focusElapsed(item.id) ? '继续专注' : '专注'}</button>` : ''}
+          <button class="small link more-item" type="button" data-action="more-item" aria-label="更多操作：${escapeHtml(item.title)}" aria-expanded="false">•••</button>
+        </div>
+        <div class="item-actions hidden">
+          ${removable ? `<button class="small ghost" type="button" data-action="remove-item" data-item-id="${item.id}">${item.carriedFrom ? '移出并停止顺延' : '移出当天'}</button>` : ''}
+          <button class="small ghost" type="button" data-action="${daily ? 'edit-daily' : 'edit-node'}" data-id="${item.nodeId}" data-item-id="${item.id}">编辑</button>
+          ${daily ? `<button class="small danger" type="button" data-action="delete-daily" data-item-id="${item.id}">${repeat ? '删除整个日常' : '删除'}</button>` : ''}
         </div>
       </div>`;
+  }
+
+  const smallAgenda = window.matchMedia('(max-width: 940px)');
+  function placeWeek() {
+    const strip = el('weekStrip');
+    if (smallAgenda.matches) el('quickAdd').before(strip);
+    else el('dayCredits').before(strip);
+  }
+  smallAgenda.addEventListener('change', placeWeek);
+  placeWeek();
+  el('toggleWeek').onclick = () => {
+    const button = el('toggleWeek');
+    button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+  };
+  el('toggleSearch').onclick = () => {
+    const button = el('toggleSearch');
+    const opening = button.getAttribute('aria-expanded') !== 'true';
+    button.setAttribute('aria-expanded', String(opening));
+    if (opening) el('daySearch').focus();
+    else {
+      el('daySearch').value = '';
+      renderDayList();
+    }
+  };
+
+  function renderWeek(day) {
+    const date = state.date;
+    const monday = addDays(date, -((new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7));
+    const points = new Map((day?.week || []).map(row => [row.date, row.points]));
+    const max = Math.max(1, ...points.values());
+    const total = [...points.values()].reduce((sum, value) => sum + value, 0);
+    const today = shanghaiDate();
+    const field = el('dateInput');
+    const days = Array.from('一二三四五六日', (weekday, i) => {
+      const key = addDays(monday, i);
+      const value = points.get(key) || 0;
+      return `<button type="button" data-action="pick-date" data-date="${key}"
+        aria-pressed="${date === key}" ${key === today ? 'aria-current="date"' : ''}
+        ${key < field.min || key > field.max ? 'disabled' : ''}
+        aria-label="${formatDateLabel(key)}${day ? '，入账 ' + value + ' 分' : ''}">
+        <span>${key === today ? '今' : weekday}</span><b>${Number(key.slice(-2))}</b>
+        <i style="--fill:${100 * value / max}%"></i>
+        <small>${value ? '+' + value : '–'}</small>
+      </button>`;
+    });
+    el('weekStrip').innerHTML = `
+      <div class="week-label">
+        <span>周入账 <b>${day ? '+' + total : '…'}</b></span>
+        <button type="button" class="small link" data-action="shift-date" data-days="-7" ${addDays(date,-7) < field.min ? 'disabled' : ''}>上周</button>
+        <button type="button" class="small link" data-action="shift-date" data-days="7" ${addDays(date,7) > field.max ? 'disabled' : ''}>下周</button>
+      </div>
+      <div class="week-days">${days.join('')}</div>`;
+  }
+
+  function renderSummary(day) {
+    const total = day.items.length;
+    const done = day.items.filter(item => item.doneAt).length;
+    const claimable = state.date === shanghaiDate() ? state.nodes.filter(node => node.readyToClaim) : [];
+    const rings = TRACKS.map((track, i) => {
+      const summary = day.summary[track];
+      const progress = summary.total ? summary.done / summary.total * 100 : 0;
+      return `<g data-track="${track}">
+        <circle cx="80" cy="80" r="${72 - i * 12}" />
+        ${progress ? `<circle class="ring-value" cx="80" cy="80" r="${72 - i * 12}" pathLength="100" stroke-dasharray="${progress} 100" />` : ''}
+      </g>`;
+    }).join('');
+    el('daySummary').innerHTML = `
+      <div class="day-dial">
+        <svg viewBox="0 0 160 160" aria-hidden="true">${rings}</svg>
+        <div><b>${done}<span> / ${total}</span></b>${total && done === total ? '全部完成' : '已完成'}</div>
+      </div>
+      <div class="day-stats">${TRACKS.map(track => {
+        const summary = day.summary[track];
+        return `<div data-track="${track}"><i></i>${TRACK_LABELS[track]}<b>${summary.done} / ${summary.total}</b></div>`;
+      }).join('')}</div>
+      ${claimable.length ? `<details class="ready-goals" open>
+        <summary>${claimable.length} 个目标可领取</summary>
+        ${claimable.map(node => `<div class="credit" data-track="${node.track}">
+          <span>${TRACK_LABELS[node.track]}</span><strong>${escapeHtml(node.title)}</strong>
+          <button type="button" class="small soft" data-action="complete-node" data-id="${node.id}">${node.points ? '领取 ' + node.points + ' 分' : '完成目标'}</button>
+        </div>`).join('')}
+      </details>` : ''}`;
+    const credits = day.credits || [];
+    const points = TRACKS.reduce((sum, track) => sum + day.earned[track], 0);
+    el('dayCredits').innerHTML = `
+      <h3>当日入账 <b>+${points} 分</b></h3>
+      ${credits.length ? `<div class="history-scroll">${credits.map(row => `
+        <div class="credit" data-track="${row.track}">
+          <span>${TRACK_LABELS[row.track]}${row.reason === 'goal' ? '目标' : ''}</span>
+          <strong>${escapeHtml(row.title)}</strong><b>+${row.delta}</b>
+        </div>`).join('')}</div>` : `<p class="muted">${day.isFuture ? '到当天即可完成任务' : '当天暂无积分入账'}</p>`}`;
+  }
+
+  let dayFilter = 'all';
+  function resetDayFilters() {
+    dayFilter = 'all';
+    el('daySearch').value = '';
+  }
+
+  function renderDayList() {
+    const day = state.day;
+    if (!day) return;
+    const query = el('daySearch').value.trim().toLowerCase();
+    const filters = {
+      all: ['全部', () => true],
+      pending: ['待办', item => !item.doneAt],
+      done: ['已完成', item => item.doneAt],
+      carried: ['顺延', item => item.carriedFrom && !item.doneAt],
+    };
+    const items = day.items.filter(item => !query ||
+      [item.title, item.description, ...item.path].join(' ').toLowerCase().includes(query));
+    el('dayFilters').innerHTML = Object.entries(filters).map(([key, [label, match]]) => {
+      const count = items.filter(match).length;
+      if (key === 'carried' && !count && dayFilter !== key) return '';
+      return `<button type="button" data-action="day-filter" data-filter="${key}" aria-pressed="${key === dayFilter}">${label} <small>${count}</small></button>`;
+    }).join('');
+    const list = items.filter(filters[dayFilter][1]);
+    const groups = TRACKS.map(track => {
+      const rows = list.filter(item => item.track === track);
+      if (!rows.length) return '';
+      rows.sort((a, b) => Number(Boolean(a.doneAt)) - Number(Boolean(b.doneAt)));
+      return `<section class="day-group" data-track="${track}">
+        <div class="day-group-head"><h3>${TRACK_LABELS[track]}<span>${rows.length}</span></h3></div>
+        ${rows.map(item => renderDayItem(item, day.isFuture)).join('')}
+      </section>`;
+    }).join('');
+    const filtered = dayFilter !== 'all' || query;
+    el('dayGroups').innerHTML = groups || `<div class="empty" role="status">
+      ${!filtered ? '清单还是空的，先记下一件小事吧。' : dayFilter === 'pending' && !query ? '没有待办了' : '没有匹配的事项'}
+      ${filtered ? '<button class="small ghost" type="button" data-action="reset-day">查看全部</button>' : ''}
+    </div>`;
   }
 
   function renderDailyQuickForm() {
@@ -738,22 +1026,28 @@
     return `
       <form class="daily-quick-form">
         <input class="daily-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="快速添加日常"
-          placeholder="快速添加日常，回车即入清单" value="${escapeHtml(q.title)}">
+          placeholder="添加日常，回车保存" value="${escapeHtml(q.title)}">
         <input class="daily-quick-points" type="number" min="0" max="100000" step="1" aria-label="日常积分"
           title="完成积分" value="${escapeHtml(q.points)}">
+        <span class="quick-unit">分</span>
         <label class="check daily-repeat-toggle" title="每天自动加入清单">
           <input class="daily-quick-repeat" type="checkbox" ${q.daily ? 'checked' : ''}>
           每天
         </label>
-        <button class="small" type="submit">添加</button>
+        <button class="small" type="submit" ${q.busy ? 'disabled' : ''}>${q.busy ? '添加中...' : '添加'}</button>
+        <button type="button" class="small link" data-action="new-daily">详细</button>
       </form>`;
   }
 
   function renderDay() {
     const day = state.day;
     const today = shanghaiDate();
-    el('dateInput').value = state.date;
-    el('dateTitle').textContent = formatDateLabel(state.date);
+    const input = el('dateInput');
+    input.value = state.date;
+    document.querySelector('[data-days="-1"]').disabled = state.date <= input.min;
+    document.querySelector('[data-days="1"]').disabled = state.date >= input.max;
+    el('openPickerBtn').disabled = !day;
+    el('dateTitle').textContent = formatDateLabel(state.date).replace('周', ' 周');
     const badge = el('dateBadge');
     badge.textContent = state.date === today ? '今天' : state.date > today ? '未来' : '历史';
     badge.classList.toggle('future', state.date > today);
@@ -761,58 +1055,169 @@
     if (todayBtn) todayBtn.classList.toggle('hidden', state.date === today);
     el('dayFutureNote').classList.toggle('hidden', !(day && day.isFuture));
 
+    renderWeek(day);
+    el('dayTools').classList.toggle('hidden', !day);
+    el('quickAdd').innerHTML = day ? renderDailyQuickForm() : '';
     if (!day) {
+      el('dayCredits').replaceChildren();
       el('daySummary').innerHTML = '';
-      el('dayGroups').innerHTML = '<div class="empty">正在读取清单...</div>';
+      el('dayGroups').innerHTML = state.dayError
+        ? `<div class="empty"><span role="status">清单读取失败：${escapeHtml(state.dayError)}</span><button type="button" data-action="retry-day">重试</button></div>`
+        : '<div class="empty" role="status">正在读取清单...</div>';
       return;
     }
 
-    el('daySummary').innerHTML = TRACKS.map((track) => {
-      const summary = day.summary[track];
-      const percent = summary.total ? Math.round((summary.done / summary.total) * 100) : 0;
-      const gained = Number(day.earned[track] || 0);
-      return `
-        <div class="day-stat" data-track="${track}">
-          <div class="day-stat-head">
-            <span>${TRACK_LABELS[track]}</span>
-            <span><b>${summary.done}/${summary.total}</b>${gained > 0 ? ` <small>+${gained}</small>` : ''}</span>
-          </div>
-          <div class="meter-track"><div class="meter-fill" style="width:${percent}%"></div></div>
-        </div>`;
-    }).join('');
-
-    const groups = TRACKS.map((track) => {
-      const items = day.items.filter((item) => item.track === track);
-      if (!items.length && track !== 'daily') return '';
-      const summary = day.summary[track];
-      const quickBar = track === 'daily' ? renderDailyQuickForm() : '';
-      const listHtml = items.length
-        ? items.map((item) => renderDayItem(item, day.isFuture)).join('')
-        : '<p class="day-group-empty">暂无日常</p>';
-      return `
-        <section class="day-group" data-track="${track}">
-          <div class="day-group-head">
-            <h3>${TRACK_LABELS[track]}<span>${summary.done} / ${summary.total}</span></h3>
-            ${track === 'daily' ? '<button class="small ghost" type="button" data-action="new-daily">详细新建</button>' : ''}
-          </div>
-          ${quickBar}
-          ${listHtml}
-        </section>`;
-    }).join('');
-
-    const carriedCount = day.items.filter((item) => item.carriedFrom && !item.doneAt).length;
-    const carriedNote = carriedCount
-      ? `<p class="day-carried-note">含 ${carriedCount} 项往日顺延事项</p>`
-      : '';
-    el('dayGroups').innerHTML = carriedNote + groups;
+    renderSummary(day);
+    renderDayList();
   }
 
+  el('daySearch').addEventListener('input', renderDayList);
+
+  // 只在当前标签页保留计时；不写入积分或服务器，退出时自动暂停。
+  const focusRoom = el('focusRoom');
+  let focus = null;
+  let clockTimer;
+  function clockKey(id) {
+    return `wf:life:clock:${state.user.id}:${state.date}:${id}`;
+  }
+
+  function focusElapsed(id) {
+    try {
+      const ms = Number(sessionStorage.getItem(clockKey(id)));
+      return Number.isFinite(ms) && ms > 0 ? ms : 0;
+    } catch { return 0; }
+  }
+
+  function elapsed() {
+    return focus.ms + (focus.start ? Math.max(0, Date.now() - focus.start) : 0);
+  }
+
+  function paintClock() {
+    const seconds = Math.floor(elapsed() / 1000);
+    const digits = [Math.floor(seconds / 60) % 60, seconds % 60];
+    if (seconds >= 3600) digits.unshift(Math.floor(seconds / 3600));
+    el('focusClock').textContent = digits.map(n => String(n).padStart(2, '0')).join(':');
+    focusRoom.style.setProperty('--sweep', (seconds % 60) * 6 + 'deg');
+  }
+
+  function pauseClock() {
+    focus.ms = elapsed();
+    focus.start = 0;
+    clearInterval(clockTimer);
+    paintClock();
+    el('focusPause').textContent = '继续';
+    try { sessionStorage.setItem(focus.key, String(focus.ms)); } catch {}
+  }
+
+  function playClock() {
+    focus.start = Date.now();
+    paintClock();
+    clockTimer = setInterval(paintClock, 500);
+    el('focusPause').textContent = '暂停';
+  }
+
+  function exitFocus() {
+    if (!focus || focus.saving) return;
+    pauseClock();
+    focus.button.textContent = '继续专注';
+    focus = null;
+    focusRoom.close();
+  }
+
+  function openFocus(button) {
+    const item = dayItemById(button.dataset.itemId);
+    if (focus || !item || item.doneAt || checking.has(item.id) || state.day.date !== shanghaiDate()) return;
+    focus = { button, id: item.id, key: clockKey(item.id), ms: focusElapsed(item.id), start: 0 };
+    focusRoom.dataset.track = item.track;
+    el('focusTitle').textContent = item.title;
+    el('focusError').textContent = '';
+    focusRoom.showModal();
+    playClock();
+  }
+
+  focusRoom.addEventListener('cancel', event => { event.preventDefault(); exitFocus(); });
+  el('focusExit').onclick = exitFocus;
+  el('focusPause').onclick = () => focus.start ? pauseClock() : playClock();
+  window.addEventListener('pagehide', () => { if (focus) pauseClock(); });
+  el('focusDone').onclick = async () => {
+    if (!focus || focus.saving) return;
+    pauseClock();
+    focus.saving = true;
+    el('focusPause').disabled = el('focusExit').disabled = el('focusDone').disabled = true;
+    try {
+      await setItemDone(focus.id, true);
+      focusRoom.close();
+      focus = null;
+    } catch (error) {
+      el('focusError').textContent = userErrorMessage(error);
+      focus.saving = false;
+    } finally {
+      el('focusPause').disabled = el('focusExit').disabled = el('focusDone').disabled = false;
+    }
+  };
+
+  async function setItemDone(id, done) {
+    const item = dayItemById(id);
+    if (!item || state.day.isFuture || checking.has(id) || Boolean(item.doneAt) === done) {
+      if (focus) throw new Error('事项已变化，请返回清单核对。');
+      return;
+    }
+    const date = state.day.date;
+    const key = clockKey(id);
+    checking.add(id);
+    const check = document.querySelector(`.day-check[data-item-id="${id}"]`);
+    if (check) check.disabled = true;
+    let data;
+    try {
+      data = await writeDay(date, `/items/${id}/done`, 'POST', { done });
+      if (done) {
+        try { sessionStorage.removeItem(key); } catch {}
+      }
+    } finally {
+      checking.delete(id);
+      renderAll();
+    }
+    if (!done) return toast(`已撤销「${item.title}」`);
+    const points = data.awarded?.points;
+    const finished = data.day.items.length && data.day.items.every(row => row.doneAt);
+    const message = finished ? '清单全部完成' : '已完成';
+    toast(message + (points ? ` · ${TRACK_LABELS[item.track]} +${points} 分` : ''));
+    if (state.day?.date !== date || !dayItemById(id)?.doneAt) return;
+    const row = document.querySelector(`.day-check[data-item-id="${id}"]`);
+    row?.closest('.day-item').classList.add('just-done');
+    const notice = el('toast');
+    notice.classList.add('receipt');
+    notice.dataset.track = item.track;
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'small link';
+    undo.textContent = '撤销';
+    undo.onclick = () => {
+      if (state.day?.date !== date) return;
+      undo.disabled = true;
+      setItemDone(id, false).catch(error => toast(userErrorMessage(error), true));
+    };
+    notice.append(undo);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 5000);
+  }
+
+  function hideToast() {
+    el('toast').classList.remove('show', 'receipt');
+    el('toast').querySelector('button')?.remove();
+  }
+
+
+  const pendingRewards = new Set();
+  const rewardKeys = new Map();
   function renderReward(reward, balance) {
     const soldOut = reward.stock !== null && reward.stock <= 0;
     const short = balance < reward.cost;
-    const canRedeem = reward.isActive && !soldOut && !short;
+    const busy = pendingRewards.has(reward.id);
+    const canRedeem = reward.isActive && !soldOut && !short && !busy;
     let btnLabel = '兑换';
-    if (!reward.isActive) btnLabel = '已下架';
+    if (busy) btnLabel = '兑换中…';
+    else if (!reward.isActive) btnLabel = '已下架';
     else if (soldOut) btnLabel = '已兑完';
     else if (short) btnLabel = `还差 ${reward.cost - balance} 分`;
     const afford = Math.max(0, Math.min(100, Math.round((balance / reward.cost) * 100)));
@@ -838,30 +1243,42 @@
       </div>`;
   }
 
+  el('shopReady').addEventListener('change', renderShop);
+  el('shopTrack').addEventListener('change', renderShop);
   function renderShop() {
     const shop = state.shop;
-    if (!shop) {
-      el('shopShelves').innerHTML = '<div class="empty">正在读取商店...</div>';
+    if (!shop || state.shopError) {
+      const retry = state.shopError
+        ? `<div class="empty"><span role="status">商店读取失败：${escapeHtml(state.shopError)}</span><button type="button" data-action="retry-shop">重试</button></div>`
+        : '<div class="empty" role="status">正在读取商店...</div>';
+      el('shopShelves').innerHTML = retry;
       el('shopHistory').innerHTML = '';
       return;
     }
 
-    el('shopShelves').innerHTML = TRACKS.map((track) => {
-      const rewards = shop.rewards.filter((reward) => reward.track === track);
-      const balance = shop.wallet[track];
+    const selected = el('shopTrack').value;
+    const ready = el('shopReady').checked;
+    const matches = row => !selected || row.track === selected;
+    el('shopShelves').classList.toggle('one-shelf', Boolean(selected));
+    el('shopShelves').innerHTML = (selected ? [selected] : TRACKS).map((track) => {
+      const rewards = shop.rewards.filter(reward => reward.track === track && (!ready ||
+        (reward.isActive && reward.stock !== 0 && reward.cost <= state.wallet[track])));
+      const balance = state.wallet[track];
       return `
         <section class="shelf" data-track="${track}">
           <div class="shelf-head">
             <h3>${ICONS[track]}${TRACK_LABELS[track]}奖励</h3>
             <span>可用 <b>${balance}</b> 分</span>
           </div>
-          ${rewards.length ? rewards.map((reward) => renderReward(reward, balance)).join('') : '<div class="empty">暂无奖励</div>'}
+          ${rewards.length ? rewards.map((reward) => renderReward(reward, balance)).join('') : ready ? '<div class="empty">暂无可兑换奖励</div>' : '<div class="empty">暂无奖励</div>'}
           <button class="soft small" type="button" data-action="new-reward" data-track="${track}">＋新增${TRACK_LABELS[track]}奖励</button>
         </section>`;
     }).join('');
 
-    const redemptions = shop.redemptions.length
-      ? `<div class="history-scroll">${shop.redemptions.map((redemption) => `
+    const history = shop.redemptions.filter(matches);
+    const entries = shop.ledger.filter(matches);
+    const redemptions = history.length
+      ? `<div class="history-scroll">${history.map((redemption) => `
           <div class="history-row" data-track="${redemption.track}">
             <div>
               <strong>${escapeHtml(redemption.rewardTitle)}</strong>
@@ -871,20 +1288,20 @@
           </div>`).join('')}</div>`
       : '<div class="empty">暂无兑换记录</div>';
 
-    const ledger = shop.ledger.length
-      ? `<div class="history-scroll">${shop.ledger.map((entry) => `
+    const ledger = entries.length
+      ? `<div class="history-scroll">${entries.map((entry) => `
           <div class="history-row" data-track="${entry.track}">
             <div>
               <strong>${escapeHtml(entry.title || '（已删除）')}</strong>
-              <span>${TRACK_LABELS[entry.track]} · ${REASON_LABELS[entry.reason] || entry.reason}${entry.planDate ? ` · ${escapeHtml(entry.planDate)}` : ''}</span>
+              <span>${TRACK_LABELS[entry.track]} · ${REASON_LABELS[entry.reason] || entry.reason} · ${escapeHtml(entry.planDate || entry.createdAt.slice(0, 10))}</span>
             </div>
             <span class="delta ${entry.delta >= 0 ? 'plus' : 'minus'}">${entry.delta > 0 ? '+' : ''}${entry.delta}</span>
           </div>`).join('')}</div>`
       : '<div class="empty">暂无积分记录</div>';
 
     el('shopHistory').innerHTML = `
-      <section class="panel"><h3>兑换记录</h3>${redemptions}</section>
-      <section class="panel"><h3>积分明细</h3>${ledger}</section>`;
+      <section class="panel"><h3>兑换记录 <small>最近 60 笔内</small></h3>${redemptions}</section>
+      <section class="panel"><h3>积分明细 <small>最近 60 笔内</small></h3>${ledger}</section>`;
   }
 
   // ---------- 弹窗 ----------
@@ -937,7 +1354,7 @@
     const options = [];
     const mainRoot = rootsOf('main')[0] || null;
     if (track === 'main') {
-      if (!mainRoot) options.push('<option value="">（设为人生主线）</option>');
+      if (!mainRoot && !state.nodeModal.fromPicker) options.push('<option value="">（设为人生主线）</option>');
     } else {
       options.push('<option value="">（作为顶层）</option>');
     }
@@ -948,7 +1365,7 @@
     el('nodeParent').innerHTML = options.join('');
     if (track === 'main' && mainRoot && !selectedId) {
       const firstOpen = Array.from(el('nodeParent').options).find((option) => !option.disabled);
-      el('nodeParent').value = (firstOpen || el('nodeParent').options[0]).value;
+      if (firstOpen) el('nodeParent').value = firstOpen.value;
     }
   }
 
@@ -1035,6 +1452,7 @@
       place,
       anchorId: anchor ? anchor.id : '',
       fromPicker,
+      date: fromPicker || isDaily ? state.day?.date : '',
       lockParent: mode === 'edit' || Boolean(parent) || Boolean(anchor) || Boolean(wrapNode) || isDaily,
       lockKind: fromPicker ? 'task' : place && kind ? kind : '',
       kindLocked: mode === 'edit' && (node.childCount > 0 || node.status === 'completed'),
@@ -1065,8 +1483,10 @@
     el('nodeRoutine').checked = node ? node.isRoutine : false;
 
     if (!modal.lockParent) {
+      const mainUnavailable = fromPicker && !goalOptions('main').some((goal) => goal.status === 'active');
+      if (mainUnavailable) modal.track = 'side';
       el('nodeTrack').innerHTML = TREE_TRACKS.map((item) =>
-        `<option value="${item}" ${item === modal.track ? 'selected' : ''}>${TRACK_LABELS[item]}</option>`).join('');
+        `<option value="${item}" ${item === modal.track ? 'selected' : ''} ${item === 'main' && mainUnavailable ? 'disabled' : ''}>${TRACK_LABELS[item]}</option>`).join('');
       fillParentSelect(modal.track, modal.parentId);
     }
 
@@ -1099,23 +1519,22 @@
       if (modal.mode === 'edit') {
         const data = await api(`/life/nodes/${modal.nodeId}`, {
           method: 'POST',
-          body: isDaily ? payload : { ...payload, isRoutine: el('nodeRoutine').checked },
+          body: isDaily ? { ...payload, planDate: modal.date } : { ...payload, isRoutine: el('nodeRoutine').checked },
         });
         applyTree(data);
         toast('已保存');
       } else if (isDaily) {
-        const data = await api(`/life/day/${encodeURIComponent(state.date)}/daily`, {
-          method: 'POST',
-          body: {
-            title: payload.title,
-            description: payload.description,
-            points: payload.points,
-            repeat: payload.repeat,
-          },
+        await writeDay(modal.date, '/daily', 'POST', {
+          title: payload.title,
+          description: payload.description,
+          points: payload.points,
+          repeat: payload.repeat,
         });
-        applyDay(data);
-        applyTree(data);
-        toast(`已加入 ${shortDate(state.date)} 日常`);
+        if (state.day?.date === modal.date) {
+          resetDayFilters();
+          state.dailyQuick.title = '';
+        }
+        toast(`已加入 ${shortDate(modal.date)} 日常`);
       } else if (modal.mode === 'wrap') {
         const data = await api(`/life/nodes/${modal.nodeId}/wrap`, {
           method: 'POST',
@@ -1141,14 +1560,15 @@
           isRoutine: el('nodeRoutine').checked,
         });
         state.lastTrack = anchor.track;
-        if (modal.place === 'inside') state.collapsed.delete(anchor.id);
+        if (modal.place === 'inside' && !treeFiltering(anchor.track)) state.collapsed.delete(anchor.id);
         state.insert = null;
         toast(creationMessage(result));
       } else {
         const body = { ...payload, track, parentId, isRoutine: el('nodeRoutine').checked };
-        if (modal.fromPicker) body.planDate = state.date;
+        if (modal.fromPicker) body.planDate = modal.date;
         const data = await api('/life/nodes', { method: 'POST', body });
         applyTree(data);
+        if (modal.fromPicker && state.day?.date === modal.date) resetDayFilters();
         state.lastTrack = track;
         toast(creationMessage({
           kind: payload.kind,
@@ -1158,7 +1578,7 @@
           wrapped: null,
         }));
       }
-      closeModal('nodeModal');
+      if (state.nodeModal === modal) closeModal('nodeModal');
       await refresh();
     } catch (error) {
       toast(userErrorMessage(error), true);
@@ -1169,7 +1589,9 @@
 
   async function deleteNode(nodeId, node = nodeById(nodeId)) {
     if (!node) return;
-    const suffix = node.childCount > 0 ? '其下所有子项与排期也会删除，已获积分保留。' : '排期也会删除，已获积分保留。';
+    const suffix = node.track === 'daily' && node.repeat === 'daily'
+      ? '所有日期的这项日常都会删除，已获积分保留。若只想跳过一天，请用“移出当天”。'
+      : node.childCount > 0 ? '其下所有子项与排期也会删除，已获积分保留。' : '排期也会删除，已获积分保留。';
     const ok = await confirmDialog('删除节点', `确定删除「${node.title}」？${suffix}`, '删除');
     if (!ok) return;
     if (state.insert && state.insert.nodeId === nodeId) state.insert = null;
@@ -1212,7 +1634,8 @@
   }
 
   function openPicker() {
-    setModalContext('pickerModalContext', formatDateLabel(state.date));
+    if (!state.day) return;
+    setModalContext('pickerModalContext', formatDateLabel(state.day.date));
     el('pickerSearch').value = '';
     renderPicker();
     openModal('pickerModal');
@@ -1269,8 +1692,6 @@
       }
       closeModal('rewardModal');
       await loadShop();
-      renderWallet();
-      renderShop();
     } catch (error) {
       toast(userErrorMessage(error), true);
     } finally {
@@ -1280,13 +1701,14 @@
 
   // ---------- 操作 ----------
   async function scheduleNode(nodeId) {
+    if (!state.day) return;
+    const date = state.day.date;
     const node = nodeById(nodeId);
-    const data = await api(`/life/day/${encodeURIComponent(state.date)}/items`, { method: 'POST', body: { nodeId } });
-    applyDay(data);
-    applyTree(data);
+    await writeDay(date, '/items', 'POST', { nodeId });
+    if (state.day?.date === date) resetDayFilters();
     renderAll();
     if (!el('pickerModal').classList.contains('hidden')) renderPicker();
-    toast(`「${node ? node.title : '事情'}」已排入 ${shortDate(state.date)}`);
+    toast(`「${node ? node.title : '事情'}」已排入 ${shortDate(date)}`);
   }
 
   async function handleAction(action, button) {
@@ -1295,22 +1717,26 @@
       case 'switch-tab': {
         const nextTab = button.dataset.tab;
         if (!nextTab) return;
+        if (nextTab === 'shop') {
+          el('shopTrack').value = button.dataset.track || '';
+          if (button.dataset.track) el('shopReady').checked = false;
+        }
         state.tab = nextTab;
         renderTabs();
-        if (state.tab === 'shop' && !state.shop) {
-          await loadShop();
-          renderWallet();
+        if (state.tab === 'shop') {
           renderShop();
+          await loadShop();
         }
         return;
       }
       case 'shift-date':
-      case 'go-today': {
-        state.date = action === 'go-today' ? shanghaiDate() : addDays(state.date, Number(button.dataset.days || 0));
-        await loadDay();
-        renderAll();
-        return;
-      }
+        return selectDate(addDays(state.date, Number(button.dataset.days)));
+      case 'go-today':
+        return selectDate(shanghaiDate());
+      case 'retry-day':
+        return selectDate(state.date);
+      case 'retry-shop':
+        return loadShop();
       case 'toggle-node': {
         if (state.collapsed.has(id)) state.collapsed.delete(id);
         else state.collapsed.add(id);
@@ -1423,7 +1849,8 @@
         await deleteNode(id);
         return;
       case 'new-daily':
-        openNodeModal({ mode: 'create', track: 'daily' });
+        openNodeModal({ mode: 'create', track: 'daily', initialTitle: state.dailyQuick.title, initialPoints: state.dailyQuick.points });
+        if (state.dailyQuick.daily) el('nodeRepeat').value = 'daily';
         return;
       case 'edit-daily': {
         const item = dayItemById(button.dataset.itemId);
@@ -1439,7 +1866,9 @@
       }
       case 'complete-node': {
         const node = nodeById(id);
-        const data = await api(`/life/nodes/${id}/complete`, { method: 'POST' });
+        button.disabled = true;
+        const data = await api(`/life/nodes/${id}/complete`, { method: 'POST' })
+          .finally(() => { button.disabled = false; });
         applyTree(data);
         await refresh();
         const awarded = data.awarded;
@@ -1459,33 +1888,35 @@
         await scheduleNode(id);
         return;
       case 'toggle-done': {
-        const itemId = button.dataset.itemId;
-        const item = (state.day ? state.day.items : []).find((entry) => entry.id === itemId);
-        if (!item) return;
-        const next = !item.doneAt;
-        const data = await api(`/life/day/${encodeURIComponent(state.date)}/items/${itemId}/done`, {
-          method: 'POST',
-          body: { done: next },
-        });
-        applyDay(data);
-        applyTree(data);
-        renderAll();
-        if (next) {
-          const awarded = data.awarded;
-          toast(awarded
-            ? `完成「${item.title}」，+${awarded.points} ${TRACK_LABELS[awarded.track]}积分`
-            : `已完成「${item.title}」`);
-        } else {
-          toast(`已撤销「${item.title}」`);
-        }
+        const item = dayItemById(button.dataset.itemId);
+        if (item) await setItemDone(item.id, !item.doneAt);
         return;
       }
+      case 'focus':
+        return openFocus(button);
+      case 'more-item': {
+        const actions = button.closest('.day-item').querySelector('.item-actions');
+        button.setAttribute('aria-expanded', String(!actions.classList.toggle('hidden')));
+        return;
+      }
+      case 'pick-date':
+        return selectDate(button.dataset.date);
+      case 'reset-day':
+        resetDayFilters();
+        renderDayList();
+        return;
+      case 'day-filter':
+        dayFilter = button.dataset.filter;
+        renderDayList();
+        el('dayFilters').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+        return;
       case 'remove-item': {
         const itemId = button.dataset.itemId;
         const item = dayItemById(itemId);
-        const data = await api(`/life/day/${encodeURIComponent(state.date)}/items/${itemId}`, { method: 'DELETE' });
-        applyDay(data);
-        applyTree(data);
+        if (!item) return;
+        const date = state.day.date;
+        if (item.carriedFrom && !(await confirmDialog('停止顺延', `从 ${shortDate(item.carriedFrom)} 的清单移出「${item.title}」？任务树中会保留这件事。`, '移出'))) return;
+        await writeDay(date, `/items/${itemId}`, 'DELETE');
         renderAll();
         toast(item && item.carriedFrom ? '已移出清单，不再顺延' : '已移出清单');
         return;
@@ -1514,12 +1945,11 @@
         await api(`/life/rewards/${id}`, { method: 'DELETE' });
         closeModal('rewardModal');
         await loadShop();
-        renderWallet();
-        renderShop();
         toast('已删除');
         return;
       }
       case 'redeem': {
+        if (pendingRewards.has(id)) return;
         const reward = state.shop ? state.shop.rewards.find((item) => item.id === id) : null;
         if (!reward) return;
         const ok = await confirmDialog(
@@ -1529,12 +1959,26 @@
           false
         );
         if (!ok) return;
-        const data = await api(`/life/rewards/${id}/redeem`, { method: 'POST' });
-        state.wallet = data.wallet;
-        await loadShop();
-        renderWallet();
+        pendingRewards.add(id);
         renderShop();
-        toast(`已兑换：${reward.title}`);
+        try {
+          // 连接中断时保留同一请求标识，用户再次确认同一奖励也不会重复扣费。
+          if (!rewardKeys.has(id)) rewardKeys.set(id, crypto.randomUUID());
+          const data = await api(`/life/rewards/${id}/redeem`, {
+            method: 'POST', body: { requestKey: rewardKeys.get(id) },
+          });
+          rewardKeys.delete(id);
+          state.wallet = data.wallet;
+          renderWallet();
+          await loadShop();
+          toast(data.replay ? '这笔兑换已入账，未重复扣分' : `已兑换：${reward.title}`);
+        } catch (error) {
+          if (error.status >= 400 && error.status < 500) rewardKeys.delete(id);
+          throw error;
+        } finally {
+          pendingRewards.delete(id);
+          renderShop();
+        }
         return;
       }
       case 'fulfill': {
@@ -1543,7 +1987,6 @@
           body: { fulfilled: button.dataset.fulfilled === '1' },
         });
         await loadShop();
-        renderShop();
         toast(button.dataset.fulfilled === '1' ? '已标记兑现' : '已撤销兑现');
         return;
       }
@@ -1614,7 +2057,8 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || event.isComposing || focusRoom.open) return;
+    if (event.target.type === 'search' && event.target.value) return;
     if (!el('confirmModal').classList.contains('hidden')) settleConfirm(false);
     else if (!el('nodeModal').classList.contains('hidden')) closeModal('nodeModal');
     else if (!el('rewardModal').classList.contains('hidden')) closeModal('rewardModal');
@@ -1651,13 +2095,7 @@
   });
 
   el('dateInput').addEventListener('change', (event) => {
-    const value = event.target.value;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      event.target.value = state.date;
-      return;
-    }
-    state.date = value;
-    loadDay().then(renderAll).catch((error) => toast(userErrorMessage(error), true));
+    selectDate(event.target.value).catch((error) => toast(userErrorMessage(error), true));
   });
 
   el('nodeTrack').addEventListener('change', () => {
@@ -1698,10 +2136,12 @@
         return;
       }
       state.user = me.user;
-      el('whoami').textContent = `当前用户：${me.user.username}`;
+      el('whoami').textContent = me.user.username;
       el('authGate').classList.add('hidden');
       el('lifeApp').classList.remove('hidden');
       await refresh();
+      el('walletBar').classList.remove('hidden');
+      document.body.classList.add('life-ready');
     } catch (error) {
       el('whoami').textContent = '连接失败';
       el('authGate').classList.remove('hidden');

@@ -18,8 +18,8 @@ async function listen(app) {
   });
 }
 
-async function req(baseUrl, urlPath, { method = 'GET', body, cookie } = {}) {
-  const headers = {};
+async function req(baseUrl, urlPath, { method = 'GET', body, cookie, headers: extraHeaders = {} } = {}) {
+  const headers = { ...extraHeaders };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
   const response = await fetch(`${baseUrl}${urlPath}`, {
@@ -89,6 +89,11 @@ async function run() {
       method: 'POST', cookie: alice, body: { track: 'main', kind: 'task', title: '主线任务' },
     });
     assert.equal(mainTask.response.status, 409);
+    const editMainKind = await call(`/wf/api/life/nodes/${mainRoot}`, {
+      method: 'POST', cookie: alice, body: { kind: 'task' },
+    });
+    assert.equal(editMainKind.response.status, 409, '编辑还没有子项的主线也要保留目标类型');
+    assert.equal(nodeById(await treeOf(alice), mainRoot).kind, 'goal');
 
     // 2. 主线 -> 分支 -> 子分支 -> 具体事情
     const career = await createNode(alice, { parentId: mainRoot, kind: 'goal', title: '事业分支', points: 100 });
@@ -257,6 +262,16 @@ async function run() {
     assert.equal(itemFor((await call(`/wf/api/life/day/${dayAfter}`, { cookie: alice })).data.day, sideHabit), undefined);
     assert.ok(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, sideHabit), '今天排好的记录保留');
 
+    // 已经产生重复完成记录的事情不能改成仅一次，避免撤销时抹掉历史积分或再次完成触发重复入账
+    const repeatHistory = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '有历史的每日事情', points: 2, repeat: 'daily' });
+    day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
+    assert.equal((await setDone(alice, today, itemFor(day, repeatHistory).id, true)).response.status, 200);
+    const repeatToOnce = await call(`/wf/api/life/nodes/${repeatHistory}`, { method: 'POST', cookie: alice, body: { repeat: 'once' } });
+    assert.equal(repeatToOnce.response.status, 409);
+    assert.equal(nodeById(await treeOf(alice), repeatHistory).repeat, 'daily');
+    const undoRepeat = await setDone(alice, today, itemFor(day, repeatHistory).id, false);
+    assert.equal(undoRepeat.data.wallet.side, 40, '撤销重复事情只收回本次 2 分');
+
     // 已完成的清单项不能移出
     day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
     const removeDone = await call(`/wf/api/life/day/${today}/items/${itemFor(day, chore).id}`, { method: 'DELETE', cookie: alice });
@@ -297,6 +312,41 @@ async function run() {
     const ignoreRoutine = await call(`/wf/api/life/nodes/${plant}`, { method: 'POST', cookie: alice, body: { isRoutine: true } });
     assert.equal(ignoreRoutine.response.status, 200);
     assert.equal(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day, plant), undefined);
+
+    // 日常改成仅一次时保留正在编辑的那一天。旧客户端未传日期时也不能丢掉未来排期。
+    const itemOn = async (cookie, date, id) => itemFor((await call(`/wf/api/life/day/${date}`, { cookie })).data.day, id);
+    const makeOnce = (id, planDate) => call(`/wf/api/life/nodes/${id}`, {
+      method: 'POST', cookie: alice, body: { repeat: 'once', planDate },
+    });
+    const futureDaily = await createDaily(tomorrow, { title: '提前安排', repeat: 'daily' });
+    const selectedOccurrence = await itemOn(alice, dayAfter, futureDaily);
+    assert.equal((await makeOnce(futureDaily, today)).response.status, 409, '不能丢失其他日期的排期');
+    assert.equal((await makeOnce(futureDaily, dayAfter)).response.status, 200);
+    assert.equal(await itemOn(alice, tomorrow, futureDaily), undefined);
+    const onlyOccurrence = await itemOn(alice, dayAfter, futureDaily);
+    assert.equal(onlyOccurrence.id, selectedOccurrence.id);
+    assert.equal(onlyOccurrence.source, 'manual');
+    assert.equal(onlyOccurrence.repeat, 'once');
+    const repeatAgain = await call(`/wf/api/life/nodes/${futureDaily}`, {
+      method: 'POST', cookie: alice, body: { repeat: 'daily', isRoutine: true },
+    });
+    assert.equal(repeatAgain.response.status, 200);
+    assert.equal(await itemOn(alice, today, futureDaily), undefined, '重新开启重复时不能提前开始');
+    assert.equal(await itemOn(alice, tomorrow, futureDaily), undefined);
+    const legacyDaily = await createDaily(tomorrow, { title: '明日一次', repeat: 'daily' });
+    await itemOn(alice, dayAfter, legacyDaily);
+    assert.equal((await makeOnce(legacyDaily)).response.status, 200);
+    assert.equal((await itemOn(alice, tomorrow, legacyDaily)).repeat, 'once');
+    assert.equal(await itemOn(alice, dayAfter, legacyDaily), undefined);
+    const zeroDaily = await createDaily(today, { title: '不计分的习惯', repeat: 'daily', points: 0 });
+    const zeroDone = await setDone(alice, today, (await itemOn(alice, today, zeroDaily)).id, true);
+    assert.equal(zeroDone.data.awarded, null);
+    assert.equal((await makeOnce(zeroDaily, today)).response.status, 409);
+    assert.ok((await itemOn(alice, today, zeroDaily)).doneAt);
+    const skippedToday = await createDaily(today, { title: '今日跳过', repeat: 'daily' });
+    const hiddenItem = await itemOn(alice, today, skippedToday);
+    assert.equal((await call(`/wf/api/life/day/${today}/items/${hiddenItem.id}`, { method: 'DELETE', cookie: alice })).response.status, 200);
+    assert.equal((await setDone(alice, today, hiddenItem.id, true)).response.status, 404, '旧清单不能再勾选已跳过的事情');
 
     // 11. 生命商店：三种积分与三种奖励互不通用
     const reward = async (body) => {
@@ -350,6 +400,31 @@ async function run() {
     assert.equal(fulfilled.response.status, 200);
     shop = (await call('/wf/api/life/shop', { cookie: alice })).data;
     assert.ok(shop.redemptions.find((item) => item.id === redemptionId).fulfilledAt);
+
+    // 兑换请求重放必须返回同一条记录，不能因商店刷新失败或网络重试而重复扣分
+    const replayReward = await reward({ track: 'side', title: '幂等兑换测试', cost: 5, stock: 2 });
+    const replayKey = 'life-redeem-replay-test';
+    const replayOne = await call(`/wf/api/life/rewards/${replayReward}/redeem`, {
+      method: 'POST', cookie: alice, headers: { 'Idempotency-Key': replayKey },
+    });
+    assert.equal(replayOne.response.status, 200);
+    assert.equal(replayOne.data.replay, false);
+    const replayTwo = await call(`/wf/api/life/rewards/${replayReward}/redeem`, {
+      method: 'POST', cookie: alice, body: { requestKey: replayKey },
+    });
+    assert.equal(replayTwo.response.status, 200);
+    assert.equal(replayTwo.data.replay, true);
+    assert.equal(replayTwo.data.redemptionId, replayOne.data.redemptionId);
+    assert.deepEqual(replayTwo.data.wallet, replayOne.data.wallet);
+    shop = (await call('/wf/api/life/shop', { cookie: alice })).data;
+    assert.equal(shop.redemptions.filter((item) => item.id === replayOne.data.redemptionId).length, 1);
+    assert.equal(shop.rewards.find((item) => item.id === replayReward).stock, 1);
+    assert.equal(shop.wallet.side, 5);
+    const conflictingKey = await call(`/wf/api/life/rewards/${sideReward}/redeem`, {
+      method: 'POST', cookie: alice, body: { requestKey: replayKey },
+    });
+    assert.equal(conflictingKey.response.status, 409);
+    assert.match(conflictingKey.data.error, /已用于其他奖励/);
 
     // 奖励所属轨道不可更改
     const retarget = await call(`/wf/api/life/rewards/${mainReward}`, { method: 'POST', cookie: alice, body: { track: 'daily' } });
@@ -590,8 +665,20 @@ async function run() {
     assert.equal(nodeById(cTree, cB).earnedPoints, 0, '别的分支不受影响');
 
     // 完成顺延过来的事情、叶子目标和它的上级：目标自己的积分和它下面已完成的子项都算
-    const doneTask = await setDone(carol, today, carriedThird.id, true);
+    const completeFromTree = () => call(`/wf/api/life/nodes/${cTask}/complete`, { method: 'POST', cookie: carol });
+    const doneTask = await completeFromTree();
     assert.equal(doneTask.response.status, 200);
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    const completedFromTree = itemFor(cDay, cTask);
+    assert.equal(completedFromTree?.id, carriedThird.id, '从树中完成顺延事情应保留当天的同一条清单记录');
+    assert.ok(completedFromTree.doneAt);
+    assert.equal(completedFromTree.earnedPoints, 5);
+    assert.equal(completedFromTree.carriedFrom, null);
+    assert.equal((await completeFromTree()).data.wallet.main, doneTask.data.wallet.main);
+    const undoFromDay = await setDone(carol, today, carriedThird.id, false);
+    assert.equal(undoFromDay.data.wallet.main, doneRoutine.data.wallet.main);
+    assert.equal(nodeById(undoFromDay.data.tree, cTask).status, 'active');
+    assert.equal((await setDone(carol, today, carriedThird.id, true)).data.wallet.main, doneTask.data.wallet.main);
     const doneLeafGoal = await call(`/wf/api/life/nodes/${cB}/complete`, { method: 'POST', cookie: carol });
     assert.equal(doneLeafGoal.response.status, 200);
     const doneWrapper = await call(`/wf/api/life/nodes/${wrapperId}/complete`, { method: 'POST', cookie: carol });
@@ -625,6 +712,62 @@ async function run() {
     assert.equal(removedTask.response.status, 200);
     assert.equal(nodeById(removedTask.data.tree, cRoot).earnedPoints, 16);
     assert.deepEqual((await call('/wf/api/life/shop', { cookie: carol })).data.wallet, walletBeforeDelete);
+
+    // 把事情改为目标后，旧清单按钮不能绕过未完成的子项领取积分。
+    const converted = await createNode(bob, { track: 'side', kind: 'task', title: '整理书房', points: 12 });
+    const original = itemFor((await call(`/wf/api/life/day/${today}`, { cookie: bob })).data.day, converted);
+    assert.equal((await schedule(bob, tomorrow, converted)).response.status, 200);
+    const convertedResult = await call(`/wf/api/life/nodes/${converted}`, { method: 'POST', cookie: bob, body: { kind: 'goal' } });
+    assert.equal(convertedResult.response.status, 409, '已安排的事情不能转换为目标');
+    assert.ok(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: bob })).data.day, converted));
+    assert.ok(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: bob })).data.day, converted));
+    assert.equal((await treeOf(bob)).wallet.side, 0);
+
+    // 一次性事情排入多天后，从任一清单完成都只能收一次积分，树中撤销按原入账日撤分。
+    const nodeAction = (id, action) => call(`/wf/api/life/nodes/${id}/${action}`, { method: 'POST', cookie: bob });
+    assert.equal((await schedule(bob, yesterday, converted)).response.status, 200);
+    const earlier = await itemOn(bob, yesterday, converted);
+    assert.equal((await setDone(bob, yesterday, earlier.id, true)).data.wallet.side, 12);
+    assert.equal((await setDone(bob, today, original.id, true)).response.status, 404);
+    assert.equal((await nodeAction(converted, 'complete')).data.wallet.side, 12);
+    assert.equal((await nodeAction(converted, 'reopen')).data.wallet.side, 0);
+    assert.equal((await itemOn(bob, yesterday, converted)).doneAt, null);
+
+    // 没有清单的事情、前一天完成的目标也能正确撤分并再次完成。
+    assert.equal((await call(`/wf/api/life/day/${yesterday}/items/${earlier.id}`, { method: 'DELETE', cookie: bob })).response.status, 200);
+    assert.equal((await nodeAction(converted, 'complete')).data.wallet.side, 12);
+    assert.equal((await nodeAction(converted, 'reopen')).data.wallet.side, 0);
+    assert.equal((await nodeAction(converted, 'complete')).data.wallet.side, 12);
+    const oldGoal = await createNode(bob, { track: 'side', kind: 'goal', title: '昨天的目标', points: 7 });
+    assert.equal((await nodeAction(oldGoal, 'complete')).data.wallet.side, 19);
+    db.prepare('UPDATE life_nodes SET completed_at = ? WHERE id = ?').run(yesterday + ' 18:00:00', oldGoal);
+    db.prepare('UPDATE life_point_ledger SET plan_date = ? WHERE node_id = ?').run(yesterday, oldGoal);
+    assert.equal((await nodeAction(oldGoal, 'reopen')).data.wallet.side, 12);
+    assert.equal((await nodeAction(oldGoal, 'complete')).data.wallet.side, 19);
+
+    // 周一至周日按计划日统计实际入账；周边日期不生成日常，同名记录按账号隔离。
+    const sample = '2021-01-01';
+    const days = ['2020-12-27', '2020-12-28', sample, '2021-01-03', '2021-01-04'];
+    const addSample = async (cookie, date, points) => {
+      const response = await call(`/wf/api/life/day/${date}/daily`, {
+        method: 'POST', cookie, body: { title: '跨年样本', points },
+      });
+      const row = response.data.day.items.find(item => item.title === '跨年样本');
+      assert.equal((await setDone(cookie, date, row.id, true)).response.status, 200);
+      return row;
+    };
+    for (const date of days) await addSample(bob, date, 3);
+    await addSample(alice, sample, 80);
+    const extra = await addSample(bob, '2021-01-02', 4);
+    const sampleDay = async () => (await call(`/wf/api/life/day/${sample}`, { cookie: bob })).data.day;
+    const countItems = () => db.prepare('SELECT count(*) AS n FROM life_day_items').get().n;
+    const beforeWeek = countItems();
+    const overview = await sampleDay();
+    assert.equal(countItems(), beforeWeek);
+    assert.deepEqual(overview.credits, [{ track: 'daily', title: '跨年样本', reason: 'task', delta: 3 }]);
+    assert.equal(overview.week.reduce((sum, row) => sum + row.points, 0), 13);
+    await setDone(bob, '2021-01-02', extra.id, false);
+    assert.deepEqual((await sampleDay()).week, days.slice(1, 4).map(date => ({ date, points: 3 })));
 
     // 18. 旧版 PACA 接口继续可用（已安装的安卓客户端）
     const legacy = await call(`/wf/api/paca/days/${today}`, { cookie: alice });

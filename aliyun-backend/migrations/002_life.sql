@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS life_redemptions (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,
   reward_id TEXT,
+  request_key TEXT,
   reward_title TEXT NOT NULL DEFAULT '',
   track TEXT NOT NULL CHECK (track IN ('main', 'side', 'daily')),
   cost INTEGER NOT NULL CHECK (cost >= 1),

@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=8">
+  <link rel="stylesheet" href="./life.css?v=10">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry2"></script>
 </head>
@@ -40,8 +40,10 @@
       <div class="brand">
         <h1>人生进度条</h1>
         <p class="banner-pitch">主线 · 支线 · 日常 · 生命商店</p>
+        <div id="mainLine"></div>
         <p id="whoami" class="muted">正在检查登录状态...</p>
       </div>
+      <section id="walletBar" class="wallet hidden" aria-label="可用积分"></section>
     </header>
 
     <section id="authGate" class="auth-gate panel hidden">
@@ -69,30 +71,43 @@
     </section>
 
     <section id="lifeApp" class="hidden">
-      <section id="walletBar" class="wallet panel" aria-label="积分与主线汇总"></section>
-
       <nav id="tabBar" class="tabs" role="tablist" aria-label="人生进度条分区"></nav>
 
       <section id="panel-day" class="tab-panel" role="tabpanel">
         <section class="day-panel panel">
-          <div class="day-toolbar">
-            <div class="date-title">
-              <h2 id="dateTitle">今日清单</h2>
-              <span id="dateBadge" class="badge">今天</span>
-            </div>
-            <div class="day-toolbar-right">
-              <div class="date-controls">
-                <button class="ghost date-step" type="button" data-action="shift-date" data-days="-1" aria-label="前一天" title="前一天">‹</button>
-                <input id="dateInput" type="date" aria-label="清单日期">
-                <button class="ghost date-step" type="button" data-action="shift-date" data-days="1" aria-label="后一天" title="后一天">›</button>
-                <button id="goTodayBtn" class="soft" type="button" data-action="go-today">今天</button>
+          <div class="agenda">
+            <div class="day-toolbar">
+              <div class="date-title">
+                <h2 id="dateTitle">今日清单</h2>
+                <span id="dateBadge" class="badge">今天</span>
               </div>
-              <button id="openPickerBtn" type="button" data-action="open-picker">添加事情</button>
+              <div class="day-toolbar-right">
+                <div class="date-controls">
+                  <button class="ghost date-step" type="button" data-action="shift-date" data-days="-1" aria-label="前一天" title="前一天">‹</button>
+                  <input id="dateInput" type="date" min="2000-01-01" max="2100-12-31" aria-label="清单日期">
+                  <button class="ghost date-step" type="button" data-action="shift-date" data-days="1" aria-label="后一天" title="后一天">›</button>
+                  <button id="goTodayBtn" class="soft" type="button" data-action="go-today">今天</button>
+                </div>
+                <button id="toggleWeek" class="ghost small" type="button" aria-controls="weekStrip" aria-expanded="false">周视图</button>
+                <button id="openPickerBtn" type="button" data-action="open-picker" disabled>添加事情</button>
+              </div>
             </div>
+            <div id="dayFutureNote" class="future-note hidden">未来日期 · 可先安排，当天可勾选完成</div>
+            <div id="weekStrip" aria-label="一周入账与日期切换"></div>
+            <div id="quickAdd"></div>
+            <div id="dayTools" class="day-tools hidden">
+              <div id="dayFilters" role="group" aria-label="筛选清单"></div>
+              <button type="button" class="ghost" id="toggleSearch" aria-expanded="false" aria-label="搜索清单" aria-controls="daySearch">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="5.8"/><path d="m12.5 12.5 5 5"/></svg>
+              </button>
+              <input id="daySearch" type="search" placeholder="搜索清单" aria-label="搜索事项、备注或上级目标" maxlength="120">
+            </div>
+            <div id="dayGroups" class="day-groups"></div>
           </div>
-          <div id="dayFutureNote" class="future-note hidden">未来日期 · 可先安排，当天可勾选完成</div>
-          <div id="daySummary" class="day-summary"></div>
-          <div id="dayGroups" class="day-groups"></div>
+          <div class="day-review">
+            <div id="daySummary" class="day-summary" aria-label="清单完成情况"></div>
+            <aside id="dayCredits" aria-label="当天积分明细"></aside>
+          </div>
         </section>
       </section>
 
@@ -102,6 +117,18 @@
             <h2>主线</h2>
             <div class="section-actions">
               <button id="toggleAllMainBtn" class="ghost small hidden" type="button" data-action="toggle-all-tree" data-track="main">全部收起</button>
+            </div>
+          </div>
+          <div id="tree-tools-main" class="tree-tools hidden" role="search" aria-label="筛选主线" data-track="main">
+            <input type="search" maxlength="120" placeholder="搜索名称、说明或上级" aria-label="搜索主线名称、说明或上级" aria-controls="tree-main">
+            <div class="tree-filters" role="group" aria-label="主线状态">
+              <button type="button" data-tree-filter="all" aria-pressed="true">全部</button>
+              <button type="button" data-tree-filter="active" aria-pressed="false">进行中</button>
+              <button type="button" data-tree-filter="ready" aria-pressed="false">可领取</button>
+            </div>
+            <div class="tree-feedback">
+              <span role="status"></span>
+              <button type="button" class="ghost small hidden" data-tree-reset>清除筛选</button>
             </div>
           </div>
           <div id="tree-main"></div>
@@ -117,6 +144,18 @@
               <button type="button" data-action="add-root" data-track="side">新建支线</button>
             </div>
           </div>
+          <div id="tree-tools-side" class="tree-tools hidden" role="search" aria-label="筛选支线" data-track="side">
+            <input type="search" maxlength="120" placeholder="搜索名称、说明或上级" aria-label="搜索支线名称、说明或上级" aria-controls="tree-side">
+            <div class="tree-filters" role="group" aria-label="支线状态">
+              <button type="button" data-tree-filter="all" aria-pressed="true">全部</button>
+              <button type="button" data-tree-filter="active" aria-pressed="false">进行中</button>
+              <button type="button" data-tree-filter="ready" aria-pressed="false">可领取</button>
+            </div>
+            <div class="tree-feedback">
+              <span role="status"></span>
+              <button type="button" class="ghost small hidden" data-tree-reset>清除筛选</button>
+            </div>
+          </div>
           <div id="tree-side"></div>
         </section>
       </section>
@@ -125,6 +164,15 @@
         <section class="tree-panel panel">
           <div class="section-head">
             <h2>生命商店</h2>
+            <div class="section-actions shop-tools">
+              <select id="shopTrack" aria-label="按轨道筛选奖励和明细">
+                <option value="">全部轨道</option>
+                <option value="main">主线</option>
+                <option value="side">支线</option>
+                <option value="daily">日常</option>
+              </select>
+              <label class="check"><input type="checkbox" id="shopReady">只看可兑换</label>
+            </div>
           </div>
           <div id="shopShelves" class="shelves"></div>
         </section>
@@ -284,9 +332,21 @@
     </div>
   </div>
 
+  <dialog id="focusRoom" aria-labelledby="focusTitle">
+    <div class="focus-stage">
+      <button class="ghost" type="button" id="focusExit">返回清单</button>
+      <h2 id="focusTitle"></h2>
+      <div class="focus-dial">
+        <time id="focusClock" role="timer">00:00</time>
+        <button type="button" class="link" id="focusPause">暂停</button>
+      </div>
+      <p id="focusError" role="alert"></p>
+      <button id="focusDone" type="button">完成</button>
+    </div>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=8"></script>
+  <script src="./life.js?v=10"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>

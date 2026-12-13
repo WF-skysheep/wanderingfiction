@@ -869,6 +869,15 @@ function ensureLifeTables(db) {
   // 人生进度条：独立 SQL 文件，幂等建表，重复执行安全。
   const sqlPath = path.join(__dirname, 'migrations', '002_life.sql');
   db.exec(fs.readFileSync(sqlPath, 'utf8'));
+  const columns = db.prepare('PRAGMA table_info(life_redemptions)').all().map((row) => row.name);
+  if (!columns.includes('request_key')) {
+    db.exec('ALTER TABLE life_redemptions ADD COLUMN request_key TEXT');
+  }
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_life_redemptions_owner_request_key
+      ON life_redemptions(owner_id, request_key)
+      WHERE request_key IS NOT NULL;
+  `);
 }
 
 function ensureOperationalIndexes(db) {

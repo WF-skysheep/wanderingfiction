@@ -17,7 +17,6 @@ const {
   LIFE_MIN_DATE_KEY,
   LIFE_MAX_DATE_KEY,
   nowIso,
-  formatBeijingTime,
   beijingDateKey,
   isValidDateKey,
   parseInteger,
@@ -56,10 +55,6 @@ function parseStock(value) {
 
 function isDailyTask(node) {
   return node.kind === 'task' && node.repeat_mode === 'daily';
-}
-
-function dateKeyOffset(days) {
-  return formatBeijingTime(new Date(Date.now() + days * 24 * 60 * 60 * 1000)).slice(0, 10);
 }
 
 function registerLifeRoutes(app, ctx) {
@@ -401,17 +396,25 @@ function registerLifeRoutes(app, ctx) {
     }
 
     const earned = { main: 0, side: 0, daily: 0 };
-    const earnedRows = db
-      .prepare(
-        `SELECT track, COALESCE(SUM(delta), 0) AS total
-         FROM life_point_ledger
-         WHERE owner_id = ? AND plan_date = ? AND delta > 0
-         GROUP BY track`
-      )
-      .all(userId, date);
-    for (const row of earnedRows) {
-      if (row.track in earned) earned[row.track] = Number(row.total || 0);
-    }
+    // 使用已入账的快照复盘，不为周视图额外生成任何一天的重复任务。
+    const credits = db.prepare(
+      `SELECT track, title_snapshot AS title, reason, delta
+       FROM life_point_ledger
+       WHERE owner_id = ? AND plan_date = ? AND delta > 0
+       ORDER BY created_at DESC, id DESC`
+    ).all(userId, date);
+    for (const row of credits) earned[row.track] += row.delta;
+
+    const dayKey = new Date(date + 'T00:00:00Z');
+    dayKey.setUTCDate(dayKey.getUTCDate() - (dayKey.getUTCDay() + 6) % 7);
+    const monday = dayKey.toISOString().slice(0, 10);
+    dayKey.setUTCDate(dayKey.getUTCDate() + 6);
+    const week = db.prepare(
+      `SELECT plan_date AS date, SUM(delta) AS points
+       FROM life_point_ledger
+       WHERE owner_id = ? AND plan_date BETWEEN ? AND ? AND delta > 0
+       GROUP BY plan_date ORDER BY plan_date`
+    ).all(userId, monday, dayKey.toISOString().slice(0, 10));
 
     return {
       date,
@@ -419,6 +422,8 @@ function registerLifeRoutes(app, ctx) {
       items,
       summary,
       earned,
+      week,
+      credits,
     };
   }
 
@@ -458,7 +463,7 @@ function registerLifeRoutes(app, ctx) {
                 n.track, n.kind, n.title, n.points, n.repeat_mode, n.status, n.parent_id
          FROM life_day_items i
          JOIN life_nodes n ON n.id = i.node_id
-         WHERE i.id = ? AND i.owner_id = ?`
+         WHERE i.id = ? AND i.owner_id = ? AND i.is_skipped = 0 AND n.kind = 'task'`
       )
       .get(String(itemId || ''), userId);
     if (!row) return null;
@@ -482,10 +487,10 @@ function registerLifeRoutes(app, ctx) {
     return { track: node.track, points };
   }
 
-  function revokePoints(userId, nodeId, reason) {
+  function revokePoints(userId, nodeId, reason, planDate) {
     return db
-      .prepare('DELETE FROM life_point_ledger WHERE owner_id = ? AND node_id = ? AND reason = ?')
-      .run(userId, nodeId, reason).changes;
+      .prepare('DELETE FROM life_point_ledger WHERE owner_id = ? AND node_id = ? AND reason = ? AND plan_date = ?')
+      .run(userId, nodeId, reason, planDate).changes;
   }
 
   function mapReward(row, redeemedCount) {
@@ -804,6 +809,13 @@ function registerLifeRoutes(app, ctx) {
       if (req.body?.kind !== undefined && String(req.body.kind) !== node.kind) {
         const nextKind = String(req.body.kind);
         if (!LIFE_NODE_KINDS.includes(nextKind)) return { ok: false, code: 400, error: '类型无效' };
+        if (node.track === 'main' && !node.parent_id && nextKind !== 'goal') {
+          return { ok: false, code: 409, error: '人生主线必须是目标' };
+        }
+        if (node.kind === 'task' && nextKind === 'goal') {
+          const scheduled = db.prepare('SELECT 1 FROM life_day_items WHERE node_id = ? AND owner_id = ? LIMIT 1').get(node.id, userId);
+          if (scheduled) return { ok: false, code: 409, error: '已安排清单的事情不能转换为目标' };
+        }
         if (node.track === 'daily' && nextKind !== 'task') {
           return { ok: false, code: 409, error: '日常只有具体事情，没有长期目标' };
         }
@@ -837,6 +849,7 @@ function registerLifeRoutes(app, ctx) {
       }
 
       let repeat = node.repeat_mode;
+      let keepDailyItem;
       if (kind === 'goal') {
         repeat = 'once';
       } else if (req.body?.repeat !== undefined && String(req.body.repeat) !== node.repeat_mode) {
@@ -844,6 +857,29 @@ function registerLifeRoutes(app, ctx) {
         if (!LIFE_REPEAT_MODES.includes(nextRepeat)) return { ok: false, code: 400, error: '重复方式无效' };
         if (node.status !== 'active') {
           return { ok: false, code: 409, error: '已完成的事情不能切换重复方式，请先撤销完成' };
+        }
+        if (node.repeat_mode === 'daily' && nextRepeat === 'once') {
+          // 零分完成不会写入积分流水，同样要保护完成记录。
+          const history = db
+            .prepare(`SELECT 1 FROM life_day_items WHERE owner_id = ? AND node_id = ? AND done_at IS NOT NULL
+                      UNION ALL SELECT 1 FROM life_point_ledger WHERE owner_id = ? AND node_id = ? AND reason = 'task'
+                      LIMIT 1`)
+            .get(userId, node.id, userId, node.id);
+          if (history) return { ok: false, code: 409, error: '已有每日完成记录，不能改为仅一次' };
+          if (node.parent_id && getOwnedNode(node.parent_id, userId)?.status === 'completed') {
+            return { ok: false, code: 409, error: '请先撤销上级目标的完成状态' };
+          }
+          if (node.track === 'daily') {
+            // 日常不显示在目标树，必须保留可见的一次排期。旧客户端没有日期时优先今天、最近未来、最近过去。
+            const selected = String(req.body?.planDate ?? '').trim();
+            if (selected && !isValidLifeDate(selected)) return { ok: false, code: 400, error: '日期格式应为 YYYY-MM-DD' };
+            keepDailyItem = db
+              .prepare(`SELECT id FROM life_day_items
+                        WHERE node_id = ? AND owner_id = ? AND is_skipped = 0 AND (? = '' OR plan_date = ?)
+                        ORDER BY CASE WHEN plan_date >= ? THEN plan_date END ASC NULLS LAST, plan_date DESC LIMIT 1`)
+              .get(node.id, userId, selected, selected, beijingDateKey());
+            if (!keepDailyItem) return { ok: false, code: 409, error: '当天已没有这项日常，请刷新清单' };
+          }
         }
         repeat = nextRepeat;
       }
@@ -858,7 +894,9 @@ function registerLifeRoutes(app, ctx) {
         isRoutine = repeat === 'daily' ? 1 : 0;
         if (!isRoutine) {
           routineFrom = null;
-        } else if (!routineFrom) {
+        } else if (node.routine_from) {
+          routineFrom = node.routine_from;
+        } else {
           const firstDate = db
             .prepare('SELECT MIN(plan_date) AS d FROM life_day_items WHERE node_id = ? AND owner_id = ?')
             .get(node.id, userId).d;
@@ -874,17 +912,17 @@ function registerLifeRoutes(app, ctx) {
       ).run(kind, title, description, points, repeat, isRoutine, routineFrom, sortOrder, nowIso(), node.id, userId);
 
       const wasRoutine = Number(node.is_routine || 0) === 1 || (node.track === 'daily' && node.repeat_mode === 'daily');
-      if (wasRoutine && isRoutine === 0) {
-        // 日常改成「仅一次」时保留今天这一次，只清掉明天起还没做的
-        const isDaily = node.track === 'daily';
+      if (keepDailyItem) {
+        db.prepare('DELETE FROM life_day_items WHERE node_id = ? AND owner_id = ? AND id <> ? AND done_at IS NULL')
+          .run(node.id, userId, keepDailyItem.id);
+        db.prepare("UPDATE life_day_items SET source = 'manual', updated_at = ? WHERE id = ?")
+          .run(nowIso(), keepDailyItem.id);
+      } else if (wasRoutine && isRoutine === 0) {
         db.prepare(
-          isDaily
-            ? `DELETE FROM life_day_items
-               WHERE node_id = ? AND owner_id = ? AND done_at IS NULL AND plan_date >= ?`
-            : `DELETE FROM life_day_items
-               WHERE node_id = ? AND owner_id = ? AND source = 'routine'
-                 AND done_at IS NULL AND plan_date >= ?`
-        ).run(node.id, userId, isDaily ? dateKeyOffset(1) : beijingDateKey());
+          `DELETE FROM life_day_items
+           WHERE node_id = ? AND owner_id = ? AND source = 'routine'
+             AND done_at IS NULL AND plan_date >= ?`
+        ).run(node.id, userId, beijingDateKey());
       }
       return { ok: true };
     });
@@ -912,18 +950,22 @@ function registerLifeRoutes(app, ctx) {
       if (!node) return { ok: false, code: 404, error: '节点不存在' };
       if (node.status !== 'active') return { ok: true, already: true };
 
-      const today = beijingDateKey();
       const t = nowIso();
+      const today = t.slice(0, 10);
       let awarded = null;
       if (node.kind === 'task') {
         if (isDailyTask(node)) {
           return { ok: false, code: 409, error: '每天重复的事情请在当天清单里勾选完成' };
         }
+        const existingAward = db
+          .prepare("SELECT 1 FROM life_point_ledger WHERE owner_id = ? AND node_id = ? AND reason = 'task' AND plan_date = ? LIMIT 1")
+          .get(userId, node.id, today);
+        if (existingAward) return { ok: false, code: 409, error: '这件事情今天已经完成' };
+        // 顺延只对进行中的事情生效，要在改变节点状态前定位清单记录。
+        const openItem = findOpenItemForDay(node.id, userId, today);
         db.prepare(
           "UPDATE life_nodes SET status = 'completed', completed_at = ?, updated_at = ? WHERE id = ? AND owner_id = ?"
         ).run(t, t, node.id, userId);
-        // 今天清单里显示的那一条（当天自己的，或更早日期顺延过来的）标记完成
-        const openItem = findOpenItemForDay(node.id, userId, today);
         if (openItem) {
           db.prepare('UPDATE life_day_items SET plan_date = ?, done_at = ?, updated_at = ? WHERE id = ?')
             .run(today, t, t, openItem.id);
@@ -967,10 +1009,18 @@ function registerLifeRoutes(app, ctx) {
       db.prepare(
         "UPDATE life_nodes SET status = 'active', completed_at = NULL, updated_at = ? WHERE id = ? AND owner_id = ?"
       ).run(t, node.id, userId);
-      db.prepare(
-        'UPDATE life_day_items SET done_at = NULL, updated_at = ? WHERE node_id = ? AND owner_id = ? AND done_at IS NOT NULL'
-      ).run(t, node.id, userId);
-      revokePoints(userId, node.id, node.kind === 'goal' ? 'goal' : 'task');
+      // 补勾历史清单按排期日发分；目标和没有清单的事情按实际完成日发分。
+      let awardDate = node.completed_at.slice(0, 10);
+      if (node.kind === 'task') {
+        const item = db
+          .prepare('SELECT id, plan_date FROM life_day_items WHERE owner_id = ? AND node_id = ? AND done_at = ?')
+          .get(userId, node.id, node.completed_at);
+        if (item) {
+          awardDate = item.plan_date;
+          db.prepare('UPDATE life_day_items SET done_at = NULL, updated_at = ? WHERE id = ?').run(t, item.id);
+        }
+      }
+      revokePoints(userId, node.id, node.kind, awardDate);
       return { ok: true };
     });
     const result = tx.immediate();
@@ -1185,9 +1235,7 @@ function registerLifeRoutes(app, ctx) {
         ).run(t, item.node_id, userId);
       }
       db.prepare('UPDATE life_day_items SET done_at = NULL, updated_at = ? WHERE id = ?').run(t, item.id);
-      db.prepare(
-        "DELETE FROM life_point_ledger WHERE owner_id = ? AND node_id = ? AND reason = 'task' AND plan_date = ?"
-      ).run(userId, item.node_id, date);
+      revokePoints(userId, item.node_id, 'task', date);
       return { ok: true, awarded: null };
     });
     const result = tx.immediate();
@@ -1329,9 +1377,20 @@ function registerLifeRoutes(app, ctx) {
   app.post('/wf/api/life/rewards/:id/redeem', requireAuth, (req, res) => {
     const userId = req.user.id;
     const rewardId = String(req.params.id || '');
+    const rawKey = req.get('Idempotency-Key') ?? req.body?.requestKey ?? '';
+    if (typeof rawKey !== 'string') return fail(res, 400, '兑换请求标识无效');
+    const requestKey = rawKey.trim();
+    if (requestKey.length > 120) return fail(res, 400, '兑换请求标识过长');
     const tx = db.transaction(() => {
       const reward = db.prepare('SELECT * FROM life_rewards WHERE id = ? AND owner_id = ?').get(rewardId, userId);
       if (!reward) return { ok: false, code: 404, error: '奖励不存在' };
+      if (requestKey) {
+        const previous = db
+          .prepare('SELECT id, reward_id, track, cost FROM life_redemptions WHERE owner_id = ? AND request_key = ?')
+          .get(userId, requestKey);
+        if (previous && previous.reward_id !== reward.id) return { ok: false, code: 409, error: '兑换请求标识已用于其他奖励' };
+        if (previous) return { ok: true, redemptionId: previous.id, track: previous.track, cost: previous.cost, replay: true };
+      }
       if (!reward.is_active) return { ok: false, code: 409, error: '该奖励已下架' };
       const cost = Number(reward.cost || 0);
       const wallet = getWallet(userId);
@@ -1353,9 +1412,9 @@ function registerLifeRoutes(app, ctx) {
       const redemptionId = uuidv4();
       db.prepare(
         `INSERT INTO life_redemptions
-           (id, owner_id, reward_id, reward_title, track, cost, redeemed_at, fulfilled_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL)`
-      ).run(redemptionId, userId, reward.id, reward.title, reward.track, cost, t);
+           (id, owner_id, reward_id, request_key, reward_title, track, cost, redeemed_at, fulfilled_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+      ).run(redemptionId, userId, reward.id, requestKey || null, reward.title, reward.track, cost, t);
       db.prepare(
         `INSERT INTO life_point_ledger
            (id, owner_id, track, delta, reason, node_id, reward_id, title_snapshot, plan_date, created_at)
@@ -1368,6 +1427,7 @@ function registerLifeRoutes(app, ctx) {
     res.json({
       ok: true,
       redemptionId: result.redemptionId,
+      replay: Boolean(result.replay),
       track: result.track,
       cost: result.cost,
       wallet: getWallet(userId),
