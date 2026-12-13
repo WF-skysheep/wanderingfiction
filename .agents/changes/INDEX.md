@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-14 00:32 | `fullstack` | `deployed-aliyun` | 重做网页人生进度条清单、专注、周复盘、任务树和商店筛选，修复顺延与撤分，兑换支持防重 | [2026-12-14-0032-life-focus-week-review.md](./2026-12-14-0032-life-focus-week-review.md) |
 | 2026-12-14 00:16 | `frontend` | `deployed-aliyun` | 公开世界书支持书内搜索与分类筛选、清空搜索恢复列表、原页重试及切换书架刷新计数 | [2026-12-14-0016-worldbook-reader-filters.md](./2026-12-14-0016-worldbook-reader-filters.md) |
 | 2026-12-10 01:42 | `fullstack` | `deployed-aliyun` | 统一人生进度条与全站暗夜活字 UI、删除冗余说明并增强易用性（日常快加/行内设分/折叠展开/钱包直达），全面优化手机网页端适配，并发布暗夜活字风格 + 原生人生进度条 Android v1.1.26 | [2026-12-10-0142-life-ui-mobile-and-android-nocturne-v1-1-26.md](./2026-12-10-0142-life-ui-mobile-and-android-nocturne-v1-1-26.md) |
 | 2026-12-10 01:05 | `fullstack` | `deployed-aliyun` | 主线/支线和每个目标不再显示完成百分比进度条，改为显示这棵子树里已完成的目标和事情拿到的积分总和 | [2026-12-10-0105-life-earned-points-instead-of-percent.md](./2026-12-10-0105-life-earned-points-instead-of-percent.md) |
