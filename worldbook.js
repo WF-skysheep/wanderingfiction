@@ -239,8 +239,62 @@ async function loadPublicWorldbooks(page = state.publicPage) {
     el("publicPrevious").disabled = page === 1;
     el("publicNext").disabled = !data.hasMore;
   } catch (error) {
-    if (request === state.publicListRequest) status.textContent = `加载失败，点击搜索可重试。${userErrorMessage(error)}`;
+    if (request !== state.publicListRequest) return;
+    status.textContent = `第 ${page} 页加载失败。${userErrorMessage(error)} `;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "ghost";
+    retry.textContent = "重试本页";
+    retry.onclick = () => loadPublicWorldbooks(page);
+    status.append(retry);
   }
+}
+
+function bindReaderFilters(content) {
+  const search = content.querySelector("#readerSearch");
+  if (!search) return;
+  const category = content.querySelector("#readerCategory");
+  const reset = content.querySelector("#readerReset");
+  const status = content.querySelector("#readerMatches");
+  const context = content.querySelectorAll(":scope > section:not(.reader-entries)");
+  const groups = Array.from(content.querySelectorAll(".reader-group"), (group) => {
+    const key = group.dataset.group;
+    category.add(new Option(CATEGORY_LABELS[key], key));
+    const items = Array.from(group.querySelectorAll("article"), (article) => ({
+      article, text: article.textContent.toLowerCase(),
+    }));
+    return { group, key, items };
+  });
+
+  function filter() {
+    const query = search.value.trim().toLowerCase();
+    const active = Boolean(query || category.value);
+    context.forEach((section) => section.classList.toggle("hidden", active));
+    let total = 0;
+    for (const { group, key, items } of groups) {
+      let count = 0;
+      const inCategory = !category.value || category.value === key;
+      for (const { article, text } of items) {
+        const match = inCategory && text.includes(query);
+        article.classList.toggle("hidden", !match);
+        if (match) count++;
+      }
+      group.classList.toggle("hidden", !count);
+      group.querySelector("h4").textContent = `${CATEGORY_LABELS[key]}（${count} 条）`;
+      total += count;
+    }
+    reset.hidden = !active;
+    status.textContent = !active ? "" : total ? `找到 ${total} 条设定` : "没有匹配的设定";
+    content.querySelector(".reader-entries h3").classList.toggle("hidden", active);
+  }
+
+  search.addEventListener("input", filter);
+  category.addEventListener("change", filter);
+  reset.onclick = () => {
+    search.value = category.value = "";
+    filter();
+    search.focus();
+  };
 }
 
 async function syncPublicReader() {
@@ -292,6 +346,13 @@ async function syncPublicReader() {
     const overview = [["世界前提", worldbook.premise], ["核心冲突", worldbook.coreConflict], ["世界规则", worldbook.worldRules]];
     const revisions = Array.isArray(revData?.revisions) ? revData.revisions : [];
     content.innerHTML = `
+      ${entries.length ? `
+      <div class="reader-filters" role="search" aria-label="书内设定">
+        <input id="readerSearch" type="search" placeholder="搜索本书设定" aria-label="搜索设定标题、正文或关键词">
+        <select id="readerCategory" aria-label="设定分类"><option value="">全部分类</option></select>
+        <span id="readerMatches" class="muted" role="status"></span>
+        <button id="readerReset" class="ghost" type="button" hidden>重置筛选</button>
+      </div>` : ""}
       ${linked.length ? `
       <section><h3>同宇宙关联小说 (${linked.length})</h3>
         <div class="linked-projects-wall">
@@ -309,11 +370,11 @@ async function syncPublicReader() {
       ${overview.filter(([, text]) => text).map(([title, text]) => `
         <section><h3>${title}</h3><p class="read-text">${escapeHtml(text)}</p></section>
       `).join("")}
-      <section><h3>设定条目 (${entries.length})</h3>
+      <section class="reader-entries"><h3>设定条目 (${entries.length})</h3>
         ${Object.entries(CATEGORY_LABELS).map(([category, label]) => {
           const group = entries.filter((entry) => entry.category === category);
           if (!group.length) return "";
-          return `<div class="reader-group"><h4>${label}（${group.length} 条）</h4>
+          return `<div class="reader-group" data-group="${category}"><h4>${label}（${group.length} 条）</h4>
             ${group.map((entry) => `<article><h5>${escapeHtml(entry.title)}</h5>
               <p class="read-text">${escapeHtml(entry.content)}</p>
               ${entry.keywords.length ? `<p class="muted">${entry.keywords.map(escapeHtml).join(" · ")}</p>` : ""}
@@ -339,6 +400,7 @@ async function syncPublicReader() {
           </article>
         `).join("")}
       </section>` : ""}`;
+    bindReaderFilters(content);
   } catch (error) {
     if (dialog.open && request === state.publicReaderRequest) content.textContent = userErrorMessage(error);
   }
@@ -1204,6 +1266,12 @@ bindCount("bookConflict", "conflictCount", 8000);
 bindCount("bookRules", "rulesCount", 8000);
 bindCount("entryContent", "entryCount", 8000);
 el("worldbookSearch").addEventListener("input", renderWorldbookList);
+el("publicSearch").addEventListener("input", (event) => {
+  if (!event.target.value && state.publicQuery) {
+    state.publicQuery = "";
+    loadPublicWorldbooks(1);
+  }
+});
 el("publicSearchForm").addEventListener("submit", (event) => {
   event.preventDefault();
   state.publicQuery = el("publicSearch").value.trim();

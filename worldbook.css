@@ -1068,3 +1068,15 @@ button.entry-row:hover { transform: none; }
     scroll-behavior: auto !important;
   }
 }
+
+.reader-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.reader-filters :is(input, select) { min-width: 0; font-size: 16px; }
+.reader-filters select { width: auto; }
+.reader-filters button { justify-self: end; }
+.reader-filters [hidden] { display: none; }
