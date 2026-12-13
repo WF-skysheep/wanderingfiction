@@ -122,13 +122,14 @@ function syncShelfView() {
   }
   el("shelfNav").classList.remove("hidden");
   const allView = location.hash === "#publicLibrary";
+  const enteringLibrary = allView && el("publicLibrary").classList.contains("hidden");
   el("publicLibrary").classList.toggle("hidden", !allView);
   el("myWorldbooks").classList.toggle("hidden", allView);
   for (const [id, active] of [["publicShelfLink", allView], ["myShelfLink", !allView]]) {
     if (active) el(id).setAttribute("aria-current", "page");
     else el(id).removeAttribute("aria-current");
   }
-  if (allView && !state.publicListRequest) loadPublicWorldbooks();
+  if (enteringLibrary || (allView && !state.publicListRequest)) loadPublicWorldbooks();
 }
 
 function setShelfOpen(open) {
