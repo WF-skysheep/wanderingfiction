@@ -33,7 +33,8 @@ test('续写参考不展示评审或评论', async () => {
   assert.match(answer, /段落/);
   assert.doesNotMatch(answer, /共同大纲|交接单|评审|评论/);
   assert.equal(provider.generateContinuationHandoff, undefined);
-  assert.match(await ask('协作室有什么？'), /世界书.*创作团队/);
+  assert.match(await ask('协作室有什么？'), /创作团队/);
+  assert.match(await ask('流浪世界书在哪里？'), /已下线.*只读/);
   assert.doesNotMatch(CORE_GUIDE, /共同大纲|交接单|创作任务|协作讨论/);
   assert.match(await ask('沉浸阅读怎么查看评论？'), /作品详情/);
 });

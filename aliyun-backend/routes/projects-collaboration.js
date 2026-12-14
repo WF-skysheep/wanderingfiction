@@ -9,6 +9,7 @@ const {
   MAX_COLLABORATION_REQUEST_MESSAGE_LENGTH,
   MAX_PROJECT_TEAM_MEMBERS,
   COLLABORATION_REQUEST_LABELS,
+  WORLDBOOK_RETIRED_MESSAGE,
   nowIso,
   parseInteger,
   fail,
@@ -47,8 +48,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     computeLockExpiresAt,
     writerLockTimeoutHours,
     projectHasOtherAuthors,
-    getProjectWorldbookPayload,
-    attachProjectWorldbookTx,
+    getProjectLegacyWorldbookNote,
     syncUserWritingAwards,
   } = ctx;
 
@@ -87,8 +87,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       isSubscribed: Number(project.is_subscribed) === 1,
       subscriberCount: Number(project.subscriber_count || 0),
       feedbackCount: 0,
-      worldbookId: project.worldbook_id || '',
-      worldbookTitle: project.worldbook_title || '',
+      worldbookId: '',
+      worldbookTitle: '',
       createdAt: project.created_at,
       updatedAt: project.updated_at,
     };
@@ -177,7 +177,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
 
     const rows = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.worldbook_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.worldbook_id, p.legacy_worldbook_title, p.legacy_worldbook_note, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
                 cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title,
                 (SELECT d.updated_at FROM writing_drafts d
                  WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
@@ -294,7 +294,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     releaseExpiredWriterLocks(req.params.id);
     const project = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.worldbook_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.worldbook_id, p.legacy_worldbook_title, p.legacy_worldbook_note, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
                 cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title,
                 (SELECT d.updated_at FROM writing_drafts d
                  WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
@@ -343,7 +343,10 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       .all(project.id, project.id);
     const payload = mapProjectPayload(project, continuations);
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
-    payload.worldbook = getProjectWorldbookPayload(project, req.user);
+    const legacyWorldbook = getProjectLegacyWorldbookNote(project);
+    payload.legacyWorldbookTitle = legacyWorldbook ? legacyWorldbook.title : '';
+    payload.legacyWorldbookNote = legacyWorldbook ? legacyWorldbook.note : '';
+    payload.worldbook = null;
     const byId = new Map();
     for (const line of payload.continuations) {
       line.commentCount = 0;
@@ -370,10 +373,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     return res.json({ project: payload });
   });
 
-  app.post('/wf/api/projects/:id/worldbook', requireAuth, (req, res) => {
-    const result = attachProjectWorldbookTx(req.params.id, req.user, req.body?.worldbookId);
-    if (!result.ok) return fail(res, result.code, result.error);
-    return res.json(result);
+  app.post('/wf/api/projects/:id/worldbook', requireAuth, (_req, res) => {
+    return fail(res, 410, WORLDBOOK_RETIRED_MESSAGE);
   });
 
   app.get(

@@ -29,31 +29,23 @@ async function browserTest() {
   toggle.click(); check(lobby.children.length===52 && pages.length===2,'reopen from cache');
   const teamPanel = el('collaborationTeamPanel');
   check(teamPanel && !document.querySelector('[data-collaboration-panel="worldbooks"]'), 'collaboration room focuses strictly on team panel');
-  const room = { projectName:'临时项目', worldbooks:[{title:'测试世界书'}], team:[{userId:'p',displayName:'测试成员'}], canManageTeam:true };
+  const room = { projectName:'临时项目', worldbooks:[], team:[{userId:'p',displayName:'测试成员'}], canManageTeam:true };
   api = async url => {
     if(url === '/projects/p/collaboration') return {collaboration:room};
-    if(url === '/worldbooks') return {worldbooks:[]};
-    if(url === '/worldbooks/wb1/revisions') return {revisions:[]};
-    if(url === '/worldbooks/wb1/proposals') return {proposals:[]};
     throw Error(url);
   };
   openCollaboration('p'); await new Promise(resolve => setTimeout(resolve,0));
   check(el('collaborationTeamPanel').innerText.includes('测试成员') && el('saveCollaborationRecruitment'), 'team members and recruitment remain available');
   closeCollaboration();
 
-  // Verify worldbook nameplate, inline term highlight + popover, 4-tab drawer, and relay worldbook tab
+  // Verify retired worldbook surfaces are completely absent and historical linked project renders quiet collapsed read-only note
+  check(!el('worldbookDrawerModal') && !el('wbTermPopover') && !el('composerWorldbookSection') && !el('readerTermsToggle'), 'retired worldbook modals and composer box are removed');
   const wbProj = {
     id:'wb-demo', name:'雾港奇案', status:'in_progress', creatorId:'owner', currentWriterId:'reader',
     hasOtherAuthors:true,
-    worldbook:{
-      id:'wb1', title:'雾港编年史', genre:'海岸悬疑', tone:'克制', premise:'大潮之夜钟楼回放旧音。',
-      worldRules:'不可直视钟摆。', ownerId:'owner', ownerName:'林叙', canEdit:false, canonLocked:true,
-      entryCount:1, relationCount:1, revisionsCount:1, pendingProposalCount:0,
-      linkedProjects:[{id:'wb-demo', name:'雾港奇案', status:'in_progress', continuationCount:1, hasOtherAuthors:true}],
-      siblingProjects:[],
-      entries:[{id:'e1', category:'character', title:'顾闻', keywords:['守夜人','铜摆'], content:'第七任守夜人。'}],
-      relations:[{id:'r1', sourceEntryId:'e1', sourceTitle:'顾闻', targetEntryId:'e2', targetTitle:'周伯', label:'暗中托付', description:'交付火漆印章'}],
-    },
+    legacyWorldbookTitle:'雾港编年史',
+    legacyWorldbookNote:'原世界书：《雾港编年史》\n\n【世界前提】\n大潮之夜钟楼回放旧音。\n\n【人物】\n· 顾闻（关键词：守夜人、铜摆）\n第七任守夜人。',
+    worldbook:null,
     continuations:[{id:'c1', seq:1, authorId:'owner', authorName:'林叙', authorAward:{key:'words_10000', title:'万字灯塔', tier:'gold'}, content:'顾闻提灯走过钟楼，听见铜摆闷响。', createdAt:'2026-12-06 01:00:00'}],
   };
   state.projects = [wbProj]; state.selectedProjectId = 'wb-demo';
@@ -107,19 +99,16 @@ async function browserTest() {
   communityDetail = { profile: sampleCreator, projects: [], activities: [] };
   renderCommunityCreatorDetail();
   check(el('communityCreatorDetail').textContent.includes('12,500') && el('communityCreatorDetail').textContent.includes('万字灯塔') && el('communityCreatorDetail').textContent.includes('写作勋章墙（1）'), 'community creator detail displays words, equipped pill, and badge wall');
-  fillCommunityProfile({ ...sampleCreator, isSelf: true });
+  fillCommunityProfile({ ...sampleCreator, isSelf: true, archivedWorldbookCount: 2 });
   check(el('communityProfileAwards').textContent.includes('12,500') && el('communityProfileAwards').textContent.includes('管理写作勋章'), 'community self profile renders awards summary box');
-  check(document.querySelector('.wb-nameplate')?.textContent.includes('雾港编年史'), 'worldbook nameplate rendered at top of project');
-  check(document.querySelector('.wb-nameplate')?.textContent.includes('正典保护已生效'), 'canon lock pill rendered');
-  const terms = [...document.querySelectorAll('.line-content button.wb-term')];
-  check(terms.length === 2 && terms.map(t => t.textContent).join(',') === '顾闻,铜摆', 'inline worldbook terms highlighted safely as buttons');
-  terms[0].click();
-  check(el('wbTermPopover').open && el('wbTermPopoverTitle').textContent === '顾闻' && el('wbTermPopoverRelations').textContent.includes('暗中托付'), 'clicking term opens popover with entry and relation');
-  el('wbTermPopover').close();
-  document.querySelector('.js-wb-open-drawer').click();
-  check(el('worldbookDrawerModal').classList.contains('show') && document.querySelectorAll('[data-wb-drawer-tab]').length === 4, '4-tab worldbook drawer opens from nameplate');
-  closeWorldbookDrawer();
-  check(document.querySelectorAll('[data-relay-tab]').length === 2, 'relay reference shows story + worldbook switcher when bound');
+  check(!el('communityProfileArchive').classList.contains('hidden') && el('communityProfileArchive').textContent.includes('2 本历史世界书'), 'self profile shows archive link when user owns archived worldbooks');
+  fillCommunityProfile({ ...sampleCreator, isSelf: true, archivedWorldbookCount: 0 });
+  check(el('communityProfileArchive').classList.contains('hidden') && el('communityProfileArchive').textContent === '', 'self profile hides archive link when count is 0');
+  const legacyNote = document.querySelector('details.legacy-wb-note');
+  check(legacyNote && !legacyNote.open && legacyNote.textContent.includes('雾港编年史') && legacyNote.textContent.includes('第七任守夜人'), 'historically linked project renders collapsed read-only legacy worldbook note');
+  check(!document.querySelector('.wb-nameplate') && !document.querySelector('.wb-attach-bar'), 'no worldbook nameplate or attach bar rendered');
+  check(document.querySelectorAll('.line-content button.wb-term').length === 0, 'no inline worldbook term highlighting rendered');
+  check(document.querySelectorAll('[data-relay-tab]').length === 0, 'relay reference has no worldbook tab');
   check(typeof renderProjectFeedbackItems === 'undefined', 'project feedback renderer completely removed');
   const communityTabs = [...document.querySelectorAll('[data-community-tab]')];
   check(communityTabs.map(b => b.dataset.communityTab).join() === 'discover,activity,profile', 'community streamlined to 3 tabs');
@@ -130,6 +119,7 @@ async function browserTest() {
     lockExpiresAt:'2026-12-06 18:30:00', writerLockTimeoutHours:24, feedbackCount:5, continuations:[]
   });
   check(lockCard.includes('12-06 18:30') && lockCard.includes('24 小时无编辑将自动释放'), 'lock countdown shown in pen banner');
+  check(!lockCard.includes('legacy-wb-note'), 'regular novel without legacy note renders zero worldbook UI');
   check(!lockCard.includes('js-feedback-compose') && !lockCard.includes('project-feedback') && !lockCard.includes('历史回响'), 'project feedback completely removed from project detail');
 }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-room-'));

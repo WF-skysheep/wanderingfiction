@@ -5,15 +5,13 @@
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
   <script defer src="./scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>流浪世界书 · 共享设定集 | 流浪地</title>
-  <meta name="description" content="流浪世界书：共享与共建的设定集，可挂载到流浪小说，配合正典保护与词条提案支撑多人接力创作。">
+  <meta name="robots" content="noindex, nofollow">
+  <title>历史世界书归档 | 流浪地</title>
+  <meta name="description" content="流浪世界书已下线转为本人只读归档，仅供查看、复制与导出历史世界书。">
   <meta name="theme-color" content="#090a0d">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="流浪世界书 · 共享设定集 | 流浪地">
-  <meta property="og:description" content="共享与共建的设定集，与流浪小说正典联动。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M8 8h7a4 4 0 0 1 4 4v12h-7a4 4 0 0 1-4-4z'/%3E%3Cpath fill='%23cfa968' d='M18 10h6v14h-6z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./worldbook.css?v=11">
+  <link rel="stylesheet" href="./worldbook.css?v=12">
   <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
@@ -29,7 +27,6 @@
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html">流浪小说</a>
-      <a href="worldbook.html" aria-current="page">流浪世界书</a>
       <a href="life.html">人生进度条</a>
     </nav>
     <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
@@ -38,299 +35,67 @@
   <main class="wrap" id="main">
     <header class="topbar panel writing-page-banner">
       <div class="brand">
-        <h1>流浪世界书</h1>
-        <p class="banner-pitch">共享设定底稿 · 关键词点查 · 与小说正典契约</p>
+        <h1>历史世界书归档</h1>
+        <p class="banner-pitch">流浪世界书已下线转为本人只读归档，不再支持新建、修改或挂载</p>
         <p id="whoami" class="muted">正在检查登录状态...</p>
       </div>
     </header>
 
     <section id="authGate" class="auth-gate panel hidden">
-      <h2>登录后浏览与管理流浪世界书</h2>
-      <p class="muted">所有世界书面向站内注册用户开放，与关联流浪小说形成双重正典契约。登录后可查看全站世界书、创建设定并挂载到你的作品。</p>
+      <h2>登录后查看与导出本人历史世界书</h2>
+      <p class="muted">所有历史世界书已转为仅原创建者本人可见的只读归档。曾经关联到流浪小说的设定，也已整理保留在对应作品顶部的只读「原世界书备注」中。</p>
       <a id="authGateLoginLink" class="btn" href="wf.html?next=worldbook.html">登录或注册</a>
     </section>
 
-    <nav id="shelfNav" class="shelf-nav hidden" aria-label="世界书书架">
-      <a href="#myWorldbooks" id="myShelfLink">我的世界书</a>
-      <a href="#publicLibrary" id="publicShelfLink">全部世界书</a>
-    </nav>
-
-    <section id="publicLibrary" class="public-library panel hidden" aria-labelledby="publicLibraryTitle">
-      <div class="rail-head actions">
-        <h2 id="publicLibraryTitle" tabindex="-1">全部世界书</h2>
-        <form id="publicSearchForm" class="public-search" role="search" aria-label="搜索全部世界书">
-          <input id="publicSearch" type="search" maxlength="80" aria-label="搜索书名、题材或作者" placeholder="搜索书名、题材或作者">
-          <button type="submit">搜索</button>
-        </form>
-      </div>
-      <p id="publicStatus" class="muted" role="status">正在加载世界书…</p>
-      <div id="publicBooks" class="public-books"></div>
-      <div id="publicPages" class="actions hidden" aria-label="世界书分页">
-        <button id="publicPrevious" class="ghost" type="button">上一页</button>
-        <button id="publicNext" class="ghost" type="button">下一页</button>
-      </div>
-    </section>
-
-    <div id="myWorldbooks" class="hidden">
-    <section id="appShell" class="shell hidden">
+    <section id="appShell" class="shell hidden" aria-label="本人历史世界书归档">
       <aside class="rail panel">
         <div class="rail-head">
-          <h2>我的书架</h2>
-          <button id="newWorldbookBtn" type="button">新建世界书</button>
+          <h2>我的历史归档</h2>
+          <span id="archiveTotal" class="stat">0 本</span>
         </div>
-        <button id="shelfToggle" class="ghost shelf-toggle" type="button" aria-expanded="false" aria-controls="shelfContents">选择世界书</button>
+        <button id="shelfToggle" class="ghost shelf-toggle" type="button" aria-expanded="false" aria-controls="shelfContents">选择历史世界书</button>
         <div id="shelfContents" class="shelf-contents">
-          <input id="worldbookSearch" type="search" aria-label="搜索我的世界书" placeholder="搜索书名或题材">
+          <input id="worldbookSearch" type="search" aria-label="搜索我的历史世界书" placeholder="搜索书名或题材">
           <div id="worldbookList" class="worldbook-list"></div>
         </div>
       </aside>
 
-      <section class="editor panel">
+      <section class="reader panel">
         <div id="emptyState" class="empty">
-          <h2>还没有世界书</h2>
-          <p class="muted">从一个名字开始，再把它挂载到你的流浪小说。</p>
-          <button id="emptyCreateBtn" type="button">新建世界书</button>
+          <h2>名下没有历史世界书</h2>
+          <p class="muted">流浪世界书功能已下线，流浪小说现已回归纯正文接力。</p>
+          <a class="btn" href="wf.html">前往流浪小说</a>
         </div>
 
         <div id="detailView" class="detail hidden">
           <div class="detail-head">
             <div>
               <div class="wb-title-row">
-                <h2 id="detailTitle" tabindex="-1">世界书</h2>
-                <span id="canonBadge" class="wb-canon-pill draft">草稿期</span>
+                <h2 id="detailTitle" tabindex="-1">历史世界书</h2>
+                <span class="archive-pill">已归档 · 只读</span>
               </div>
               <div class="stats">
                 <span id="entryStat" class="stat">0 条设定</span>
                 <span id="relationStat" class="stat">0 条关系</span>
-                <span id="projectStat" class="stat">未关联小说</span>
+                <span id="updatedStat" class="stat"></span>
               </div>
             </div>
-            <div class="book-tools">
-              <button id="bookToolsToggle" class="ghost" type="button" aria-expanded="false" aria-controls="bookToolsMenu">更多操作</button>
-              <div id="bookToolsMenu" class="book-tools-menu hidden">
-                <a id="newNovelFromBookLink" class="soft menu-link-btn" href="wf.html">以此世界观开新小说</a>
-                <button id="exportBtn" class="soft" type="button">导出设定 JSON</button>
-                <button id="deleteWorldbookBtn" class="danger" type="button">删除世界书</button>
-              </div>
+            <div class="archive-actions">
+              <button id="copyTextBtn" class="soft" type="button">复制全文</button>
+              <button id="exportTxtBtn" class="ghost" type="button">导出 TXT</button>
+              <button id="exportJsonBtn" class="ghost" type="button">导出 JSON</button>
             </div>
           </div>
 
-          <p id="canonLockBanner" class="canon-banner hidden" role="status"></p>
-
-          <nav class="tabs" role="tablist" aria-label="世界书编辑区">
-            <button class="tab active" type="button" role="tab" id="edit-overview" aria-controls="tab-overview" data-tab="overview">总览</button>
-            <button class="tab" type="button" role="tab" id="edit-entries" aria-controls="tab-entries" data-tab="entries">设定条目</button>
-            <button class="tab" type="button" role="tab" id="edit-relations" aria-controls="tab-relations" data-tab="relations">关系</button>
-            <button class="tab" type="button" role="tab" id="edit-proposals" aria-controls="tab-proposals" data-tab="proposals">词条建议<span id="proposalTabBadge" class="wb-badge hidden">0</span></button>
-            <button class="tab" type="button" role="tab" id="edit-revisions" aria-controls="tab-revisions" data-tab="revisions">修订历史</button>
-            <button class="tab" type="button" role="tab" id="edit-ai" aria-controls="tab-ai" data-tab="ai">AI 助手</button>
-          </nav>
-
-          <section role="tabpanel" aria-labelledby="edit-overview" id="tab-overview" class="tab-panel">
-            <h3 class="form-heading">同宇宙关联小说</h3>
-            <div class="linked-projects-box">
-              <div id="linkedProjectsWall" class="linked-projects-wall"></div>
-              <div class="attach-project-row">
-                <select id="attachProjectSelect" aria-label="将名下小说挂载到此世界书"></select>
-                <button id="attachProjectBtn" class="soft" type="button">挂载小说</button>
-                <a id="createNovelInUniverseBtn" class="ghost menu-link-btn" href="wf.html">以此世界观开新小说</a>
-              </div>
-            </div>
-
-            <h3 class="form-heading">基本信息</h3>
-            <div class="form-grid">
-              <label class="wide">
-                世界书名称
-                <input id="bookTitle" maxlength="80">
-              </label>
-              <label>
-                题材
-                <input id="bookGenre" maxlength="120" placeholder="例如：都市奇幻">
-              </label>
-              <label>
-                故事气质
-                <input id="bookTone" maxlength="120" placeholder="例如：克制、悬疑">
-              </label>
-            </div>
-            <h3 class="form-heading">背景设定</h3>
-            <div class="form-grid">
-              <label class="wide">
-                <span class="field-head"><span>世界前提</span><span id="premiseCount" class="count">0 / 8000</span></span>
-                <textarea id="bookPremise" maxlength="8000" placeholder="这个世界最重要的背景与现状"></textarea>
-              </label>
-              <label class="wide">
-                <span class="field-head"><span>核心冲突</span><span id="conflictCount" class="count">0 / 8000</span></span>
-                <textarea id="bookConflict" maxlength="8000" placeholder="推动人物行动的主要矛盾"></textarea>
-              </label>
-              <label class="wide">
-                <span class="field-head"><span>世界规则</span><span id="rulesCount" class="count">0 / 8000</span></span>
-                <textarea id="bookRules" maxlength="8000" placeholder="不能被随意打破的规律、限制与代价"></textarea>
-              </label>
-              <label id="overviewRevisionNoteBox" class="wide hidden">
-                正典修订说明（修改已有总览必填，将公开留痕并通知续写作者）
-                <input id="overviewRevisionNote" maxlength="200" placeholder="说明本次修订原因，例如：补充北辰号停航年份细节">
-              </label>
-            </div>
-            <div class="overview-footer">
-              <div class="actions">
-                <span class="stat">全站登录用户可见</span>
-              </div>
-              <div class="actions">
-                <span id="saveStatus" role="status"></span>
-                <button id="saveOverviewBtn" type="button">保存总览</button>
-              </div>
-            </div>
-          </section>
-
-          <section role="tabpanel" aria-labelledby="edit-entries" id="tab-entries" class="tab-panel hidden">
-            <div id="categoryTabs" class="segmented" aria-label="设定分类">
-              <button class="active" type="button" data-category="character">人物</button>
-              <button type="button" data-category="location">地点</button>
-              <button type="button" data-category="faction">阵营</button>
-              <button type="button" data-category="timeline">时间线</button>
-              <button type="button" data-category="rule">规则</button>
-            </div>
-            <div class="content-split">
-              <div class="entry-list">
-                <div class="entry-list-head">
-                  <strong id="entryListTitle">人物</strong>
-                  <button id="newEntryBtn" class="soft" type="button">新建条目</button>
-                </div>
-                <div id="entryList"></div>
-              </div>
-              <form id="entryForm" class="entry-form">
-                <h3 id="entryFormTitle">新建人物</h3>
-                <label>
-                  分类
-                  <select id="entryCategory">
-                    <option value="character">人物</option>
-                    <option value="location">地点</option>
-                    <option value="faction">阵营</option>
-                    <option value="timeline">时间线</option>
-                    <option value="rule">规则</option>
-                  </select>
-                </label>
-                <label>
-                  标题
-                  <input id="entryTitle" maxlength="80" placeholder="名称或事件标题">
-                </label>
-                <label>
-                  触发关键词
-                  <input id="entryKeywords" placeholder="用逗号分隔（正文出现将自动高亮可点查）">
-                </label>
-                <label>
-                  <span class="field-head"><span>设定内容</span><span id="entryCount" class="count">0 / 8000</span></span>
-                  <textarea id="entryContent" maxlength="8000" placeholder="身份、目标、限制、历史或与剧情有关的细节"></textarea>
-                </label>
-                <label>
-                  排序值
-                  <input id="entryOrder" type="number" min="-10000" max="10000" value="0">
-                </label>
-                <label id="entryRevisionNoteBox" class="hidden">
-                  正典修订说明（修订已有词条必填）
-                  <input id="entryRevisionNote" maxlength="200" placeholder="说明本次修订原因，将公开留痕并通知续写作者">
-                </label>
-                <p id="entryCanonHint" class="muted hidden" style="margin:0;font-size:12px;">正典保护生效中：已有词条不可删除，修订将保留前后对比记录。</p>
-                <div class="section-actions">
-                  <button id="deleteEntryBtn" class="danger hidden" type="button">删除</button>
-                  <button id="saveEntryBtn" type="submit">保存条目</button>
-                </div>
-              </form>
-            </div>
-          </section>
-
-          <section role="tabpanel" aria-labelledby="edit-relations" id="tab-relations" class="tab-panel hidden">
-            <div class="relation-layout">
-              <form id="relationForm" class="relation-form">
-                <h3 id="relationFormTitle">新建关系</h3>
-                <label>
-                  起点
-                  <select id="relationSource"></select>
-                </label>
-                <label>
-                  终点
-                  <select id="relationTarget"></select>
-                </label>
-                <label>
-                  关系名称
-                  <input id="relationLabel" maxlength="80" placeholder="例如：守护、敌对、隶属">
-                </label>
-                <label>
-                  关系说明
-                  <textarea id="relationDescription" maxlength="1200" placeholder="这段关系如何影响人物或世界"></textarea>
-                </label>
-                <label id="relationRevisionNoteBox" class="hidden">
-                  正典修订说明（修改已有关系必填）
-                  <input id="relationRevisionNote" maxlength="200" placeholder="说明本次修订原因">
-                </label>
-                <div class="section-actions">
-                  <button id="cancelRelationBtn" class="ghost hidden" type="button">取消编辑</button>
-                  <button id="saveRelationBtn" type="submit">保存关系</button>
-                </div>
-              </form>
-              <div class="relation-list">
-                <div class="relation-list-head">关系列表</div>
-                <div id="relationList"></div>
-              </div>
-            </div>
-          </section>
-
-          <section role="tabpanel" aria-labelledby="edit-proposals" id="tab-proposals" class="tab-panel hidden">
-            <h3 class="form-heading">续写者词条补充建议</h3>
-            <p class="muted" style="margin:0 0 12px;">参与接力的作者在故事中写出新人物或新细节时，可提交轻量词条建议；由你一键采纳入库。</p>
-            <div id="proposalsList"></div>
-          </section>
-
-          <section role="tabpanel" aria-labelledby="edit-revisions" id="tab-revisions" class="tab-panel hidden">
-            <h3 class="form-heading">正典修订历史</h3>
-            <p class="muted" style="margin:0 0 12px;">所有正典保护期内的总览、词条、关系修订及建议采纳记录均在此公开留痕。</p>
-            <div id="revisionsList"></div>
-          </section>
-
-          <section role="tabpanel" aria-labelledby="edit-ai" id="tab-ai" class="tab-panel hidden">
-            <div class="ai-layout">
-              <form id="aiForm" class="ai-panel">
-                <h3>AI 设定助手</h3>
-                <label>
-                  工作方式
-                  <select id="aiMode">
-                    <option value="entry">补充设定</option>
-                    <option value="review">检查一致性</option>
-                  </select>
-                </label>
-                <label id="aiCategoryLabel">
-                  设定分类
-                  <select id="aiCategory">
-                    <option value="character">人物</option>
-                    <option value="location">地点</option>
-                    <option value="faction">阵营</option>
-                    <option value="timeline">时间线</option>
-                    <option value="rule">规则</option>
-                  </select>
-                </label>
-                <label>
-                  要求
-                  <textarea id="aiRequirement" maxlength="800" placeholder="描述希望补充或重点检查的内容"></textarea>
-                </label>
-                <button id="runAiBtn" type="submit">开始生成</button>
-              </form>
-              <div class="ai-panel">
-                <h3>结果</h3>
-                <div id="aiOutput" class="ai-output">等待生成。</div>
-                <div id="aiDraftActions" class="section-actions hidden">
-                  <button id="applyAiDraftBtn" type="button">带入设定条目</button>
-                </div>
-              </div>
-            </div>
-          </section>
+          <div id="linkedProjectsBox" class="linked-projects hidden"></div>
+          <div id="archiveContent" class="archive-content" aria-live="polite"></div>
         </div>
       </section>
     </section>
-    </div>
 
     <footer class="site-footer" aria-label="站点说明">
-      <h2>关于流浪世界书</h2>
-      <p>世界书是流浪小说的设定底稿：条目、关键词与时间线在这里统一维护，并与关联作品形成「正典契约」。所有世界书面向站内注册用户开放；一旦有其他作者接力续写了关联作品，正典条目将被锁定，只能追加修订提案而不能直接改写。</p>
+      <h2>关于历史世界书归档</h2>
+      <p>流浪世界书已退出常规功能流程，此处仅向原创建者本人保留历史世界书的只读查看、复制纯文本与 JSON/TXT 导出能力。历史上关联过世界书的小说仍在作品页顶部保留只读「原世界书备注」。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
         <a href="life.html">前往人生进度条</a>
@@ -338,60 +103,9 @@
     </footer>
   </main>
 
-  <dialog id="publicReader" class="public-reader panel" aria-labelledby="publicReaderTitle">
-    <header class="detail-head">
-      <div>
-        <h2 id="publicReaderTitle">世界书</h2>
-        <p id="publicReaderMeta" class="muted"></p>
-      </div>
-      <form method="dialog"><button class="ghost" type="submit" autofocus>关闭</button></form>
-    </header>
-    <div class="public-reader-body" tabindex="0" role="region" aria-label="世界书正文">
-      <div id="publicReaderContent" aria-live="polite"></div>
-    </div>
-  </dialog>
-
-  <div id="createMask" class="modal-mask" aria-hidden="true">
-    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="createTitle">
-      <div class="modal-head">
-        <div>
-          <h2 id="createTitle">新建世界书</h2>
-          <p class="muted">先建立总览，详细设定可以随后补充；创建后对站内已登录用户可见。</p>
-        </div>
-        <button id="closeCreateBtn" class="icon-btn" type="button" aria-label="关闭">×</button>
-      </div>
-      <form id="createForm" class="form-grid">
-        <label class="wide">
-          世界书名称
-          <input id="createBookTitle" maxlength="80" placeholder="例如：雾港纪事" required>
-        </label>
-        <label>
-          题材
-          <input id="createGenre" maxlength="120" placeholder="例如：都市奇幻">
-        </label>
-        <label>
-          故事气质
-          <input id="createTone" maxlength="120" placeholder="例如：安静、悬疑">
-        </label>
-        <label class="wide">
-          挂载到我的流浪小说（可选）
-          <select id="createProject"></select>
-        </label>
-        <label class="wide">
-          世界前提
-          <textarea id="createPremise" maxlength="8000" placeholder="一句话或一段话即可"></textarea>
-        </label>
-        <div class="section-actions wide">
-          <button class="ghost" type="button" id="cancelCreateBtn">取消</button>
-          <button id="submitCreateBtn" type="submit">创建世界书</button>
-        </div>
-      </form>
-    </section>
-  </div>
-
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./worldbook.js?v=10"></script>
+  <script src="./worldbook.js?v=11"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>

@@ -36,6 +36,7 @@ const {
   normalizeCreatorSpecialties,
   normalizeRecruitmentRoles,
   mapWorldEntry,
+  formatWorldbookPlainText,
 } = require('./wf-shared');
 const { registerAuthAssistantRoutes } = require('./routes/auth-assistant');
 const { registerCommunityRoutes } = require('./routes/community');
@@ -521,6 +522,9 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     if (Array.isArray(extra.awards)) {
       profile.awards = extra.awards;
     }
+    if (extra.archivedWorldbookCount !== undefined) {
+      profile.archivedWorldbookCount = Number(extra.archivedWorldbookCount || 0);
+    }
     return profile;
   }
 
@@ -549,11 +553,15 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     if (!row) return null;
     const awardData = getUserWritingAwardsPayload(row.id);
     const unlockedAwards = awardData.awards.filter((item) => item.unlocked);
+    const archivedWorldbookCount = row.id === viewerId
+      ? Number(db.prepare('SELECT COUNT(*) AS c FROM worldbooks WHERE owner_id = ?').get(row.id)?.c || 0)
+      : undefined;
     return mapCreatorProfile(row, viewerId, {
       metrics: awardData.summary,
       equippedAward: awardData.summary.equippedAward,
       unlockedAwardCount: unlockedAwards.length,
       awards: unlockedAwards,
+      archivedWorldbookCount,
     });
   }
 
@@ -1528,6 +1536,65 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       }));
   }
 
+  function getProjectLegacyWorldbookNote(projectRow) {
+    if (!projectRow) return null;
+    const storedNote = String(projectRow.legacy_worldbook_note || '').trim();
+    const storedTitle = String(projectRow.legacy_worldbook_title || '').trim();
+    if (storedNote) {
+      return {
+        title: storedTitle || String(projectRow.worldbook_title || '').trim(),
+        note: storedNote,
+      };
+    }
+    const wbId = projectRow.worldbook_id || '';
+    if (!wbId) return null;
+    const book = getWorldbookById(wbId);
+    if (!book) return null;
+    const entries = getWorldbookEntries(book.id);
+    const relations = getWorldbookRelations(book.id);
+    const note = formatWorldbookPlainText(book, entries, relations);
+    if (!note) return null;
+    return {
+      title: String(book.title || '').trim(),
+      note,
+    };
+  }
+
+  function snapshotProjectLegacyWorldbookNotesByOwner(ownerId) {
+    const rows = db
+      .prepare(
+        `SELECT p.id AS project_id, w.id AS worldbook_id, w.title, w.genre, w.tone,
+                w.premise, w.core_conflict, w.world_rules
+         FROM projects p
+         JOIN worldbooks w ON w.id = p.worldbook_id
+         WHERE w.owner_id = ?
+           AND COALESCE(p.legacy_worldbook_note, '') = ''`
+      )
+      .all(ownerId);
+    if (!rows.length) return;
+    const updateStmt = db.prepare(
+      `UPDATE projects
+       SET legacy_worldbook_title = ?, legacy_worldbook_note = ?
+       WHERE id = ? AND COALESCE(legacy_worldbook_note, '') = ''`
+    );
+    const cache = new Map();
+    for (const row of rows) {
+      let formatted = cache.get(row.worldbook_id);
+      if (!formatted) {
+        const entries = getWorldbookEntries(row.worldbook_id);
+        const relations = getWorldbookRelations(row.worldbook_id);
+        formatted = {
+          title: String(row.title || '').trim(),
+          note: formatWorldbookPlainText(row, entries, relations),
+        };
+        cache.set(row.worldbook_id, formatted);
+      }
+      if (formatted.note) {
+        updateStmt.run(formatted.title, formatted.note, row.project_id);
+      }
+    }
+  }
+
   function getProjectWorldbookPayload(projectRow, viewer) {
     const wbId = projectRow?.worldbook_id || '';
     if (!wbId) return null;
@@ -1757,25 +1824,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       .get(projectId);
     if (!project) return null;
 
-    const worldbooks = db
-      .prepare(
-        `SELECT DISTINCT w.id, w.owner_id, w.title, w.genre, w.tone, w.premise, w.core_conflict,
-                w.world_rules, w.linked_project_id, w.created_at, w.updated_at,
-                p.name AS linked_project_name, u.username AS owner_name
-         FROM worldbooks w
-         LEFT JOIN projects p ON p.id = w.linked_project_id
-         LEFT JOIN users u ON u.id = w.owner_id
-         WHERE w.id = ? OR w.linked_project_id = ?
-         ORDER BY w.updated_at DESC`
-      )
-      .all(project.worldbook_id || '', project.id)
-      .map((row) => ({
-        ...mapWorldbook(row),
-        ownerName: row.owner_name || '已删除用户',
-        canEdit: row.owner_id === user.id,
-        entries: getWorldbookEntries(row.id),
-        relations: getWorldbookRelations(row.id),
-      }));
+    const worldbooks = [];
 
     const recruitment = getProjectRecruitment(project.id);
     const team = getProjectTeam(project);
@@ -2270,15 +2319,13 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
 
     return {
       date,
-      next: worldbooks.total === 0
-        ? 'worldbook'
-        : focusProject ? 'novel' : 'paca',
+      next: focusProject ? 'novel' : 'paca',
       steps: [
         {
           id: 'worldbook',
-          phase: '设定',
-          label: '世界书',
-          detail: `${Number(worldbooks.total || 0)} 本 · ${Number(worldbooks.linked || 0)} 本已关联`,
+          phase: '归档',
+          label: '历史世界书',
+          detail: `${Number(worldbooks.total || 0)} 本历史归档（只读）`,
           count: Number(worldbooks.total || 0),
         },
         {
@@ -2543,6 +2590,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     notifyWorldbookCollaborators,
     getWorldbookRevisions,
     getWorldbookProposals,
+    getProjectLegacyWorldbookNote,
+    snapshotProjectLegacyWorldbookNotesByOwner,
     getProjectWorldbookPayload,
     attachProjectWorldbookTx,
     getContinuationRevisionContext,

@@ -77,7 +77,8 @@ app.get('/health', (_req, res) => {
     ok: true,
     service: 'aliyun-backend',
     wf: true,
-    worldbooks: true,
+    worldbooks: false,
+    worldbookArchiveOnly: true,
     paca: true,
     lifeProgress: true,
     assistant: true,
@@ -87,7 +88,7 @@ app.get('/health', (_req, res) => {
     continuationRevisions: true,
     projectSubscriptions: true,
     writerLockAutoRelease: true,
-    worldbookCanonLock: true,
+    worldbookCanonLock: false,
     writingAwards: true,
   });
 });

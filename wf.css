@@ -1570,470 +1570,87 @@ body:has(.reader-mask[open]) { overflow: hidden; }
     width: 100%;
   }
   .card { padding: 14px; }
-  .wb-nameplate { padding: 12px; }
-  .wb-nameplate-actions { width: 100%; }
 }
 
-/* ===== 世界书 × 小说强关联（Nocturne Atelier） ===== */
-.wb-nameplate {
+/* ===== 历史关联小说：只读原世界书备注折叠条 ===== */
+details.legacy-wb-note {
   margin: 10px 0 12px;
-  padding: 14px 16px;
-  border: 1px solid rgba(207, 169, 104, 0.34);
-  border-top: 2px solid var(--wf-gold);
+  border: 1px solid rgba(207, 169, 104, 0.24);
   border-radius: 4px;
-  background: linear-gradient(180deg, rgba(25, 28, 36, 0.92), rgba(16, 19, 25, 0.96));
-  box-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.05), 0 10px 28px rgba(0, 0, 0, 0.32);
+  background: rgba(18, 21, 28, 0.72);
 }
-.wb-nameplate-head {
+details.legacy-wb-note > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  color: #e6dfd1;
+  font-size: 13px;
+}
+details.legacy-wb-note > summary::-webkit-details-marker {
+  display: none;
+}
+details.legacy-wb-note > summary::before {
+  content: "▸";
+  margin-right: 6px;
+  color: var(--wf-gold);
+  transition: transform 140ms ease;
+}
+details.legacy-wb-note[open] > summary::before {
+  content: "▾";
+}
+.legacy-wb-note-title {
+  flex: 1 1 auto;
+  font-weight: 600;
+  color: #efe7d8;
+}
+.legacy-wb-note-tag {
+  padding: 2px 7px;
+  border-radius: 2px;
+  font-size: 11px;
+  color: var(--wf-muted);
+  border: 1px solid rgba(240, 232, 218, 0.16);
+  background: rgba(240, 232, 218, 0.04);
+}
+.legacy-wb-note-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid rgba(240, 232, 218, 0.08);
+  color: #d7cfc0;
+  font-size: 13.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 46vh;
+  overflow: auto;
+}
+
+/* 个人主页：仅名下存在历史世界书时显示的低回归档入口 */
+.community-profile-archive {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-}
-.wb-nameplate-title-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.wb-nameplate-label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--wf-gold);
-}
-.wb-nameplate-title {
-  margin: 0;
-  font: 700 17px/1.3 var(--home-serif);
-  color: #faf4e8;
-}
-.wb-canon-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 2px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  border: 1px solid rgba(207, 169, 104, 0.42);
-  background: rgba(207, 169, 104, 0.14);
-  color: #e8c78a;
-}
-.wb-canon-pill.draft {
-  border-color: rgba(240, 232, 218, 0.2);
-  background: rgba(240, 232, 218, 0.06);
-  color: var(--wf-muted);
-}
-.wb-nameplate-premise {
-  margin: 8px 0 0;
-  color: #d7cfc0;
-  font-size: 13.5px;
-  line-height: 1.65;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.wb-nameplate-meta {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--wf-muted);
-}
-.wb-nameplate-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-.wb-nameplate-actions button {
-  padding: 6px 12px;
-  font-size: 12.5px;
-}
-/* 提案按钮：状态色以令牌承载，不使用 !important */
-.wb-proposal-pill-btn {
-  background: var(--wf-primary-soft);
-  border-color: var(--wf-primary-line);
-  color: var(--wf-primary-ink);
-}
-.wb-attach-bar {
-  margin: 10px 0 12px;
-  padding: 12px 14px;
-  border: 1px dashed rgba(207, 169, 104, 0.32);
+  margin-top: 18px;
+  padding: 10px 14px;
+  border: 1px solid rgba(240, 232, 218, 0.12);
   border-radius: 4px;
-  background: rgba(18, 21, 28, 0.72);
-}
-.wb-attach-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-}
-.wb-attach-row select {
-  flex: 1 1 220px;
-  min-width: 0;
-}
-.wb-attach-warn {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: #f2cf84;
-  line-height: 1.5;
-}
-
-/* 正文词条高亮标注 */
-/* 词条高亮：正文内联按钮，需压过 site-ui.css 的通用按钮规则。
-   以更高特异性（body + 双类名）取代 !important，避免影响其他按钮。 */
-body[data-wf-page]:not([data-wf-page="trade"]) .line-content button.wb-term,
-body[data-wf-page]:not([data-wf-page="trade"]) .reader-body button.wb-term,
-body[data-wf-page]:not([data-wf-page="trade"]) button.wb-term {
-  display: inline;
-  min-height: 0;
-  padding: 0 1px;
-  margin: 0;
-  border: 0;
-  border-bottom: 1.5px dashed rgba(207, 169, 104, 0.56);
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  line-height: inherit;
-  letter-spacing: inherit;
-  text-align: inherit;
-  box-shadow: none;
-  transform: none;
-  cursor: pointer;
-  vertical-align: baseline;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
-}
-body[data-wf-page]:not([data-wf-page="trade"]) .line-content button.wb-term:hover,
-body[data-wf-page]:not([data-wf-page="trade"]) .line-content button.wb-term:focus-visible,
-body[data-wf-page]:not([data-wf-page="trade"]) .reader-body button.wb-term:hover,
-body[data-wf-page]:not([data-wf-page="trade"]) .reader-body button.wb-term:focus-visible,
-body[data-wf-page]:not([data-wf-page="trade"]) button.wb-term:hover,
-body[data-wf-page]:not([data-wf-page="trade"]) button.wb-term:focus-visible {
-  background: rgba(207, 169, 104, 0.18);
-  border-bottom: 1.5px solid var(--wf-gold);
-  color: #fff6e5;
-  outline: none;
-}
-
-/* 词条悬浮弹窗 */
-dialog.wb-term-popover {
-  width: min(480px, calc(100vw - 28px));
-  max-height: 82vh;
-  padding: 20px;
-  border: 1px solid rgba(207, 169, 104, 0.44);
-  border-top: 2px solid var(--wf-gold);
-  border-radius: 4px;
-  background: #12151c;
-  color: #f2ece1;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.76);
-}
-dialog.wb-term-popover::backdrop {
-  background: rgba(5, 6, 9, 0.72);
-  backdrop-filter: blur(4px);
-}
-.wb-term-cat {
-  display: inline-block;
-  margin-bottom: 4px;
-  padding: 2px 7px;
-  border-radius: 2px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--wf-gold);
-  background: rgba(207, 169, 104, 0.14);
-  border: 1px solid rgba(207, 169, 104, 0.34);
-}
-.wb-term-popover h2 {
-  margin: 0;
-  font: 700 20px/1.3 var(--home-serif);
-  color: #faf4e8;
-}
-.wb-term-popover-body {
-  margin-top: 12px;
-  max-height: 58vh;
-  overflow: auto;
-}
-.wb-term-popover-content {
-  margin: 8px 0 0;
-  white-space: pre-wrap;
-  line-height: 1.8;
-  color: #e6dfd1;
-  font-size: 14.5px;
-}
-.wb-term-popover-relations {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(240, 232, 218, 0.1);
-}
-.wb-term-popover-relations h4 {
-  margin: 0 0 8px;
-  font-size: 12px;
-  color: var(--wf-gold);
-  letter-spacing: 0.08em;
-}
-.wb-term-rel-item {
-  padding: 6px 10px;
-  margin-bottom: 6px;
-  border-radius: 3px;
-  background: rgba(255, 248, 236, 0.03);
-  border: 1px solid rgba(240, 232, 218, 0.09);
+  background: rgba(18, 21, 28, 0.65);
   font-size: 13px;
 }
-.wb-term-popover-actions {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(240, 232, 218, 0.1);
-}
-
-/* 统一世界书四视图抽屉 */
-.wb-drawer-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.wb-drawer-link-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 7px 12px;
-  border-radius: 3px;
-  font-size: 12.5px;
+.community-profile-archive .legacy-archive-link {
+  color: var(--wf-gold);
   text-decoration: none;
-  border: 1px solid var(--home-border-strong);
-  color: var(--home-text);
-  background: transparent;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.wb-drawer-link-btn:hover {
-  border-color: var(--wf-gold);
-  color: #faf4e8;
-}
-.wb-drawer-modal > .wb-drawer-tabs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.wb-tab-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--wf-primary);
-  color: #fff8f2;
-}
-.wb-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 12px 0;
-}
-.wb-filter-btn {
-  padding: 5px 10px;
-  font-size: 12px;
-  border-radius: 3px;
-  border: 1px solid var(--home-border);
-  background: transparent;
-  color: var(--wf-muted);
-}
-.wb-filter-btn.active {
-  border-color: var(--wf-gold);
-  color: #faf4e8;
-  background: rgba(207, 169, 104, 0.14);
-}
-.wb-proposal-form,
-.wb-proposal-card,
-.wb-revision-card,
-.wb-universe-card {
-  padding: 14px;
-  margin-bottom: 12px;
-  border: 1px solid rgba(240, 232, 218, 0.11);
-  border-radius: 4px;
-  background: #141720;
-}
-.wb-proposal-form {
-  display: grid;
-  gap: 8px;
-  border-top: 2px solid var(--wf-gold);
-}
-.wb-proposal-card-head,
-.wb-revision-card-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.wb-status-tag {
-  padding: 2px 7px;
-  border-radius: 2px;
-  font-size: 11px;
-  font-weight: 700;
-  border: 1px solid rgba(240, 232, 218, 0.18);
-  color: var(--wf-muted);
-}
-.wb-status-tag.pending {
-  border-color: rgba(240, 128, 96, 0.45);
-  background: rgba(201, 70, 40, 0.16);
-  color: #f6b09a;
-}
-.wb-status-tag.accepted {
-  border-color: rgba(62, 196, 143, 0.42);
-  background: rgba(62, 196, 143, 0.14);
-  color: #6ce3b1;
-}
-.wb-diff-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 10px;
-}
-.wb-diff-box {
-  padding: 10px;
-  border-radius: 3px;
-  background: rgba(10, 12, 16, 0.72);
-  border: 1px solid rgba(240, 232, 218, 0.08);
-  font-size: 12.5px;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.wb-diff-box strong {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--wf-gold);
-}
-.wb-universe-card {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-.wb-universe-card.current {
-  border-color: rgba(207, 169, 104, 0.46);
-}
-
-/* 续写编辑器世界书常驻设定栏 */
-.relay-ref-tabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin-bottom: 12px;
-}
-body[data-wf-page] .relay-ref-tabs .relay-ref-tab {
-  padding: 7px 10px;
-  font-size: 12.5px;
-  font-weight: 700;
-  border-radius: 3px;
-  border: 1px solid rgba(240, 232, 218, 0.14);
-  background: rgba(255, 248, 236, 0.03);
-  color: var(--wf-muted);
-  box-shadow: none;
-  transition: none;
-}
-body[data-wf-page] .relay-ref-tabs .relay-ref-tab:hover {
-  border-color: rgba(207, 169, 104, 0.44);
-  background: rgba(207, 169, 104, 0.08);
-  color: #f3ece0;
-  transform: none;
-  box-shadow: none;
-}
-body[data-wf-page] .relay-ref-tabs .relay-ref-tab.active {
-  border-color: var(--wf-gold);
-  background: rgba(207, 169, 104, 0.18);
-  color: #faf4e8;
-}
-.relay-wb-body {
-  max-height: 62dvh;
-  overflow: auto;
-  scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
-  scrollbar-width: thin;
-}
-.relay-wb-section {
-  margin-bottom: 12px;
-}
-.relay-wb-section-title {
-  margin: 0 0 6px;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--wf-gold);
-}
-.relay-wb-rule {
-  padding: 10px 12px;
-  border-radius: 3px;
-  border: 1px solid rgba(207, 169, 104, 0.28);
-  background: rgba(207, 169, 104, 0.07);
-  font-size: 13px;
-  line-height: 1.65;
-  color: #e6dfd1;
-  white-space: pre-wrap;
-}
-.relay-wb-entry-card {
-  padding: 9px 11px;
-  margin-bottom: 7px;
-  border-radius: 3px;
-  border: 1px solid rgba(240, 232, 218, 0.1);
-  background: rgba(255, 248, 236, 0.03);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.relay-wb-entry-card.hit {
-  border-color: rgba(207, 169, 104, 0.48);
-  border-left: 3px solid var(--wf-gold);
-  background: rgba(207, 169, 104, 0.1);
-}
-.relay-wb-entry-card strong {
-  color: #faf4e8;
-}
-.relay-wb-entry-card p {
-  margin: 4px 0 0;
-  color: #d7cfc0;
-  white-space: pre-wrap;
-}
-
-/* 开篇挂载世界书 */
-.composer-wb-box {
-  margin-top: 12px;
-}
-.composer-wb-preview {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: 3px;
-  border: 1px solid rgba(207, 169, 104, 0.28);
-  background: rgba(207, 169, 104, 0.07);
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: #ded6c7;
-}
-.composer-wb-new {
-  display: grid;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-@media (max-width: 660px) {
-  .wb-drawer-modal > .wb-drawer-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .wb-diff-grid {
-    grid-template-columns: 1fr;
-  }
-  dialog.wb-term-popover {
-    width: calc(100vw - 16px);
-    padding: 16px;
-  }
-  .relay-wb-body {
-    max-height: 36dvh;
-  }
+.community-profile-archive .legacy-archive-link:hover,
+.community-profile-archive .legacy-archive-link:focus-visible {
+  text-decoration: underline;
 }
 
 @keyframes wfPageIn {

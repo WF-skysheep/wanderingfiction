@@ -495,60 +495,85 @@ async function run() {
       409
     );
 
-    // 11. Single-request worldbook attach + overview edit CANNOT bypass canon lock
-    const wbRes = await request(baseUrl, '/wf/api/worldbooks', {
-      method: 'POST',
-      headers: { Cookie: alice.cookie },
-      body: { title: '雾海正典', premise: '初始前提' },
-    });
-    assert.equal(wbRes.response.status, 200);
-    const wbId = wbRes.data.id;
-    const bypassAttempt = await request(baseUrl, `/wf/api/worldbooks/${wbId}`, {
-      method: 'POST',
-      headers: { Cookie: alice.cookie },
-      body: { linkedProjectId: projectId, premise: '试图偷改总览' },
-    });
-    assert.equal(bypassAttempt.response.status, 400, 'attach + overview edit without revisionNote must be rejected');
-    assert.equal(db.prepare('SELECT worldbook_id FROM projects WHERE id = ?').get(projectId).worldbook_id, null, 'failed tx must roll back project attach');
+    // 11. Worldbook write/delete/attach/proposal routes are retired (410) & archive is strictly owner-only (403 for others)
+    const wbId = 'hardening-legacy-wb';
+    const entryId = 'hardening-legacy-entry';
+    const seedTs = '2026-12-06 01:00:00';
+    db.prepare(
+      `INSERT INTO worldbooks (id, owner_id, title, premise, created_at, updated_at)
+       VALUES (?, ?, '雾海正典', '初始前提', ?, ?)`
+    ).run(wbId, alice.user.id, seedTs, seedTs);
+    db.prepare(
+      `INSERT INTO worldbook_entries (id, worldbook_id, category, title, content, keywords, sort_order, created_at, updated_at)
+       VALUES (?, ?, 'character', '船长', '老船长。', '[]', 0, ?, ?)`
+    ).run(entryId, wbId, seedTs, seedTs);
+    db.prepare('UPDATE projects SET worldbook_id = ?, worldbook_linked_at = ? WHERE id = ?').run(wbId, seedTs, projectId);
 
-    // Attach properly (without overview edit), then add entry, propose append, delete target via DB, review -> 404 (not creating new entry!)
+    assert.equal(
+      (await request(baseUrl, '/wf/api/worldbooks', {
+        method: 'POST',
+        headers: { Cookie: alice.cookie },
+        body: { title: '试图新建' },
+      })).response.status,
+      410
+    );
+    assert.equal(
+      (await request(baseUrl, `/wf/api/worldbooks/${wbId}`, {
+        method: 'POST',
+        headers: { Cookie: alice.cookie },
+        body: { premise: '试图改写' },
+      })).response.status,
+      410
+    );
     assert.equal(
       (await request(baseUrl, `/wf/api/projects/${projectId}/worldbook`, {
         method: 'POST',
         headers: { Cookie: alice.cookie },
         body: { worldbookId: wbId },
       })).response.status,
-      200
+      410
     );
-    const entryRes = await request(baseUrl, `/wf/api/worldbooks/${wbId}/entries`, {
-      method: 'POST',
-      headers: { Cookie: alice.cookie },
-      body: { category: 'character', title: '船长', content: '老船长。' },
-    });
-    const entryId = entryRes.data.id;
-    const propRes = await request(baseUrl, `/wf/api/worldbooks/${wbId}/proposals`, {
-      method: 'POST',
-      headers: { Cookie: bob.cookie },
-      body: { projectId, proposalType: 'append_entry', targetEntryId: entryId, content: '补充细节', reason: '剧情需要' },
-    });
-    assert.equal(propRes.response.status, 200);
-    // Simulate target entry removed (FK sets target_entry_id = NULL)
-    db.prepare('UPDATE worldbook_proposals SET target_entry_id = NULL WHERE id = ?').run(propRes.data.id);
-    const reviewMissingTarget = await request(baseUrl, `/wf/api/worldbooks/${wbId}/proposals/${propRes.data.id}/review`, {
-      method: 'POST',
-      headers: { Cookie: alice.cookie },
-      body: { decision: 'accept' },
-    });
-    assert.equal(reviewMissingTarget.response.status, 404, 'append_entry with null target_entry_id must return 404, not create a new entry');
-
-    // Admin cannot delete Alice while she owns a canon-locked worldbook
     assert.equal(
-      (await request(baseUrl, `/wf/api/admin/users/${alice.user.id}`, {
+      (await request(baseUrl, `/wf/api/worldbooks/${wbId}/proposals`, {
+        method: 'POST',
+        headers: { Cookie: bob.cookie },
+        body: { projectId, proposalType: 'append_entry', targetEntryId: entryId, content: '补充细节' },
+      })).response.status,
+      410
+    );
+    // Non-owner Bob cannot read or export Alice's archived worldbook
+    assert.equal(
+      (await request(baseUrl, `/wf/api/worldbooks/${wbId}`, { headers: { Cookie: bob.cookie } })).response.status,
+      403
+    );
+    assert.equal(
+      (await request(baseUrl, `/wf/api/worldbooks/${wbId}/export`, { headers: { Cookie: bob.cookie } })).response.status,
+      403
+    );
+    // Admin can delete a non-admin user even if they own a legacy worldbook, and the linked project keeps its snapshotted note
+    const tempOwner = await registerAndLogin(baseUrl, 'temp_wb_owner');
+    const tempProjRes = await request(baseUrl, '/wf/api/projects', {
+      method: 'POST',
+      headers: { Cookie: tempOwner.cookie },
+      body: { name: '快照保留测试', openingMode: 'manual', openingText: '开篇正文。' },
+    });
+    const tempProjId = tempProjRes.data.projectId;
+    const tempWbId = 'temp-owner-legacy-wb';
+    db.prepare(
+      `INSERT INTO worldbooks (id, owner_id, title, premise, created_at, updated_at)
+       VALUES (?, ?, '临时归档世界', '删除账号前应先固化到项目。', ?, ?)`
+    ).run(tempWbId, tempOwner.user.id, seedTs, seedTs);
+    db.prepare('UPDATE projects SET worldbook_id = ?, worldbook_linked_at = ? WHERE id = ?').run(tempWbId, seedTs, tempProjId);
+    assert.equal(
+      (await request(baseUrl, `/wf/api/admin/users/${tempOwner.user.id}`, {
         method: 'DELETE',
         headers: { Cookie: adminCandidate.cookie },
       })).response.status,
-      409
+      200
     );
+    const afterDelProj = await request(baseUrl, `/wf/api/projects/${tempProjId}`, { headers: { Cookie: bob.cookie } });
+    assert.equal(afterDelProj.response.status, 200);
+    assert.ok(afterDelProj.data.project.legacyWorldbookNote.includes('删除账号前应先固化到项目'));
 
     // 12. GET /writing-awards/me and GET /community/creators/:id are strictly read-only (do NOT swallow unlock notifications)
     const carol = await registerAndLogin(baseUrl, 'carol_h');

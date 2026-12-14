@@ -7,6 +7,7 @@ const {
   beijingDateKey,
   beijingDateKeyFromTimestamp,
   computeWritingStreaks,
+  formatWorldbookPlainText,
 } = require('./wf-shared');
 
 function registerDatabaseFunctions(db) {
@@ -773,6 +774,12 @@ function ensureWorldbookTables(db) {
   if (!projectColNames.has('worldbook_linked_at')) {
     db.exec('ALTER TABLE projects ADD COLUMN worldbook_linked_at TEXT');
   }
+  if (!projectColNames.has('legacy_worldbook_title')) {
+    db.exec("ALTER TABLE projects ADD COLUMN legacy_worldbook_title TEXT NOT NULL DEFAULT ''");
+  }
+  if (!projectColNames.has('legacy_worldbook_note')) {
+    db.exec("ALTER TABLE projects ADD COLUMN legacy_worldbook_note TEXT NOT NULL DEFAULT ''");
+  }
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_projects_worldbook
       ON projects(worldbook_id);
@@ -792,6 +799,69 @@ function ensureWorldbookTables(db) {
     WHERE worldbook_id IS NULL
       AND EXISTS (SELECT 1 FROM worldbooks w WHERE w.linked_project_id = projects.id);
   `);
+
+  backfillLegacyWorldbookNotes(db);
+}
+
+function backfillLegacyWorldbookNotes(db) {
+  const linkedRows = db
+    .prepare(
+      `SELECT p.id AS project_id, w.id AS worldbook_id, w.title, w.genre, w.tone,
+              w.premise, w.core_conflict, w.world_rules
+       FROM projects p
+       JOIN worldbooks w ON w.id = p.worldbook_id
+       WHERE p.worldbook_id IS NOT NULL
+         AND COALESCE(p.legacy_worldbook_note, '') = ''`
+    )
+    .all();
+  if (!linkedRows.length) return;
+
+  const entriesStmt = db.prepare(
+    `SELECT id, category, title, content, keywords, sort_order, created_at, updated_at
+     FROM worldbook_entries
+     WHERE worldbook_id = ?
+     ORDER BY CASE category
+       WHEN 'character' THEN 1
+       WHEN 'location' THEN 2
+       WHEN 'faction' THEN 3
+       WHEN 'timeline' THEN 4
+       WHEN 'rule' THEN 5
+       ELSE 6 END,
+       sort_order ASC, created_at ASC`
+  );
+  const relationsStmt = db.prepare(
+    `SELECT r.id, r.label, r.description, s.title AS source_title, t.title AS target_title
+     FROM worldbook_relations r
+     JOIN worldbook_entries s ON s.id = r.source_entry_id
+     JOIN worldbook_entries t ON t.id = r.target_entry_id
+     WHERE r.worldbook_id = ?
+     ORDER BY r.created_at ASC`
+  );
+  const updateProjectStmt = db.prepare(
+    `UPDATE projects
+     SET legacy_worldbook_title = ?, legacy_worldbook_note = ?
+     WHERE id = ? AND COALESCE(legacy_worldbook_note, '') = ''`
+  );
+
+  const cache = new Map();
+  const tx = db.transaction(() => {
+    for (const row of linkedRows) {
+      let formatted = cache.get(row.worldbook_id);
+      if (!formatted) {
+        const entries = entriesStmt.all(row.worldbook_id);
+        const relations = relationsStmt.all(row.worldbook_id);
+        formatted = {
+          title: String(row.title || '').trim(),
+          note: formatWorldbookPlainText(row, entries, relations),
+        };
+        cache.set(row.worldbook_id, formatted);
+      }
+      if (formatted.note) {
+        updateProjectStmt.run(formatted.title, formatted.note, row.project_id);
+      }
+    }
+  });
+  tx.immediate();
 }
 
 function ensurePacaTables(db) {

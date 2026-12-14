@@ -58,7 +58,7 @@ async function main() {
   assert.ok(!newKnowledge.text.includes('已删除功能的系统元数据'));
 
   const siteRoot = path.resolve(__dirname, '..');
-  const mainPages = ['index.html', 'wf.html', 'worldbook.html', 'life.html'];
+  const mainPages = ['index.html', 'wf.html', 'life.html'];
   for (const fileName of mainPages) {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
     assert.ok(html.includes('site-assistant.css') && html.includes('site-assistant.js'), `${fileName} 缺少 AI 助手`);
@@ -70,10 +70,19 @@ async function main() {
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:library\.html|keeper\.html|tavern-login\.html|www\.wanderingfiction\.xyz)/, `${fileName} 包含已下线功能的入口`);
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:^|\/)trade(?:\/|["'])/i, `${fileName} 不应包含 A 股模拟盘可见入口`);
     assert.doesNotMatch(html, /A\s*股模拟盘/, `${fileName} 不应展示 A 股模拟盘入口文案`);
+    assert.doesNotMatch(html, /href\s*=\s*["'][^"']*worldbook\.html/i, `${fileName} 不应包含流浪世界书公开入口`);
+    assert.doesNotMatch(html, /流浪世界书/, `${fileName} 不应展示流浪世界书公开入口文案`);
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
   }
+  const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
+  assert.ok(archiveHtml.includes('name="robots" content="noindex, nofollow"'), 'worldbook.html 归档页缺少防收录 meta');
+  assert.ok(archiveHtml.includes('site-tokens.css'), 'worldbook.html 缺少全站设计令牌');
+  assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');
+  assert.doesNotMatch(archiveHtml, /<nav class="home-nav"[\s\S]*?worldbook\.html[\s\S]*?<\/nav>/i, 'worldbook.html 顶部导航不应再列出流浪世界书');
   const siteKnowledge = getSiteKnowledge(siteRoot, { forceRefresh: true });
+  assert.equal(siteKnowledge.pageCount, 3, '全站主站扫描页数应为 3（index/wf/life）');
   assert.doesNotMatch(siteKnowledge.text, /A\s*股模拟盘|->\s*trade\//i, '全站 AI 助手扫描知识不应暴露 A 股模拟盘入口');
+  assert.doesNotMatch(siteKnowledge.text, /->\s*worldbook\.html/i, '全站 AI 助手扫描知识不应暴露世界书导航链接');
   const writingTheme = fs.readFileSync(path.join(siteRoot, 'site-writing.css'), 'utf8');
   assert.ok(writingTheme.includes('school-of-athens-bg-mobile.jpg'), '创作主题缺少手机端轻量背景');
   assert.ok(fs.statSync(path.join(siteRoot, 'site-ui.css')).size < 8 * 1024);
@@ -91,6 +100,7 @@ async function main() {
     const tradeNavMatch = tradeHtml.match(/<nav class="home-nav trade-nav"[\s\S]*?<\/nav>/);
     assert.ok(tradeNavMatch, `${tradePage} 缺少主站导航栏`);
     assert.doesNotMatch(tradeNavMatch[0], /A\s*股模拟盘/, `${tradePage} 主站导航栏不应列出 A 股模拟盘`);
+    assert.doesNotMatch(tradeNavMatch[0], /流浪世界书|worldbook\.html/i, `${tradePage} 主站导航栏不应列出流浪世界书`);
   }
   // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
   const styleFiles = [
@@ -659,7 +669,7 @@ async function main() {
       result.data.flow.steps.map((step) => step.id),
       ['worldbook', 'novel', 'paca']
     );
-    assert.equal(result.data.flow.next, 'worldbook');
+    assert.equal(result.data.flow.next, 'paca');
 
     result = await request(baseUrl, '/wf/api/writing-drafts/opening', {
       headers: { Cookie: cookie },
@@ -882,68 +892,45 @@ async function main() {
       assert.ok(!fs.existsSync(path.join(siteRoot, retiredPage)), `${retiredPage} must be removed`);
     }
 
+    // Worldbook write endpoints are retired (410); seed a historical record directly in DB to verify read-only archive + export
     result = await request(baseUrl, '/wf/api/worldbooks', {
       method: 'POST',
       headers: { Cookie: cookie },
-      body: {
-        title: '雾港世界书',
-        genre: '都市奇幻',
-        tone: '克制、悬疑',
-        premise: '一座只在雨夜出现的港口城市。',
-        coreConflict: '居民必须用记忆换取通行权。',
-        worldRules: '日出后所有外来者会忘记港口。',
-        linkedProjectId: projectId,
-      },
+      body: { title: '雾港世界书' },
     });
-    assert.equal(result.response.status, 200);
-    const worldbookId = result.data.id;
-    assert.ok(worldbookId);
+    assert.equal(result.response.status, 410);
 
-    result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/entries`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        category: 'character',
-        title: '守灯人',
-        content: '负责点亮雾港最后一盏灯，知道城市消失的原因。',
-        keywords: ['守灯人', '灯塔'],
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const characterId = result.data.id;
-
-    result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/entries`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        category: 'location',
-        title: '旧灯塔',
-        content: '位于港口尽头，地下保存着被交易的记忆。',
-        keywords: ['旧灯塔', '港口'],
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const locationId = result.data.id;
-
-    result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/relations`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: {
-        sourceEntryId: characterId,
-        targetEntryId: locationId,
-        label: '守护',
-        description: '守灯人从不允许陌生人进入地下室。',
-      },
-    });
-    assert.equal(result.response.status, 200);
-    const relationId = result.data.id;
+    const worldbookId = 'legacy-smoke-wb';
+    const characterId = 'legacy-smoke-char';
+    const locationId = 'legacy-smoke-loc';
+    const relationId = 'legacy-smoke-rel';
+    const ownerRow = db.prepare('SELECT id FROM users WHERE username = ?').get('admin');
+    const seedTime = '2026-12-06 01:00:00';
+    db.prepare(
+      `INSERT INTO worldbooks (id, owner_id, title, genre, tone, premise, core_conflict, world_rules, linked_project_id, created_at, updated_at)
+       VALUES (?, ?, '雾港世界书', '都市奇幻', '克制、悬疑', '一座只在雨夜出现的港口城市。', '居民必须用记忆换取通行权。', '日出后所有外来者会忘记港口。', ?, ?, ?)`
+    ).run(worldbookId, ownerRow.id, projectId, seedTime, seedTime);
+    db.prepare(
+      `INSERT INTO worldbook_entries (id, worldbook_id, category, title, content, keywords, sort_order, created_at, updated_at)
+       VALUES (?, ?, 'character', '守灯人', '负责点亮雾港最后一盏灯，知道城市消失的原因。', '["守灯人","灯塔"]', 0, ?, ?)`
+    ).run(characterId, worldbookId, seedTime, seedTime);
+    db.prepare(
+      `INSERT INTO worldbook_entries (id, worldbook_id, category, title, content, keywords, sort_order, created_at, updated_at)
+       VALUES (?, ?, 'location', '旧灯塔', '位于港口尽头，地下保存着被交易的记忆。', '["旧灯塔","港口"]', 1, ?, ?)`
+    ).run(locationId, worldbookId, seedTime, seedTime);
+    db.prepare(
+      `INSERT INTO worldbook_relations (id, worldbook_id, source_entry_id, target_entry_id, label, description, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '守护', '守灯人从不允许陌生人进入地下室。', ?, ?)`
+    ).run(relationId, worldbookId, characterId, locationId, seedTime, seedTime);
+    db.prepare('UPDATE projects SET worldbook_id = ?, worldbook_linked_at = ? WHERE id = ?').run(worldbookId, seedTime, projectId);
+    runMigrations(db);
 
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}`, {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.worldbook.linkedProjectId, projectId);
-    assert.equal(result.data.worldbook.isPublic, true);
+    assert.equal(result.data.archived, true);
+    assert.equal(result.data.worldbook.canEdit, false);
     assert.equal(result.data.entries.length, 2);
     assert.equal(result.data.relations.length, 1);
 
@@ -962,12 +949,8 @@ async function main() {
       headers: { Cookie: cookie },
       body: { isPublic: true },
     });
-    assert.equal(result.data.isPublic, true);
-    result = await request(baseUrl, `${publicWorldbooksPath}?q=${encodeURIComponent('雾港')}`, {
-      headers: { Cookie: cookie },
-    });
-    assert.deepEqual(result.data.worldbooks.map((book) => book.id), [worldbookId]);
-    result = await request(baseUrl, `${publicWorldbooksPath}?q=missing`, {
+    assert.equal(result.response.status, 410);
+    result = await request(baseUrl, publicWorldbooksPath, {
       headers: { Cookie: cookie },
     });
     assert.deepEqual(result.data.worldbooks, []);
@@ -976,36 +959,20 @@ async function main() {
     });
     assert.equal(result.response.headers.get('cache-control'), 'no-store');
     assert.equal(result.data.worldbook.title, '雾港世界书');
-    assert.equal(result.data.worldbook.linkedProjects.length, 1);
-    assert.equal(result.data.entries.length, 2);
-    assert.equal(result.data.relations.length, 1);
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
     for (const key of ['brief','tasks','outline','discussions','reviewTargets','taskCounts','reviewCount']) assert.ok(!(key in result.data.collaboration));
-    assert.equal(result.data.collaboration.worldbooks.length, 1);
-    assert.equal(result.data.collaboration.worldbooks[0].title, '雾港世界书');
-    assert.equal(result.data.collaboration.worldbooks[0].entries.length, 2);
-    assert.equal(result.data.collaboration.worldbooks[0].relations.length, 1);
+    assert.deepEqual(result.data.collaboration.worldbooks, []);
 
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/ai-assist`, {
       method: 'POST',
       headers: { Cookie: cookie },
-      body: { mode: 'entry', category: 'faction', requirement: '补充一个管理记忆交易的组织' },
+      body: { mode: 'entry', category: 'faction', requirement: '补充组织' },
     });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.entry.title, 'AI 测试条目');
-    assert.equal(result.data.entry.category, 'faction');
-
-    result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/ai-assist`, {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { mode: 'review', requirement: '检查时间线与阵营冲突' },
-    });
-    assert.equal(result.response.status, 200);
-    assert.ok(result.data.review.includes('时间线'));
+    assert.equal(result.response.status, 410);
 
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/export`, {
       headers: { Cookie: cookie },
@@ -1702,32 +1669,38 @@ async function main() {
     ));
 
 
+    // Archived worldbook is strictly owner-only; reader receives 403 on worldbook archive,
+    // while still reading the snapshotted legacyWorldbookNote on the linked project.
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}`, {
       headers: { Cookie: readerCookie },
     });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.worldbook.canEdit, false);
+    assert.equal(result.response.status, 403);
 
     result = await request(baseUrl, publicationPath, {
       method: 'POST',
       headers: { Cookie: readerCookie },
       body: { isPublic: false },
     });
-    assert.equal(result.response.status, 404);
+    assert.equal(result.response.status, 410);
     result = await request(baseUrl, publicWorldbookPath);
     assert.equal(result.response.status, 401);
     result = await request(baseUrl, publicWorldbookPath, {
       headers: { Cookie: readerCookie },
     });
+    assert.equal(result.response.status, 403);
+
+    result = await request(baseUrl, `/wf/api/projects/${projectId}`, {
+      headers: { Cookie: readerCookie },
+    });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.worldbook.title, '雾港世界书');
+    assert.equal(result.data.project.legacyWorldbookTitle, '雾港世界书');
+    assert.ok(result.data.project.legacyWorldbookNote.includes('守灯人'));
 
     result = await request(baseUrl, `/wf/api/projects/${projectId}/collaboration`, {
       headers: { Cookie: readerCookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.collaboration.worldbooks[0].title, '雾港世界书');
-    assert.equal(result.data.collaboration.worldbooks[0].entries.length, 2);
+    assert.deepEqual(result.data.collaboration.worldbooks, []);
 
     const continuationReviewId = 'historical-review';
     db.prepare(`INSERT INTO continuation_reviews(id,project_id,continuation_id,author_id,category,content,created_at,updated_at)
@@ -1916,18 +1889,18 @@ async function main() {
     });
     assert.equal(result.response.status, 404);
 
-    // Because another author has continued the linked project, Canon Lock forbids deleting entries.
+    // Worldbook delete endpoint is retired (410); archive remains frozen & intact.
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}/entries/${characterId}`, {
       method: 'DELETE',
       headers: { Cookie: cookie },
     });
-    assert.equal(result.response.status, 409);
+    assert.equal(result.response.status, 410);
 
     result = await request(baseUrl, `/wf/api/worldbooks/${worldbookId}`, {
       headers: { Cookie: cookie },
     });
     assert.equal(result.response.status, 200);
-    assert.equal(result.data.worldbook.canonLocked, true);
+    assert.equal(result.data.archived, true);
     assert.equal(result.data.entries.length, 2);
     assert.equal(result.data.relations.length, 1);
     assert.ok(relationId);

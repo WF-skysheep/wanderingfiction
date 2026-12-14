@@ -35,7 +35,7 @@ function registerWritingAdminRoutes(app, ctx) {
     releaseExpiredWriterLocks,
     syncUserWritingAwards,
     projectHasOtherAuthors,
-    getWorldbookCanonState,
+    snapshotProjectLegacyWorldbookNotesByOwner,
     syncWorldbookLegacyLinkedProject,
   } = ctx;
 
@@ -437,14 +437,7 @@ function registerWritingAdminRoutes(app, ctx) {
       if (!user) return { ok: false, code: 404, error: '用户不存在' };
       if (user.role === 'admin') return { ok: false, code: 400, error: '不能删除管理员账号' };
 
-      const ownedWorldbooks = db
-        .prepare('SELECT id FROM worldbooks WHERE owner_id = ?')
-        .all(user.id);
-      for (const wb of ownedWorldbooks) {
-        if (getWorldbookCanonState(wb.id).locked) {
-          return { ok: false, code: 409, error: '该用户持有正典保护中的世界书，不可直接删除账号' };
-        }
-      }
+      snapshotProjectLegacyWorldbookNotesByOwner(user.id);
 
       db.prepare(
         `UPDATE projects

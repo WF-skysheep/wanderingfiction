@@ -65,6 +65,7 @@ const MAX_LIFE_HISTORY_ITEMS = 60;
 const LIFE_MIN_DATE_KEY = '2000-01-01';
 const LIFE_MAX_DATE_KEY = '2100-12-31';
 const WORLD_ENTRY_CATEGORIES = new Set(['character', 'location', 'faction', 'timeline', 'rule']);
+const WORLDBOOK_RETIRED_MESSAGE = '流浪世界书已下线转为只读归档，不再支持新建或修改';
 const CREATOR_COLLABORATION_STATUSES = new Set(['open', 'selective', 'unavailable']);
 const CREATOR_COLLABORATION_LABELS = {
   open: '欢迎合作',
@@ -99,8 +100,8 @@ const NOTIFICATION_KIND_LABELS = {
   revision: '修订通知',
   continuation: '续写通知',
   project: '项目通知',
-  worldbook: '世界书正典',
-  worldbook_proposal: '词条建议',
+  worldbook: '历史世界书',
+  worldbook_proposal: '历史世界书',
   award: '写作勋章',
 };
 const NOTIFICATION_ACTIONS = new Set([
@@ -117,7 +118,7 @@ const NOTIFICATION_ACTION_LABELS = {
   project: '打开项目',
   comments: '查看段落评论',
   revisions: '查看修订',
-  worldbook: '查看世界书',
+  worldbook: '打开项目',
   awards: '查看勋章',
 };
 const WRITING_AWARD_CATALOG = Object.freeze([
@@ -585,6 +586,64 @@ function mapWorldEntry(row) {
   };
 }
 
+function formatWorldbookPlainText(book, entries = [], relations = []) {
+  if (!book) return '';
+  const blocks = [];
+  const title = String(book.title || '').trim();
+  const genre = String(book.genre || '').trim();
+  const tone = String(book.tone || '').trim();
+  const premise = String(book.premise || '').trim();
+  const coreConflict = String(book.coreConflict ?? book.core_conflict ?? '').trim();
+  const worldRules = String(book.worldRules ?? book.world_rules ?? '').trim();
+
+  const headerLines = [];
+  if (title) headerLines.push(`原世界书：《${title}》`);
+  const metaParts = [];
+  if (genre) metaParts.push(`题材：${genre}`);
+  if (tone) metaParts.push(`气质：${tone}`);
+  if (metaParts.length) headerLines.push(metaParts.join(' ｜ '));
+  if (headerLines.length) blocks.push(headerLines.join('\n'));
+
+  if (premise) blocks.push(`【世界前提】\n${premise}`);
+  if (coreConflict) blocks.push(`【核心冲突】\n${coreConflict}`);
+  if (worldRules) blocks.push(`【世界规则】\n${worldRules}`);
+
+  const categoryOrder = ['character', 'location', 'faction', 'timeline', 'rule'];
+  const grouped = new Map();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const cat = String(entry.category || 'character');
+    if (!grouped.has(cat)) grouped.set(cat, []);
+    grouped.get(cat).push(entry);
+  }
+  for (const cat of categoryOrder) {
+    const list = grouped.get(cat);
+    if (!list || !list.length) continue;
+    const catLabel = WORLD_CATEGORY_LABELS[cat] || '设定';
+    const lines = list.map((entry) => {
+      const kws = Array.isArray(entry.keywords) ? entry.keywords : parseKeywords(entry.keywords);
+      const kwSuffix = kws.length ? `（关键词：${kws.join('、')}）` : '';
+      const heading = `· ${String(entry.title || '').trim()}${kwSuffix}`;
+      const body = String(entry.content || '').trim();
+      return body ? `${heading}\n${body}` : heading;
+    });
+    blocks.push(`【${catLabel}】\n${lines.join('\n\n')}`);
+  }
+
+  const relList = Array.isArray(relations) ? relations : [];
+  if (relList.length) {
+    const relLines = relList.map((rel) => {
+      const src = String(rel.sourceTitle ?? rel.source_title ?? '').trim();
+      const tgt = String(rel.targetTitle ?? rel.target_title ?? '').trim();
+      const label = String(rel.label || '').trim();
+      const desc = String(rel.description || '').trim();
+      return `· ${src} → ${tgt}${label ? `（${label}）` : ''}${desc ? `：${desc}` : ''}`;
+    });
+    blocks.push(`【关系】\n${relLines.join('\n')}`);
+  }
+
+  return blocks.join('\n\n').trim();
+}
+
 function buildWorldInfoEntry(uid, { keys, comment, content, constant = false }) {
   return {
     uid,
@@ -698,6 +757,7 @@ module.exports = {
   LIFE_MIN_DATE_KEY,
   LIFE_MAX_DATE_KEY,
   WORLD_ENTRY_CATEGORIES,
+  WORLDBOOK_RETIRED_MESSAGE,
   CREATOR_COLLABORATION_STATUSES,
   CREATOR_COLLABORATION_LABELS,
   COLLABORATION_REQUEST_LABELS,
@@ -738,5 +798,6 @@ module.exports = {
   normalizeCreatorSpecialties,
   normalizeRecruitmentRoles,
   mapWorldEntry,
+  formatWorldbookPlainText,
   buildWorldInfoEntry,
 };
