@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-14 17:04 | `fullstack` | `deployed-aliyun` | 人生进度条清单新增单条与批量改期、顺延天数与整理条、昨日未完成单次日常折叠拉取及 5 秒撤销 | [2026-12-14-1704-life-day-reschedule-and-carry-triage.md](./2026-12-14-1704-life-day-reschedule-and-carry-triage.md) |
 | 2026-12-14 00:32 | `fullstack` | `deployed-aliyun` | 重做网页人生进度条清单、专注、周复盘、任务树和商店筛选，修复顺延与撤分，兑换支持防重 | [2026-12-14-0032-life-focus-week-review.md](./2026-12-14-0032-life-focus-week-review.md) |
 | 2026-12-14 00:16 | `frontend` | `deployed-aliyun` | 公开世界书支持书内搜索与分类筛选、清空搜索恢复列表、原页重试及切换书架刷新计数 | [2026-12-14-0016-worldbook-reader-filters.md](./2026-12-14-0016-worldbook-reader-filters.md) |
 | 2026-12-10 01:42 | `fullstack` | `deployed-aliyun` | 统一人生进度条与全站暗夜活字 UI、删除冗余说明并增强易用性（日常快加/行内设分/折叠展开/钱包直达），全面优化手机网页端适配，并发布暗夜活字风格 + 原生人生进度条 Android v1.1.26 | [2026-12-10-0142-life-ui-mobile-and-android-nocturne-v1-1-26.md](./2026-12-10-0142-life-ui-mobile-and-android-nocturne-v1-1-26.md) |
