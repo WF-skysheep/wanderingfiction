@@ -147,12 +147,17 @@ async function run() {
     assert.equal(nodeById(tree, chore), undefined);
     assert.equal(nodeById(tree, habit), undefined);
 
-    // 4. 每日清单：新建的事情自动进当天；只能排具体事情，且不能重复
+    // 4. 每日清单：规划与执行分离（目标里新建的事情默认不塞进今天，需主动排期或显式传 planDate）；只能排具体事情，且不能重复
     const goalScheduled = await schedule(alice, today, career);
     assert.equal(goalScheduled.response.status, 409);
 
     let day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
-    assert.deepEqual(day.items.map((item) => item.track), ['main', 'main', 'side', 'daily', 'daily'], '新建的事情自动排入当天');
+    assert.deepEqual(day.items.map((item) => item.track), ['daily', 'daily'], '目标里新建的事情默认留在目标池，不自动塞入今天');
+    assert.equal((await schedule(alice, today, readTask)).response.status, 200);
+    assert.equal((await schedule(alice, today, exercise)).response.status, 200);
+    assert.equal((await schedule(alice, today, sideTask)).response.status, 200);
+    day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
+    assert.deepEqual(day.items.map((item) => item.track), ['main', 'main', 'side', 'daily', 'daily'], '主动排入后按轨道出现在当天清单');
     const readItem = itemFor(day, readTask);
     assert.deepEqual(readItem.path, ['我的人生主线', '事业分支', '考研子分支']);
     assert.equal(day.summary.main.total, 2);
@@ -245,7 +250,8 @@ async function run() {
 
     // 10. 主线 / 支线的每日固定：自动出现在清单里；当天移除只影响当天；关闭后不再自动出现
     const sideHabit = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '每天读十页', points: 2, repeat: 'daily' });
-    assert.ok(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, sideHabit), '新建的事情自动进当天清单');
+    assert.equal(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, sideHabit), undefined, '非每日固定任务默认不自动塞入今天');
+    assert.equal((await schedule(alice, today, sideHabit)).response.status, 200);
     const routineOn = await call(`/wf/api/life/nodes/${sideHabit}`, { method: 'POST', cookie: alice, body: { isRoutine: true } });
     assert.equal(routineOn.response.status, 200);
     const tomorrowRoutine = (await call(`/wf/api/life/day/${tomorrow}`, { cookie: alice })).data.day;
@@ -263,7 +269,7 @@ async function run() {
     assert.ok(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, sideHabit), '今天排好的记录保留');
 
     // 已经产生重复完成记录的事情不能改成仅一次，避免撤销时抹掉历史积分或再次完成触发重复入账
-    const repeatHistory = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '有历史的每日事情', points: 2, repeat: 'daily' });
+    const repeatHistory = await createNode(alice, { parentId: sideRoot, kind: 'task', title: '有历史的每日事情', points: 2, repeat: 'daily', planDate: today });
     day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
     assert.equal((await setDone(alice, today, itemFor(day, repeatHistory).id, true)).response.status, 200);
     const repeatToOnce = await call(`/wf/api/life/nodes/${repeatHistory}`, { method: 'POST', cookie: alice, body: { repeat: 'once' } });
@@ -569,9 +575,12 @@ async function run() {
     const bobWrap = await call(`/wf/api/life/nodes/${cB}/wrap`, { method: 'POST', cookie: bob, body: { title: 'x' } });
     assert.equal(bobWrap.response.status, 404);
 
-    // 事情自动进当天清单：不提前堆到未来，也不补到过去
+    // 规划与执行分离：不传 planDate 时新建的事情留在目标池，主动排入才进入当天清单
     let cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
-    assert.ok(itemFor(cDay, cTask), '新建的事情自动进今天的清单');
+    assert.equal(itemFor(cDay, cTask), undefined, '未指定日期时不自动塞入今天');
+    assert.equal((await schedule(carol, today, cTask)).response.status, 200);
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    assert.ok(itemFor(cDay, cTask), '主动排入后进入今天的清单');
     assert.equal(itemFor(cDay, cTask).source, 'manual');
     assert.equal(itemFor(cDay, cTask).carriedFrom, null);
     assert.equal(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: carol })).data.day, cTask), undefined);
@@ -714,7 +723,7 @@ async function run() {
     assert.deepEqual((await call('/wf/api/life/shop', { cookie: carol })).data.wallet, walletBeforeDelete);
 
     // 把事情改为目标后，旧清单按钮不能绕过未完成的子项领取积分。
-    const converted = await createNode(bob, { track: 'side', kind: 'task', title: '整理书房', points: 12 });
+    const converted = await createNode(bob, { track: 'side', kind: 'task', title: '整理书房', points: 12, planDate: today });
     const original = itemFor((await call(`/wf/api/life/day/${today}`, { cookie: bob })).data.day, converted);
     assert.equal((await schedule(bob, tomorrow, converted)).response.status, 200);
     const convertedResult = await call(`/wf/api/life/nodes/${converted}`, { method: 'POST', cookie: bob, body: { kind: 'goal' } });
@@ -778,15 +787,11 @@ async function run() {
     const dayAfterTomorrow = dateOffset(2);
 
     const dSide = await createNode(dave, { track: 'side', kind: 'goal', title: '改期测试支线', points: 50 });
-    const dTaskA = await createNode(dave, { parentId: dSide, kind: 'task', title: '顺延三天任务', points: 10 });
-    const dTaskB = await createNode(dave, { parentId: dSide, kind: 'task', title: '顺延一天任务', points: 15 });
+    const dTaskA = await createNode(dave, { parentId: dSide, kind: 'task', title: '顺延三天任务', points: 10, planDate: threeDaysAgo });
+    const dTaskB = await createNode(dave, { parentId: dSide, kind: 'task', title: '顺延一天任务', points: 15, planDate: yesterday });
     const dRoutine = await createNode(dave, { parentId: dSide, kind: 'task', title: '每天固定不可改期', points: 5, repeat: 'daily', isRoutine: true });
     const dDailyOnce = (await call(`/wf/api/life/day/${today}/daily`, { method: 'POST', cookie: dave, body: { title: '今天单次日常', points: 6 } })).data.id;
     const dDailyRepeat = (await call(`/wf/api/life/day/${today}/daily`, { method: 'POST', cookie: dave, body: { title: '每天重复日常', points: 4, repeat: 'daily' } })).data.id;
-
-    // 制造两天与三天前的历史顺延
-    db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(threeDaysAgo, daveId, dTaskA);
-    db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(yesterday, daveId, dTaskB);
 
     // 制造昨日未完成单次日常、昨日已完成单次日常、前日单次日常（仅昨日未完成进入 yesterdayDaily）
     const yDaily1 = (await call(`/wf/api/life/day/${yesterday}/daily`, { method: 'POST', cookie: dave, body: { title: '昨日取快递', points: 5 } })).data.id;
@@ -991,6 +996,8 @@ async function run() {
     })).response.status, 400);
 
     // 持续安排事情不停获得积分，全部滚入长期目标与上层长期目标计数
+    assert.equal((await schedule(erin, today, eOnceTask)).response.status, 200);
+    assert.equal((await schedule(erin, today, eRepeatTask)).response.status, 200);
     const eToday = (await call(`/wf/api/life/day/${today}`, { cookie: erin })).data.day;
     assert.equal((await setDone(erin, today, itemFor(eToday, eOnceTask).id, true)).response.status, 200);
     assert.equal((await setDone(erin, today, itemFor(eToday, eRepeatTask).id, true)).response.status, 200);

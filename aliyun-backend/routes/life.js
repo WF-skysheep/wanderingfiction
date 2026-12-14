@@ -907,9 +907,10 @@ function registerLifeRoutes(app, ctx) {
         writeSiblingOrder(userId, orderedIds);
       }
 
-      // 新建的事情自动进清单：默认今天；从清单里「新建事情」时进当前查看的那一天
+      // 规划与执行分离：新建主/支线事情默认留在目标待办池，仅当显式传入 planDate（或 schedule: true）时排入对应日期清单
       let scheduled = false;
-      if (kind === 'task' && !isRoutine) {
+      const shouldSchedule = Boolean(requestedPlanDate) || req.body?.schedule === true;
+      if (kind === 'task' && !isRoutine && shouldSchedule) {
         const count = Number(
           db
             .prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND is_skipped = 0')
@@ -929,7 +930,7 @@ function registerLifeRoutes(app, ctx) {
           scheduled = true;
         }
       }
-      return { ok: true, id, scheduled, planDate };
+      return { ok: true, id, scheduled, planDate: scheduled ? planDate : '' };
     });
 
     let result;

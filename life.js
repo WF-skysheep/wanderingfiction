@@ -2,22 +2,19 @@
   'use strict';
 
   const TRACKS = ['main', 'side', 'daily'];
-  const TREE_TRACKS = ['main', 'side']; // 有目标树的轨道；日常只在每天的清单里出现
+  const TREE_TRACKS = ['main', 'side'];
   const TRACK_LABELS = { main: '主线', side: '支线', daily: '日常' };
   const REASON_LABELS = { task: '完成事情', goal: '完成目标', redeem: '兑换奖励' };
+  const SIDE_LOOSE_ID = '__side_loose__';
   const TABS = [
     { id: 'day', label: '今日清单' },
-    { id: 'main', label: '主线' },
-    { id: 'side', label: '支线' },
+    { id: 'goals', label: '目标' },
     { id: 'shop', label: '生命商店' },
   ];
-  const EMPTY_TRACK = {
-    main: { text: '尚未设定人生主线', button: '设定主线' },
-    side: { text: '暂无支线', button: '新建支线' },
-  };
 
   const ICONS = {
     day: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.6M10.5 1.8v2.6"/></svg>',
+    goals: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12.6 6.2 7.8l3 2.5L14 3.4"/><circle cx="14" cy="3.4" r="1.3"/></svg>',
     main: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13 6.2 8.2l3 2.6L14 3.4"/><circle cx="14" cy="3.4" r="1.3"/></svg>',
     side: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3.6" r="1.5"/><circle cx="4" cy="12.4" r="1.5"/><circle cx="12" cy="5.6" r="1.5"/><path d="M4 5.1v5.8M12 7.1c0 2.6-2.2 3.4-8 3.8"/></svg>',
     daily: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8a5.4 5.4 0 1 1-1.7-3.9"/><path d="M12.3 1.7v2.9H9.4"/></svg>',
@@ -111,14 +108,6 @@
     return addDays(dateKey, weekday === 0 ? 1 : 8 - weekday);
   }
 
-  function relativeDateLabel(dateKey) {
-    const today = shanghaiDate();
-    if (dateKey === today) return '今天';
-    if (dateKey === addDays(today, 1)) return '明天';
-    if (dateKey === addDays(today, 2)) return '后天';
-    return shortDate(dateKey);
-  }
-
   function formatDateLabel(dateKey) {
     const year = dateKey.slice(0, 4);
     const currentYear = shanghaiDate().slice(0, 4);
@@ -131,6 +120,14 @@
     return `${Number(month)}月${Number(day)}日`;
   }
 
+  function relativeDateLabel(dateKey) {
+    const today = shanghaiDate();
+    if (dateKey === today) return '今天';
+    if (dateKey === addDays(today, 1)) return '明天';
+    if (dateKey === addDays(today, 2)) return '后天';
+    return shortDate(dateKey);
+  }
+
   function escapeHtml(value) {
     return String(value ?? '')
       .replaceAll('&', '&amp;')
@@ -141,6 +138,11 @@
   }
 
   let toastTimer = null;
+  function hideToast() {
+    el('toast').classList.remove('show', 'receipt');
+    el('toast').querySelector('button')?.remove();
+  }
+
   function toast(message, isError = false) {
     const node = el('toast');
     hideToast();
@@ -149,6 +151,24 @@
     node.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
+  }
+
+  function showUndoReceipt(message, track, onUndo) {
+    toast(message);
+    const notice = el('toast');
+    notice.classList.add('receipt');
+    notice.dataset.track = track || 'side';
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'small link';
+    undo.textContent = '撤销';
+    undo.onclick = () => {
+      undo.disabled = true;
+      Promise.resolve(onUndo()).catch((error) => toast(userErrorMessage(error), true));
+    };
+    notice.append(undo);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, 5000);
   }
 
   function userErrorMessage(error) {
@@ -187,17 +207,25 @@
     dayError: '',
     shop: null,
     shopError: '',
-    collapsed: new Set(),
-    doneFoldOpen: new Set(),
-    lastTrack: 'main',
+    selectedGoalId: '',
+    mobileGoalPane: 'nav',
+    goalMoreOpen: false,
+    subgoalComposer: null,
+    goalTaskDrafts: new Map(),
+    goalDoneOpen: new Set(),
+    subgoalDoneOpen: new Set(),
+    dayDoneOpen: false,
+    dailyQuick: { title: '', points: '10', daily: false, busy: false },
     nodeModal: null,
     rewardModal: null,
     rescheduleModal: null,
-    insert: null,
-    dailyQuick: { title: '', points: '10', daily: false, busy: false },
-    yesterdayDailyOpen: false,
-    dismissedYesterdayDaily: new Set(),
   };
+
+  const quickDrafts = new Map();
+  const checking = new Set();
+  const rescheduling = new Set();
+  const pendingRewards = new Set();
+  const rewardKeys = new Map();
 
   function nodeById(id) {
     return state.nodes.find((node) => node.id === id) || null;
@@ -211,39 +239,9 @@
     return state.nodes.filter((node) => node.track === track && !node.parentId);
   }
 
-  function pathOf(node) {
-    const titles = [];
-    let cursor = node;
-    let guard = 0;
-    while (cursor && cursor.parentId && guard < 64) {
-      const parent = nodeById(cursor.parentId);
-      if (!parent) break;
-      titles.unshift(parent.title);
-      cursor = parent;
-      guard += 1;
-    }
-    return titles;
+  function looseSideTasks() {
+    return state.nodes.filter((node) => node.track === 'side' && !node.parentId && node.kind === 'task');
   }
-
-  function goalOptions(track) {
-    const result = [];
-    const walk = (parentId, depth) => {
-      for (const node of state.nodes) {
-        if (node.parentId !== parentId || node.track !== track || node.kind !== 'goal') continue;
-        result.push({
-          id: node.id,
-          label: `${'　'.repeat(depth)}${depth ? '└ ' : ''}${node.title}`,
-          points: node.points,
-          status: node.status,
-        });
-        walk(node.id, depth + 1);
-      }
-    };
-    walk(null, 0);
-    return result;
-  }
-
-  // ---------- 插入（任务树） ----------
 
   function isOngoingGoal(node) {
     return Boolean(node && node.kind === 'goal' && node.isOngoing);
@@ -257,257 +255,49 @@
     return !parent || isOngoingGoal(parent);
   }
 
-  function hasInsertInSubtree(nodeId) {
-    if (!state.insert) return false;
-    let cursor = nodeById(state.insert.nodeId);
-    let guard = 0;
-    while (cursor && guard < 64) {
-      if (cursor.id === nodeId) return true;
-      cursor = cursor.parentId ? nodeById(cursor.parentId) : null;
-      guard += 1;
-    }
-    return false;
+  function earnedOf(node) {
+    return Number(node && node.earnedPoints ? node.earnedPoints : 0);
   }
 
   function siblingsOf(node) {
     return node.parentId ? childrenOf(node.parentId) : rootsOf(node.track);
   }
 
-  function insertOptions(node) {
-    const isMainRoot = node.track === 'main' && !node.parentId;
-    const parent = node.parentId ? nodeById(node.parentId) : null;
-    const canAddSibling = !isMainRoot && (!parent || parent.status === 'active');
-    const parentAllowsOngoing = canContainOngoing(parent);
-    const ongoing = isOngoingGoal(node);
-    const options = [];
-    if (node.kind === 'goal' && node.status === 'active') {
-      options.push({ place: 'inside', kind: 'task', isOngoing: false, label: '＋子事情' });
-      options.push({ place: 'inside', kind: 'goal', isOngoing: false, label: '＋阶段目标' });
-      if (ongoing) {
-        options.push({ place: 'inside', kind: 'goal', isOngoing: true, label: '＋长期目标' });
+  function ancestorsOf(node) {
+    const chain = [];
+    let cursor = node;
+    let guard = 0;
+    while (cursor && cursor.parentId && guard < 64) {
+      const parent = nodeById(cursor.parentId);
+      if (!parent) break;
+      chain.unshift(parent);
+      cursor = parent;
+      guard += 1;
+    }
+    return chain;
+  }
+
+  function pathOf(node) {
+    return ancestorsOf(node).map((item) => item.title);
+  }
+
+  function goalOptions(track) {
+    const result = [];
+    const walk = (parentId, depth) => {
+      for (const node of state.nodes) {
+        if (node.parentId !== parentId || node.track !== track || node.kind !== 'goal') continue;
+        result.push({
+          id: node.id,
+          label: `${'　'.repeat(depth)}${depth ? '└ ' : ''}${node.title}`,
+          points: node.points,
+          isOngoing: Boolean(node.isOngoing),
+          status: node.status,
+        });
+        walk(node.id, depth + 1);
       }
-    }
-    if (canAddSibling) {
-      if (ongoing && parentAllowsOngoing) {
-        options.push({ place: 'before', kind: 'goal', isOngoing: true, label: '↑上方长期目标' });
-        options.push({ place: 'after', kind: 'goal', isOngoing: true, label: '↓下方长期目标' });
-      } else {
-        options.push({ place: 'before', kind: 'goal', isOngoing: false, label: '↑上方阶段目标' });
-        options.push({ place: 'after', kind: 'goal', isOngoing: false, label: '↓下方阶段目标' });
-      }
-    }
-    if (canAddSibling && node.kind === 'task' && node.status === 'active') {
-      options.push({ place: 'before', kind: 'task', isOngoing: false, label: '↑上方事情' });
-      options.push({ place: 'after', kind: 'task', isOngoing: false, label: '↓下方事情' });
-    }
-    if (ongoing) {
-      options.push({ place: 'wrap', kind: 'goal', isOngoing: true, label: '⤴套上层长期目标' });
-    } else {
-      if (parentAllowsOngoing) {
-        options.push({ place: 'wrap', kind: 'goal', isOngoing: true, label: '⤴套上层长期目标' });
-      }
-      options.push({ place: 'wrap', kind: 'goal', isOngoing: false, label: '⤴套上层阶段目标' });
-    }
-    return options;
-  }
-
-  function defaultInsertOption(options) {
-    return options.find((option) => option.place === 'inside' && option.kind === 'task')
-      || options.find((option) => option.place === 'inside')
-      || options[0];
-  }
-
-  function defaultPointsForInsert(node, place) {
-    if (place === 'inside') return node && !isOngoingGoal(node) ? Number(node.points || 0) : 10;
-    const parent = node && node.parentId ? nodeById(node.parentId) : null;
-    return parent && !isOngoingGoal(parent) ? Number(parent.points || 0) : 10;
-  }
-
-  function insertPlaceholder(option, node) {
-    if (option.place === 'wrap') {
-      return option.isOngoing
-        ? `新上层长期目标名称（包裹「${node.title}」）`
-        : `新上层阶段目标名称（包裹「${node.title}」）`;
-    }
-    if (option.kind === 'goal') {
-      return option.isOngoing ? '长期目标名称（无终点，持续累计积分）' : '阶段目标名称';
-    }
-    return '具体事情（自动加入今日清单）';
-  }
-
-  function renderInsertPanel(node) {
-    const options = insertOptions(node);
-    if (!options.length) return '';
-    const current = state.insert;
-    const selected = options.find((option) =>
-      option.place === current.place && option.kind === current.kind && Boolean(option.isOngoing) === Boolean(current.isOngoing)
-    ) || defaultInsertOption(options);
-    const siblings = siblingsOf(node);
-    const index = siblings.findIndex((item) => item.id === node.id);
-    const canMove = !(node.track === 'main' && !node.parentId) && siblings.length > 1;
-    const moves = canMove
-      ? `<div class="insert-moves">
-          <button class="small ghost" type="button" data-action="move-node" data-id="${node.id}" data-direction="up" ${index <= 0 ? 'disabled' : ''}>↑上移</button>
-          <button class="small ghost" type="button" data-action="move-node" data-id="${node.id}" data-direction="down" ${index >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>
-        </div>`
-      : '';
-    return `
-      <div class="node-insert" data-node-id="${node.id}">
-        <div class="insert-head">
-          <span class="insert-title">在「${escapeHtml(node.title)}」处添加</span>
-          ${moves}
-        </div>
-        <div class="insert-places" role="group" aria-label="添加位置">
-          ${options.map((option) => {
-            const active = option.place === selected.place
-              && option.kind === selected.kind
-              && Boolean(option.isOngoing) === Boolean(selected.isOngoing);
-            return `<button class="insert-place ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-action="insert-place" data-place="${option.place}" data-kind="${option.kind}" data-ongoing="${option.isOngoing ? '1' : '0'}">${option.label}</button>`;
-          }).join('')}
-        </div>
-        <form class="insert-form" data-node-id="${node.id}">
-          <input class="insert-input" type="text" maxlength="120" autocomplete="off" aria-label="名称"
-            placeholder="${escapeHtml(insertPlaceholder(selected, node))}" value="${escapeHtml(current.draft || '')}">
-          <input class="insert-points ${selected.isOngoing ? 'hidden' : ''}" type="number" min="0" max="100000" step="1" aria-label="积分"
-            title="完成积分" placeholder="积分" value="${escapeHtml(current.points ?? defaultPointsForInsert(node, selected.place))}" ${selected.isOngoing ? 'disabled' : ''}>
-          <button class="small" type="submit">创建</button>
-          <button class="small ghost" type="button" data-action="insert-detail">详细</button>
-          <button class="small link" type="button" data-action="insert-cancel">取消</button>
-        </form>
-      </div>`;
-  }
-
-  async function createNodeAt({ place, kind, isOngoing = false, anchor, title, description = '', points, repeat = 'once', isRoutine = false, planDate = '' }) {
-    if (place === 'wrap') {
-      const data = await api(`/life/nodes/${anchor.id}/wrap`, {
-        method: 'POST',
-        body: { title, description, isOngoing: Boolean(isOngoing), points: isOngoing ? 0 : points },
-      });
-      applyTree(data);
-      return { id: data.id, kind: 'goal', isOngoing: Boolean(isOngoing), scheduled: false, planDate: '', isRoutine: false, wrapped: anchor };
-    }
-    const body = { title, description, kind, isOngoing: kind === 'goal' ? Boolean(isOngoing) : false, points: isOngoing ? 0 : points, repeat };
-    if (place === 'before') body.beforeId = anchor.id;
-    else if (place === 'after') body.afterId = anchor.id;
-    else body.parentId = anchor.id;
-    if (kind === 'task') {
-      body.isRoutine = Boolean(isRoutine);
-      if (planDate) body.planDate = planDate;
-    }
-    const data = await api('/life/nodes', { method: 'POST', body });
-    applyTree(data);
-    return {
-      id: data.id,
-      kind,
-      isOngoing: kind === 'goal' && Boolean(isOngoing),
-      scheduled: Boolean(data.scheduled),
-      planDate: data.planDate || '',
-      isRoutine: Boolean(isRoutine),
-      wrapped: null,
     };
-  }
-
-  function creationMessage(result) {
-    if (result.wrapped) {
-      return `已为「${result.wrapped.title}」套上层${result.isOngoing ? '长期目标' : '阶段目标'}`;
-    }
-    if (result.kind === 'goal') return result.isOngoing ? '长期目标已创建' : '阶段目标已创建';
-    if (result.isRoutine) return '已创建，每日自动加入清单';
-    if (result.scheduled) return `已创建并加入 ${shortDate(result.planDate || shanghaiDate())} 清单`;
-    return '已创建（当天清单已满）';
-  }
-
-  async function submitInsert(form) {
-    const insert = state.insert;
-    if (!insert || insert.busy) return;
-    const input = form.querySelector('.insert-input');
-    const pointsInput = form.querySelector('.insert-points');
-    const title = (input ? input.value : '').trim();
-    if (!title) {
-      toast('请填写名称', true);
-      if (input) input.focus();
-      return;
-    }
-    const anchor = nodeById(insert.nodeId);
-    if (!anchor) {
-      state.insert = null;
-      renderAll();
-      return;
-    }
-    const { place, kind } = insert;
-    const isOngoing = Boolean(insert.isOngoing);
-    const pointsRaw = !isOngoing && pointsInput ? pointsInput.value.trim() : '';
-    const button = form.querySelector('button[type="submit"]');
-    insert.busy = true;
-    setBusy(button, true, '创建中...');
-    try {
-      const result = await createNodeAt({
-        place,
-        kind,
-        isOngoing,
-        anchor,
-        title,
-        points: isOngoing ? 0 : (pointsRaw === '' ? undefined : pointsRaw),
-      });
-      state.lastTrack = anchor.track;
-      if (place === 'inside' && !treeFiltering(anchor.track)) state.collapsed.delete(anchor.id);
-      if (
-        state.insert === insert
-        && insert.draft.trim() === title
-        && insert.place === place
-        && insert.kind === kind
-        && Boolean(insert.isOngoing) === isOngoing
-      ) {
-        if (place === 'wrap') state.insert = null;
-        else insert.draft = '';
-      }
-      await refresh();
-      toast(creationMessage(result));
-      if (state.insert === insert && state.tab === anchor.track && document.activeElement === document.body) {
-        const next = document.querySelector('.node-insert .insert-input');
-        if (next) next.focus();
-      }
-    } finally {
-      insert.busy = false;
-      setBusy(button, false);
-    }
-  }
-
-  async function submitDailyQuick(form) {
-    const quick = state.dailyQuick;
-    if (quick.busy || !state.day) return;
-    const date = state.day.date;
-    const titleInput = form.querySelector('.daily-quick-title');
-    const pointsInput = form.querySelector('.daily-quick-points');
-    const repeatInput = form.querySelector('.daily-quick-repeat');
-    const title = (titleInput ? titleInput.value : '').trim();
-    if (!title) {
-      toast('请输入日常事项', true);
-      if (titleInput) titleInput.focus();
-      return;
-    }
-    const points = pointsInput && pointsInput.value.trim() !== '' ? pointsInput.value.trim() : '10';
-    const repeat = repeatInput && repeatInput.checked ? 'daily' : 'once';
-    const button = form.querySelector('button[type="submit"]');
-    quick.busy = true;
-    setBusy(button, true, '添加中...');
-    try {
-      await writeDay(date, '/daily', 'POST', { title, description: '', points, repeat });
-      if (state.day?.date === date) resetDayFilters();
-      if (quick.title.trim() === title) quick.title = '';
-      toast(repeat === 'daily' ? '已添加为每日重复日常' : `已加入 ${shortDate(date)} 日常`);
-    } finally {
-      quick.busy = false;
-      renderAll();
-    }
-    if (state.dailyQuick === quick && state.tab === 'day' && document.activeElement === document.body && !focusRoom.open) {
-      document.querySelector('.daily-quick-title')?.focus();
-    }
-  }
-
-  function focusInsertToggle(nodeId) {
-    const toggle = document.querySelector(`[data-action="toggle-insert"][data-id="${nodeId}"]`);
-    if (toggle) toggle.focus();
+    walk(null, 0);
+    return result;
   }
 
   function scheduledNodeIds() {
@@ -534,6 +324,57 @@
     };
   }
 
+  function itemCanReschedule(item) {
+    if (item.doneAt) return false;
+    if (item.canReschedule !== undefined) return Boolean(item.canReschedule);
+    return item.source === 'manual' && !(item.track === 'daily' && item.repeat === 'daily');
+  }
+
+  function goalTaskDraftFor(goalId) {
+    if (!state.goalTaskDrafts.has(goalId)) {
+      const goal = nodeById(goalId);
+      const defaultPts = goal && !isOngoingGoal(goal) && Number(goal.points || 0) > 0 ? String(goal.points) : '10';
+      state.goalTaskDrafts.set(goalId, { title: '', points: defaultPts, repeat: false, busy: false });
+    }
+    return state.goalTaskDrafts.get(goalId);
+  }
+
+  function ensureSelectedGoal() {
+    if (state.selectedGoalId === SIDE_LOOSE_ID) {
+      if (looseSideTasks().length) return SIDE_LOOSE_ID;
+    } else if (state.selectedGoalId) {
+      const current = nodeById(state.selectedGoalId);
+      if (current && current.kind === 'goal') return current.id;
+    }
+    const mainRoot = rootsOf('main')[0] || null;
+    if (mainRoot) {
+      state.selectedGoalId = mainRoot.id;
+      return mainRoot.id;
+    }
+    const firstSideGoal = rootsOf('side').find((node) => node.kind === 'goal') || null;
+    if (firstSideGoal) {
+      state.selectedGoalId = firstSideGoal.id;
+      return firstSideGoal.id;
+    }
+    if (looseSideTasks().length) {
+      state.selectedGoalId = SIDE_LOOSE_ID;
+      return SIDE_LOOSE_ID;
+    }
+    state.selectedGoalId = '';
+    return '';
+  }
+
+  function selectGoal(goalId, openDetailOnMobile = true) {
+    if (state.selectedGoalId !== goalId) {
+      state.selectedGoalId = goalId;
+      state.goalMoreOpen = false;
+      state.subgoalComposer = null;
+    }
+    if (openDetailOnMobile) state.mobileGoalPane = 'detail';
+    renderGoals();
+  }
+
+  // ---------- 数据读取与写入 ----------
   function applyTree(data) {
     if (!data) return;
     const tree = data.tree || (Array.isArray(data.nodes) ? data : null);
@@ -542,7 +383,6 @@
     if (wallet) state.wallet = wallet;
   }
 
-  // ---------- 读取 ----------
   let treeRequest = 0;
   async function loadTree() {
     const request = ++treeRequest;
@@ -570,7 +410,6 @@
     return true;
   }
 
-  const quickDrafts = new Map();
   async function selectDate(date) {
     const input = el('dateInput');
     if (!date || date < input.min || date > input.max) {
@@ -579,14 +418,13 @@
     }
     if (date !== state.date) {
       hideToast();
-      resetDayFilters();
+      state.dayDoneOpen = false;
       if (state.dailyQuick.title || state.dailyQuick.busy) quickDrafts.set(state.date, state.dailyQuick);
       else quickDrafts.delete(state.date);
       state.dailyQuick = quickDrafts.get(date) || { ...state.dailyQuick, title: '', busy: false };
       quickDrafts.delete(date);
       closeModal('pickerModal');
       closeModal('rescheduleModal');
-      state.yesterdayDailyOpen = false;
       if (state.nodeModal?.date) closeModal('nodeModal');
     }
     state.date = date;
@@ -604,7 +442,6 @@
       applyTree(data);
       if (state.tab === 'shop') await loadShop();
     } else {
-      // 顺延与每日重复可能影响新日期；重新读取，不能套用原日的写响应。
       await refresh();
     }
     return data;
@@ -617,7 +454,6 @@
     try {
       const data = await api('/life/shop');
       if (request !== shopRequest) return;
-      // 读取期间有写入时，需取同一时刻的余额、库存与明细。
       if (revision !== lifeRevision) return loadShop();
       state.shop = data;
       state.shopError = '';
@@ -641,18 +477,20 @@
     renderAll();
   }
 
-  // ---------- 渲染 ----------
+  // ---------- 渲染总入口 ----------
   function renderAll() {
     const active = document.activeElement;
-    const keepSelector = active && active.classList && active.classList.contains('insert-input')
-      ? '.node-insert .insert-input'
-      : active && active.classList && active.classList.contains('daily-quick-title')
-        ? '.daily-quick-title'
-        : '';
+    const keepSelector = active?.classList?.contains('daily-quick-title')
+      ? '.daily-quick-title'
+      : active?.classList?.contains('goal-quick-title')
+        ? '.goal-quick-title'
+        : active?.classList?.contains('subgoal-title-input')
+          ? '.subgoal-title-input'
+          : '';
     renderWallet();
     renderTabs();
     renderDay();
-    for (const track of TREE_TRACKS) renderTrack(track);
+    renderGoals();
     renderShop();
     if (keepSelector) {
       const target = document.querySelector(keepSelector);
@@ -699,7 +537,7 @@
       </button>`;
     }).join('');
     const mainLine = root
-      ? `<div class="line-card clickable" data-track="main" role="button" tabindex="0" data-action="switch-tab" data-tab="main" title="查看主线">
+      ? `<div class="line-card clickable" data-track="main" role="button" tabindex="0" data-action="goto-main-goal" title="查看人生主线">
           <div class="line-title">
             <span class="eyebrow">人生主线</span>
             <strong>${escapeHtml(root.title)}</strong>
@@ -727,6 +565,10 @@
       }, 0);
       return pending ? String(pending) : '';
     }
+    if (tab.id === 'goals') {
+      const goalsCount = state.nodes.filter((node) => node.kind === 'goal' && !node.parentId).length;
+      return goalsCount ? String(goalsCount) : '';
+    }
     if (tab.id === 'shop') {
       if (!state.shop || state.shopError) return '';
       const ready = state.shop.rewards.filter((reward) =>
@@ -734,10 +576,6 @@
         && (reward.stock === null || reward.stock > 0)
         && state.wallet[reward.track] >= reward.cost).length;
       return ready ? String(ready) : '';
-    }
-    if (tab.id !== 'main') {
-      const count = rootsOf(tab.id).length;
-      return count ? String(count) : '';
     }
     return '';
   }
@@ -747,10 +585,11 @@
     el('tabBar').innerHTML = TABS.map((tab) => {
       const active = state.tab === tab.id;
       const count = tabCount(tab);
+      const label = tab.id === 'day' && state.date !== shanghaiDate() ? '每日清单' : tab.label;
       return `
       <button class="tab ${active ? 'active' : ''}" type="button" role="tab" id="tab-${tab.id}"
         aria-selected="${active}" aria-controls="panel-${tab.id}" tabindex="${active ? '0' : '-1'}"
-        data-action="switch-tab" data-tab="${tab.id}">${ICONS[tab.id]}<span class="tab-label">${tab.id === 'day' && state.date !== shanghaiDate() ? '每日清单' : tab.label}</span>${count ? `<span class="tab-count">${count}</span>` : ''}</button>`;
+        data-action="switch-tab" data-tab="${tab.id}">${ICONS[tab.id]}<span class="tab-label">${label}</span>${count ? `<span class="tab-count">${count}</span>` : ''}</button>`;
     }).join('');
     for (const tab of TABS) {
       const panel = el(`panel-${tab.id}`);
@@ -760,337 +599,8 @@
     if (hadFocus) el(`tab-${state.tab}`).focus();
   }
 
-  function scheduleLabel() {
-    return state.date === shanghaiDate() ? '排入今日' : `排入${shortDate(state.date)}`;
-  }
-
-  function nodeActions(node, scheduled) {
-    const buttons = [];
-    const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
-    const ongoing = isOngoingGoal(node);
-    const insertLabel = insertOpen ? '收起' : ongoing ? '＋安排事情' : '＋插入';
-    buttons.push(`<button class="small ${insertOpen || ongoing ? 'soft' : 'ghost'}" type="button" data-action="toggle-insert" data-id="${node.id}" aria-expanded="${insertOpen}">${insertLabel}</button>`);
-    if (node.kind === 'goal' && !ongoing && node.status === 'active') {
-      if (node.canComplete) {
-        buttons.push(`<button class="small ${node.readyToClaim ? '' : 'soft'}" type="button" data-action="complete-node" data-id="${node.id}">${node.readyToClaim ? `领取 ${node.points} 分` : '完成目标'}</button>`);
-      } else {
-        buttons.push(`<button class="small ghost" type="button" disabled>待完成 ${node.pendingCount}</button>`);
-      }
-    }
-    if (node.kind === 'task' && node.status === 'active') {
-      if (scheduled.has(node.id)) {
-        buttons.push('<span class="chip done">已在清单</span>');
-      } else {
-        buttons.push(`<button class="small soft" type="button" data-action="schedule-node" data-id="${node.id}" ${state.day ? '' : 'disabled'}>${scheduleLabel()}</button>`);
-      }
-      if (node.repeat === 'once') {
-        buttons.push(`<button class="small ghost" type="button" data-action="complete-node" data-id="${node.id}">完成</button>`);
-      }
-    }
-    if (node.status === 'completed') {
-      buttons.push(`<button class="small ghost" type="button" data-action="reopen-node" data-id="${node.id}">撤销</button>`);
-    }
-    buttons.push(`<button class="small ghost" type="button" data-action="edit-node" data-id="${node.id}">编辑</button>`);
-    buttons.push(`<button class="small link" type="button" data-action="delete-node" data-id="${node.id}">删除</button>`);
-    return buttons.join('');
-  }
-
-  function earnedOf(node) {
-    return Number(node && node.earnedPoints ? node.earnedPoints : 0);
-  }
-
-  function renderNode(node, view) {
-    const kids = view.children.get(node.id) || [];
-    const collapsed = !view.filtered && state.collapsed.has(node.id);
-    const contextOnly = view.filtered && !view.matches.has(node.id);
-    const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
-    const done = node.status === 'completed';
-    const ongoing = isOngoingGoal(node);
-    const earned = ongoing || (node.kind === 'goal' && node.childCount > 0)
-      ? `<div class="node-earned ${ongoing ? 'ongoing' : ''}"><span>已获得</span><b>${earnedOf(node)}</b><i>分</i></div>`
-      : '';
-    const chips = [
-      !ongoing ? `<span class="chip points">${node.points} 分</span>` : '',
-      node.repeat === 'daily'
-        ? (node.isRoutine ? '<span class="chip">每日固定</span>' : '<span class="chip">可重复</span>')
-        : '',
-      done ? '<span class="chip done">已完成</span>' : '',
-      node.readyToClaim ? '<span class="chip done">可领取</span>' : '',
-    ].join('');
-
-    let descendants = '';
-    if (!collapsed && kids.length) {
-      if (ongoing && !view.filtered) {
-        const activeKids = kids.filter((kid) => kid.status !== 'completed');
-        const doneKids = kids.filter((kid) => kid.status === 'completed');
-        const parts = activeKids.map((kid) => renderNode(kid, view));
-        if (doneKids.length) {
-          const donePoints = doneKids.reduce((sum, kid) => sum + earnedOf(kid), 0);
-          const foldOpen = state.doneFoldOpen.has(node.id) || doneKids.some((kid) => hasInsertInSubtree(kid.id));
-          parts.push(`
-            <details class="done-fold" data-done-fold="${node.id}" ${foldOpen ? 'open' : ''}>
-              <summary class="done-fold-summary">
-                <span>已完成 <b>${doneKids.length}</b> 项</span>
-                ${donePoints > 0 ? `<small>+${donePoints} 分</small>` : ''}
-              </summary>
-              <div class="done-fold-list">${doneKids.map((kid) => renderNode(kid, view)).join('')}</div>
-            </details>`);
-        }
-        descendants = `<div class="node-children">${parts.join('')}</div>`;
-      } else {
-        descendants = `<div class="node-children">${kids.map((kid) => renderNode(kid, view)).join('')}</div>`;
-      }
-    }
-
-    if (contextOnly) {
-      return `<div class="node tree-context" data-track="${node.track}" data-depth="${node.depth || 0}">
-        <div class="tree-context-label">上级 · ${escapeHtml(node.title)}</div>${descendants}
-      </div>`;
-    }
-    const toggle = !view.filtered && kids.length
-      ? `<button class="node-toggle" type="button" data-action="toggle-node" data-id="${node.id}"
-          aria-expanded="${!collapsed}" aria-label="${collapsed ? '展开' : '收起'} ${escapeHtml(node.title)}">${collapsed ? '▸' : '▾'}</button>`
-      : '';
-    const kindLabel = ongoing ? '长期目标' : node.kind === 'goal' ? '阶段目标' : '事情';
-    return `
-      <div class="node ${done ? 'done' : ''}" data-track="${node.track}" data-kind="${node.kind}" data-ongoing="${ongoing ? '1' : '0'}" data-depth="${node.depth || 0}" data-node-id="${node.id}">
-        <div class="node-row">
-          ${toggle}
-          <div class="node-main">
-            <div class="node-title-line">
-              <span class="node-kind ${ongoing ? 'ongoing' : ''}">${kindLabel}</span>
-              <strong class="node-title">${escapeHtml(node.title)}</strong>
-              ${chips}
-            </div>
-            ${node.description ? `<p class="node-desc">${escapeHtml(node.description)}</p>` : ''}
-            ${earned}
-          </div>
-          <div class="node-actions">${nodeActions(node, view.scheduled)}</div>
-        </div>
-        ${insertOpen ? renderInsertPanel(node) : ''}
-        ${descendants}
-      </div>`;
-  }
-
-  function collapsibleIdsOf(track) {
-    return state.nodes
-      .filter((node) => node.track === track && node.childCount > 0)
-      .map((node) => node.id);
-  }
-
-  // 两棵树各自保存查找条件。筛选时展开匹配路径，不改动手动折叠的节点。
-  const treeFilters = {};
-  for (const track of TREE_TRACKS) {
-    const tools = el(`tree-tools-${track}`);
-    const input = tools.querySelector('input');
-    const filter = treeFilters[track] = { tools, input, mode: 'all' };
-    input.addEventListener('input', () => renderTrack(track));
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') event.stopPropagation();
-    });
-    tools.addEventListener('click', (event) => {
-      const button = event.target.closest('button');
-      if (!button) return;
-      if (button.hasAttribute('data-tree-reset')) {
-        input.value = '';
-        input.focus();
-      }
-      filter.mode = button.dataset.treeFilter || 'all';
-      renderTrack(track);
-    });
-  }
-
-  function treeFiltering(track) {
-    const { input, mode } = treeFilters[track];
-    return mode !== 'all' || Boolean(input.value.trim());
-  }
-
-  function buildTreeView(track) {
-    const { input, mode } = treeFilters[track];
-    const query = input.value.trim().toLowerCase();
-    const children = new Map();
-    const matches = new Set();
-    for (const node of state.nodes) {
-      if (node.track !== track) continue;
-      if (!children.has(node.parentId)) children.set(node.parentId, []);
-      children.get(node.parentId).push(node);
-    }
-    const filtered = treeFiltering(track);
-    // 每层只遍历一次。匹配上级名称时，子树仍按所选状态过滤。
-    function keep(node, parentMatch) {
-      const titleMatch = parentMatch || node.title.toLowerCase().includes(query);
-      const textMatch = titleMatch || (node.description || '').toLowerCase().includes(query);
-      const statusMatch = mode === 'all' || (mode === 'ready' ? node.readyToClaim : node.status === 'active');
-      if (textMatch && statusMatch) matches.add(node.id);
-      const kids = children.get(node.id);
-      if (kids) children.set(node.id, kids.filter((kid) => keep(kid, titleMatch)));
-      return matches.has(node.id) || Boolean(children.get(node.id)?.length);
-    }
-    const roots = children.get(null) || [];
-    return {
-      roots: filtered ? roots.filter((root) => keep(root, false)) : roots,
-      children, matches, filtered, scheduled: scheduledNodeIds(),
-    };
-  }
-
-  function renderTrack(track) {
-    const host = el(`tree-${track}`);
-    const { tools, mode } = treeFilters[track];
-    const view = buildTreeView(track);
-    const { roots, filtered, matches } = view;
-    tools.classList.toggle('hidden', !filtered && !roots.length);
-    for (const button of tools.querySelectorAll('[data-tree-filter]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.treeFilter === mode));
-    }
-    tools.querySelector('[data-tree-reset]').classList.toggle('hidden', !filtered);
-    tools.querySelector('[role="status"]').textContent = !filtered ? ''
-      : matches.size ? `找到 ${matches.size} 项` : '没有匹配的项目';
-    const toggleBtn = el(track === 'main' ? 'toggleAllMainBtn' : 'toggleAllSideBtn');
-    const collapsible = collapsibleIdsOf(track);
-    if (toggleBtn) {
-      toggleBtn.classList.toggle('hidden', filtered || collapsible.length === 0);
-      const anyExpanded = collapsible.some((id) => !state.collapsed.has(id));
-      toggleBtn.textContent = anyExpanded ? '全部收起' : '全部展开';
-    }
-    if (filtered && !roots.length) {
-      host.replaceChildren();
-      return;
-    }
-    if (!roots.length) {
-      host.innerHTML = `
-        <div class="empty">
-          <span>${EMPTY_TRACK[track].text}</span>
-          <button type="button" data-action="add-root" data-track="${track}">${EMPTY_TRACK[track].button}</button>
-        </div>`;
-      return;
-    }
-    host.innerHTML = roots.map((root) => renderNode(root, view)).join('');
-  }
-
-  const checking = new Set();
-  const rescheduling = new Set();
-  let triageBusy = false;
-
-  function itemCanReschedule(item) {
-    if (item.doneAt) return false;
-    if (item.canReschedule !== undefined) return Boolean(item.canReschedule);
-    return item.source === 'manual' && !(item.track === 'daily' && item.repeat === 'daily');
-  }
-
-  function yesterdayDismissKey(today = shanghaiDate()) {
-    return state.user ? `wf:life:dismiss-ydaily:${state.user.id}:${today}` : '';
-  }
-
-  function loadDismissedYesterdayIds(today = shanghaiDate()) {
-    const set = new Set();
-    const prefix = `${today}:`;
-    for (const token of state.dismissedYesterdayDaily) {
-      if (token.startsWith(prefix)) set.add(token.slice(prefix.length));
-    }
-    const key = yesterdayDismissKey(today);
-    if (!key) return set;
-    try {
-      const raw = window.localStorage.getItem(key);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) parsed.forEach((id) => set.add(String(id)));
-      }
-    } catch {}
-    return set;
-  }
-
-  function dismissYesterdayIds(ids, today = shanghaiDate()) {
-    const set = loadDismissedYesterdayIds(today);
-    for (const id of ids) {
-      const clean = String(id);
-      set.add(clean);
-      state.dismissedYesterdayDaily.add(`${today}:${clean}`);
-    }
-    const key = yesterdayDismissKey(today);
-    if (key) {
-      try { window.localStorage.setItem(key, JSON.stringify([...set])); } catch {}
-    }
-  }
-
-  function visibleYesterdayDaily(day = state.day) {
-    const today = shanghaiDate();
-    if (!day || day.date !== today) return [];
-    const rows = Array.isArray(day.yesterdayDaily) ? day.yesterdayDaily : [];
-    if (!rows.length) return [];
-    const dismissed = loadDismissedYesterdayIds(today);
-    return rows.filter((row) => !dismissed.has(row.id));
-  }
-
-  function renderDayTriage(day) {
-    const host = el('dayTriage');
-    const today = shanghaiDate();
-    if (!day || day.date !== today) {
-      host.innerHTML = '';
-      host.classList.add('hidden');
-      return;
-    }
-    const carried = day.items.filter((item) => item.carriedFrom && !item.doneAt);
-    const ydaily = visibleYesterdayDaily(day);
-    if (!carried.length && !ydaily.length) {
-      state.yesterdayDailyOpen = false;
-      host.innerHTML = '';
-      host.classList.add('hidden');
-      return;
-    }
-    const parts = [];
-    if (carried.length) {
-      const n = carried.length;
-      const disabled = triageBusy ? 'disabled' : '';
-      parts.push(`
-        <div class="triage-bar carried-bar" data-triage="carried">
-          <div class="triage-summary">
-            <span class="triage-dot" aria-hidden="true"></span>
-            <span>有 <b>${n}</b> 项历史顺延</span>
-          </div>
-          <div class="triage-actions">
-            <button class="small soft" type="button" data-action="batch-carried-today" ${disabled}>${n > 1 ? '全部改到今天' : '改到今天'}</button>
-            <button class="small ghost" type="button" data-action="batch-carried-tomorrow" ${disabled}>${n > 1 ? '全部推到明天' : '推到明天'}</button>
-            <button class="small ghost" type="button" data-action="batch-carried-pick" ${disabled}>${n > 1 ? '批量改期…' : '改期…'}</button>
-            <button class="small link" type="button" data-action="batch-carried-remove" ${disabled}>${n > 1 ? '全部移出' : '移出'}</button>
-          </div>
-        </div>`);
-    }
-    if (ydaily.length) {
-      const m = ydaily.length;
-      const disabled = triageBusy ? 'disabled' : '';
-      parts.push(`
-        <details class="triage-bar yesterday-bar" data-triage="yesterday-daily" ${state.yesterdayDailyOpen ? 'open' : ''}>
-          <summary class="yesterday-summary">
-            <span class="triage-dot daily" aria-hidden="true"></span>
-            <span>昨日有 <b>${m}</b> 项未完成日常</span>
-            <span class="yesterday-hint">查看 / 移到今天</span>
-          </summary>
-          <div class="yesterday-body">
-            <div class="yesterday-list">
-              ${ydaily.map((item) => `
-                <div class="yesterday-row">
-                  <div class="yesterday-row-main">
-                    <strong>${escapeHtml(item.title)}</strong>
-                    ${item.description ? `<span class="crumb">${escapeHtml(item.description)}</span>` : ''}
-                  </div>
-                  <span class="day-points">${item.points} 分</span>
-                  <button class="small soft" type="button" data-action="pull-yesterday-one" data-item-id="${item.id}" ${triageBusy || rescheduling.has(item.id) ? 'disabled' : ''}>移到今天</button>
-                </div>`).join('')}
-            </div>
-            <div class="yesterday-foot">
-              <button class="small soft" type="button" data-action="pull-yesterday-all" ${disabled}>${m > 1 ? '全部移到今天' : '移到今天'}</button>
-              <button class="small link" type="button" data-action="dismiss-yesterday-daily" ${disabled}>今日不再提示</button>
-            </div>
-          </div>
-        </details>`);
-    } else {
-      state.yesterdayDailyOpen = false;
-    }
-    host.innerHTML = parts.join('');
-    host.classList.remove('hidden');
-  }
-
-  function renderDayItem(item, isFuture) {
+  // ---------- 今日清单（极简清爽 + 留三环） ----------
+  function renderDayItem(item, isFuture, showTrackTag = false) {
     const done = Boolean(item.doneAt);
     const daily = item.track === 'daily';
     const repeat = item.repeat === 'daily';
@@ -1099,15 +609,16 @@
     const today = shanghaiDate();
     const tomorrow = addDays(today, 1);
     const maxDate = el('dateInput').max || '2100-12-31';
-    const busy = checking.has(item.id) || rescheduling.has(item.id) || triageBusy;
+    const busy = checking.has(item.id) || rescheduling.has(item.id);
     const carriedDays = item.carriedFrom
       ? Math.max(1, Number(item.carriedDays || diffDays(state.day.date, item.carriedFrom)))
       : 0;
     const carriedHtml = item.carriedFrom
-      ? `<span class="crumb-carried">已顺延 ${carriedDays} 天（原 ${escapeHtml(shortDate(item.carriedFrom))}）</span>`
+      ? `<span class="crumb-carried">已顺延 ${carriedDays} 天</span>`
       : '';
     const repeatLabel = repeat ? (daily ? '每天' : item.source === 'routine' ? '每日固定' : '可重复') : '';
     const extraMeta = [
+      showTrackTag ? TRACK_LABELS[item.track] : '',
       repeatLabel,
       ...item.path,
     ].filter(Boolean).map(escapeHtml).join(' · ');
@@ -1115,22 +626,17 @@
 
     let rescheduleActions = '';
     if (canReschedule) {
-      if (item.carriedFrom && state.day.date === today) {
-        rescheduleActions = `
-          <button class="small soft" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${today}" ${busy ? 'disabled' : ''}>改到今天</button>
-          <button class="small ghost" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${tomorrow}" ${busy ? 'disabled' : ''}>推到明天</button>`;
-      } else {
-        const quickTarget = state.day.date === today
-          ? { date: tomorrow, label: '推到明天' }
-          : state.day.date < today
-            ? { date: today, label: '移到今天' }
-            : addDays(state.day.date, 1) <= maxDate
-              ? { date: addDays(state.day.date, 1), label: '推迟一天' }
-              : null;
-        rescheduleActions = `
-          ${quickTarget ? `<button class="small soft" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${quickTarget.date}" ${busy ? 'disabled' : ''}>${quickTarget.label}</button>` : ''}
-          ${!item.carriedFrom ? `<button class="small ghost" type="button" data-action="open-reschedule" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>改期…</button>` : ''}`;
-      }
+      const quickTarget = state.day.date === today
+        ? { date: tomorrow, label: '推到明天' }
+        : state.day.date < today
+          ? { date: today, label: '移到今天' }
+          : addDays(state.day.date, 1) <= maxDate
+            ? { date: addDays(state.day.date, 1), label: '推迟一天' }
+            : null;
+      rescheduleActions = `
+        ${item.carriedFrom && state.day.date === today ? `<button class="small soft" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${today}" ${busy ? 'disabled' : ''}>归到今天</button>` : ''}
+        ${quickTarget ? `<button class="small soft" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${quickTarget.date}" ${busy ? 'disabled' : ''}>${quickTarget.label}</button>` : ''}
+        <button class="small ghost" type="button" data-action="open-reschedule" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>改期…</button>`;
     }
 
     return `
@@ -1138,85 +644,31 @@
         <button class="day-check" type="button" aria-pressed="${done}"
           aria-label="${done ? '撤销完成' : '标记完成'}：${escapeHtml(item.title)}"
           data-action="toggle-done" data-item-id="${item.id}" ${isFuture || busy ? 'disabled' : ''}>✓</button>
-        <div class="day-item-main" data-points="${item.points} 分">
+        <div class="day-item-main">
           <strong>${escapeHtml(item.title)}</strong>
           ${metaHtml ? `<span class="crumb">${metaHtml}</span>` : ''}
           ${item.description ? `<details class="day-note"><summary>备注</summary><p>${escapeHtml(item.description)}</p></details>` : ''}
         </div>
         <div class="day-item-side">
           <span class="day-points">${done ? '+' + item.earnedPoints : item.points} 分</span>
-          ${!done && state.day.date === today ? `<button class="small ghost start-focus" type="button" data-action="focus" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${focusElapsed(item.id) ? '继续专注' : '专注'}</button>` : ''}
-          ${!done && item.carriedFrom && canReschedule ? `<button class="small ghost item-reschedule-inline" type="button" data-action="open-reschedule" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>改期</button>` : ''}
           <button class="small link more-item" type="button" data-action="more-item" aria-label="更多操作：${escapeHtml(item.title)}" aria-expanded="false">•••</button>
         </div>
         <div class="item-actions hidden">
           ${rescheduleActions}
-          ${removable ? `<button class="small ghost" type="button" data-action="remove-item" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${item.carriedFrom ? '移出并停止顺延' : '移出当天'}</button>` : ''}
+          ${removable ? `<button class="small ghost" type="button" data-action="remove-item" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${item.carriedFrom ? '移回目标池' : '移出当天'}</button>` : ''}
           <button class="small ghost" type="button" data-action="${daily ? 'edit-daily' : 'edit-node'}" data-id="${item.nodeId}" data-item-id="${item.id}">编辑</button>
           ${daily ? `<button class="small danger" type="button" data-action="delete-daily" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${repeat ? '删除整个日常' : '删除'}</button>` : ''}
         </div>
       </div>`;
   }
 
-  const smallAgenda = window.matchMedia('(max-width: 940px)');
-  function placeWeek() {
-    const strip = el('weekStrip');
-    if (smallAgenda.matches) el('quickAdd').before(strip);
-    else el('dayCredits').before(strip);
-  }
-  smallAgenda.addEventListener('change', placeWeek);
-  placeWeek();
-  el('toggleWeek').onclick = () => {
-    const button = el('toggleWeek');
-    button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
-  };
-  el('toggleSearch').onclick = () => {
-    const button = el('toggleSearch');
-    const opening = button.getAttribute('aria-expanded') !== 'true';
-    button.setAttribute('aria-expanded', String(opening));
-    if (opening) el('daySearch').focus();
-    else {
-      el('daySearch').value = '';
-      renderDayList();
-    }
-  };
-
-  function renderWeek(day) {
-    const date = state.date;
-    const monday = addDays(date, -((new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7));
-    const points = new Map((day?.week || []).map(row => [row.date, row.points]));
-    const max = Math.max(1, ...points.values());
-    const total = [...points.values()].reduce((sum, value) => sum + value, 0);
-    const today = shanghaiDate();
-    const field = el('dateInput');
-    const days = Array.from('一二三四五六日', (weekday, i) => {
-      const key = addDays(monday, i);
-      const value = points.get(key) || 0;
-      return `<button type="button" data-action="pick-date" data-date="${key}"
-        aria-pressed="${date === key}" ${key === today ? 'aria-current="date"' : ''}
-        ${key < field.min || key > field.max ? 'disabled' : ''}
-        aria-label="${formatDateLabel(key)}${day ? '，入账 ' + value + ' 分' : ''}">
-        <span>${key === today ? '今' : weekday}</span><b>${Number(key.slice(-2))}</b>
-        <i style="--fill:${100 * value / max}%"></i>
-        <small>${value ? '+' + value : '–'}</small>
-      </button>`;
-    });
-    el('weekStrip').innerHTML = `
-      <div class="week-label">
-        <span>周入账 <b>${day ? '+' + total : '…'}</b></span>
-        <button type="button" class="small link" data-action="shift-date" data-days="-7" ${addDays(date,-7) < field.min ? 'disabled' : ''}>上周</button>
-        <button type="button" class="small link" data-action="shift-date" data-days="7" ${addDays(date,7) > field.max ? 'disabled' : ''}>下周</button>
-      </div>
-      <div class="week-days">${days.join('')}</div>`;
-  }
-
   function renderSummary(day) {
     const total = day.items.length;
-    const done = day.items.filter(item => item.doneAt).length;
-    const claimable = state.date === shanghaiDate() ? state.nodes.filter(node => node.readyToClaim) : [];
+    const done = day.items.filter((item) => item.doneAt).length;
+    const claimable = state.date === shanghaiDate() ? state.nodes.filter((node) => node.readyToClaim) : [];
     const rings = TRACKS.map((track, i) => {
       const summary = day.summary[track];
-      const progress = summary.total ? summary.done / summary.total * 100 : 0;
+      const progress = summary.total ? (summary.done / summary.total) * 100 : 0;
       return `<g data-track="${track}">
         <circle cx="80" cy="80" r="${72 - i * 12}" />
         ${progress ? `<circle class="ring-value" cx="80" cy="80" r="${72 - i * 12}" pathLength="100" stroke-dasharray="${progress} 100" />` : ''}
@@ -1227,87 +679,92 @@
         <svg viewBox="0 0 160 160" aria-hidden="true">${rings}</svg>
         <div><b>${done}<span> / ${total}</span></b>${total && done === total ? '全部完成' : '已完成'}</div>
       </div>
-      <div class="day-stats">${TRACKS.map(track => {
+      <div class="day-stats">${TRACKS.map((track) => {
         const summary = day.summary[track];
         return `<div data-track="${track}"><i></i>${TRACK_LABELS[track]}<b>${summary.done} / ${summary.total}</b></div>`;
       }).join('')}</div>
       ${claimable.length ? `<details class="ready-goals" open>
-        <summary>${claimable.length} 个目标可领取</summary>
-        ${claimable.map(node => `<div class="credit" data-track="${node.track}">
+        <summary>${claimable.length} 个阶段目标可领取</summary>
+        ${claimable.map((node) => `<div class="credit" data-track="${node.track}">
           <span>${TRACK_LABELS[node.track]}</span><strong>${escapeHtml(node.title)}</strong>
           <button type="button" class="small soft" data-action="complete-node" data-id="${node.id}">${node.points ? '领取 ' + node.points + ' 分' : '完成目标'}</button>
         </div>`).join('')}
       </details>` : ''}`;
+
     const credits = day.credits || [];
     const points = TRACKS.reduce((sum, track) => sum + day.earned[track], 0);
     el('dayCredits').innerHTML = `
       <h3>当日入账 <b>+${points} 分</b></h3>
-      ${credits.length ? `<div class="history-scroll">${credits.map(row => `
+      ${credits.length ? `<div class="history-scroll">${credits.map((row) => `
         <div class="credit" data-track="${row.track}">
           <span>${TRACK_LABELS[row.track]}${row.reason === 'goal' ? '目标' : ''}</span>
           <strong>${escapeHtml(row.title)}</strong><b>+${row.delta}</b>
-        </div>`).join('')}</div>` : `<p class="muted">${day.isFuture ? '到当天即可完成任务' : '当天暂无积分入账'}</p>`}`;
-  }
-
-  let dayFilter = 'all';
-  function resetDayFilters() {
-    dayFilter = 'all';
-    el('daySearch').value = '';
-  }
-
-  function renderDayList() {
-    const day = state.day;
-    if (!day) return;
-    const query = el('daySearch').value.trim().toLowerCase();
-    const filters = {
-      all: ['全部', () => true],
-      pending: ['待办', item => !item.doneAt],
-      done: ['已完成', item => item.doneAt],
-      carried: ['顺延', item => item.carriedFrom && !item.doneAt],
-    };
-    const items = day.items.filter(item => !query ||
-      [item.title, item.description, ...item.path].join(' ').toLowerCase().includes(query));
-    if (dayFilter === 'carried' && !query && !day.items.some(filters.carried[1])) {
-      dayFilter = 'all';
-    }
-    el('dayFilters').innerHTML = Object.entries(filters).map(([key, [label, match]]) => {
-      const count = items.filter(match).length;
-      if (key === 'carried' && !count && dayFilter !== key) return '';
-      return `<button type="button" data-action="day-filter" data-filter="${key}" aria-pressed="${key === dayFilter}">${label} <small>${count}</small></button>`;
-    }).join('');
-    const list = items.filter(filters[dayFilter][1]);
-    const groups = TRACKS.map(track => {
-      const rows = list.filter(item => item.track === track);
-      if (!rows.length) return '';
-      rows.sort((a, b) => Number(Boolean(a.doneAt)) - Number(Boolean(b.doneAt)));
-      return `<section class="day-group" data-track="${track}">
-        <div class="day-group-head"><h3>${TRACK_LABELS[track]}<span>${rows.length}</span></h3></div>
-        ${rows.map(item => renderDayItem(item, day.isFuture)).join('')}
-      </section>`;
-    }).join('');
-    const filtered = dayFilter !== 'all' || query;
-    el('dayGroups').innerHTML = groups || `<div class="empty" role="status">
-      ${!filtered ? '清单还是空的，先记下一件小事吧。' : dayFilter === 'pending' && !query ? '没有待办了' : '没有匹配的事项'}
-      ${filtered ? '<button class="small ghost" type="button" data-action="reset-day">查看全部</button>' : ''}
-    </div>`;
+        </div>`).join('')}</div>` : `<p class="muted">${day.isFuture ? '到当天即可勾选完成' : '当天暂无积分入账'}</p>`}`;
   }
 
   function renderDailyQuickForm() {
     const q = state.dailyQuick;
     return `
-      <form class="daily-quick-form">
-        <input class="daily-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="快速添加日常"
-          placeholder="添加日常，回车保存" value="${escapeHtml(q.title)}">
-        <input class="daily-quick-points" type="number" min="0" max="100000" step="1" aria-label="日常积分"
+      <form class="quick-add-form daily-quick-form" data-track="daily">
+        <input class="quick-title daily-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="快速添加日常"
+          placeholder="随手记一件日常，回车添加..." value="${escapeHtml(q.title)}">
+        <input class="quick-points daily-quick-points" type="number" min="0" max="100000" step="1" aria-label="日常积分"
           title="完成积分" value="${escapeHtml(q.points)}">
         <span class="quick-unit">分</span>
-        <label class="check daily-repeat-toggle" title="每天自动加入清单">
+        <label class="check quick-toggle" title="每天自动加入清单">
           <input class="daily-quick-repeat" type="checkbox" ${q.daily ? 'checked' : ''}>
           每天
         </label>
         <button class="small" type="submit" ${q.busy ? 'disabled' : ''}>${q.busy ? '添加中...' : '添加'}</button>
         <button type="button" class="small link" data-action="new-daily">详细</button>
       </form>`;
+  }
+
+  function renderDayList() {
+    const day = state.day;
+    if (!day) return;
+    const pendingItems = day.items.filter((item) => !item.doneAt);
+    const doneItems = day.items.filter((item) => item.doneAt);
+
+    if (!day.items.length) {
+      el('dayGroups').innerHTML = `
+        <div class="empty" role="status">
+          <span>这一天还是空的，可以从目标里挑选今天要做的事，或直接在上方记一条日常。</span>
+          <button class="soft small" type="button" data-action="open-picker">从目标挑选</button>
+        </div>`;
+      return;
+    }
+
+    const parts = [];
+    if (pendingItems.length) {
+      for (const track of TRACKS) {
+        const rows = pendingItems.filter((item) => item.track === track);
+        if (!rows.length) continue;
+        parts.push(`
+          <section class="day-group" data-track="${track}">
+            <div class="day-group-head"><h3>${TRACK_LABELS[track]}<span>${rows.length}</span></h3></div>
+            ${rows.map((item) => renderDayItem(item, day.isFuture)).join('')}
+          </section>`);
+      }
+    } else if (doneItems.length) {
+      parts.push('<div class="day-all-done" role="status">当日安排已全部完成</div>');
+    }
+
+    if (doneItems.length) {
+      const donePoints = doneItems.reduce((sum, item) => sum + Number(item.earnedPoints || 0), 0);
+      parts.push(`
+        <details class="done-fold day-done-fold" ${state.dayDoneOpen ? 'open' : ''}>
+          <summary class="done-fold-summary">
+            <span>已完成 <b>${doneItems.length}</b> 项</span>
+            ${donePoints > 0 ? `<small>+${donePoints} 分</small>` : ''}
+          </summary>
+          <div class="done-fold-list">
+            ${doneItems.map((item) => renderDayItem(item, day.isFuture, true)).join('')}
+          </div>
+        </details>`);
+    }
+
+    el('dayGroups').innerHTML = parts.join('');
   }
 
   function renderDay() {
@@ -1322,16 +779,11 @@
     const badge = el('dateBadge');
     badge.textContent = state.date === today ? '今天' : state.date > today ? '未来' : '历史';
     badge.classList.toggle('future', state.date > today);
-    const todayBtn = el('goTodayBtn');
-    if (todayBtn) todayBtn.classList.toggle('hidden', state.date === today);
+    el('goTodayBtn').classList.toggle('hidden', state.date === today);
     el('dayFutureNote').classList.toggle('hidden', !(day && day.isFuture));
 
-    renderWeek(day);
-    el('dayTools').classList.toggle('hidden', !day);
     el('quickAdd').innerHTML = day ? renderDailyQuickForm() : '';
     if (!day) {
-      el('dayTriage').innerHTML = '';
-      el('dayTriage').classList.add('hidden');
       el('dayCredits').replaceChildren();
       el('daySummary').innerHTML = '';
       el('dayGroups').innerHTML = state.dayError
@@ -1341,160 +793,354 @@
     }
 
     renderSummary(day);
-    renderDayTriage(day);
     renderDayList();
   }
 
-  el('daySearch').addEventListener('input', renderDayList);
-
-  // 只在当前标签页保留计时；不写入积分或服务器，退出时自动暂停。
-  const focusRoom = el('focusRoom');
-  let focus = null;
-  let clockTimer;
-  function clockKey(id) {
-    return `wf:life:clock:${state.user.id}:${state.date}:${id}`;
+  // ---------- 全新左右分栏「目标工作台」 ----------
+  function scheduleLabel() {
+    return state.date === shanghaiDate() ? '排入今日' : `排入${shortDate(state.date)}`;
   }
 
-  function focusElapsed(id) {
-    try {
-      const ms = Number(sessionStorage.getItem(clockKey(id)));
-      return Number.isFinite(ms) && ms > 0 ? ms : 0;
-    } catch { return 0; }
+  function renderGoalNavItems(track, selectedId) {
+    const items = [];
+    const walk = (parentId, depth) => {
+      for (const node of state.nodes) {
+        if (node.track !== track || node.parentId !== parentId || node.kind !== 'goal') continue;
+        const ongoing = isOngoingGoal(node);
+        const done = node.status === 'completed';
+        const active = node.id === selectedId;
+        const glyph = ongoing
+          ? '<span class="goal-glyph ongoing" aria-hidden="true">∞</span>'
+          : done
+            ? '<span class="goal-glyph done" aria-hidden="true">✓</span>'
+            : '<span class="goal-glyph" aria-hidden="true">○</span>';
+        const score = earnedOf(node);
+        items.push(`
+          <button class="goal-nav-item ${active ? 'active' : ''} ${done ? 'done' : ''}" type="button"
+            style="--depth:${Math.min(depth, 5)}" data-track="${track}" data-action="select-goal" data-id="${node.id}"
+            aria-current="${active ? 'true' : 'false'}">
+            ${glyph}
+            <span class="goal-nav-title">${escapeHtml(node.title)}</span>
+            ${score > 0 || ongoing ? `<span class="goal-nav-score">${score} 分</span>` : ''}
+          </button>`);
+        walk(node.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return items.join('');
   }
 
-  function elapsed() {
-    return focus.ms + (focus.start ? Math.max(0, Date.now() - focus.start) : 0);
+  function renderGoalNav(selectedId) {
+    const mainItems = renderGoalNavItems('main', selectedId);
+    const sideItems = renderGoalNavItems('side', selectedId);
+    const loose = looseSideTasks();
+    const looseHtml = loose.length
+      ? `<button class="goal-nav-item ${selectedId === SIDE_LOOSE_ID ? 'active' : ''}" type="button"
+          style="--depth:0" data-track="side" data-action="select-goal" data-id="${SIDE_LOOSE_ID}"
+          aria-current="${selectedId === SIDE_LOOSE_ID ? 'true' : 'false'}">
+          <span class="goal-glyph" aria-hidden="true">·</span>
+          <span class="goal-nav-title">其他支线事情</span>
+          <span class="goal-nav-score">${loose.filter((n) => n.status === 'active').length} 项</span>
+        </button>`
+      : '';
+
+    el('goalNav').innerHTML = `
+      <div class="goal-nav-group" data-track="main">
+        <div class="goal-nav-head"><h3>人生主线</h3></div>
+        <div class="goal-nav-list">
+          ${mainItems || '<button class="goal-nav-add" type="button" data-action="add-root" data-track="main">＋ 设定人生主线</button>'}
+        </div>
+      </div>
+      <div class="goal-nav-group" data-track="side">
+        <div class="goal-nav-head">
+          <h3>支线</h3>
+          <button class="small link" type="button" data-action="add-root" data-track="side">＋ 新建</button>
+        </div>
+        <div class="goal-nav-list">
+          ${sideItems}${looseHtml}
+          ${!sideItems && !looseHtml ? '<button class="goal-nav-add" type="button" data-action="add-root" data-track="side">＋ 新建第一条支线</button>' : ''}
+        </div>
+      </div>`;
   }
 
-  function paintClock() {
-    const seconds = Math.floor(elapsed() / 1000);
-    const digits = [Math.floor(seconds / 60) % 60, seconds % 60];
-    if (seconds >= 3600) digits.unshift(Math.floor(seconds / 3600));
-    el('focusClock').textContent = digits.map(n => String(n).padStart(2, '0')).join(':');
-    focusRoom.style.setProperty('--sweep', (seconds % 60) * 6 + 'deg');
+  function renderSubgoalInlineForm(goal) {
+    const composer = state.subgoalComposer;
+    if (!composer || composer.parentId !== goal.id) return '';
+    const allowOngoing = isOngoingGoal(goal);
+    const isOngoing = allowOngoing && composer.isOngoing;
+    return `
+      <form class="subgoal-inline-form" data-parent-id="${goal.id}">
+        <input class="subgoal-title-input" type="text" maxlength="120" autocomplete="off" aria-label="子目标名称"
+          placeholder="${isOngoing ? '子长期目标名称，回车创建' : '子阶段目标名称，回车创建'}" value="${escapeHtml(composer.title)}">
+        ${allowOngoing ? `
+          <select class="subgoal-kind-select" aria-label="子目标类型">
+            <option value="goal" ${!isOngoing ? 'selected' : ''}>阶段目标</option>
+            <option value="ongoing" ${isOngoing ? 'selected' : ''}>长期目标</option>
+          </select>` : ''}
+        <input class="subgoal-points-input ${isOngoing ? 'hidden' : ''}" type="number" min="0" max="100000" step="1"
+          aria-label="完成积分" title="完成积分" value="${escapeHtml(composer.points)}" ${isOngoing ? 'disabled' : ''}>
+        <button class="small" type="submit" ${composer.busy ? 'disabled' : ''}>${composer.busy ? '创建中...' : '创建'}</button>
+        <button class="small link" type="button" data-action="cancel-subgoal">取消</button>
+      </form>`;
   }
 
-  function pauseClock() {
-    focus.ms = elapsed();
-    focus.start = 0;
-    clearInterval(clockTimer);
-    paintClock();
-    el('focusPause').textContent = '继续';
-    try { sessionStorage.setItem(focus.key, String(focus.ms)); } catch {}
+  function renderSubgoalRow(node) {
+    const ongoing = isOngoingGoal(node);
+    const done = node.status === 'completed';
+    const glyph = ongoing
+      ? '<span class="goal-glyph ongoing" aria-hidden="true">∞</span>'
+      : done
+        ? '<span class="goal-glyph done" aria-hidden="true">✓</span>'
+        : '<span class="goal-glyph" aria-hidden="true">○</span>';
+    const metaParts = [];
+    if (ongoing) metaParts.push('长期目标');
+    else if (done) metaParts.push('已完成');
+    else if (node.readyToClaim) metaParts.push(`可领取 ${node.points} 分`);
+    else metaParts.push(`阶段 ${node.points} 分`);
+    metaParts.push(`已获 ${earnedOf(node)} 分`);
+    return `
+      <button class="subgoal-row ${done ? 'done' : ''}" type="button" data-action="select-goal" data-id="${node.id}">
+        ${glyph}
+        <span class="subgoal-row-title">${escapeHtml(node.title)}</span>
+        <span class="subgoal-row-meta">${metaParts.join(' · ')}</span>
+        <span class="subgoal-row-arrow" aria-hidden="true">›</span>
+      </button>`;
   }
 
-  function playClock() {
-    focus.start = Date.now();
-    paintClock();
-    clockTimer = setInterval(paintClock, 500);
-    el('focusPause').textContent = '暂停';
+  function renderGoalTaskRow(task, scheduled, siblings) {
+    const done = task.status === 'completed';
+    const repeat = task.repeat === 'daily';
+    const index = siblings.findIndex((row) => row.id === task.id);
+    const canMove = siblings.length > 1;
+    const leftControl = repeat
+      ? '<span class="repeat-glyph" title="可重复执行（在清单里打卡计分）" aria-hidden="true">↻</span>'
+      : `<button class="task-check" type="button" aria-pressed="${done}"
+          aria-label="${done ? '撤销完成' : '直接完成'}：${escapeHtml(task.title)}"
+          data-action="${done ? 'reopen-node' : 'complete-node'}" data-id="${task.id}">✓</button>`;
+    const chips = [
+      repeat ? (task.isRoutine ? '<span class="chip">每日固定</span>' : '<span class="chip">可重复</span>') : '',
+    ].join('');
+    const scheduleControl = !done
+      ? (scheduled.has(task.id)
+        ? '<span class="chip done">已在清单</span>'
+        : `<button class="small soft" type="button" data-action="schedule-node" data-id="${task.id}" ${state.day ? '' : 'disabled'}>${scheduleLabel()}</button>`)
+      : '';
+    return `
+      <div class="goal-task-row ${done ? 'done' : ''}" data-track="${task.track}" data-node-id="${task.id}">
+        ${leftControl}
+        <div class="goal-task-main">
+          <div class="goal-task-title-line">
+            <strong>${escapeHtml(task.title)}</strong>
+            ${chips}
+          </div>
+          ${task.description ? `<details class="day-note"><summary>备注</summary><p>${escapeHtml(task.description)}</p></details>` : ''}
+        </div>
+        <div class="goal-task-side">
+          <span class="day-points">${done ? '+' + earnedOf(task) : task.points} 分</span>
+          ${scheduleControl}
+          <button class="small link more-item" type="button" data-action="more-goal-task" aria-label="更多操作：${escapeHtml(task.title)}" aria-expanded="false">•••</button>
+        </div>
+        <div class="item-actions hidden">
+          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${task.id}" data-direction="up" ${index <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
+          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${task.id}" data-direction="down" ${index >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
+          ${done ? `<button class="small ghost" type="button" data-action="reopen-node" data-id="${task.id}">撤销完成</button>` : ''}
+          <button class="small ghost" type="button" data-action="edit-node" data-id="${task.id}">编辑</button>
+          <button class="small danger" type="button" data-action="delete-node" data-id="${task.id}">删除</button>
+        </div>
+      </div>`;
   }
 
-  function exitFocus() {
-    if (!focus || focus.saving) return;
-    pauseClock();
-    focus.button.textContent = '继续专注';
-    focus = null;
-    focusRoom.close();
+  function renderGoalTaskQuickAdd(goal) {
+    const draft = goalTaskDraftFor(goal.id);
+    return `
+      <form class="quick-add-form goal-quick-form" data-goal-id="${goal.id}" data-track="${goal.track}">
+        <input class="quick-title goal-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="添加具体事情"
+          placeholder="添加具体事情，回车保存到目标..." value="${escapeHtml(draft.title)}">
+        <input class="quick-points goal-quick-points" type="number" min="0" max="100000" step="1" aria-label="完成积分"
+          title="完成积分" value="${escapeHtml(draft.points)}">
+        <span class="quick-unit">分</span>
+        <label class="check quick-toggle" title="勾选后可反复排入清单、每次完成持续计分">
+          <input class="goal-quick-repeat" type="checkbox" ${draft.repeat ? 'checked' : ''}>
+          可重复
+        </label>
+        <button class="small" type="submit" ${draft.busy ? 'disabled' : ''}>${draft.busy ? '添加中...' : '添加'}</button>
+        <button class="small link" type="button" data-action="new-goal-task-detail" data-id="${goal.id}">详细</button>
+      </form>`;
   }
 
-  function openFocus(button) {
-    const item = dayItemById(button.dataset.itemId);
-    if (focus || !item || item.doneAt || checking.has(item.id) || state.day.date !== shanghaiDate()) return;
-    focus = { button, id: item.id, key: clockKey(item.id), ms: focusElapsed(item.id), start: 0 };
-    focusRoom.dataset.track = item.track;
-    el('focusTitle').textContent = item.title;
-    el('focusError').textContent = '';
-    focusRoom.showModal();
-    playClock();
-  }
+  function renderGoalDetail(selectedId) {
+    const host = el('goalDetail');
+    const scheduled = scheduledNodeIds();
+    const backBtn = '<div class="mobile-goal-back"><button class="small ghost" type="button" data-action="mobile-goal-nav">← 返回目标目录</button></div>';
 
-  focusRoom.addEventListener('cancel', event => { event.preventDefault(); exitFocus(); });
-  el('focusExit').onclick = exitFocus;
-  el('focusPause').onclick = () => focus.start ? pauseClock() : playClock();
-  window.addEventListener('pagehide', () => { if (focus) pauseClock(); });
-  el('focusDone').onclick = async () => {
-    if (!focus || focus.saving) return;
-    pauseClock();
-    focus.saving = true;
-    el('focusPause').disabled = el('focusExit').disabled = el('focusDone').disabled = true;
-    try {
-      await setItemDone(focus.id, true);
-      focusRoom.close();
-      focus = null;
-    } catch (error) {
-      el('focusError').textContent = userErrorMessage(error);
-      focus.saving = false;
-    } finally {
-      el('focusPause').disabled = el('focusExit').disabled = el('focusDone').disabled = false;
-    }
-  };
-
-  async function setItemDone(id, done) {
-    const item = dayItemById(id);
-    if (!item || state.day.isFuture || checking.has(id) || Boolean(item.doneAt) === done) {
-      if (focus) throw new Error('事项已变化，请返回清单核对。');
+    if (!selectedId) {
+      host.removeAttribute('data-track');
+      host.innerHTML = `
+        <div class="goal-empty-state">
+          <h3>开始规划你的目标</h3>
+          <p>在这里设定一条人生主线或多条支线，拆解子目标与具体事情。新建的事情会安心留在目标里，每天按需挑进今日清单即可。</p>
+          <div class="goal-empty-actions">
+            <button type="button" data-action="add-root" data-track="main">设定人生主线</button>
+            <button class="soft" type="button" data-action="add-root" data-track="side">新建支线</button>
+          </div>
+        </div>`;
       return;
     }
-    const date = state.day.date;
-    const key = clockKey(id);
-    checking.add(id);
-    const check = document.querySelector(`.day-check[data-item-id="${id}"]`);
-    if (check) check.disabled = true;
-    let data;
-    try {
-      data = await writeDay(date, `/items/${id}/done`, 'POST', { done });
-      if (done) {
-        try { sessionStorage.removeItem(key); } catch {}
-      }
-    } finally {
-      checking.delete(id);
-      renderAll();
+
+    if (selectedId === SIDE_LOOSE_ID) {
+      const tasks = looseSideTasks();
+      const activeTasks = tasks.filter((t) => t.status !== 'completed');
+      const doneTasks = tasks.filter((t) => t.status === 'completed');
+      host.dataset.track = 'side';
+      host.innerHTML = `
+        ${backBtn}
+        <div class="goal-hero">
+          <div class="goal-hero-top">
+            <div class="goal-hero-main">
+              <div class="goal-hero-title-row">
+                <h2>其他支线事情</h2>
+                <span class="goal-pill">未归类支线</span>
+              </div>
+              <p class="goal-hero-desc">此前直接建在支线顶层的零散事情，可在此排入今日、完成或编辑。</p>
+            </div>
+          </div>
+        </div>
+        <div class="goal-section">
+          <div class="goal-section-head"><h3>具体事情 <span>${activeTasks.length}</span></h3></div>
+          <div class="goal-task-list">
+            ${activeTasks.map((task) => renderGoalTaskRow(task, scheduled, tasks)).join('') || '<div class="empty">暂无待办事情</div>'}
+          </div>
+          ${doneTasks.length ? `
+            <details class="done-fold" data-goal-done-fold="${SIDE_LOOSE_ID}" ${state.goalDoneOpen.has(SIDE_LOOSE_ID) ? 'open' : ''}>
+              <summary class="done-fold-summary"><span>已完成 <b>${doneTasks.length}</b> 项</span></summary>
+              <div class="done-fold-list">${doneTasks.map((task) => renderGoalTaskRow(task, scheduled, tasks)).join('')}</div>
+            </details>` : ''}
+        </div>`;
+      return;
     }
-    if (!done) return toast(`已撤销「${item.title}」`);
-    const points = data.awarded?.points;
-    const finished = data.day.items.length && data.day.items.every(row => row.doneAt);
-    const message = finished ? '清单全部完成' : '已完成';
-    toast(message + (points ? ` · ${TRACK_LABELS[item.track]} +${points} 分` : ''));
-    if (state.day?.date !== date || !dayItemById(id)?.doneAt) return;
-    const row = document.querySelector(`.day-check[data-item-id="${id}"]`);
-    row?.closest('.day-item').classList.add('just-done');
-    showUndoReceipt(
-      message + (points ? ` · ${TRACK_LABELS[item.track]} +${points} 分` : ''),
-      item.track,
-      () => {
-        if (state.day?.date !== date) return;
-        return setItemDone(id, false);
+
+    const goal = nodeById(selectedId);
+    if (!goal) {
+      host.innerHTML = '';
+      return;
+    }
+
+    host.dataset.track = goal.track;
+    const ongoing = isOngoingGoal(goal);
+    const done = goal.status === 'completed';
+    const ancestors = ancestorsOf(goal);
+    const kids = childrenOf(goal.id);
+    const subgoals = kids.filter((kid) => kid.kind === 'goal');
+    const activeSubgoals = ongoing ? subgoals.filter((g) => g.status !== 'completed') : subgoals;
+    const doneSubgoals = ongoing ? subgoals.filter((g) => g.status === 'completed') : [];
+    const tasks = kids.filter((kid) => kid.kind === 'task');
+    const activeTasks = tasks.filter((t) => t.status !== 'completed');
+    const doneTasks = tasks.filter((t) => t.status === 'completed');
+
+    const siblings = siblingsOf(goal);
+    const siblingIdx = siblings.findIndex((row) => row.id === goal.id);
+    const canMove = !(goal.track === 'main' && !goal.parentId) && siblings.length > 1;
+    const canAddSubgoal = !done && (goal.depth || 0) < 9;
+
+    const breadcrumbs = ancestors.length
+      ? `<nav class="goal-breadcrumbs" aria-label="目标路径">${ancestors.map((item) =>
+          `<button type="button" data-action="select-goal" data-id="${item.id}">${escapeHtml(item.title)}</button><span>›</span>`
+        ).join('')}<span>${escapeHtml(goal.title)}</span></nav>`
+      : '';
+
+    const heroActions = [];
+    if (!ongoing && !done) {
+      if (goal.canComplete) {
+        heroActions.push(`<button class="small ${goal.readyToClaim ? '' : 'soft'}" type="button" data-action="complete-node" data-id="${goal.id}">${goal.readyToClaim ? `领取 ${goal.points} 分` : '完成目标'}</button>`);
+      } else {
+        heroActions.push(`<button class="small ghost" type="button" disabled>待完成 ${goal.pendingCount}</button>`);
       }
-    );
+    }
+    if (done) {
+      heroActions.push(`<button class="small ghost" type="button" data-action="reopen-node" data-id="${goal.id}">撤销完成</button>`);
+    }
+    heroActions.push(`<button class="small ghost" type="button" data-action="edit-node" data-id="${goal.id}">编辑</button>`);
+    heroActions.push(`<button class="small link more-item" type="button" data-action="toggle-goal-more" aria-label="目标更多操作" aria-expanded="${state.goalMoreOpen}">•••</button>`);
+
+    const subgoalSection = (subgoals.length || canAddSubgoal)
+      ? `<div class="goal-section">
+          <div class="goal-section-head">
+            <h3>子目标${subgoals.length ? ` <span>${subgoals.length}</span>` : ''}</h3>
+            ${canAddSubgoal ? `<button class="small ghost" type="button" data-action="open-subgoal-composer" data-id="${goal.id}">＋ 新建子目标</button>` : ''}
+          </div>
+          ${renderSubgoalInlineForm(goal)}
+          ${activeSubgoals.length ? `<div class="subgoal-list">${activeSubgoals.map(renderSubgoalRow).join('')}</div>` : ''}
+          ${doneSubgoals.length ? `
+            <details class="done-fold" data-subgoal-done-fold="${goal.id}" ${state.subgoalDoneOpen.has(goal.id) ? 'open' : ''}>
+              <summary class="done-fold-summary">
+                <span>已完成子目标 <b>${doneSubgoals.length}</b> 项</span>
+                <small>+${doneSubgoals.reduce((s, g) => s + earnedOf(g), 0)} 分</small>
+              </summary>
+              <div class="done-fold-list subgoal-list">${doneSubgoals.map(renderSubgoalRow).join('')}</div>
+            </details>` : ''}
+        </div>`
+      : '';
+
+    const doneTaskPoints = doneTasks.reduce((sum, task) => sum + earnedOf(task), 0);
+
+    host.innerHTML = `
+      ${backBtn}
+      <div class="goal-hero" data-node-id="${goal.id}" data-ongoing="${ongoing ? '1' : '0'}">
+        ${breadcrumbs}
+        <div class="goal-hero-top">
+          <div class="goal-hero-main">
+            <div class="goal-hero-title-row">
+              <h2>${escapeHtml(goal.title)}</h2>
+              <span class="goal-pill ${ongoing ? 'ongoing' : ''}">${ongoing ? '∞ 长期目标' : `阶段目标 · ${goal.points} 分`}</span>
+              ${done ? '<span class="goal-pill done">已完成</span>' : ''}
+            </div>
+            ${goal.description ? `<p class="goal-hero-desc">${escapeHtml(goal.description)}</p>` : ''}
+          </div>
+          <div class="goal-hero-side">
+            <div class="goal-earned-big"><span>已获得</span><b>${earnedOf(goal)}</b><i>分</i></div>
+            <div class="goal-hero-actions">${heroActions.join('')}</div>
+          </div>
+        </div>
+        ${state.goalMoreOpen ? `
+          <div class="goal-more-bar">
+            ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="up" ${siblingIdx <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
+            ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="down" ${siblingIdx >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
+            <button class="small danger" type="button" data-action="delete-node" data-id="${goal.id}">删除此目标</button>
+          </div>` : ''}
+      </div>
+
+      ${subgoalSection}
+
+      <div class="goal-section">
+        <div class="goal-section-head">
+          <h3>具体事情 <span>${activeTasks.length}</span></h3>
+        </div>
+        ${!done ? renderGoalTaskQuickAdd(goal) : ''}
+        ${activeTasks.length
+          ? `<div class="goal-task-list">${activeTasks.map((task) => renderGoalTaskRow(task, scheduled, kids)).join('')}</div>`
+          : `<div class="empty">${done ? '该阶段目标已完成' : '还没有具体事情，直接在上方输入回车添加。'}</div>`}
+        ${doneTasks.length ? `
+          <details class="done-fold" data-goal-done-fold="${goal.id}" ${state.goalDoneOpen.has(goal.id) ? 'open' : ''}>
+            <summary class="done-fold-summary">
+              <span>已完成 <b>${doneTasks.length}</b> 项</span>
+              ${doneTaskPoints > 0 ? `<small>+${doneTaskPoints} 分</small>` : ''}
+            </summary>
+            <div class="done-fold-list goal-task-list">
+              ${doneTasks.map((task) => renderGoalTaskRow(task, scheduled, kids)).join('')}
+            </div>
+          </details>` : ''}
+      </div>`;
   }
 
-  function showUndoReceipt(message, track, onUndo) {
-    toast(message);
-    const notice = el('toast');
-    notice.classList.add('receipt');
-    notice.dataset.track = track || 'side';
-    const undo = document.createElement('button');
-    undo.type = 'button';
-    undo.className = 'small link';
-    undo.textContent = '撤销';
-    undo.onclick = () => {
-      undo.disabled = true;
-      Promise.resolve(onUndo()).catch((error) => toast(userErrorMessage(error), true));
-    };
-    notice.append(undo);
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(hideToast, 5000);
+  function renderGoals() {
+    const selectedId = ensureSelectedGoal();
+    if (!selectedId) state.mobileGoalPane = 'nav';
+    el('goalsShell').dataset.mobilePane = state.mobileGoalPane;
+    renderGoalNav(selectedId);
+    renderGoalDetail(selectedId);
   }
 
-  function hideToast() {
-    el('toast').classList.remove('show', 'receipt');
-    el('toast').querySelector('button')?.remove();
-  }
-
-
-  const pendingRewards = new Set();
-  const rewardKeys = new Map();
+  // ---------- 生命商店 ----------
   function renderReward(reward, balance) {
     const soldOut = reward.stock !== null && reward.stock <= 0;
     const short = balance < reward.cost;
@@ -1543,10 +1189,10 @@
 
     const selected = el('shopTrack').value;
     const ready = el('shopReady').checked;
-    const matches = row => !selected || row.track === selected;
+    const matches = (row) => !selected || row.track === selected;
     el('shopShelves').classList.toggle('one-shelf', Boolean(selected));
     el('shopShelves').innerHTML = (selected ? [selected] : TRACKS).map((track) => {
-      const rewards = shop.rewards.filter(reward => reward.track === track && (!ready ||
+      const rewards = shop.rewards.filter((reward) => reward.track === track && (!ready ||
         (reward.isActive && reward.stock !== 0 && reward.cost <= state.wallet[track])));
       const balance = state.wallet[track];
       return `
@@ -1589,7 +1235,7 @@
       <section class="panel"><h3>积分明细 <small>最近 60 笔内</small></h3>${ledger}</section>`;
   }
 
-  // ---------- 弹窗 ----------
+  // ---------- 弹窗基础设施 ----------
   const MODAL_IDS = ['nodeModal', 'rewardModal', 'pickerModal', 'rescheduleModal', 'confirmModal'];
 
   function syncModalState() {
@@ -1628,11 +1274,11 @@
     resolve(value);
   }
 
-  // ---------- 节点弹窗 ----------
+  // ---------- 节点弹窗（新建主/支线、详细事情、编辑） ----------
   function placementContext(track, parentId) {
     const parent = parentId ? nodeById(parentId) : null;
     if (track === 'daily') return shortDate(state.date);
-    if (parent) return `上级：${[...pathOf(parent), parent.title].join(' › ')}`;
+    if (parent) return `所属目标：${[...pathOf(parent), parent.title].join(' › ')}`;
     return '';
   }
 
@@ -1640,9 +1286,9 @@
     const options = [];
     const mainRoot = rootsOf('main')[0] || null;
     if (track === 'main') {
-      if (!mainRoot && !state.nodeModal.fromPicker) options.push('<option value="">（设为人生主线）</option>');
+      if (!mainRoot) options.push('<option value="">（设为人生主线）</option>');
     } else {
-      options.push('<option value="">（作为顶层）</option>');
+      options.push('<option value="">（作为顶层支线）</option>');
     }
     for (const goal of goalOptions(track)) {
       const disabled = goal.status === 'completed';
@@ -1669,7 +1315,6 @@
     const parent = parentId ? nodeById(parentId) : null;
     const mainRootless = track === 'main' && !parent;
     const isDaily = track === 'daily';
-    const isWrap = modal.mode === 'wrap';
     const isEdit = modal.mode === 'edit';
     const kindSelect = el('nodeKind');
     const parentAllowsOngoing = canContainOngoing(parent);
@@ -1678,14 +1323,13 @@
     const optGoal = kindSelect.querySelector('option[value="goal"]');
     const optTask = kindSelect.querySelector('option[value="task"]');
 
-    const allowOngoing = !isDaily && !modal.fromPicker && parentAllowsOngoing
+    const allowOngoing = !isDaily && parentAllowsOngoing
       && (!modal.lockKind || modal.lockKind === 'ongoing')
       && !(isEdit && modal.node.status === 'completed');
-    const allowGoal = !isDaily && !modal.fromPicker
+    const allowGoal = !isDaily
       && (!modal.lockKind || modal.lockKind === 'goal')
-      && !(isEdit && hasOngoingChildNode(modal.nodeId))
-      && !(isWrap && isOngoingGoal(modal.node));
-    const allowTask = !mainRootless && !isWrap
+      && !(isEdit && hasOngoingChildNode(modal.nodeId));
+    const allowTask = !mainRootless && !modal.rootGoalOnly
       && (!modal.lockKind || modal.lockKind === 'task')
       && !(isEdit && (modal.node.childCount > 0 || modal.node.status === 'completed'));
 
@@ -1707,18 +1351,18 @@
 
     const enabledCount = Array.from(kindSelect.options).filter((option) => !option.disabled).length;
     kindSelect.disabled = Boolean(modal.lockKind) || isDaily || enabledCount <= 1;
-    el('nodeKindField').classList.toggle('hidden', isDaily || (isWrap && enabledCount <= 1));
+    el('nodeKindField').classList.toggle('hidden', isDaily || modal.lockKind === 'task');
 
     const isOngoingSel = kindSelect.value === 'ongoing';
     const isTask = kindSelect.value === 'task';
     el('nodePointsField').classList.toggle('hidden', isOngoingSel);
     el('nodePoints').required = !isOngoingSel;
-    el('nodeRepeatField').classList.toggle('hidden', isWrap || !isTask);
+    el('nodeRepeatField').classList.toggle('hidden', !isTask);
     el('nodeRepeat').disabled = !isTask || modal.statusLocked;
     if (el('nodeRepeat').options[1]) {
       el('nodeRepeat').options[1].textContent = isDaily ? '每天重复' : '可重复执行（按次计分）';
     }
-    el('nodeRoutineField').classList.toggle('hidden', isWrap || isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
+    el('nodeRoutineField').classList.toggle('hidden', isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
     el('nodeRoutine').disabled = modal.statusLocked;
 
     el('nodePointsLabel').textContent = `积分（${TRACK_LABELS[track]}）`;
@@ -1729,20 +1373,10 @@
         el('nodePoints').value = parent && !isOngoingGoal(parent) ? parent.points : 10;
       }
     }
+
     const blockedParent = Boolean(parent) && parent.status === 'completed' && !modal.lockParent;
     let context = placementContext(track, parentId);
-    if (isWrap) {
-      context = `包裹「${modal.node.title}」`;
-    } else if (modal.anchorId) {
-      const anchor = nodeById(modal.anchorId);
-      if (anchor) {
-        context = modal.place === 'inside'
-          ? `上级：${anchor.title}`
-          : `位于「${anchor.title}」${modal.place === 'before' ? '上方' : '下方'}`;
-      }
-    } else if (isOngoingSel) {
-      context = context ? `${context} · 无完成终点，持续累计积分` : '无完成终点，持续累计积分';
-    }
+    if (!context && isOngoingSel) context = '无完成终点，持续累计积分';
     setModalContext(
       'nodeModalContext',
       blockedParent ? `「${parent.title}」已完成，请先撤销完成或更换上级。` : context
@@ -1751,50 +1385,35 @@
 
   function openNodeModal(options) {
     const {
-      mode, nodeId = '', parentId = '', track = '', kind = '', isOngoing = false, fromPicker = false,
-      node: givenNode = null, place = '', anchorId = '', initialTitle = '', initialPoints = '',
+      mode, nodeId = '', parentId = '', track = '', kind = '', rootGoalOnly = false,
+      node: givenNode = null, initialTitle = '', initialPoints = '', initialRepeat = 'once',
     } = options;
     const node = mode === 'edit' ? givenNode || nodeById(nodeId) : null;
     if (mode === 'edit' && !node) return;
-    const anchor = place ? nodeById(anchorId) : null;
-    if (place && !anchor) return;
-    const wrapNode = mode === 'wrap' ? anchor || nodeById(nodeId) : null;
-    if (mode === 'wrap' && !wrapNode) return;
     const parent = parentId ? nodeById(parentId) : null;
-    const target = node || wrapNode || anchor;
-    const isDaily = (target ? target.track : track) === 'daily';
-    const effectiveParentId = node ? node.parentId || ''
-      : place === 'inside' && anchor ? anchor.id
-      : wrapNode ? wrapNode.parentId || ''
-      : anchor ? anchor.parentId || ''
-      : parent ? parent.id : '';
-    const effectiveParent = effectiveParentId ? nodeById(effectiveParentId) : null;
+    const isDaily = (node ? node.track : parent ? parent.track : track) === 'daily';
+    const effectiveTrack = node ? node.track : parent ? parent.track : track;
+    const effectiveParentId = node ? node.parentId || '' : parent ? parent.id : '';
     const defaultSelectKind = node
       ? (node.kind === 'task' ? 'task' : isOngoingGoal(node) ? 'ongoing' : 'goal')
-      : mode === 'wrap'
-        ? (isOngoing || isOngoingGoal(wrapNode) ? 'ongoing' : 'goal')
-        : kind
-          ? (kind === 'goal' && isOngoing ? 'ongoing' : kind)
-          : isDaily || fromPicker
+      : kind
+        ? kind
+        : isDaily
+          ? 'task'
+          : parent
             ? 'task'
-            : effectiveParent
-              ? 'task'
-              : 'ongoing';
+            : 'ongoing';
 
     state.nodeModal = {
       mode,
-      node: node || wrapNode,
-      nodeId: node ? node.id : wrapNode ? wrapNode.id : '',
-      track: target ? target.track : parent ? parent.track : track,
+      node,
+      nodeId: node ? node.id : '',
+      track: effectiveTrack,
       parentId: effectiveParentId,
-      place,
-      anchorId: anchor ? anchor.id : '',
-      fromPicker,
-      date: fromPicker || isDaily ? state.day?.date : '',
-      lockParent: mode === 'edit' || Boolean(parent) || Boolean(anchor) || Boolean(wrapNode) || isDaily,
-      lockKind: fromPicker ? 'task'
-        : mode === 'wrap' ? ''
-        : place && kind ? (kind === 'goal' && isOngoing ? 'ongoing' : kind) : '',
+      date: isDaily ? state.day?.date : '',
+      rootGoalOnly: Boolean(rootGoalOnly),
+      lockParent: mode === 'edit' || Boolean(parent) || isDaily || Boolean(rootGoalOnly),
+      lockKind: kind === 'task' && !node ? 'task' : '',
       statusLocked: mode === 'edit' && node.status === 'completed',
       pointsTouched: (mode === 'edit' && !isOngoingGoal(node)) || initialPoints !== '',
     };
@@ -1802,17 +1421,13 @@
 
     el('nodeModalTitle').textContent = mode === 'edit'
       ? isDaily ? '编辑日常' : `编辑${isOngoingGoal(node) ? '长期目标' : node.kind === 'goal' ? '阶段目标' : '事情'}`
-      : mode === 'wrap' ? '套上层目标'
-      : place === 'before' ? '上方添加'
-      : place === 'after' ? '下方添加'
-      : place === 'inside' ? '添加子项'
-      : fromPicker ? '新建事情'
       : isDaily ? '新建日常'
-      : modal.track === 'main' && !rootsOf('main').length ? '设定人生主线'
-      : `新建${TRACK_LABELS[modal.track]}`;
+      : kind === 'task' ? '添加具体事情'
+      : effectiveTrack === 'main' && !rootsOf('main').length ? '设定人生主线'
+      : `新建${TRACK_LABELS[effectiveTrack]}`;
     el('nodePlacement').classList.toggle('hidden', modal.lockParent);
     el('nodeDeleteBtn').classList.toggle('hidden', mode !== 'edit');
-    el('nodeSaveBtn').textContent = mode === 'edit' ? '保存' : mode === 'wrap' ? '确认套入' : '创建';
+    el('nodeSaveBtn').textContent = mode === 'edit' ? '保存' : '创建';
 
     el('nodeTitle').value = node ? node.title : initialTitle;
     el('nodeDescription').value = node ? node.description : '';
@@ -1821,17 +1436,15 @@
       ? (isOngoingGoal(node) ? 10 : node.points)
       : initialPoints !== ''
         ? initialPoints
-        : effectiveParent && !isOngoingGoal(effectiveParent)
-          ? effectiveParent.points
+        : parent && !isOngoingGoal(parent)
+          ? parent.points
           : 10;
-    el('nodeRepeat').value = node ? node.repeat : 'once';
+    el('nodeRepeat').value = node ? node.repeat : initialRepeat;
     el('nodeRoutine').checked = node ? node.isRoutine : false;
 
     if (!modal.lockParent) {
-      const mainUnavailable = fromPicker && !goalOptions('main').some((goal) => goal.status === 'active');
-      if (mainUnavailable) modal.track = 'side';
       el('nodeTrack').innerHTML = TREE_TRACKS.map((item) =>
-        `<option value="${item}" ${item === modal.track ? 'selected' : ''} ${item === 'main' && mainUnavailable ? 'disabled' : ''}>${TRACK_LABELS[item]}</option>`).join('');
+        `<option value="${item}" ${item === modal.track ? 'selected' : ''}>${TRACK_LABELS[item]}</option>`).join('');
       fillParentSelect(modal.track, modal.parentId);
     }
 
@@ -1879,55 +1492,22 @@
           points: payload.points,
           repeat: payload.repeat,
         });
-        if (state.day?.date === modal.date) {
-          resetDayFilters();
-          state.dailyQuick.title = '';
-        }
+        if (state.day?.date === modal.date) state.dailyQuick.title = '';
         toast(`已加入 ${shortDate(modal.date)} 日常`);
-      } else if (modal.mode === 'wrap') {
-        const data = await api(`/life/nodes/${modal.nodeId}/wrap`, {
-          method: 'POST',
-          body: { title: payload.title, description: payload.description, isOngoing, points: payload.points },
-        });
-        applyTree(data);
-        if (state.insert && state.insert.nodeId === modal.nodeId) state.insert = null;
-        toast(creationMessage({ wrapped: modal.node, isOngoing }));
-      } else if (modal.anchorId) {
-        const anchor = nodeById(modal.anchorId);
-        if (!anchor) {
-          toast('参照节点已不存在', true);
-          return;
-        }
-        const result = await createNodeAt({
-          place: modal.place,
-          kind: payload.kind,
-          isOngoing,
-          anchor,
-          title: payload.title,
-          description: payload.description,
-          points: payload.points,
-          repeat: payload.repeat,
-          isRoutine: el('nodeRoutine').checked,
-        });
-        state.lastTrack = anchor.track;
-        if (modal.place === 'inside' && !treeFiltering(anchor.track)) state.collapsed.delete(anchor.id);
-        state.insert = null;
-        toast(creationMessage(result));
       } else {
         const body = { ...payload, track, parentId, isRoutine: el('nodeRoutine').checked };
-        if (modal.fromPicker) body.planDate = modal.date;
         const data = await api('/life/nodes', { method: 'POST', body });
         applyTree(data);
-        if (modal.fromPicker && state.day?.date === modal.date) resetDayFilters();
-        state.lastTrack = track;
-        toast(creationMessage({
-          kind: payload.kind,
-          isOngoing,
-          scheduled: Boolean(data.scheduled),
-          planDate: data.planDate || '',
-          isRoutine: Boolean(el('nodeRoutine').checked),
-          wrapped: null,
-        }));
+        if (kind === 'goal' && data.id) {
+          state.selectedGoalId = data.id;
+          state.mobileGoalPane = 'detail';
+          state.tab = 'goals';
+        } else if (parentId && state.goalTaskDrafts.has(parentId)) {
+          state.goalTaskDrafts.get(parentId).title = '';
+        }
+        toast(kind === 'goal'
+          ? (isOngoing ? '长期目标已创建' : '阶段目标已创建')
+          : (el('nodeRoutine').checked ? '已创建，每日自动加入清单' : '已保存到目标'));
       }
       if (state.nodeModal === modal) closeModal('nodeModal');
       await refresh();
@@ -1943,17 +1523,23 @@
     const suffix = node.track === 'daily' && node.repeat === 'daily'
       ? '所有日期的这项日常都会删除，已获积分保留。若只想跳过一天，请用“移出当天”。'
       : node.childCount > 0 ? '其下所有子项与排期也会删除，已获积分保留。' : '排期也会删除，已获积分保留。';
-    const ok = await confirmDialog('删除节点', `确定删除「${node.title}」？${suffix}`, '删除');
+    const ok = await confirmDialog('删除确认', `确定删除「${node.title}」？${suffix}`, '删除');
     if (!ok) return;
-    if (state.insert && state.insert.nodeId === nodeId) state.insert = null;
+    const fallbackId = node.parentId || '';
     const data = await api(`/life/nodes/${nodeId}`, { method: 'DELETE' });
     applyTree(data);
+    if (state.selectedGoalId === nodeId) {
+      state.selectedGoalId = fallbackId;
+      state.goalMoreOpen = false;
+      state.subgoalComposer = null;
+      if (!fallbackId) state.mobileGoalPane = 'nav';
+    }
     closeModal('nodeModal');
     await refresh();
     toast('已删除');
   }
 
-  // ---------- 清单选择弹窗 ----------
+  // ---------- 从目标挑选弹窗（纯粹挑任务，不套娃建节点） ----------
   function renderPicker() {
     const query = el('pickerSearch').value.trim().toLowerCase();
     const scheduled = scheduledNodeIds();
@@ -1981,7 +1567,7 @@
             </div>`).join('')}
         </div>`;
     }).join('');
-    el('pickerList').innerHTML = groups || '<div class="empty">暂无可排入事情，可直接点左下角「新建事情」。</div>';
+    el('pickerList').innerHTML = groups || '<div class="empty">目标里还没有待安排的事情，可以先去「目标」规划。</div>';
   }
 
   function openPicker() {
@@ -1993,26 +1579,22 @@
     el('pickerSearch').focus();
   }
 
-  // ---------- 改期弹窗与执行 ----------
-  function buildReschedulePresets(currentPlanDate, isBatch) {
+  // ---------- 改期弹窗与撤销 ----------
+  function buildReschedulePresets(currentPlanDate) {
     const today = shanghaiDate();
     const maxDate = el('dateInput').max || '2100-12-31';
-    const tomorrow = addDays(today, 1);
-    const dayAfter = addDays(today, 2);
-    const nextMon = nextMondayFrom(today);
-    const nextWeek = addDays(today, 7);
     const candidates = [
       { label: '今天', date: today },
-      { label: '明天', date: tomorrow },
-      { label: '后天', date: dayAfter },
-      { label: '下周一', date: nextMon },
-      { label: '一周后', date: nextWeek },
+      { label: '明天', date: addDays(today, 1) },
+      { label: '后天', date: addDays(today, 2) },
+      { label: '下周一', date: nextMondayFrom(today) },
+      { label: '一周后', date: addDays(today, 7) },
     ];
     const seen = new Set();
     const presets = [];
     for (const item of candidates) {
       if (item.date < today || item.date > maxDate) continue;
-      if (!isBatch && item.date === currentPlanDate) continue;
+      if (item.date === currentPlanDate) continue;
       if (seen.has(item.date)) continue;
       seen.add(item.date);
       presets.push(item);
@@ -2021,30 +1603,15 @@
     return presets;
   }
 
-  function openRescheduleModal(options) {
-    if (!state.day) return;
+  function openRescheduleModal(item) {
+    if (!state.day || !item) return;
     const today = shanghaiDate();
     const maxDate = el('dateInput').max || '2100-12-31';
-    const isBatch = options.mode === 'batch';
-    const currentPlanDate = isBatch ? '' : (options.item.planDate || options.item.carriedFrom || state.day.date);
-    const presets = buildReschedulePresets(currentPlanDate, isBatch);
-    state.rescheduleModal = {
-      mode: isBatch ? 'batch' : 'single',
-      date: state.day.date,
-      itemId: isBatch ? '' : options.item.id,
-      item: isBatch ? null : options.item,
-      itemIds: isBatch ? options.itemIds.slice() : [],
-      carriedOnly: Boolean(options.carriedOnly),
-      track: isBatch ? 'side' : options.item.track,
-      busy: false,
-    };
-    el('rescheduleTitle').textContent = isBatch ? `批量改期（${options.itemIds.length} 项顺延）` : '改期';
-    setModalContext(
-      'rescheduleContext',
-      isBatch
-        ? '选择新的计划日期，所选历史顺延将统一迁移至该日'
-        : `「${options.item.title}」 · 原计划 ${shortDate(currentPlanDate)}`
-    );
+    const currentPlanDate = item.planDate || item.carriedFrom || state.day.date;
+    const presets = buildReschedulePresets(currentPlanDate);
+    state.rescheduleModal = { date: state.day.date, item, busy: false };
+    el('rescheduleTitle').textContent = '改期';
+    setModalContext('rescheduleContext', `「${item.title}」 · 原计划 ${shortDate(currentPlanDate)}`);
     el('reschedulePresets').innerHTML = presets.map((preset) => `
       <button class="reschedule-preset" type="button" data-action="reschedule-preset" data-target="${preset.date}">
         <strong>${preset.label}</strong>
@@ -2054,10 +1621,9 @@
     dateInput.min = today;
     dateInput.max = maxDate;
     const tomorrow = addDays(today, 1);
-    const defaultDate = !isBatch && state.day.date > today && addDays(state.day.date, 1) <= maxDate
+    dateInput.value = state.day.date > today && addDays(state.day.date, 1) <= maxDate
       ? addDays(state.day.date, 1)
-      : presets.find((preset) => preset.date === tomorrow)?.date || presets[0]?.date || today;
-    dateInput.value = defaultDate;
+      : presets.find((p) => p.date === tomorrow)?.date || presets[0]?.date || today;
     openModal('rescheduleModal');
     const firstPreset = el('reschedulePresets').querySelector('button');
     if (firstPreset) firstPreset.focus();
@@ -2065,20 +1631,14 @@
   }
 
   async function undoReschedule(originDate, undoEntries) {
-    if (!undoEntries || !undoEntries.length || state.day?.date !== originDate) return;
-    triageBusy = true;
+    if (!undoEntries?.length || state.day?.date !== originDate) return;
+    await writeDay(originDate, '/items/reschedule-batch', 'POST', { restore: undoEntries });
     renderAll();
-    try {
-      await writeDay(originDate, '/items/reschedule-batch', 'POST', { restore: undoEntries });
-    } finally {
-      triageBusy = false;
-      renderAll();
-    }
     toast('已撤销改期');
   }
 
-  async function rescheduleSingleItem(item, targetDate, options = {}) {
-    if (!state.day || !item || rescheduling.has(item.id) || triageBusy) return;
+  async function rescheduleSingleItem(item, targetDate) {
+    if (!state.day || !item || rescheduling.has(item.id)) return;
     const today = shanghaiDate();
     if (!targetDate || targetDate < today) {
       toast('改期目标日期不能早于今天', true);
@@ -2090,67 +1650,18 @@
     let data;
     try {
       data = await writeDay(date, `/items/${item.id}/reschedule`, 'POST', { targetDate });
-      if (options.resetFiltersOnSameDay && state.day?.date === date && targetDate === date) {
-        resetDayFilters();
-      }
-      if (state.rescheduleModal?.itemId === item.id) closeModal('rescheduleModal');
+      if (state.rescheduleModal?.item?.id === item.id) closeModal('rescheduleModal');
     } finally {
       rescheduling.delete(item.id);
       renderAll();
     }
-    if (!data.moved) {
-      toast('该事项已在这一天');
-      return;
-    }
+    if (!data.moved) return toast('该事项已在这一天');
     const label = relativeDateLabel(targetDate);
     const message = data.merged
       ? `目标日期已有「${item.title}」，已合并至${label}`
-      : options.fromYesterday
-        ? `已将「${item.title}」移到今天`
-        : targetDate === today
-          ? `已将「${item.title}」改到今天`
-          : `已将「${item.title}」改期到${label}`;
+      : `已将「${item.title}」改期到${label}`;
     if (data.undo?.length && state.day?.date === date) {
-      showUndoReceipt(message, item.track || 'daily', () => undoReschedule(date, data.undo));
-    } else {
-      toast(message);
-    }
-  }
-
-  async function rescheduleBatchItems(itemIds, targetDate, options = {}) {
-    if (!state.day || !itemIds.length || triageBusy) return;
-    const today = shanghaiDate();
-    if (!targetDate || targetDate < today) {
-      toast('改期目标日期不能早于今天', true);
-      return;
-    }
-    const date = state.day.date;
-    triageBusy = true;
-    renderAll();
-    let data;
-    try {
-      data = await writeDay(date, '/items/reschedule-batch', 'POST', {
-        itemIds,
-        targetDate,
-        carriedOnly: Boolean(options.carriedOnly),
-      });
-      if (options.resetFiltersOnSameDay && state.day?.date === date && targetDate === date) {
-        resetDayFilters();
-      }
-      if (state.rescheduleModal?.mode === 'batch') closeModal('rescheduleModal');
-    } finally {
-      triageBusy = false;
-      renderAll();
-    }
-    const label = relativeDateLabel(targetDate);
-    const mergeNote = data.mergedCount ? `（${data.mergedCount} 项合并去重）` : '';
-    const message = options.fromYesterday
-      ? `已将 ${data.movedCount} 项昨日日常移到今天`
-      : targetDate === today
-        ? `已将 ${data.movedCount} 项顺延改到今天${mergeNote}`
-        : `已将 ${data.movedCount} 项顺延改期到${label}${mergeNote}`;
-    if (data.undo?.length && state.day?.date === date) {
-      showUndoReceipt(message, options.track || 'side', () => undoReschedule(date, data.undo));
+      showUndoReceipt(message, item.track, () => undoReschedule(date, data.undo));
     } else {
       toast(message);
     }
@@ -2171,11 +1682,7 @@
     setBusy(saveBtn, true, '改期中...');
     for (const btn of presetButtons) btn.disabled = true;
     try {
-      if (modal.mode === 'batch') {
-        await rescheduleBatchItems(modal.itemIds, targetDate, { carriedOnly: modal.carriedOnly, track: 'side' });
-      } else {
-        await rescheduleSingleItem(modal.item, targetDate);
-      }
+      await rescheduleSingleItem(modal.item, targetDate);
     } finally {
       modal.busy = false;
       setBusy(saveBtn, false);
@@ -2210,10 +1717,7 @@
     const modal = state.rewardModal;
     if (!modal) return;
     const title = el('rewardTitle').value.trim();
-    if (!title) {
-      toast('请填写奖励名称', true);
-      return;
-    }
+    if (!title) return toast('请填写奖励名称', true);
     const stockValue = el('rewardStock').value;
     const payload = {
       title,
@@ -2240,16 +1744,142 @@
     }
   }
 
-  // ---------- 操作 ----------
+  // ---------- 快捷表单提交 ----------
+  async function submitDailyQuick(form) {
+    const quick = state.dailyQuick;
+    if (quick.busy || !state.day) return;
+    const date = state.day.date;
+    const titleInput = form.querySelector('.daily-quick-title');
+    const pointsInput = form.querySelector('.daily-quick-points');
+    const repeatInput = form.querySelector('.daily-quick-repeat');
+    const title = (titleInput ? titleInput.value : '').trim();
+    if (!title) {
+      toast('请输入日常事项', true);
+      if (titleInput) titleInput.focus();
+      return;
+    }
+    const points = pointsInput && pointsInput.value.trim() !== '' ? pointsInput.value.trim() : '10';
+    const repeat = repeatInput && repeatInput.checked ? 'daily' : 'once';
+    const button = form.querySelector('button[type="submit"]');
+    quick.busy = true;
+    setBusy(button, true, '添加中...');
+    try {
+      await writeDay(date, '/daily', 'POST', { title, description: '', points, repeat });
+      if (quick.title.trim() === title) quick.title = '';
+      toast(repeat === 'daily' ? '已添加为每日重复日常' : `已加入 ${shortDate(date)} 日常`);
+    } finally {
+      quick.busy = false;
+      renderAll();
+    }
+    if (state.dailyQuick === quick && state.tab === 'day' && document.activeElement === document.body) {
+      document.querySelector('.daily-quick-title')?.focus();
+    }
+  }
+
+  async function submitGoalTaskQuick(form) {
+    const goalId = form.dataset.goalId;
+    const goal = nodeById(goalId);
+    if (!goal) return;
+    const draft = goalTaskDraftFor(goalId);
+    if (draft.busy) return;
+    const titleInput = form.querySelector('.goal-quick-title');
+    const pointsInput = form.querySelector('.goal-quick-points');
+    const repeatInput = form.querySelector('.goal-quick-repeat');
+    const title = (titleInput ? titleInput.value : '').trim();
+    if (!title) {
+      toast('请填写事情名称', true);
+      if (titleInput) titleInput.focus();
+      return;
+    }
+    const points = pointsInput && pointsInput.value.trim() !== '' ? pointsInput.value.trim() : '10';
+    const repeat = repeatInput && repeatInput.checked ? 'daily' : 'once';
+    const button = form.querySelector('button[type="submit"]');
+    draft.busy = true;
+    setBusy(button, true, '添加中...');
+    try {
+      const data = await api('/life/nodes', {
+        method: 'POST',
+        body: { parentId: goal.id, kind: 'task', title, description: '', points, repeat, isRoutine: false },
+      });
+      applyTree(data);
+      if (draft.title.trim() === title) draft.title = '';
+      toast('已保存到目标，需要时可一键排入今日');
+    } finally {
+      draft.busy = false;
+      renderAll();
+    }
+    if (state.tab === 'goals' && state.selectedGoalId === goalId && document.activeElement === document.body) {
+      document.querySelector('.goal-quick-title')?.focus();
+    }
+  }
+
+  async function submitSubgoalInline(form) {
+    const composer = state.subgoalComposer;
+    if (!composer || composer.busy) return;
+    const parent = nodeById(composer.parentId);
+    if (!parent) return;
+    const titleInput = form.querySelector('.subgoal-title-input');
+    const pointsInput = form.querySelector('.subgoal-points-input');
+    const title = (titleInput ? titleInput.value : '').trim();
+    if (!title) {
+      toast('请填写子目标名称', true);
+      if (titleInput) titleInput.focus();
+      return;
+    }
+    const isOngoing = isOngoingGoal(parent) && Boolean(composer.isOngoing);
+    const points = isOngoing ? 0 : (pointsInput && pointsInput.value.trim() !== '' ? pointsInput.value.trim() : '10');
+    const button = form.querySelector('button[type="submit"]');
+    composer.busy = true;
+    setBusy(button, true, '创建中...');
+    try {
+      const data = await api('/life/nodes', {
+        method: 'POST',
+        body: { parentId: parent.id, kind: 'goal', isOngoing, title, description: '', points },
+      });
+      applyTree(data);
+      state.subgoalComposer = null;
+      toast(isOngoing ? '子长期目标已创建' : '子阶段目标已创建');
+      await refresh();
+    } finally {
+      composer.busy = false;
+      setBusy(button, false);
+    }
+  }
+
+  // ---------- 操作分发 ----------
+  async function setItemDone(id, done) {
+    const item = dayItemById(id);
+    if (!item || state.day.isFuture || checking.has(id) || Boolean(item.doneAt) === done) return;
+    const date = state.day.date;
+    checking.add(id);
+    const check = document.querySelector(`.day-check[data-item-id="${id}"]`);
+    if (check) check.disabled = true;
+    let data;
+    try {
+      data = await writeDay(date, `/items/${id}/done`, 'POST', { done });
+    } finally {
+      checking.delete(id);
+      renderAll();
+    }
+    if (!done) return toast(`已撤销「${item.title}」`);
+    const points = data.awarded?.points;
+    const finished = data.day.items.length && data.day.items.every((row) => row.doneAt);
+    const message = (finished ? '清单全部完成' : '已完成') + (points ? ` · ${TRACK_LABELS[item.track]} +${points} 分` : '');
+    if (state.day?.date !== date || !dayItemById(id)?.doneAt) return toast(message);
+    showUndoReceipt(message, item.track, () => {
+      if (state.day?.date !== date) return;
+      return setItemDone(id, false);
+    });
+  }
+
   async function scheduleNode(nodeId) {
     if (!state.day) return;
     const date = state.day.date;
     const node = nodeById(nodeId);
     await writeDay(date, '/items', 'POST', { nodeId });
-    if (state.day?.date === date) resetDayFilters();
     renderAll();
     if (!el('pickerModal').classList.contains('hidden')) renderPicker();
-    toast(`「${node ? node.title : '事情'}」已排入 ${shortDate(date)}`);
+    toast(`「${node ? node.title : '事情'}」已排入${date === shanghaiDate() ? '今日' : shortDate(date)}`);
   }
 
   async function handleAction(action, button) {
@@ -2264,130 +1894,83 @@
         }
         state.tab = nextTab;
         renderTabs();
+        if (state.tab === 'goals') renderGoals();
         if (state.tab === 'shop') {
           renderShop();
           await loadShop();
         }
         return;
       }
-      case 'shift-date':
-        return selectDate(addDays(state.date, Number(button.dataset.days)));
-      case 'go-today':
-        return selectDate(shanghaiDate());
-      case 'retry-day':
-        return selectDate(state.date);
-      case 'retry-shop':
-        return loadShop();
-      case 'toggle-node': {
-        if (state.collapsed.has(id)) state.collapsed.delete(id);
-        else state.collapsed.add(id);
-        renderAll();
-        return;
-      }
-      case 'toggle-all-tree': {
-        const track = button.dataset.track;
-        const collapsible = collapsibleIdsOf(track);
-        const anyExpanded = collapsible.some((nodeId) => !state.collapsed.has(nodeId));
-        for (const nodeId of collapsible) {
-          if (anyExpanded) state.collapsed.add(nodeId);
-          else state.collapsed.delete(nodeId);
+      case 'goto-main-goal': {
+        const root = rootsOf('main')[0];
+        state.tab = 'goals';
+        if (root) {
+          state.selectedGoalId = root.id;
+          state.mobileGoalPane = 'detail';
+          state.goalMoreOpen = false;
+          state.subgoalComposer = null;
         }
-        renderTrack(track);
+        renderTabs();
+        renderGoals();
         return;
       }
-      case 'add-root':
-        openNodeModal({ mode: 'create', track: button.dataset.track });
+      case 'select-goal':
+        selectGoal(id, true);
         return;
-      case 'toggle-insert': {
-        if (state.insert && state.insert.nodeId === id) {
-          state.insert = null;
-          renderAll();
-          focusInsertToggle(id);
+      case 'mobile-goal-nav':
+        state.mobileGoalPane = 'nav';
+        renderGoals();
+        return;
+      case 'toggle-goal-more':
+        state.goalMoreOpen = !state.goalMoreOpen;
+        renderGoals();
+        return;
+      case 'open-subgoal-composer': {
+        const goal = nodeById(id);
+        if (!goal || goal.status !== 'active') return;
+        if (state.subgoalComposer?.parentId === id) {
+          state.subgoalComposer = null;
+          renderGoals();
           return;
         }
-        const node = nodeById(id);
-        const options = node ? insertOptions(node) : [];
-        if (!options.length) return;
-        const preferred = defaultInsertOption(options);
-        state.insert = {
-          nodeId: id,
-          place: preferred.place,
-          kind: preferred.kind,
-          isOngoing: Boolean(preferred.isOngoing),
-          draft: '',
-          points: String(defaultPointsForInsert(node, preferred.place)),
-          pointsTouched: false,
+        state.subgoalComposer = {
+          parentId: id,
+          title: '',
+          isOngoing: false,
+          points: !isOngoingGoal(goal) && Number(goal.points || 0) > 0 ? String(goal.points) : '10',
           busy: false,
         };
-        renderAll();
-        const input = document.querySelector('.node-insert .insert-input');
-        if (input) input.focus();
+        renderGoals();
+        document.querySelector('.subgoal-title-input')?.focus();
         return;
       }
-      case 'insert-place': {
-        const insert = state.insert;
-        if (!insert) return;
-        insert.place = button.dataset.place;
-        insert.kind = button.dataset.kind;
-        insert.isOngoing = button.dataset.ongoing === '1';
-        const panel = button.closest('.node-insert');
-        const node = nodeById(insert.nodeId);
-        if (!panel || !node) return;
-        for (const chip of panel.querySelectorAll('[data-action="insert-place"]')) {
-          const active = chip === button;
-          chip.classList.toggle('active', active);
-          chip.setAttribute('aria-pressed', active ? 'true' : 'false');
-        }
-        const option = { place: insert.place, kind: insert.kind, isOngoing: insert.isOngoing };
-        const input = panel.querySelector('.insert-input');
-        if (input) {
-          input.placeholder = insertPlaceholder(option, node);
-          input.focus();
-        }
-        const pointsInput = panel.querySelector('.insert-points');
-        if (pointsInput) {
-          pointsInput.classList.toggle('hidden', insert.isOngoing);
-          pointsInput.disabled = insert.isOngoing;
-          if (!insert.isOngoing && !insert.pointsTouched) {
-            insert.points = String(defaultPointsForInsert(node, insert.place));
-            pointsInput.value = insert.points;
-          }
-        }
+      case 'cancel-subgoal':
+        state.subgoalComposer = null;
+        renderGoals();
         return;
-      }
-      case 'insert-cancel': {
-        const nodeId = state.insert ? state.insert.nodeId : '';
-        state.insert = null;
-        renderAll();
-        focusInsertToggle(nodeId);
-        return;
-      }
-      case 'insert-detail': {
-        const insert = state.insert;
-        const node = insert ? nodeById(insert.nodeId) : null;
-        if (!node) return;
+      case 'new-goal-task-detail': {
+        const goal = nodeById(id);
+        if (!goal) return;
+        const draft = goalTaskDraftFor(id);
         openNodeModal({
-          mode: insert.place === 'wrap' ? 'wrap' : 'create',
-          place: insert.place,
-          anchorId: node.id,
-          kind: insert.kind,
-          isOngoing: Boolean(insert.isOngoing),
-          initialTitle: insert.draft || '',
-          initialPoints: insert.isOngoing ? '' : (insert.points || ''),
+          mode: 'create',
+          parentId: goal.id,
+          kind: 'task',
+          initialTitle: draft.title,
+          initialPoints: draft.points,
+          initialRepeat: draft.repeat ? 'daily' : 'once',
         });
         return;
       }
+      case 'add-root':
+        openNodeModal({ mode: 'create', track: button.dataset.track, rootGoalOnly: true });
+        return;
       case 'move-node': {
         const direction = button.dataset.direction === 'down' ? 'down' : 'up';
         const data = await api(`/life/nodes/${id}/move`, { method: 'POST', body: { direction } });
         applyTree(data);
         renderAll();
-        if (!data.moved) {
-          toast(direction === 'up' ? '已在最上方' : '已在最下方');
-          return;
-        }
-        const next = document.querySelector(`.node-insert [data-action="move-node"][data-direction="${direction}"]`);
-        if (next && !next.disabled) next.focus();
+        if (!data.moved) toast(direction === 'up' ? '已在最上方' : '已在最下方');
         return;
       }
       case 'edit-node':
@@ -2396,22 +1979,6 @@
       case 'delete-node':
         await deleteNode(id);
         return;
-      case 'new-daily':
-        openNodeModal({ mode: 'create', track: 'daily', initialTitle: state.dailyQuick.title, initialPoints: state.dailyQuick.points });
-        if (state.dailyQuick.daily) el('nodeRepeat').value = 'daily';
-        return;
-      case 'edit-daily': {
-        const item = dayItemById(button.dataset.itemId);
-        if (!item) return;
-        openNodeModal({ mode: 'edit', node: dailyNodeFromItem(item) });
-        return;
-      }
-      case 'delete-daily': {
-        const item = dayItemById(button.dataset.itemId);
-        if (!item) return;
-        await deleteNode(item.nodeId, dailyNodeFromItem(item));
-        return;
-      }
       case 'complete-node': {
         const node = nodeById(id);
         button.disabled = true;
@@ -2435,127 +2002,70 @@
       case 'schedule-node':
         await scheduleNode(id);
         return;
+      case 'shift-date':
+        return selectDate(addDays(state.date, Number(button.dataset.days)));
+      case 'go-today':
+        return selectDate(shanghaiDate());
+      case 'retry-day':
+        return selectDate(state.date);
+      case 'retry-shop':
+        return loadShop();
       case 'toggle-done': {
         const item = dayItemById(button.dataset.itemId);
         if (item) await setItemDone(item.id, !item.doneAt);
         return;
       }
-      case 'focus':
-        return openFocus(button);
       case 'more-item': {
         const actions = button.closest('.day-item').querySelector('.item-actions');
         button.setAttribute('aria-expanded', String(!actions.classList.toggle('hidden')));
         return;
       }
-      case 'pick-date':
-        return selectDate(button.dataset.date);
-      case 'reset-day':
-        resetDayFilters();
-        renderDayList();
+      case 'more-goal-task': {
+        const actions = button.closest('.goal-task-row').querySelector('.item-actions');
+        button.setAttribute('aria-expanded', String(!actions.classList.toggle('hidden')));
         return;
-      case 'day-filter':
-        dayFilter = button.dataset.filter;
-        renderDayList();
-        el('dayFilters').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      }
+      case 'quick-reschedule': {
+        const item = dayItemById(button.dataset.itemId);
+        if (item) await rescheduleSingleItem(item, button.dataset.target);
+        return;
+      }
+      case 'open-reschedule': {
+        const item = dayItemById(button.dataset.itemId);
+        if (item && itemCanReschedule(item)) openRescheduleModal(item);
+        return;
+      }
+      case 'reschedule-preset':
+        await executeRescheduleModal(button.dataset.target);
         return;
       case 'remove-item': {
         const itemId = button.dataset.itemId;
         const item = dayItemById(itemId);
         if (!item) return;
         const date = state.day.date;
-        if (item.carriedFrom && !(await confirmDialog('停止顺延', `从 ${shortDate(item.carriedFrom)} 的清单移出「${item.title}」？任务树中会保留这件事。`, '移出'))) return;
+        if (item.carriedFrom && !(await confirmDialog('移回目标池', `将「${item.title}」移出清单并停止顺延？事情本身会保留在所属目标中。`, '移出'))) return;
         await writeDay(date, `/items/${itemId}`, 'DELETE');
         renderAll();
-        toast(item && item.carriedFrom ? '已移出清单，不再顺延' : '已移出清单');
+        toast(item.carriedFrom ? '已移回目标池，不再顺延' : '已移出当天清单');
         return;
       }
-      case 'quick-reschedule': {
+      case 'new-daily':
+        openNodeModal({
+          mode: 'create',
+          track: 'daily',
+          initialTitle: state.dailyQuick.title,
+          initialPoints: state.dailyQuick.points,
+          initialRepeat: state.dailyQuick.daily ? 'daily' : 'once',
+        });
+        return;
+      case 'edit-daily': {
         const item = dayItemById(button.dataset.itemId);
-        if (!item) return;
-        await rescheduleSingleItem(item, button.dataset.target);
+        if (item) openNodeModal({ mode: 'edit', node: dailyNodeFromItem(item) });
         return;
       }
-      case 'open-reschedule': {
+      case 'delete-daily': {
         const item = dayItemById(button.dataset.itemId);
-        if (!item || !itemCanReschedule(item)) return;
-        openRescheduleModal({ mode: 'single', item });
-        return;
-      }
-      case 'reschedule-preset': {
-        await executeRescheduleModal(button.dataset.target);
-        return;
-      }
-      case 'batch-carried-today': {
-        const carried = (state.day?.items || []).filter((item) => item.carriedFrom && !item.doneAt);
-        if (!carried.length) return;
-        await rescheduleBatchItems(carried.map((item) => item.id), shanghaiDate(), { carriedOnly: true, track: 'side' });
-        return;
-      }
-      case 'batch-carried-tomorrow': {
-        const carried = (state.day?.items || []).filter((item) => item.carriedFrom && !item.doneAt);
-        if (!carried.length) return;
-        await rescheduleBatchItems(carried.map((item) => item.id), addDays(shanghaiDate(), 1), { carriedOnly: true, track: 'side' });
-        return;
-      }
-      case 'batch-carried-pick': {
-        const carried = (state.day?.items || []).filter((item) => item.carriedFrom && !item.doneAt);
-        if (!carried.length) return;
-        openRescheduleModal({ mode: 'batch', itemIds: carried.map((item) => item.id), carriedOnly: true });
-        return;
-      }
-      case 'batch-carried-remove': {
-        if (!state.day || triageBusy) return;
-        const date = state.day.date;
-        const carried = state.day.items.filter((item) => item.carriedFrom && !item.doneAt);
-        if (!carried.length) return;
-        const ok = await confirmDialog(
-          '停止顺延',
-          `确定将这 ${carried.length} 项历史顺延移出清单并停止顺延？任务树中会保留这些事情。`,
-          carried.length > 1 ? '全部移出' : '移出'
-        );
-        if (!ok || state.day?.date !== date) return;
-        triageBusy = true;
-        renderAll();
-        let data;
-        try {
-          data = await writeDay(date, '/items/remove-batch', 'POST', {
-            itemIds: carried.map((item) => item.id),
-            carriedOnly: true,
-          });
-        } finally {
-          triageBusy = false;
-          renderAll();
-        }
-        toast(`已移出 ${data.removedCount} 项顺延事项，不再顺延`);
-        return;
-      }
-      case 'pull-yesterday-one': {
-        const item = visibleYesterdayDaily().find((row) => row.id === button.dataset.itemId);
-        if (!item) return;
-        await rescheduleSingleItem(
-          { ...item, track: 'daily' },
-          shanghaiDate(),
-          { fromYesterday: true, resetFiltersOnSameDay: true }
-        );
-        return;
-      }
-      case 'pull-yesterday-all': {
-        const rows = visibleYesterdayDaily();
-        if (!rows.length) return;
-        await rescheduleBatchItems(
-          rows.map((row) => row.id),
-          shanghaiDate(),
-          { fromYesterday: true, track: 'daily', resetFiltersOnSameDay: true }
-        );
-        return;
-      }
-      case 'dismiss-yesterday-daily': {
-        const rows = visibleYesterdayDaily();
-        if (!rows.length) return;
-        dismissYesterdayIds(rows.map((row) => row.id));
-        state.yesterdayDailyOpen = false;
-        renderDayTriage(state.day);
-        toast('今日已隐藏昨日日常提示，昨日记录已保留');
+        if (item) await deleteNode(item.nodeId, dailyNodeFromItem(item));
         return;
       }
       case 'open-picker':
@@ -2564,9 +2074,11 @@
       case 'picker-add':
         await scheduleNode(id);
         return;
-      case 'picker-new':
+      case 'picker-goto-goals':
         closeModal('pickerModal');
-        openNodeModal({ mode: 'create', kind: 'task', track: state.lastTrack, fromPicker: true });
+        state.tab = 'goals';
+        renderTabs();
+        renderGoals();
         return;
       case 'new-reward':
         openRewardModal({ mode: 'create', track: button.dataset.track });
@@ -2599,10 +2111,10 @@
         pendingRewards.add(id);
         renderShop();
         try {
-          // 连接中断时保留同一请求标识，用户再次确认同一奖励也不会重复扣费。
           if (!rewardKeys.has(id)) rewardKeys.set(id, crypto.randomUUID());
           const data = await api(`/life/rewards/${id}/redeem`, {
-            method: 'POST', body: { requestKey: rewardKeys.get(id) },
+            method: 'POST',
+            body: { requestKey: rewardKeys.get(id) },
           });
           rewardKeys.delete(id);
           state.wallet = data.wallet;
@@ -2618,7 +2130,7 @@
         }
         return;
       }
-      case 'fulfill': {
+      case 'fulfill':
         await api(`/life/redemptions/${id}/fulfill`, {
           method: 'POST',
           body: { fulfilled: button.dataset.fulfilled === '1' },
@@ -2626,7 +2138,6 @@
         await loadShop();
         toast(button.dataset.fulfilled === '1' ? '已标记兑现' : '已撤销兑现');
         return;
-      }
       case 'close-modal':
         closeModal(button.dataset.modal);
         return;
@@ -2648,64 +2159,89 @@
     handleAction(button.dataset.action, button).catch((error) => toast(userErrorMessage(error), true));
   });
 
-  // 支持主线汇总卡片键盘回车/空格触发
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
-    const card = event.target && event.target.closest ? event.target.closest('.line-card.clickable[data-action]') : null;
+    const card = event.target?.closest?.('.line-card.clickable[data-action]');
     if (!card) return;
     event.preventDefault();
     handleAction(card.dataset.action, card).catch((error) => toast(userErrorMessage(error), true));
   });
 
   document.addEventListener('submit', (event) => {
-    const insertForm = event.target && event.target.closest ? event.target.closest('.insert-form') : null;
-    if (insertForm) {
-      event.preventDefault();
-      submitInsert(insertForm).catch((error) => toast(userErrorMessage(error), true));
-      return;
-    }
-    const dailyForm = event.target && event.target.closest ? event.target.closest('.daily-quick-form') : null;
+    const dailyForm = event.target?.closest?.('.daily-quick-form');
     if (dailyForm) {
       event.preventDefault();
       submitDailyQuick(dailyForm).catch((error) => toast(userErrorMessage(error), true));
+      return;
+    }
+    const goalTaskForm = event.target?.closest?.('.goal-quick-form');
+    if (goalTaskForm) {
+      event.preventDefault();
+      submitGoalTaskQuick(goalTaskForm).catch((error) => toast(userErrorMessage(error), true));
+      return;
+    }
+    const subgoalForm = event.target?.closest?.('.subgoal-inline-form');
+    if (subgoalForm) {
+      event.preventDefault();
+      submitSubgoalInline(subgoalForm).catch((error) => toast(userErrorMessage(error), true));
     }
   });
 
   document.addEventListener('input', (event) => {
     const target = event.target;
-    if (!target || !target.classList) return;
-    if (target.classList.contains('insert-input') && state.insert) {
-      state.insert.draft = target.value;
-    } else if (target.classList.contains('insert-points') && state.insert) {
-      state.insert.points = target.value;
-      state.insert.pointsTouched = true;
-    } else if (target.classList.contains('daily-quick-title')) {
+    if (!target?.classList) return;
+    if (target.classList.contains('daily-quick-title')) {
       state.dailyQuick.title = target.value;
     } else if (target.classList.contains('daily-quick-points')) {
       state.dailyQuick.points = target.value;
+    } else if (target.classList.contains('goal-quick-title')) {
+      const form = target.closest('.goal-quick-form');
+      if (form) goalTaskDraftFor(form.dataset.goalId).title = target.value;
+    } else if (target.classList.contains('goal-quick-points')) {
+      const form = target.closest('.goal-quick-form');
+      if (form) goalTaskDraftFor(form.dataset.goalId).points = target.value;
+    } else if (target.classList.contains('subgoal-title-input') && state.subgoalComposer) {
+      state.subgoalComposer.title = target.value;
+    } else if (target.classList.contains('subgoal-points-input') && state.subgoalComposer) {
+      state.subgoalComposer.points = target.value;
     }
   });
 
   document.addEventListener('change', (event) => {
     const target = event.target;
-    if (target && target.classList && target.classList.contains('daily-quick-repeat')) {
+    if (!target?.classList) return;
+    if (target.classList.contains('daily-quick-repeat')) {
       state.dailyQuick.daily = target.checked;
+    } else if (target.classList.contains('goal-quick-repeat')) {
+      const form = target.closest('.goal-quick-form');
+      if (form) goalTaskDraftFor(form.dataset.goalId).repeat = target.checked;
+    } else if (target.classList.contains('subgoal-kind-select') && state.subgoalComposer) {
+      state.subgoalComposer.isOngoing = target.value === 'ongoing';
+      const form = target.closest('.subgoal-inline-form');
+      const pts = form?.querySelector('.subgoal-points-input');
+      const input = form?.querySelector('.subgoal-title-input');
+      if (pts) {
+        pts.classList.toggle('hidden', state.subgoalComposer.isOngoing);
+        pts.disabled = state.subgoalComposer.isOngoing;
+      }
+      if (input) {
+        input.placeholder = state.subgoalComposer.isOngoing ? '子长期目标名称，回车创建' : '子阶段目标名称，回车创建';
+        input.focus();
+      }
     }
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || event.isComposing || focusRoom.open) return;
+    if (event.key !== 'Escape' || event.isComposing) return;
     if (event.target.type === 'search' && event.target.value) return;
     if (!el('confirmModal').classList.contains('hidden')) settleConfirm(false);
     else if (!el('rescheduleModal').classList.contains('hidden')) closeModal('rescheduleModal');
     else if (!el('nodeModal').classList.contains('hidden')) closeModal('nodeModal');
     else if (!el('rewardModal').classList.contains('hidden')) closeModal('rewardModal');
     else if (!el('pickerModal').classList.contains('hidden')) closeModal('pickerModal');
-    else if (state.insert) {
-      const nodeId = state.insert.nodeId;
-      state.insert = null;
-      renderAll();
-      focusInsertToggle(nodeId);
+    else if (state.subgoalComposer) {
+      state.subgoalComposer = null;
+      renderGoals();
     }
   });
 
@@ -2736,6 +2272,24 @@
     selectDate(event.target.value).catch((error) => toast(userErrorMessage(error), true));
   });
 
+  el('dayGroups').addEventListener('toggle', (event) => {
+    if (event.target?.classList?.contains('day-done-fold')) {
+      state.dayDoneOpen = Boolean(event.target.open);
+    }
+  }, true);
+
+  el('goalDetail').addEventListener('toggle', (event) => {
+    const target = event.target;
+    if (!target?.classList) return;
+    if (target.dataset.goalDoneFold) {
+      if (target.open) state.goalDoneOpen.add(target.dataset.goalDoneFold);
+      else state.goalDoneOpen.delete(target.dataset.goalDoneFold);
+    } else if (target.dataset.subgoalDoneFold) {
+      if (target.open) state.subgoalDoneOpen.add(target.dataset.subgoalDoneFold);
+      else state.subgoalDoneOpen.delete(target.dataset.subgoalDoneFold);
+    }
+  }, true);
+
   el('nodeTrack').addEventListener('change', () => {
     const track = el('nodeTrack').value;
     fillParentSelect(track, '');
@@ -2760,20 +2314,6 @@
     event.preventDefault();
     executeRescheduleModal(el('rescheduleDateInput').value).catch((error) => toast(userErrorMessage(error), true));
   });
-  el('dayTriage').addEventListener('toggle', (event) => {
-    if (event.target && event.target.classList && event.target.classList.contains('yesterday-bar')) {
-      state.yesterdayDailyOpen = Boolean(event.target.open);
-    }
-  }, true);
-  for (const track of TREE_TRACKS) {
-    el(`panel-${track}`).addEventListener('toggle', (event) => {
-      const target = event.target;
-      if (target && target.classList && target.classList.contains('done-fold') && target.dataset.doneFold) {
-        if (target.open) state.doneFoldOpen.add(target.dataset.doneFold);
-        else state.doneFoldOpen.delete(target.dataset.doneFold);
-      }
-    }, true);
-  }
   el('rewardForm').addEventListener('submit', submitRewardForm);
   el('rewardDeleteBtn').addEventListener('click', () => {
     const modal = state.rewardModal;
