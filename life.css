@@ -998,6 +998,69 @@ body[data-wf-page="life"] .node-toggle:hover:not(:disabled) {
   letter-spacing: 0.08em;
 }
 
+.node-kind.ongoing {
+  gap: 3px;
+  color: var(--wf-gold);
+  border-color: var(--wf-gold-line);
+  background: color-mix(in srgb, var(--wf-gold) 16%, transparent);
+}
+
+.node-kind.ongoing::before {
+  content: '∞';
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+.node[data-ongoing="1"] {
+  border-left-width: 3px;
+}
+
+.node-earned.ongoing b {
+  font-size: 15px;
+}
+
+/* 长期目标下已完成的子项自动折叠收纳 */
+.done-fold {
+  border: 1px dashed var(--life-border-strong);
+  border-radius: var(--wf-radius-sm);
+  background: var(--life-field);
+  min-width: 0;
+}
+
+.done-fold-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  cursor: pointer;
+  color: var(--life-muted);
+  font-size: 12px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.done-fold-summary::-webkit-details-marker { display: none; }
+.done-fold-summary::before { content: '▸'; color: var(--life-muted); font-size: 11px; }
+.done-fold[open] > .done-fold-summary::before { content: '▾'; }
+.done-fold-summary b { color: var(--life-text); font-variant-numeric: tabular-nums; }
+.done-fold-summary small {
+  margin-left: auto;
+  color: var(--track);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.done-fold-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 10px 10px;
+  border-top: 1px solid var(--life-border);
+}
+
 .node-title { font-size: var(--wf-text-md); line-height: 1.4; overflow-wrap: anywhere; }
 
 .node.done > .node-row .node-title {
@@ -1440,6 +1503,8 @@ body[data-wf-page="life"] .tree-filters button:is([aria-pressed="true"], :hover:
   .node-children .node-children { margin: 0 0 5px; }
   .node-children .node-insert { margin-inline: 2px; padding: 8px; }
   .node-children .insert-moves { flex-wrap: wrap; }
+  .done-fold-summary { padding: 8px 9px; }
+  .done-fold-list { padding: 4px 6px 8px; gap: 6px; }
 }
 
 /* 单项专注：由浏览器原生 dialog 管理焦点和 Esc，退出自动暂停。 */

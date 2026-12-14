@@ -160,7 +160,7 @@ function registerLifeRoutes(app, ctx) {
     return walk(nodeId, 0);
   }
 
-  // 目标下尚未完成、且会阻塞目标完成的子项数量；每天重复的事情属于长期习惯，不阻塞。
+  // 目标下尚未完成、且会阻塞目标完成的子项数量；可重复执行的事情与长期目标不阻塞。
   function pendingChildCount(nodeId, userId) {
     return Number(
       db
@@ -169,16 +169,29 @@ function registerLifeRoutes(app, ctx) {
            FROM life_nodes
            WHERE parent_id = ? AND owner_id = ?
              AND NOT (kind = 'task' AND repeat_mode = 'daily')
+             AND NOT (kind = 'goal' AND is_ongoing = 1)
              AND status <> 'completed'`
         )
         .get(nodeId, userId).n || 0
     );
   }
 
+  function hasOngoingChild(nodeId, userId) {
+    return Boolean(
+      db
+        .prepare(
+          `SELECT 1 FROM life_nodes
+           WHERE parent_id = ? AND owner_id = ? AND kind = 'goal' AND is_ongoing = 1
+           LIMIT 1`
+        )
+        .get(nodeId, userId)
+    );
+  }
+
   function loadNodeRows(userId) {
     return db
       .prepare(
-        `SELECT id, owner_id, track, parent_id, kind, title, description, points, repeat_mode,
+        `SELECT id, owner_id, track, parent_id, kind, is_ongoing, title, description, points, repeat_mode,
                 is_routine, routine_from, status, sort_order, completed_at, created_at, updated_at
          FROM life_nodes
          WHERE owner_id = ?
@@ -229,6 +242,7 @@ function registerLifeRoutes(app, ctx) {
 
     function visit(row) {
       const kids = childrenMap.get(row.id) || [];
+      const ongoing = row.kind === 'goal' && Boolean(row.is_ongoing);
       let total = 0;
       let done = 0;
       let pending = 0;
@@ -241,11 +255,11 @@ function registerLifeRoutes(app, ctx) {
         done += kidStats.done;
         earned += kidStats.earned;
         if (isDailyTask(kid)) repeatChildCount += 1;
-        else if (kid.status !== 'completed') pending += 1;
+        else if (!(kid.kind === 'goal' && kid.is_ongoing) && kid.status !== 'completed') pending += 1;
       }
       const isLeaf = kids.length === 0;
       const countable =
-        (row.kind === 'goal' && isLeaf) || (row.kind === 'task' && row.repeat_mode === 'once');
+        (row.kind === 'goal' && !ongoing && isLeaf) || (row.kind === 'task' && row.repeat_mode === 'once');
       if (countable) {
         total += 1;
         if (row.status === 'completed') done += 1;
@@ -262,6 +276,7 @@ function registerLifeRoutes(app, ctx) {
     const nodes = rows.map((row) => {
       const stat = stats.get(row.id);
       const daily = isDailyTask(row);
+      const ongoing = row.kind === 'goal' && Boolean(row.is_ongoing);
       const percent =
         stat.total > 0
           ? Math.round((stat.done / stat.total) * 100)
@@ -269,6 +284,7 @@ function registerLifeRoutes(app, ctx) {
             ? 100
             : 0;
       const canComplete =
+        !ongoing &&
         row.status === 'active' &&
         ((row.kind === 'goal' && stat.pending === 0) || (row.kind === 'task' && !daily));
       return {
@@ -276,6 +292,7 @@ function registerLifeRoutes(app, ctx) {
         track: row.track,
         parentId: row.parent_id || null,
         kind: row.kind,
+        isOngoing: ongoing,
         title: row.title,
         description: row.description,
         points: Number(row.points || 0),
@@ -293,7 +310,7 @@ function registerLifeRoutes(app, ctx) {
         // 这棵子树里已完成的目标和事情实际拿到的积分总和（前端显示为「已获得」）
         earnedPoints: stat.earned,
         canComplete,
-        readyToClaim: row.kind === 'goal' && row.status === 'active' && stat.childCount > 0 && stat.pending === 0,
+        readyToClaim: !ongoing && row.kind === 'goal' && row.status === 'active' && stat.childCount > 0 && stat.pending === 0,
       };
     });
 
@@ -831,7 +848,16 @@ function registerLifeRoutes(app, ctx) {
         return { ok: false, code: 409, error: '日常只在每天的清单里新建' };
       }
 
-      const points = parsePoints(req.body?.points, parent ? Number(parent.points || 0) : DEFAULT_POINTS);
+      if (kind !== 'goal' && req.body?.isOngoing === true) {
+        return { ok: false, code: 400, error: '具体事情不能设为长期目标' };
+      }
+      const isOngoing = kind === 'goal' && Boolean(req.body?.isOngoing) ? 1 : 0;
+      if (isOngoing && parent && !parent.is_ongoing) {
+        return { ok: false, code: 409, error: '阶段目标下面不能添加长期目标，请放在顶层或长期目标下面' };
+      }
+
+      const fallbackPoints = parent && !parent.is_ongoing ? Number(parent.points || 0) : DEFAULT_POINTS;
+      const points = isOngoing ? 0 : parsePoints(req.body?.points, fallbackPoints);
       if (points === null) {
         return { ok: false, code: 400, error: `积分应为 0 到 ${MAX_LIFE_POINTS} 的整数` };
       }
@@ -869,11 +895,11 @@ function registerLifeRoutes(app, ctx) {
 
       db.prepare(
         `INSERT INTO life_nodes
-           (id, owner_id, track, parent_id, kind, title, description, points, repeat_mode,
+           (id, owner_id, track, parent_id, kind, is_ongoing, title, description, points, repeat_mode,
             is_routine, routine_from, status, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
       ).run(
-        id, userId, track, parent ? parent.id : null, kind, title, description, points, repeat,
+        id, userId, track, parent ? parent.id : null, kind, isOngoing, title, description, points, repeat,
         isRoutine, isRoutine ? routineFrom : null, Number(nextOrder || 0), t, t
       );
       if (orderedIds) {
@@ -968,7 +994,17 @@ function registerLifeRoutes(app, ctx) {
       if (!node) return { ok: false, code: 404, error: '节点不存在' };
       if (node.track === 'daily') return { ok: false, code: 409, error: '日常只在每天的清单里新建' };
       const parent = node.parent_id ? getOwnedNode(node.parent_id, userId) : null;
-      const points = parsePoints(req.body?.points, parent ? Number(parent.points || 0) : DEFAULT_POINTS);
+      const nodeIsOngoing = node.kind === 'goal' && Boolean(node.is_ongoing);
+      const requestedOngoing = req.body?.isOngoing === undefined ? nodeIsOngoing : Boolean(req.body.isOngoing);
+      if (nodeIsOngoing && !requestedOngoing) {
+        return { ok: false, code: 409, error: '长期目标的上层必须是长期目标' };
+      }
+      if (requestedOngoing && parent && !parent.is_ongoing) {
+        return { ok: false, code: 409, error: '阶段目标下面不能套入长期目标' };
+      }
+      const isOngoing = requestedOngoing ? 1 : 0;
+      const fallbackPoints = parent && !parent.is_ongoing ? Number(parent.points || 0) : DEFAULT_POINTS;
+      const points = isOngoing ? 0 : parsePoints(req.body?.points, fallbackPoints);
       if (points === null) {
         return { ok: false, code: 400, error: `积分应为 0 到 ${MAX_LIFE_POINTS} 的整数` };
       }
@@ -988,17 +1024,17 @@ function registerLifeRoutes(app, ctx) {
       const t = nowIso();
       const insert = db.prepare(
         `INSERT INTO life_nodes
-           (id, owner_id, track, parent_id, kind, title, description, points, repeat_mode,
+           (id, owner_id, track, parent_id, kind, is_ongoing, title, description, points, repeat_mode,
             is_routine, routine_from, status, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'goal', ?, ?, ?, 'once', 0, NULL, 'active', ?, ?, ?)`
+         VALUES (?, ?, ?, ?, 'goal', ?, ?, ?, ?, 'once', 0, NULL, 'active', ?, ?, ?)`
       );
       if (node.parent_id) {
-        insert.run(id, userId, node.track, node.parent_id, title, description, points, index, t, t);
+        insert.run(id, userId, node.track, node.parent_id, isOngoing, title, description, points, index, t, t);
         db.prepare('UPDATE life_nodes SET parent_id = ?, sort_order = 0, updated_at = ? WHERE id = ? AND owner_id = ?')
           .run(id, t, node.id, userId);
       } else {
         // 顶层节点：先挂在它下面（避开「主线只能有一条根」的唯一索引），再把它挪进新目标，最后把新目标放回顶层
-        insert.run(id, userId, node.track, node.id, title, description, points, 0, t, t);
+        insert.run(id, userId, node.track, node.id, isOngoing, title, description, points, 0, t, t);
         db.prepare('UPDATE life_nodes SET parent_id = ?, sort_order = 0, updated_at = ? WHERE id = ? AND owner_id = ?')
           .run(id, t, node.id, userId);
         db.prepare('UPDATE life_nodes SET parent_id = NULL, updated_at = ? WHERE id = ? AND owner_id = ?')
@@ -1042,6 +1078,28 @@ function registerLifeRoutes(app, ctx) {
         kind = nextKind;
       }
 
+      let isOngoing = Number(node.is_ongoing || 0);
+      if (kind !== 'goal') {
+        if (req.body?.isOngoing === true) return { ok: false, code: 400, error: '具体事情不能设为长期目标' };
+        isOngoing = 0;
+      } else if (req.body?.isOngoing !== undefined) {
+        const nextOngoing = req.body.isOngoing ? 1 : 0;
+        if (nextOngoing !== isOngoing) {
+          if (nextOngoing === 1) {
+            if (node.status !== 'active') {
+              return { ok: false, code: 409, error: '已完成的目标请先撤销完成，再改为长期目标' };
+            }
+            const parent = node.parent_id ? getOwnedNode(node.parent_id, userId) : null;
+            if (parent && !parent.is_ongoing) {
+              return { ok: false, code: 409, error: '阶段目标下面不能改为长期目标' };
+            }
+          } else if (hasOngoingChild(node.id, userId)) {
+            return { ok: false, code: 409, error: '下级包含长期目标，无法改为阶段目标' };
+          }
+        }
+        isOngoing = nextOngoing;
+      }
+
       const title = req.body?.title === undefined ? node.title : String(req.body.title || '').trim();
       const description =
         req.body?.description === undefined ? node.description : String(req.body.description || '').trim();
@@ -1053,7 +1111,7 @@ function registerLifeRoutes(app, ctx) {
         return { ok: false, code: 400, error: `说明不能超过 ${MAX_LIFE_DESCRIPTION_LENGTH} 个字符` };
       }
 
-      const points = parsePoints(req.body?.points, Number(node.points || 0));
+      const points = isOngoing ? 0 : parsePoints(req.body?.points, Number(node.points || 0));
       if (points === null) {
         return { ok: false, code: 400, error: `积分应为 0 到 ${MAX_LIFE_POINTS} 的整数` };
       }
@@ -1122,10 +1180,10 @@ function registerLifeRoutes(app, ctx) {
 
       db.prepare(
         `UPDATE life_nodes
-         SET kind = ?, title = ?, description = ?, points = ?, repeat_mode = ?,
+         SET kind = ?, is_ongoing = ?, title = ?, description = ?, points = ?, repeat_mode = ?,
              is_routine = ?, routine_from = ?, sort_order = ?, updated_at = ?
          WHERE id = ? AND owner_id = ?`
-      ).run(kind, title, description, points, repeat, isRoutine, routineFrom, sortOrder, nowIso(), node.id, userId);
+      ).run(kind, isOngoing, title, description, points, repeat, isRoutine, routineFrom, sortOrder, nowIso(), node.id, userId);
 
       const wasRoutine = Number(node.is_routine || 0) === 1 || (node.track === 'daily' && node.repeat_mode === 'daily');
       if (keepDailyItem) {
@@ -1191,6 +1249,9 @@ function registerLifeRoutes(app, ctx) {
         ).run(node.id, userId, today);
         awarded = awardPoints(userId, node, 'task', today);
       } else {
+        if (node.is_ongoing) {
+          return { ok: false, code: 409, error: '长期目标没有完成状态，可以通过其下的事情持续积累积分' };
+        }
         const pending = pendingChildCount(node.id, userId);
         if (pending > 0) {
           return { ok: false, code: 409, error: `还有 ${pending} 个子项没有完成，暂时不能完成这个目标` };
@@ -1213,6 +1274,9 @@ function registerLifeRoutes(app, ctx) {
     const tx = db.transaction(() => {
       const node = getOwnedNode(nodeId, userId);
       if (!node) return { ok: false, code: 404, error: '节点不存在' };
+      if (node.kind === 'goal' && node.is_ongoing) {
+        return { ok: false, code: 409, error: '长期目标没有完成状态' };
+      }
       if (node.status === 'active') return { ok: true, already: true };
       if (isDailyTask(node)) {
         return { ok: false, code: 409, error: '每天重复的事情没有完成状态，请在清单里撤销当天记录' };

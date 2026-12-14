@@ -188,6 +188,7 @@
     shop: null,
     shopError: '',
     collapsed: new Set(),
+    doneFoldOpen: new Set(),
     lastTrack: 'main',
     nodeModal: null,
     rewardModal: null,
@@ -244,6 +245,30 @@
 
   // ---------- 插入（任务树） ----------
 
+  function isOngoingGoal(node) {
+    return Boolean(node && node.kind === 'goal' && node.isOngoing);
+  }
+
+  function hasOngoingChildNode(nodeId) {
+    return state.nodes.some((node) => node.parentId === nodeId && isOngoingGoal(node));
+  }
+
+  function canContainOngoing(parent) {
+    return !parent || isOngoingGoal(parent);
+  }
+
+  function hasInsertInSubtree(nodeId) {
+    if (!state.insert) return false;
+    let cursor = nodeById(state.insert.nodeId);
+    let guard = 0;
+    while (cursor && guard < 64) {
+      if (cursor.id === nodeId) return true;
+      cursor = cursor.parentId ? nodeById(cursor.parentId) : null;
+      guard += 1;
+    }
+    return false;
+  }
+
   function siblingsOf(node) {
     return node.parentId ? childrenOf(node.parentId) : rootsOf(node.track);
   }
@@ -252,20 +277,37 @@
     const isMainRoot = node.track === 'main' && !node.parentId;
     const parent = node.parentId ? nodeById(node.parentId) : null;
     const canAddSibling = !isMainRoot && (!parent || parent.status === 'active');
+    const parentAllowsOngoing = canContainOngoing(parent);
+    const ongoing = isOngoingGoal(node);
     const options = [];
     if (node.kind === 'goal' && node.status === 'active') {
-      options.push({ place: 'inside', kind: 'task', label: '＋子事情' });
-      options.push({ place: 'inside', kind: 'goal', label: '＋子目标' });
+      options.push({ place: 'inside', kind: 'task', isOngoing: false, label: '＋子事情' });
+      options.push({ place: 'inside', kind: 'goal', isOngoing: false, label: '＋阶段目标' });
+      if (ongoing) {
+        options.push({ place: 'inside', kind: 'goal', isOngoing: true, label: '＋长期目标' });
+      }
     }
     if (canAddSibling) {
-      options.push({ place: 'before', kind: 'goal', label: '↑上方目标' });
-      options.push({ place: 'after', kind: 'goal', label: '↓下方目标' });
+      if (ongoing && parentAllowsOngoing) {
+        options.push({ place: 'before', kind: 'goal', isOngoing: true, label: '↑上方长期目标' });
+        options.push({ place: 'after', kind: 'goal', isOngoing: true, label: '↓下方长期目标' });
+      } else {
+        options.push({ place: 'before', kind: 'goal', isOngoing: false, label: '↑上方阶段目标' });
+        options.push({ place: 'after', kind: 'goal', isOngoing: false, label: '↓下方阶段目标' });
+      }
     }
     if (canAddSibling && node.kind === 'task' && node.status === 'active') {
-      options.push({ place: 'before', kind: 'task', label: '↑上方事情' });
-      options.push({ place: 'after', kind: 'task', label: '↓下方事情' });
+      options.push({ place: 'before', kind: 'task', isOngoing: false, label: '↑上方事情' });
+      options.push({ place: 'after', kind: 'task', isOngoing: false, label: '↓下方事情' });
     }
-    options.push({ place: 'wrap', kind: 'goal', label: '⤴套上层目标' });
+    if (ongoing) {
+      options.push({ place: 'wrap', kind: 'goal', isOngoing: true, label: '⤴套上层长期目标' });
+    } else {
+      if (parentAllowsOngoing) {
+        options.push({ place: 'wrap', kind: 'goal', isOngoing: true, label: '⤴套上层长期目标' });
+      }
+      options.push({ place: 'wrap', kind: 'goal', isOngoing: false, label: '⤴套上层阶段目标' });
+    }
     return options;
   }
 
@@ -276,22 +318,30 @@
   }
 
   function defaultPointsForInsert(node, place) {
-    if (place === 'inside') return node ? Number(node.points || 0) : 10;
+    if (place === 'inside') return node && !isOngoingGoal(node) ? Number(node.points || 0) : 10;
     const parent = node && node.parentId ? nodeById(node.parentId) : null;
-    return parent ? Number(parent.points || 0) : 10;
+    return parent && !isOngoingGoal(parent) ? Number(parent.points || 0) : 10;
   }
 
   function insertPlaceholder(option, node) {
-    if (option.place === 'wrap') return `新上层目标名称（包裹「${node.title}」）`;
-    return option.kind === 'goal' ? '目标名称' : '具体事情（自动加入今日清单）';
+    if (option.place === 'wrap') {
+      return option.isOngoing
+        ? `新上层长期目标名称（包裹「${node.title}」）`
+        : `新上层阶段目标名称（包裹「${node.title}」）`;
+    }
+    if (option.kind === 'goal') {
+      return option.isOngoing ? '长期目标名称（无终点，持续累计积分）' : '阶段目标名称';
+    }
+    return '具体事情（自动加入今日清单）';
   }
 
   function renderInsertPanel(node) {
     const options = insertOptions(node);
     if (!options.length) return '';
     const current = state.insert;
-    const selected = options.find((option) => option.place === current.place && option.kind === current.kind)
-      || defaultInsertOption(options);
+    const selected = options.find((option) =>
+      option.place === current.place && option.kind === current.kind && Boolean(option.isOngoing) === Boolean(current.isOngoing)
+    ) || defaultInsertOption(options);
     const siblings = siblingsOf(node);
     const index = siblings.findIndex((item) => item.id === node.id);
     const canMove = !(node.track === 'main' && !node.parentId) && siblings.length > 1;
@@ -309,15 +359,17 @@
         </div>
         <div class="insert-places" role="group" aria-label="添加位置">
           ${options.map((option) => {
-            const active = option.place === selected.place && option.kind === selected.kind;
-            return `<button class="insert-place ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-action="insert-place" data-place="${option.place}" data-kind="${option.kind}">${option.label}</button>`;
+            const active = option.place === selected.place
+              && option.kind === selected.kind
+              && Boolean(option.isOngoing) === Boolean(selected.isOngoing);
+            return `<button class="insert-place ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-action="insert-place" data-place="${option.place}" data-kind="${option.kind}" data-ongoing="${option.isOngoing ? '1' : '0'}">${option.label}</button>`;
           }).join('')}
         </div>
         <form class="insert-form" data-node-id="${node.id}">
           <input class="insert-input" type="text" maxlength="120" autocomplete="off" aria-label="名称"
             placeholder="${escapeHtml(insertPlaceholder(selected, node))}" value="${escapeHtml(current.draft || '')}">
-          <input class="insert-points" type="number" min="0" max="100000" step="1" aria-label="积分"
-            title="完成积分" placeholder="积分" value="${escapeHtml(current.points ?? defaultPointsForInsert(node, selected.place))}">
+          <input class="insert-points ${selected.isOngoing ? 'hidden' : ''}" type="number" min="0" max="100000" step="1" aria-label="积分"
+            title="完成积分" placeholder="积分" value="${escapeHtml(current.points ?? defaultPointsForInsert(node, selected.place))}" ${selected.isOngoing ? 'disabled' : ''}>
           <button class="small" type="submit">创建</button>
           <button class="small ghost" type="button" data-action="insert-detail">详细</button>
           <button class="small link" type="button" data-action="insert-cancel">取消</button>
@@ -325,16 +377,16 @@
       </div>`;
   }
 
-  async function createNodeAt({ place, kind, anchor, title, description = '', points, repeat = 'once', isRoutine = false, planDate = '' }) {
+  async function createNodeAt({ place, kind, isOngoing = false, anchor, title, description = '', points, repeat = 'once', isRoutine = false, planDate = '' }) {
     if (place === 'wrap') {
       const data = await api(`/life/nodes/${anchor.id}/wrap`, {
         method: 'POST',
-        body: { title, description, points },
+        body: { title, description, isOngoing: Boolean(isOngoing), points: isOngoing ? 0 : points },
       });
       applyTree(data);
-      return { id: data.id, kind: 'goal', scheduled: false, planDate: '', isRoutine: false, wrapped: anchor };
+      return { id: data.id, kind: 'goal', isOngoing: Boolean(isOngoing), scheduled: false, planDate: '', isRoutine: false, wrapped: anchor };
     }
-    const body = { title, description, kind, points, repeat };
+    const body = { title, description, kind, isOngoing: kind === 'goal' ? Boolean(isOngoing) : false, points: isOngoing ? 0 : points, repeat };
     if (place === 'before') body.beforeId = anchor.id;
     else if (place === 'after') body.afterId = anchor.id;
     else body.parentId = anchor.id;
@@ -347,6 +399,7 @@
     return {
       id: data.id,
       kind,
+      isOngoing: kind === 'goal' && Boolean(isOngoing),
       scheduled: Boolean(data.scheduled),
       planDate: data.planDate || '',
       isRoutine: Boolean(isRoutine),
@@ -355,8 +408,10 @@
   }
 
   function creationMessage(result) {
-    if (result.wrapped) return `已为「${result.wrapped.title}」套上层目标`;
-    if (result.kind === 'goal') return '目标已创建';
+    if (result.wrapped) {
+      return `已为「${result.wrapped.title}」套上层${result.isOngoing ? '长期目标' : '阶段目标'}`;
+    }
+    if (result.kind === 'goal') return result.isOngoing ? '长期目标已创建' : '阶段目标已创建';
     if (result.isRoutine) return '已创建，每日自动加入清单';
     if (result.scheduled) return `已创建并加入 ${shortDate(result.planDate || shanghaiDate())} 清单`;
     return '已创建（当天清单已满）';
@@ -380,7 +435,8 @@
       return;
     }
     const { place, kind } = insert;
-    const pointsRaw = pointsInput ? pointsInput.value.trim() : '';
+    const isOngoing = Boolean(insert.isOngoing);
+    const pointsRaw = !isOngoing && pointsInput ? pointsInput.value.trim() : '';
     const button = form.querySelector('button[type="submit"]');
     insert.busy = true;
     setBusy(button, true, '创建中...');
@@ -388,13 +444,20 @@
       const result = await createNodeAt({
         place,
         kind,
+        isOngoing,
         anchor,
         title,
-        points: pointsRaw === '' ? undefined : pointsRaw,
+        points: isOngoing ? 0 : (pointsRaw === '' ? undefined : pointsRaw),
       });
       state.lastTrack = anchor.track;
       if (place === 'inside' && !treeFiltering(anchor.track)) state.collapsed.delete(anchor.id);
-      if (state.insert === insert && insert.draft.trim() === title && insert.place === place && insert.kind === kind) {
+      if (
+        state.insert === insert
+        && insert.draft.trim() === title
+        && insert.place === place
+        && insert.kind === kind
+        && Boolean(insert.isOngoing) === isOngoing
+      ) {
         if (place === 'wrap') state.insert = null;
         else insert.draft = '';
       }
@@ -704,8 +767,10 @@
   function nodeActions(node, scheduled) {
     const buttons = [];
     const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
-    buttons.push(`<button class="small ${insertOpen ? 'soft' : 'ghost'}" type="button" data-action="toggle-insert" data-id="${node.id}" aria-expanded="${insertOpen}">${insertOpen ? '收起' : '＋插入'}</button>`);
-    if (node.kind === 'goal' && node.status === 'active') {
+    const ongoing = isOngoingGoal(node);
+    const insertLabel = insertOpen ? '收起' : ongoing ? '＋安排事情' : '＋插入';
+    buttons.push(`<button class="small ${insertOpen || ongoing ? 'soft' : 'ghost'}" type="button" data-action="toggle-insert" data-id="${node.id}" aria-expanded="${insertOpen}">${insertLabel}</button>`);
+    if (node.kind === 'goal' && !ongoing && node.status === 'active') {
       if (node.canComplete) {
         buttons.push(`<button class="small ${node.readyToClaim ? '' : 'soft'}" type="button" data-action="complete-node" data-id="${node.id}">${node.readyToClaim ? `领取 ${node.points} 分` : '完成目标'}</button>`);
       } else {
@@ -740,20 +805,43 @@
     const contextOnly = view.filtered && !view.matches.has(node.id);
     const insertOpen = Boolean(state.insert && state.insert.nodeId === node.id);
     const done = node.status === 'completed';
-    const earned = node.kind === 'goal' && node.childCount > 0
-      ? `<div class="node-earned"><span>已获得</span><b>${earnedOf(node)}</b><i>分</i></div>`
+    const ongoing = isOngoingGoal(node);
+    const earned = ongoing || (node.kind === 'goal' && node.childCount > 0)
+      ? `<div class="node-earned ${ongoing ? 'ongoing' : ''}"><span>已获得</span><b>${earnedOf(node)}</b><i>分</i></div>`
       : '';
     const chips = [
-      `<span class="chip points">${node.points} 分</span>`,
-      node.repeat === 'daily' ? '<span class="chip">每天重复</span>' : '',
-      node.isRoutine ? '<span class="chip">每日固定</span>' : '',
-      done ? '<span class="chip done">已完成</span>' : '',
-      node.kind === 'goal' && node.status === 'active' && node.childCount > 0 && node.pendingCount === 0
-        ? '<span class="chip done">可领取</span>'
+      !ongoing ? `<span class="chip points">${node.points} 分</span>` : '',
+      node.repeat === 'daily'
+        ? (node.isRoutine ? '<span class="chip">每日固定</span>' : '<span class="chip">可重复</span>')
         : '',
+      done ? '<span class="chip done">已完成</span>' : '',
+      node.readyToClaim ? '<span class="chip done">可领取</span>' : '',
     ].join('');
-    const descendants = collapsed || !kids.length ? ''
-      : `<div class="node-children">${kids.map((kid) => renderNode(kid, view)).join('')}</div>`;
+
+    let descendants = '';
+    if (!collapsed && kids.length) {
+      if (ongoing && !view.filtered) {
+        const activeKids = kids.filter((kid) => kid.status !== 'completed');
+        const doneKids = kids.filter((kid) => kid.status === 'completed');
+        const parts = activeKids.map((kid) => renderNode(kid, view));
+        if (doneKids.length) {
+          const donePoints = doneKids.reduce((sum, kid) => sum + earnedOf(kid), 0);
+          const foldOpen = state.doneFoldOpen.has(node.id) || doneKids.some((kid) => hasInsertInSubtree(kid.id));
+          parts.push(`
+            <details class="done-fold" data-done-fold="${node.id}" ${foldOpen ? 'open' : ''}>
+              <summary class="done-fold-summary">
+                <span>已完成 <b>${doneKids.length}</b> 项</span>
+                ${donePoints > 0 ? `<small>+${donePoints} 分</small>` : ''}
+              </summary>
+              <div class="done-fold-list">${doneKids.map((kid) => renderNode(kid, view)).join('')}</div>
+            </details>`);
+        }
+        descendants = `<div class="node-children">${parts.join('')}</div>`;
+      } else {
+        descendants = `<div class="node-children">${kids.map((kid) => renderNode(kid, view)).join('')}</div>`;
+      }
+    }
+
     if (contextOnly) {
       return `<div class="node tree-context" data-track="${node.track}" data-depth="${node.depth || 0}">
         <div class="tree-context-label">上级 · ${escapeHtml(node.title)}</div>${descendants}
@@ -763,13 +851,14 @@
       ? `<button class="node-toggle" type="button" data-action="toggle-node" data-id="${node.id}"
           aria-expanded="${!collapsed}" aria-label="${collapsed ? '展开' : '收起'} ${escapeHtml(node.title)}">${collapsed ? '▸' : '▾'}</button>`
       : '';
+    const kindLabel = ongoing ? '长期目标' : node.kind === 'goal' ? '阶段目标' : '事情';
     return `
-      <div class="node ${done ? 'done' : ''}" data-track="${node.track}" data-kind="${node.kind}" data-depth="${node.depth || 0}" data-node-id="${node.id}">
+      <div class="node ${done ? 'done' : ''}" data-track="${node.track}" data-kind="${node.kind}" data-ongoing="${ongoing ? '1' : '0'}" data-depth="${node.depth || 0}" data-node-id="${node.id}">
         <div class="node-row">
           ${toggle}
           <div class="node-main">
             <div class="node-title-line">
-              <span class="node-kind">${node.kind === 'goal' ? '目标' : '事情'}</span>
+              <span class="node-kind ${ongoing ? 'ongoing' : ''}">${kindLabel}</span>
               <strong class="node-title">${escapeHtml(node.title)}</strong>
               ${chips}
             </div>
@@ -1017,8 +1106,9 @@
     const carriedHtml = item.carriedFrom
       ? `<span class="crumb-carried">已顺延 ${carriedDays} 天（原 ${escapeHtml(shortDate(item.carriedFrom))}）</span>`
       : '';
+    const repeatLabel = repeat ? (daily ? '每天' : item.source === 'routine' ? '每日固定' : '可重复') : '';
     const extraMeta = [
-      repeat ? '每天' : '',
+      repeatLabel,
       ...item.path,
     ].filter(Boolean).map(escapeHtml).join(' · ');
     const metaHtml = [carriedHtml, extraMeta].filter(Boolean).join(' · ');
@@ -1578,30 +1668,66 @@
     const { track, parentId } = currentPlacement();
     const parent = parentId ? nodeById(parentId) : null;
     const mainRootless = track === 'main' && !parent;
-
-    const kindSelect = el('nodeKind');
     const isDaily = track === 'daily';
+    const isWrap = modal.mode === 'wrap';
+    const isEdit = modal.mode === 'edit';
+    const kindSelect = el('nodeKind');
+    const parentAllowsOngoing = canContainOngoing(parent);
+
+    const optOngoing = kindSelect.querySelector('option[value="ongoing"]');
+    const optGoal = kindSelect.querySelector('option[value="goal"]');
+    const optTask = kindSelect.querySelector('option[value="task"]');
+
+    const allowOngoing = !isDaily && !modal.fromPicker && parentAllowsOngoing
+      && (!modal.lockKind || modal.lockKind === 'ongoing')
+      && !(isEdit && modal.node.status === 'completed');
+    const allowGoal = !isDaily && !modal.fromPicker
+      && (!modal.lockKind || modal.lockKind === 'goal')
+      && !(isEdit && hasOngoingChildNode(modal.nodeId))
+      && !(isWrap && isOngoingGoal(modal.node));
+    const allowTask = !mainRootless && !isWrap
+      && (!modal.lockKind || modal.lockKind === 'task')
+      && !(isEdit && (modal.node.childCount > 0 || modal.node.status === 'completed'));
+
+    if (optOngoing) optOngoing.disabled = !allowOngoing;
+    if (optGoal) optGoal.disabled = !allowGoal;
+    if (optTask) optTask.disabled = !allowTask;
+
     if (modal.lockKind) {
       kindSelect.value = modal.lockKind;
-    } else if (mainRootless) {
-      kindSelect.value = 'goal';
     } else if (isDaily) {
       kindSelect.value = 'task';
+    } else {
+      const selectedOpt = kindSelect.options[kindSelect.selectedIndex];
+      if (!selectedOpt || selectedOpt.disabled) {
+        const firstEnabled = Array.from(kindSelect.options).find((option) => !option.disabled);
+        if (firstEnabled) kindSelect.value = firstEnabled.value;
+      }
     }
-    const isWrap = modal.mode === 'wrap';
-    const kindLocked = Boolean(modal.lockKind) || mainRootless || modal.kindLocked || isDaily;
-    kindSelect.disabled = kindLocked;
-    el('nodeKindField').classList.toggle('hidden', isDaily || isWrap);
 
+    const enabledCount = Array.from(kindSelect.options).filter((option) => !option.disabled).length;
+    kindSelect.disabled = Boolean(modal.lockKind) || isDaily || enabledCount <= 1;
+    el('nodeKindField').classList.toggle('hidden', isDaily || (isWrap && enabledCount <= 1));
+
+    const isOngoingSel = kindSelect.value === 'ongoing';
     const isTask = kindSelect.value === 'task';
+    el('nodePointsField').classList.toggle('hidden', isOngoingSel);
+    el('nodePoints').required = !isOngoingSel;
     el('nodeRepeatField').classList.toggle('hidden', isWrap || !isTask);
     el('nodeRepeat').disabled = !isTask || modal.statusLocked;
+    if (el('nodeRepeat').options[1]) {
+      el('nodeRepeat').options[1].textContent = isDaily ? '每天重复' : '可重复执行（按次计分）';
+    }
     el('nodeRoutineField').classList.toggle('hidden', isWrap || isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
     el('nodeRoutine').disabled = modal.statusLocked;
 
     el('nodePointsLabel').textContent = `积分（${TRACK_LABELS[track]}）`;
-    if (!modal.pointsTouched && modal.mode !== 'edit') {
-      el('nodePoints').value = parent ? parent.points : 10;
+    if (!isOngoingSel && !modal.pointsTouched) {
+      if (isEdit && isOngoingGoal(modal.node) && Number(el('nodePoints').value || 0) === 0) {
+        el('nodePoints').value = 10;
+      } else if (!isEdit) {
+        el('nodePoints').value = parent && !isOngoingGoal(parent) ? parent.points : 10;
+      }
     }
     const blockedParent = Boolean(parent) && parent.status === 'completed' && !modal.lockParent;
     let context = placementContext(track, parentId);
@@ -1614,6 +1740,8 @@
           ? `上级：${anchor.title}`
           : `位于「${anchor.title}」${modal.place === 'before' ? '上方' : '下方'}`;
       }
+    } else if (isOngoingSel) {
+      context = context ? `${context} · 无完成终点，持续累计积分` : '无完成终点，持续累计积分';
     }
     setModalContext(
       'nodeModalContext',
@@ -1623,7 +1751,7 @@
 
   function openNodeModal(options) {
     const {
-      mode, nodeId = '', parentId = '', track = '', kind = '', fromPicker = false,
+      mode, nodeId = '', parentId = '', track = '', kind = '', isOngoing = false, fromPicker = false,
       node: givenNode = null, place = '', anchorId = '', initialTitle = '', initialPoints = '',
     } = options;
     const node = mode === 'edit' ? givenNode || nodeById(nodeId) : null;
@@ -1635,30 +1763,45 @@
     const parent = parentId ? nodeById(parentId) : null;
     const target = node || wrapNode || anchor;
     const isDaily = (target ? target.track : track) === 'daily';
+    const effectiveParentId = node ? node.parentId || ''
+      : place === 'inside' && anchor ? anchor.id
+      : wrapNode ? wrapNode.parentId || ''
+      : anchor ? anchor.parentId || ''
+      : parent ? parent.id : '';
+    const effectiveParent = effectiveParentId ? nodeById(effectiveParentId) : null;
+    const defaultSelectKind = node
+      ? (node.kind === 'task' ? 'task' : isOngoingGoal(node) ? 'ongoing' : 'goal')
+      : mode === 'wrap'
+        ? (isOngoing || isOngoingGoal(wrapNode) ? 'ongoing' : 'goal')
+        : kind
+          ? (kind === 'goal' && isOngoing ? 'ongoing' : kind)
+          : isDaily || fromPicker
+            ? 'task'
+            : effectiveParent
+              ? 'task'
+              : 'ongoing';
 
     state.nodeModal = {
       mode,
       node: node || wrapNode,
       nodeId: node ? node.id : wrapNode ? wrapNode.id : '',
       track: target ? target.track : parent ? parent.track : track,
-      parentId: node ? node.parentId || ''
-        : place === 'inside' && anchor ? anchor.id
-        : wrapNode ? wrapNode.parentId || ''
-        : parent ? parent.id : '',
+      parentId: effectiveParentId,
       place,
       anchorId: anchor ? anchor.id : '',
       fromPicker,
       date: fromPicker || isDaily ? state.day?.date : '',
       lockParent: mode === 'edit' || Boolean(parent) || Boolean(anchor) || Boolean(wrapNode) || isDaily,
-      lockKind: fromPicker ? 'task' : place && kind ? kind : '',
-      kindLocked: mode === 'edit' && (node.childCount > 0 || node.status === 'completed'),
+      lockKind: fromPicker ? 'task'
+        : mode === 'wrap' ? ''
+        : place && kind ? (kind === 'goal' && isOngoing ? 'ongoing' : kind) : '',
       statusLocked: mode === 'edit' && node.status === 'completed',
-      pointsTouched: mode === 'edit' || initialPoints !== '',
+      pointsTouched: (mode === 'edit' && !isOngoingGoal(node)) || initialPoints !== '',
     };
     const modal = state.nodeModal;
 
     el('nodeModalTitle').textContent = mode === 'edit'
-      ? isDaily ? '编辑日常' : `编辑${node.kind === 'goal' ? '目标' : '事情'}`
+      ? isDaily ? '编辑日常' : `编辑${isOngoingGoal(node) ? '长期目标' : node.kind === 'goal' ? '阶段目标' : '事情'}`
       : mode === 'wrap' ? '套上层目标'
       : place === 'before' ? '上方添加'
       : place === 'after' ? '下方添加'
@@ -1673,8 +1816,14 @@
 
     el('nodeTitle').value = node ? node.title : initialTitle;
     el('nodeDescription').value = node ? node.description : '';
-    el('nodeKind').value = node ? node.kind : kind || (parent ? 'task' : 'goal');
-    el('nodePoints').value = node ? node.points : initialPoints !== '' ? initialPoints : parent ? parent.points : 10;
+    el('nodeKind').value = defaultSelectKind;
+    el('nodePoints').value = node
+      ? (isOngoingGoal(node) ? 10 : node.points)
+      : initialPoints !== ''
+        ? initialPoints
+        : effectiveParent && !isOngoingGoal(effectiveParent)
+          ? effectiveParent.points
+          : 10;
     el('nodeRepeat').value = node ? node.repeat : 'once';
     el('nodeRoutine').checked = node ? node.isRoutine : false;
 
@@ -1700,11 +1849,15 @@
       toast('请填写名称', true);
       return;
     }
+    const rawKind = el('nodeKind').value;
+    const kind = rawKind === 'task' ? 'task' : 'goal';
+    const isOngoing = rawKind === 'ongoing';
     const payload = {
       title,
       description: el('nodeDescription').value.trim(),
-      kind: el('nodeKind').value,
-      points: el('nodePoints').value,
+      kind,
+      isOngoing,
+      points: isOngoing ? 0 : el('nodePoints').value,
       repeat: el('nodeRepeat').value,
     };
     const { track, parentId } = currentPlacement();
@@ -1734,11 +1887,11 @@
       } else if (modal.mode === 'wrap') {
         const data = await api(`/life/nodes/${modal.nodeId}/wrap`, {
           method: 'POST',
-          body: { title: payload.title, description: payload.description, points: payload.points },
+          body: { title: payload.title, description: payload.description, isOngoing, points: payload.points },
         });
         applyTree(data);
         if (state.insert && state.insert.nodeId === modal.nodeId) state.insert = null;
-        toast(creationMessage({ wrapped: modal.node }));
+        toast(creationMessage({ wrapped: modal.node, isOngoing }));
       } else if (modal.anchorId) {
         const anchor = nodeById(modal.anchorId);
         if (!anchor) {
@@ -1748,6 +1901,7 @@
         const result = await createNodeAt({
           place: modal.place,
           kind: payload.kind,
+          isOngoing,
           anchor,
           title: payload.title,
           description: payload.description,
@@ -1768,6 +1922,7 @@
         state.lastTrack = track;
         toast(creationMessage({
           kind: payload.kind,
+          isOngoing,
           scheduled: Boolean(data.scheduled),
           planDate: data.planDate || '',
           isRoutine: Boolean(el('nodeRoutine').checked),
@@ -2158,6 +2313,7 @@
           nodeId: id,
           place: preferred.place,
           kind: preferred.kind,
+          isOngoing: Boolean(preferred.isOngoing),
           draft: '',
           points: String(defaultPointsForInsert(node, preferred.place)),
           pointsTouched: false,
@@ -2173,6 +2329,7 @@
         if (!insert) return;
         insert.place = button.dataset.place;
         insert.kind = button.dataset.kind;
+        insert.isOngoing = button.dataset.ongoing === '1';
         const panel = button.closest('.node-insert');
         const node = nodeById(insert.nodeId);
         if (!panel || !node) return;
@@ -2181,16 +2338,20 @@
           chip.classList.toggle('active', active);
           chip.setAttribute('aria-pressed', active ? 'true' : 'false');
         }
-        const option = { place: insert.place, kind: insert.kind };
+        const option = { place: insert.place, kind: insert.kind, isOngoing: insert.isOngoing };
         const input = panel.querySelector('.insert-input');
         if (input) {
           input.placeholder = insertPlaceholder(option, node);
           input.focus();
         }
-        if (!insert.pointsTouched) {
-          insert.points = String(defaultPointsForInsert(node, insert.place));
-          const pointsInput = panel.querySelector('.insert-points');
-          if (pointsInput) pointsInput.value = insert.points;
+        const pointsInput = panel.querySelector('.insert-points');
+        if (pointsInput) {
+          pointsInput.classList.toggle('hidden', insert.isOngoing);
+          pointsInput.disabled = insert.isOngoing;
+          if (!insert.isOngoing && !insert.pointsTouched) {
+            insert.points = String(defaultPointsForInsert(node, insert.place));
+            pointsInput.value = insert.points;
+          }
         }
         return;
       }
@@ -2210,8 +2371,9 @@
           place: insert.place,
           anchorId: node.id,
           kind: insert.kind,
+          isOngoing: Boolean(insert.isOngoing),
           initialTitle: insert.draft || '',
-          initialPoints: insert.points || '',
+          initialPoints: insert.isOngoing ? '' : (insert.points || ''),
         });
         return;
       }
@@ -2603,6 +2765,15 @@
       state.yesterdayDailyOpen = Boolean(event.target.open);
     }
   }, true);
+  for (const track of TREE_TRACKS) {
+    el(`panel-${track}`).addEventListener('toggle', (event) => {
+      const target = event.target;
+      if (target && target.classList && target.classList.contains('done-fold') && target.dataset.doneFold) {
+        if (target.open) state.doneFoldOpen.add(target.dataset.doneFold);
+        else state.doneFoldOpen.delete(target.dataset.doneFold);
+      }
+    }, true);
+  }
   el('rewardForm').addEventListener('submit', submitRewardForm);
   el('rewardDeleteBtn').addEventListener('click', () => {
     const modal = state.rewardModal;

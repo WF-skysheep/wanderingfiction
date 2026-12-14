@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=11">
+  <link rel="stylesheet" href="./life.css?v=12">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry2"></script>
 </head>
@@ -218,11 +218,12 @@
         <label id="nodeKindField">
           类型
           <select id="nodeKind">
-            <option value="goal">长期目标</option>
+            <option value="ongoing">长期目标（持续累计积分）</option>
+            <option value="goal">阶段目标（可完成领分）</option>
             <option value="task">具体事情</option>
           </select>
         </label>
-        <label>
+        <label id="nodePointsField">
           <span id="nodePointsLabel">完成积分</span>
           <input id="nodePoints" type="number" min="0" max="100000" step="1" value="10" required>
         </label>
@@ -371,7 +372,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=11"></script>
+  <script src="./life.js?v=12"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>

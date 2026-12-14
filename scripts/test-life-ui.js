@@ -569,6 +569,95 @@ async function runBrowser(width, today) {
     fits();
   });
 
+  // 长期目标完整交互验证（独立账号）
+  const ongoingAccount = { username: `life_ongoing_${width}`, password: crypto.randomUUID() };
+  await request('auth/register', ongoingAccount);
+  await request('auth/login', ongoingAccount);
+
+  await test('长期目标默认创建、快捷安排、持续计分、自动折叠与编辑互转', async () => {
+    click('#tab-main');
+    fits();
+    click('#tree-main [data-action="add-root"]');
+    await until(() => !q('#nodeModal').classList.contains('hidden'), '主线弹窗未打开');
+    check(q('#nodeKind').value === 'ongoing', '新建主线默认应选中长期目标');
+    check(q('#nodePointsField').classList.contains('hidden'), '长期目标应隐藏完成积分输入');
+    check(q('#nodeKind option[value="task"]').disabled && !q('#nodeKind option[value="goal"]').disabled, '主线根选项状态错误');
+    input('#nodeTitle', '持续成长主线');
+    click('#nodeSaveBtn');
+    await until(() => text('#tree-main').includes('持续成长主线'), '主线长期目标创建失败');
+
+    const rootCard = q('#tree-main .node[data-ongoing="1"]');
+    check(rootCard && text('#tree-main .node-kind.ongoing') === '长期目标', '缺少长期目标徽标');
+    check(rootCard.textContent.includes('已获得') && rootCard.textContent.includes('0分'), '零分长期目标未显示已获得 0 分');
+    check(!rootCard.querySelector('[data-action="complete-node"]') && !rootCard.querySelector('.chip.points'), '长期目标不应显示完成按钮或积分标签');
+    check(rootCard.querySelector('[data-action="toggle-insert"]').textContent.trim() === '＋安排事情', '长期目标主按钮应为＋安排事情');
+
+    // 展开＋安排事情，新建子长期目标「身体健康」
+    click('#tree-main [data-action="toggle-insert"]');
+    check(q('.node-insert .insert-points').value === '10', '长期目标下子事情默认积分应为 10');
+    click('.node-insert [data-action="insert-place"][data-ongoing="1"][data-place="inside"]');
+    check(q('.node-insert .insert-points').classList.contains('hidden'), '新建子长期目标时应隐藏积分框');
+    input('.node-insert .insert-input', '身体健康');
+    click('.node-insert button[type="submit"]');
+    await until(() => text('#tree-main').includes('身体健康'), '子长期目标创建失败');
+
+    // 在「身体健康」下快捷安排一次性事情（20 分）和通过详细弹窗创建可重复事情（15 分）
+    const healthId = [...frame.contentDocument.querySelectorAll('#tree-main .node')].find(n => n.querySelector('.node-title')?.textContent === '身体健康').dataset.nodeId;
+    click(`.node[data-node-id="${healthId}"] > .node-row [data-action="toggle-insert"]`);
+    input('.node-insert .insert-input', '五公里夜跑');
+    input('.node-insert .insert-points', '20');
+    click('.node-insert button[type="submit"]');
+    await until(() => text('#tree-main').includes('五公里夜跑'), '一次性事情创建失败');
+
+    click('.node-insert [data-action="insert-detail"]');
+    await until(() => !q('#nodeModal').classList.contains('hidden'), '详细弹窗未打开');
+    check(q('#nodeRepeat').options[1].textContent.includes('可重复执行'), '重复选项文案未更新');
+    input('#nodeTitle', '力量训练');
+    input('#nodePoints', '15');
+    input('#nodeRepeat', 'daily', 'change');
+    click('#nodeSaveBtn');
+    await until(() => text('#tree-main').includes('力量训练') && text('#tree-main').includes('可重复'), '可重复事情创建失败');
+
+    // 主线含子长期目标时，编辑弹窗禁止降为阶段目标
+    click(`.node[data-node-id="${rootCard.dataset.nodeId}"] > .node-row [data-action="edit-node"]`);
+    await until(() => !q('#nodeModal').classList.contains('hidden'), '主线编辑弹窗未打开');
+    check(q('#nodeKind option[value="goal"]').disabled, '含子长期目标时应禁止改为阶段目标');
+    click('#nodeModal [data-action="close-modal"]');
+
+    // 到今日清单完成两件事，验证积分滚入长期目标且已完成一次性子项自动折叠
+    click('#tab-day');
+    await until(() => hasItem('五公里夜跑') && hasItem('力量训练'), '今日清单未同步新建事情');
+    checkTask('五公里夜跑');
+    await until(() => rowFor('五公里夜跑')?.classList.contains('done'), '五公里夜跑未完成');
+    checkTask('力量训练');
+    await until(() => rowFor('力量训练')?.classList.contains('done'), '力量训练未完成');
+
+    click('#tab-main');
+    await until(() => q(`.node[data-node-id="${healthId}"] > .node-row .node-earned b`)?.textContent === '35', '长期目标未累计 35 分');
+    check(q(`.node[data-node-id="${rootCard.dataset.nodeId}"] > .node-row .node-earned b`)?.textContent === '35', '上层长期目标未累计 35 分');
+    const fold = q(`.done-fold[data-done-fold="${healthId}"]`);
+    check(fold && !fold.open && fold.querySelector('.done-fold-summary').textContent.includes('已完成 1 项') && fold.querySelector('.done-fold-summary').textContent.includes('+20 分'), '已完成子项未自动折叠');
+
+    // 搜索自动命中折叠项，且「可领取」不包含长期目标
+    input('#tree-tools-main input', '五公里夜跑');
+    check(text('#tree-main').includes('五公里夜跑') && !q('.done-fold'), '搜索时未直接展开展示匹配项');
+    click('#tree-tools-main [data-tree-reset]');
+    click('#tree-tools-main [data-tree-filter="ready"]');
+    check(!text('#tree-main').includes('持续成长主线') && !text('#tree-main').includes('身体健康'), '长期目标不应出现在可领取筛选中');
+    click('#tree-tools-main [data-tree-reset]');
+    fits();
+
+    // 不含子长期目标的「身体健康」可转为阶段目标
+    click(`.node[data-node-id="${healthId}"] > .node-row [data-action="edit-node"]`);
+    await until(() => !q('#nodeModal').classList.contains('hidden'), '身体健康编辑弹窗未打开');
+    input('#nodeKind', 'goal', 'change');
+    check(!q('#nodePointsField').classList.contains('hidden') && q('#nodePoints').value === '10', '转为阶段目标时应显示默认 10 分');
+    click('#nodeSaveBtn');
+    await until(() => q(`.node[data-node-id="${healthId}"]`)?.dataset.ongoing === '0', '转为阶段目标未生效');
+    check(q(`.node[data-node-id="${healthId}"] > .node-row .node-kind`).textContent.trim() === '阶段目标', '转换后徽标应为阶段目标');
+    fits();
+  });
+
   frame.remove();
   return results;
 }

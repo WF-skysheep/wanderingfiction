@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS life_nodes (
   track TEXT NOT NULL CHECK (track IN ('main', 'side', 'daily')),
   parent_id TEXT,
   kind TEXT NOT NULL CHECK (kind IN ('goal', 'task')),
+  is_ongoing INTEGER NOT NULL DEFAULT 0 CHECK (is_ongoing IN (0, 1)),
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   points INTEGER NOT NULL DEFAULT 0 CHECK (points >= 0),
@@ -22,6 +23,7 @@ CREATE TABLE IF NOT EXISTS life_nodes (
   FOREIGN KEY (parent_id) REFERENCES life_nodes(id) ON DELETE CASCADE,
   CHECK (kind = 'goal' OR repeat_mode IN ('once', 'daily')),
   CHECK (kind = 'task' OR (repeat_mode = 'once' AND is_routine = 0)),
+  CHECK (is_ongoing = 0 OR (kind = 'goal' AND status = 'active')),
   CHECK (is_routine = 0 OR repeat_mode = 'daily')
 );
 CREATE INDEX IF NOT EXISTS idx_life_nodes_owner

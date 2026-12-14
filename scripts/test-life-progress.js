@@ -922,7 +922,137 @@ async function run() {
     assert.equal(nodeById(removeBatch.data.tree, dTaskA).status, 'active');
     assert.equal(nodeById(removeBatch.data.tree, dTaskB).status, 'active');
 
-    // 19. 旧版 PACA 接口继续可用（已安装的安卓客户端）
+    // 19. 长期目标（无完成终点、层级约束、可重复持续计分、双向互转及旧库幂等迁移）
+    // 19a. 旧库幂等迁移：无 is_ongoing 列的旧表执行两次 runMigrations 后保留既有目标为阶段目标（is_ongoing = 0）
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-life-legacy-'));
+    const legacyDb = openDatabase(path.join(legacyDir, 'legacy.db'));
+    try {
+      const initSql = fs.readFileSync(path.resolve(__dirname, '../aliyun-backend/migrations/001_init.sql'), 'utf8');
+      legacyDb.exec(initSql);
+      legacyDb.exec(`
+        INSERT INTO users (id, username, password_hash, role, created_at) VALUES ('u1', 'legacy_user', 'hash', 'user', '2026-01-01T00:00:00Z');
+        CREATE TABLE life_nodes (
+          id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, track TEXT NOT NULL, parent_id TEXT, kind TEXT NOT NULL,
+          title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', points INTEGER NOT NULL DEFAULT 0,
+          repeat_mode TEXT NOT NULL DEFAULT 'once', is_routine INTEGER NOT NULL DEFAULT 0, routine_from TEXT,
+          status TEXT NOT NULL DEFAULT 'active', sort_order INTEGER NOT NULL DEFAULT 0, completed_at TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+          FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+          FOREIGN KEY (parent_id) REFERENCES life_nodes(id) ON DELETE CASCADE
+        );
+        INSERT INTO life_nodes (id, owner_id, track, parent_id, kind, title, points, created_at, updated_at)
+        VALUES ('g1', 'u1', 'main', NULL, 'goal', '旧版主线目标', 50, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      `);
+      runMigrations(legacyDb);
+      runMigrations(legacyDb);
+      const cols = legacyDb.prepare('PRAGMA table_info(life_nodes)').all().map((c) => c.name);
+      assert.ok(cols.includes('is_ongoing'), '旧库迁移应补齐 is_ongoing 列');
+      const legacyRow = legacyDb.prepare("SELECT is_ongoing, points FROM life_nodes WHERE id = 'g1'").get();
+      assert.equal(legacyRow.is_ongoing, 0);
+      assert.equal(legacyRow.points, 50);
+      assert.equal(legacyDb.pragma('quick_check', { simple: true }), 'ok');
+    } finally {
+      legacyDb.close();
+      fs.rmSync(legacyDir, { recursive: true, force: true });
+    }
+
+    // 19b. 长期目标创建、持续累计积分、层级约束与编辑互转
+    await call('/wf/api/auth/register', { method: 'POST', body: { username: 'life_erin', password: 'password123' } });
+    const erin = (await call('/wf/api/auth/login', { method: 'POST', body: { username: 'life_erin', password: 'password123' } })).cookie;
+
+    const eMain = await createNode(erin, { track: 'main', kind: 'goal', isOngoing: true, title: '终身成长', points: 99 });
+    let eTree = await treeOf(erin);
+    assert.equal(nodeById(eTree, eMain).isOngoing, true);
+    assert.equal(nodeById(eTree, eMain).points, 0, '长期目标不设自身完成积分');
+    assert.equal(nodeById(eTree, eMain).canComplete, false);
+    assert.equal(nodeById(eTree, eMain).readyToClaim, false);
+    assert.equal(nodeById(eTree, eMain).earnedPoints, 0);
+
+    // 长期目标禁止完成与撤销完成
+    assert.equal((await call(`/wf/api/life/nodes/${eMain}/complete`, { method: 'POST', cookie: erin })).response.status, 409);
+    assert.equal((await call(`/wf/api/life/nodes/${eMain}/reopen`, { method: 'POST', cookie: erin })).response.status, 409);
+
+    // 长期目标下可嵌套子长期目标、阶段目标与具体事情（子项默认积分应为 10，而非继承 0）
+    const eHealth = await createNode(erin, { parentId: eMain, kind: 'goal', isOngoing: true, title: '身体健康' });
+    const eMilestone = await createNode(erin, { parentId: eHealth, kind: 'goal', isOngoing: false, title: '跑完半马' });
+    const eOnceTask = await createNode(erin, { parentId: eHealth, kind: 'task', title: '体测一次' });
+    const eRepeatTask = await createNode(erin, { parentId: eHealth, kind: 'task', title: '力量训练', points: 15, repeat: 'daily', isRoutine: false });
+    eTree = await treeOf(erin);
+    assert.equal(nodeById(eTree, eMilestone).isOngoing, false);
+    assert.equal(nodeById(eTree, eMilestone).points, 10, '长期目标下子阶段目标默认 10 分');
+    assert.equal(nodeById(eTree, eOnceTask).points, 10, '长期目标下子事情默认 10 分');
+
+    // 阶段目标下面禁止创建长期目标；具体事情禁止设为长期目标
+    assert.equal((await call('/wf/api/life/nodes', {
+      method: 'POST', cookie: erin, body: { parentId: eMilestone, kind: 'goal', isOngoing: true, title: '违规长期目标' },
+    })).response.status, 409);
+    assert.equal((await call('/wf/api/life/nodes', {
+      method: 'POST', cookie: erin, body: { parentId: eHealth, kind: 'task', isOngoing: true, title: '违规事情' },
+    })).response.status, 400);
+
+    // 持续安排事情不停获得积分，全部滚入长期目标与上层长期目标计数
+    const eToday = (await call(`/wf/api/life/day/${today}`, { cookie: erin })).data.day;
+    assert.equal((await setDone(erin, today, itemFor(eToday, eOnceTask).id, true)).response.status, 200);
+    assert.equal((await setDone(erin, today, itemFor(eToday, eRepeatTask).id, true)).response.status, 200);
+    assert.equal((await schedule(erin, yesterday, eRepeatTask)).response.status, 200);
+    const eYesterday = (await call(`/wf/api/life/day/${yesterday}`, { cookie: erin })).data.day;
+    assert.equal((await setDone(erin, yesterday, itemFor(eYesterday, eRepeatTask).id, true)).response.status, 200);
+    // 完成子阶段目标，其奖励分也计入长期目标
+    assert.equal((await call(`/wf/api/life/nodes/${eMilestone}/complete`, { method: 'POST', cookie: erin })).response.status, 200);
+    eTree = await treeOf(erin);
+    assert.equal(nodeById(eTree, eHealth).earnedPoints, 50, '10 + 15 + 15 + 10');
+    assert.equal(nodeById(eTree, eMain).earnedPoints, 50);
+    assert.equal(nodeById(eTree, eHealth).canComplete, false);
+    assert.equal(nodeById(eTree, eHealth).readyToClaim, false);
+    assert.equal(nodeById(eTree, eRepeatTask).status, 'active', '可重复事情完成后保持可再次排期');
+
+    // 套上层目标（wrap）规则：包裹长期目标必须为长期目标；阶段目标下不可套长期目标
+    assert.equal((await call(`/wf/api/life/nodes/${eHealth}/wrap`, {
+      method: 'POST', cookie: erin, body: { title: '违规阶段包裹', isOngoing: false },
+    })).response.status, 409);
+    const wrapOngoing = await call(`/wf/api/life/nodes/${eHealth}/wrap`, {
+      method: 'POST', cookie: erin, body: { title: '生活基石', isOngoing: true },
+    });
+    assert.equal(wrapOngoing.response.status, 200);
+    assert.equal(nodeById(wrapOngoing.data.tree, wrapOngoing.data.id).isOngoing, true);
+    assert.equal(nodeById(wrapOngoing.data.tree, wrapOngoing.data.id).earnedPoints, 50);
+
+    const eSideMilestone = await createNode(erin, { track: 'side', kind: 'goal', isOngoing: false, title: '普通支线阶段', points: 20 });
+    const eSideChild = await createNode(erin, { parentId: eSideMilestone, kind: 'task', title: '支线子事', points: 5 });
+    assert.equal((await call(`/wf/api/life/nodes/${eSideChild}/wrap`, {
+      method: 'POST', cookie: erin, body: { title: '阶段下套长期违规', isOngoing: true },
+    })).response.status, 409);
+
+    // 双向编辑互转约束
+    // 下级含长期目标的长期目标不能改为阶段目标
+    assert.equal((await call(`/wf/api/life/nodes/${eMain}`, {
+      method: 'POST', cookie: erin, body: { isOngoing: false, points: 30 },
+    })).response.status, 409);
+    // 已完成的阶段目标不能直接改为长期目标
+    assert.equal((await call(`/wf/api/life/nodes/${eMilestone}`, {
+      method: 'POST', cookie: erin, body: { isOngoing: true },
+    })).response.status, 409);
+    // 阶段目标下的子目标不能改为长期目标
+    const eSubUnderMilestone = await createNode(erin, { parentId: eSideMilestone, kind: 'goal', isOngoing: false, title: '子阶段', points: 5 });
+    assert.equal((await call(`/wf/api/life/nodes/${eSubUnderMilestone}`, {
+      method: 'POST', cookie: erin, body: { isOngoing: true },
+    })).response.status, 409);
+    // 顶层活跃阶段目标可转为长期目标，且自身积分清零
+    const toOngoing = await call(`/wf/api/life/nodes/${eSideMilestone}`, {
+      method: 'POST', cookie: erin, body: { isOngoing: true },
+    });
+    assert.equal(toOngoing.response.status, 200);
+    assert.equal(nodeById(toOngoing.data.tree, eSideMilestone).isOngoing, true);
+    assert.equal(nodeById(toOngoing.data.tree, eSideMilestone).points, 0);
+    // 不含子长期目标的长期目标可转回阶段目标并设分
+    const backToMilestone = await call(`/wf/api/life/nodes/${eSideMilestone}`, {
+      method: 'POST', cookie: erin, body: { isOngoing: false, points: 25 },
+    });
+    assert.equal(backToMilestone.response.status, 200);
+    assert.equal(nodeById(backToMilestone.data.tree, eSideMilestone).isOngoing, false);
+    assert.equal(nodeById(backToMilestone.data.tree, eSideMilestone).points, 25);
+
+    // 20. 旧版 PACA 接口继续可用（已安装的安卓客户端）
     const legacy = await call(`/wf/api/paca/days/${today}`, { cookie: alice });
     assert.equal(legacy.response.status, 200);
     assert.ok(legacy.data.day);
