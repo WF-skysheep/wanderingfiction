@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-14 22:35 | `fullstack` | `deployed-aliyun` | 人生进度条升级四标签架构，新增「复盘」驾驶舱（热力图、周月三轨趋势、目标精力分布与里程碑）及目标页进度可视化 | [2026-12-14-2235-life-review-cockpit-and-goal-progress.md](./2026-12-14-2235-life-review-cockpit-and-goal-progress.md) |
 | 2026-12-14 20:46 | `fullstack` | `deployed-aliyun` | 重构人生进度条为三标签清爽工作台：规划与执行分离、左右分栏目标页、极简今日清单（砍专注与冗余控件，留三环） | [2026-12-14-2046-life-workspace-streamline-redesign.md](./2026-12-14-2046-life-workspace-streamline-redesign.md) |
 | 2026-12-14 17:33 | `fullstack` | `deployed-aliyun` | 主线与支线新增长期目标（无完成终点、持续累计积分、快捷安排与已完成子项自动折叠）并幂等迁移 is_ongoing 列 | [2026-12-14-1733-life-ongoing-goals.md](./2026-12-14-1733-life-ongoing-goals.md) |
 | 2026-12-14 17:04 | `fullstack` | `deployed-aliyun` | 人生进度条清单新增单条与批量改期、顺延天数与整理条、昨日未完成单次日常折叠拉取及 5 秒撤销 | [2026-12-14-1704-life-day-reschedule-and-carry-triage.md](./2026-12-14-1704-life-day-reschedule-and-carry-triage.md) |
