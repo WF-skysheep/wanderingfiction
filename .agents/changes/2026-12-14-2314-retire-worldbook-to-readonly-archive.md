@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-14 23:14:09 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "5206b27"
 summary: "阶段一下线流浪世界书：全站收拢为流浪小说与人生进度条双入口，小说内仅对历史关联作品保留只读折叠备注，独立页瘦身为本人只读归档与TXT/JSON导出，后端写接口统一退役410"
 files_changed:
@@ -74,8 +74,12 @@ files_changed:
   - `git diff --check && npm run check`：通过（53 JS 文件 + 2 内联 HTML 脚本无语法错误）。
   - `npm test`：全部 11 项后端与契约测试通过（`smoke-test` / `paragraph-comments` / `paragraph-previews` / `writer-lock-timeout` / `life-progress` / `worldbook-canon` / `writing-awards` / `writing-guide` / `city-cache` / `trade` / `server-hardening`）。
   - 浏览器 UI 回归测试：`test-collaboration-room.js`、`test-relay-reference.js`、`test-continuation-ui.js`、`test-life-ui.js` 在 `360px` 与 `1280px` 视口全部通过；独立归档页浏览器行为检查与 `1280px` 视觉截图复核通过。
-- **Git 状态**：基准提交 `5206b27`，即将提交并推送至 `origin/main` 后部署阿里云（工作区原有未跟踪/预置文件 `LifeProgressScreen.java`、`2026-12-10-1645-life-progress-flow-consistency.md`、`.workbuddy/`、`a-share-daily-review-20261208.html` 不纳入提交）。
-- **线上部署状态**：`committed-local`（推送 Git 后立即执行阿里云部署并更新为 `deployed-aliyun`）。
+- **Git 状态**：基准提交 `5206b27`，主变更提交 `a32b656` 已推送至 `origin/main`（工作区原有未跟踪/预置文件 `LifeProgressScreen.java`、`2026-12-10-1645-life-progress-flow-consistency.md`、`.workbuddy/`、`a-share-daily-review-20261208.html` 未纳入提交）。
+- **线上部署状态**：`deployed-aliyun`（已发布至 `tianyang@39.97.40.93:/var/www/wanderingfiction`，上线前自动热备 `/var/www/wanderingfiction/backups/auto/wf-20261214-231541.db`）：
+  - `node aliyun-backend/migrate.js` 与 `pm2 reload wanderingfiction-api` 执行成功；线上 SQLite 核对 `wbCount: 2`、`linkedCount: 2`、`snapCount: 2`（2 本存量世界书完整保留，2 部历史关联小说的 `legacy_worldbook_note` 快照全部生成就绪）。
+  - 公网核对：`https://api.wanderingfiction.xyz/health` 返回 `worldbooks: false`、`worldbookArchiveOnly: true`、`worldbookCanonLock: false`；`/wf/api/assistant/status` 返回 `pageCount: 3`（`index.html` / `life.html` / `wf.html`）；匿名访问 `/wf/api/worldbooks` 与 `/wf/api/public/worldbooks` 返回 `401`。
+  - 公网静态资源 `index.html`、`wf.html`、`wf.css?v=20`、`wf.js?v=21`、`life.html`、`worldbook.html`、`worldbook.css?v=12`、`worldbook.js?v=11`、`trade/index.html`、`trade/reports.html` 全部通过 HTTPS SHA-256 逐字节一致校验。
+  - **线上登录态验收说明**：本次环境未持有线上真实账号凭据，按项目规则未对线上登录态链路（查看老小说折叠备注、个人主页条件归档入口、本人只读归档页 TXT/JSON 导出及写接口 410 提示）进行伪造会话或 401 替代验收；完整登录态链路已通过本地全量 API 测试（`test-worldbook-canon.js`、`smoke-test.js`、`test-server-hardening.js`）与真实 Chrome 浏览器回归测试覆盖。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
