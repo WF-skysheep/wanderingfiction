@@ -90,6 +90,7 @@ app.get('/health', (_req, res) => {
     writerLockAutoRelease: true,
     worldbookCanonLock: false,
     writingAwards: true,
+    emailAuth: true,
   });
 });
 

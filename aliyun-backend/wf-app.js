@@ -3,6 +3,8 @@ const cookieParser = require('cookie-parser');
 const { v4: uuidv4 } = require('uuid');
 const path = require('path');
 const { createAIProvider } = require('./ai-provider');
+const { createEmailProvider } = require('./email-provider');
+const { maskEmail } = require('./email-auth');
 const { createRateLimiter } = require('./rate-limit');
 const {
   MAX_PROJECT_TEAM_MEMBERS,
@@ -46,7 +48,16 @@ const { registerLifeRoutes } = require('./routes/life');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 
-function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs } = {}) {
+function createApp({
+  db,
+  aiProvider,
+  emailProvider,
+  requireRegisterEmail,
+  maxRegistrationsPerIp24h,
+  corsOrigin,
+  siteRoot,
+  writerLockTimeoutMs,
+} = {}) {
   if (!db) throw new Error('db is required');
   if (typeof db.function === 'function') {
     db.function('effective_char_count', { deterministic: true }, (text) =>
@@ -57,6 +68,18 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   app.disable('x-powered-by');
   app.set('trust proxy', 'loopback');
   const provider = aiProvider || createAIProvider(process.env);
+  const mailProvider = emailProvider || createEmailProvider(process.env);
+  // 注册是否强制邮箱唯一认证：显式参数 > 环境变量 > 线上生产或已配置发信时强制。
+  // 本地跑既有测试脚本（未传 emailProvider 且非 production）默认关闭，保证历史脚本零改动全绿。
+  const envRequireRegisterEmail = String(process.env.WF_REQUIRE_REGISTER_EMAIL || '').trim().toLowerCase();
+  const resolvedRequireRegisterEmail = typeof requireRegisterEmail === 'boolean'
+    ? requireRegisterEmail
+    : (envRequireRegisterEmail === 'true' || envRequireRegisterEmail === '1'
+      ? true
+      : (envRequireRegisterEmail === 'false' || envRequireRegisterEmail === '0'
+        ? false
+        : (String(process.env.NODE_ENV || '').toLowerCase() === 'production' || mailProvider.configured === true)));
+  const resolvedMaxRegPerIp24h = Number(maxRegistrationsPerIp24h ?? process.env.WF_MAX_REGISTRATIONS_PER_IP_24H) || 2;
   const resolvedSiteRoot = path.resolve(siteRoot || process.env.WF_SITE_ROOT || path.join(__dirname, '..'));
   const resolvedWriterLockTimeoutMs =
     Number.isFinite(Number(writerLockTimeoutMs)) && Number(writerLockTimeoutMs) > 0
@@ -72,6 +95,8 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   const authLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 40, message: '登录尝试过于频繁，请稍后再试' });
   const aiLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 15, keyGenerator: userOrIpKey, message: 'AI 请求过于频繁，请稍后再试' });
   const assistantLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: 'AI 助手请求过于频繁，请稍后再试' });
+  const captchaLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30, message: '图形验证码获取过于频繁，请稍后再试' });
+  const emailCodeLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 10, message: '验证码发送过于频繁，请稍后再试' });
   const communityWriteLimiter = createRateLimiter({
     windowMs: 60 * 1000,
     max: 45,
@@ -87,7 +112,7 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
   const assistantResponseCache = new Map();
   const assistantInFlight = new Map();
   const sessionById = db.prepare(
-    `SELECT s.id, s.user_id, s.expires_at, u.username, u.role
+    `SELECT s.id, s.user_id, s.expires_at, u.username, u.role, u.email, u.email_normalized
      FROM sessions s
      JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL
      WHERE s.id = ?`
@@ -194,10 +219,13 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
       return next();
     }
 
+    // 只暴露脱敏邮箱与是否已绑定，完整邮箱不进入公开接口
     req.user = {
       id: session.user_id,
       username: session.username,
       role: session.role,
+      emailBound: Boolean(session.email_normalized),
+      emailMasked: session.email ? maskEmail(session.email) : null,
     };
     return next();
   }
@@ -2547,6 +2575,11 @@ function createApp({ db, aiProvider, corsOrigin, siteRoot, writerLockTimeoutMs }
     authLimiter,
     aiLimiter,
     assistantLimiter,
+    captchaLimiter,
+    emailCodeLimiter,
+    mailProvider,
+    resolvedRequireRegisterEmail,
+    resolvedMaxRegPerIp24h,
     communityWriteLimiter,
     writingWriteLimiter,
     assistantInFlight,

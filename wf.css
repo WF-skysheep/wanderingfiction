@@ -1666,3 +1666,113 @@ details.legacy-wb-note[open] > summary::before {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ===== 邮箱唯一认证：找回面板、注册邮箱区、图形验证码与绑定提醒 ===== */
+.auth-switch {
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.auth-switch:hover,
+.auth-switch:focus-visible {
+  background: none;
+  color: var(--wf-gold);
+  box-shadow: none;
+  transform: none;
+}
+
+.reset-panel {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--wf-border);
+}
+.reset-panel.hidden,
+.email-section.hidden,
+.email-bind-banner.hidden { display: none !important; }
+.reset-panel > .muted { margin: 0 0 10px; }
+
+.email-section {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.email-hint { margin: 0; font-size: 12px; line-height: 1.5; }
+
+.captcha-row,
+.code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.captcha-row input,
+.code-row input { flex: 1 1 140px; min-width: 0; }
+.captcha-row button,
+.code-row button { flex: 0 0 auto; white-space: nowrap; }
+
+.captcha-img {
+  flex: 0 0 auto;
+  width: 126px;
+  height: 42px;
+  border: 1px solid var(--wf-border-strong);
+  border-radius: 3px;
+  background: #181614;
+  object-fit: cover;
+  cursor: pointer;
+}
+
+.email-bind-banner {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid rgba(207, 169, 104, 0.3);
+  border-radius: 4px;
+  background: rgba(207, 169, 104, 0.07);
+}
+.email-bind-text { flex: 1 1 240px; min-width: 0; }
+.email-bind-text h2 { margin: 0 0 4px; font-size: 15px; color: var(--wf-text); }
+.email-bind-text p { margin: 0; }
+.email-bind-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.bind-email-modal {
+  width: min(520px, 94vw);
+  max-height: 90vh;
+  padding: 16px;
+  overflow: auto;
+  color: var(--wf-text);
+  background: var(--card);
+  border: 1px solid rgba(207, 169, 104, 0.3);
+  border-top: 2px solid var(--wf-primary);
+  border-radius: 4px;
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.76);
+}
+.bind-email-modal::backdrop {
+  background: rgba(5, 6, 9, 0.78);
+  backdrop-filter: blur(6px);
+}
+.bind-email-modal .collaboration-head { margin-bottom: 12px; }
+
+@media (max-width: 660px) {
+  .captcha-row button,
+  .code-row button,
+  .email-bind-actions button,
+  .reset-panel button { min-height: 44px; }
+  .captcha-img { height: 44px; }
+  .email-bind-actions { width: 100%; }
+  .email-bind-actions button { flex: 1 1 120px; }
+}

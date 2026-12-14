@@ -94,8 +94,13 @@ async function bootstrap() {
   }
   state.user = me.user || null;
   authVisible(me.loggedIn);
-  el('whoami').textContent = me.loggedIn ? me.user.username : '未登录';
-  if (!me.loggedIn) return;
+  renderWhoami();
+  syncEmailBindBanner();
+  if (!me.loggedIn) {
+    // 注册面板按需读取是否强制邮箱验证；接口不可用或字段缺失时保持邮箱区可见
+    loadAuthConfig().catch(() => {});
+    return;
+  }
 
   const params = new URLSearchParams(location.search);
   const requestedProjectId = params.get('project') || '';
@@ -3613,7 +3618,12 @@ async function submitAuth(event) {
   otherButton.disabled = true;
   try {
     if (registering) {
-      await api('/auth/register', { method: 'POST', body: { username, password } });
+      const body = { username, password };
+      if (!el('regEmailSection').classList.contains('hidden')) {
+        body.email = el('regEmail').value.trim();
+        body.emailCode = el('regEmailCode').value.trim();
+      }
+      await api('/auth/register', { method: 'POST', body });
       accountCreated = true;
       el('loginUser').value = username;
       el('regPass').value = '';
@@ -3642,6 +3652,318 @@ async function submitAuth(event) {
 
 el('registerForm').addEventListener('submit', submitAuth);
 el('loginForm').addEventListener('submit', submitAuth);
+
+// ── 邮箱唯一认证：注册验证码、忘记账号密码、存量老账号绑定邮箱 ──
+const emailAuth = {
+  config: null,
+  configLoaded: false,
+  captchas: { reg: null, reset: null, bind: null },
+  cooldownTimers: { reg: null, reset: null, bind: null },
+};
+const BIND_EMAIL_DISMISS_KEY = 'wf_bind_email_dismissed';
+
+const EMAIL_PANELS = {
+  reg: {
+    purpose: 'register',
+    emailInput: 'regEmail',
+    captchaImg: 'regCaptchaImg',
+    captchaAnswer: 'regCaptchaAnswer',
+    refreshBtn: 'btnRefreshRegCaptcha',
+    sendBtn: 'btnSendRegCode',
+    status: 'registerStatus',
+  },
+  reset: {
+    purpose: 'reset_password',
+    emailInput: 'resetEmail',
+    captchaImg: 'resetCaptchaImg',
+    captchaAnswer: 'resetCaptchaAnswer',
+    refreshBtn: 'btnRefreshResetCaptcha',
+    sendBtn: 'btnSendResetCode',
+    status: 'resetStatus',
+  },
+  bind: {
+    purpose: 'bind_email',
+    emailInput: 'bindEmail',
+    captchaImg: 'bindCaptchaImg',
+    captchaAnswer: 'bindCaptchaAnswer',
+    refreshBtn: 'btnRefreshBindCaptcha',
+    sendBtn: 'btnSendBindCode',
+    status: 'bindEmailStatus',
+  },
+};
+
+function renderWhoami() {
+  const node = el('whoami');
+  if (!node) return;
+  const user = state.user;
+  if (!user) {
+    node.textContent = '未登录';
+    return;
+  }
+  node.textContent = user.emailBound && user.emailMasked
+    ? `当前用户：${user.username} · 已绑定 ${user.emailMasked}`
+    : `当前用户：${user.username}`;
+}
+
+function syncEmailBindBanner() {
+  const banner = el('emailBindBanner');
+  if (!banner) return;
+  const user = state.user;
+  let dismissed = false;
+  try {
+    dismissed = sessionStorage.getItem(BIND_EMAIL_DISMISS_KEY) === '1';
+  } catch { /* 忽略存储异常 */ }
+  const shouldShow = Boolean(user) && user.emailBound === false && !dismissed;
+  banner.classList.toggle('hidden', !shouldShow);
+}
+
+function applyAuthConfig() {
+  const section = el('regEmailSection');
+  if (!section) return;
+  // 仅当接口明确返回 requireRegisterEmail === false 时才隐藏邮箱区并取消必填
+  const requireEmail = emailAuth.config ? emailAuth.config.requireRegisterEmail !== false : true;
+  section.classList.toggle('hidden', !requireEmail);
+  for (const id of ['regEmail', 'regCaptchaAnswer', 'regEmailCode']) {
+    const node = el(id);
+    if (node) node.required = requireEmail;
+  }
+}
+
+const CAPTCHA_PLACEHOLDER_SRC = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=';
+
+async function loadAuthConfig() {
+  if (emailAuth.configLoaded) return emailAuth.config;
+  try {
+    const data = await api('/auth/config');
+    emailAuth.config = data && typeof data === 'object' ? data : null;
+  } catch {
+    emailAuth.config = null;
+  }
+  emailAuth.configLoaded = true;
+  applyAuthConfig();
+  if (emailAuth.config?.ok === true && emailAuth.config.requireRegisterEmail !== false && !emailAuth.captchas.reg) {
+    loadCaptcha('reg').catch(() => {});
+  }
+  return emailAuth.config;
+}
+
+async function loadCaptcha(kind) {
+  const panel = EMAIL_PANELS[kind];
+  if (!panel) return false;
+  const img = el(panel.captchaImg);
+  try {
+    const data = await api('/auth/captcha');
+    if (data && data.captchaId && data.svgDataUrl) {
+      emailAuth.captchas[kind] = { id: String(data.captchaId) };
+      // 用 <img src="data:..."> 渲染，不走 innerHTML
+      if (img) img.src = String(data.svgDataUrl);
+      return true;
+    }
+  } catch { /* 忽略：用户可点“换一张”重试 */ }
+  emailAuth.captchas[kind] = null;
+  if (img) img.src = CAPTCHA_PLACEHOLDER_SRC;
+  return false;
+}
+
+function startSendCooldown(kind, seconds) {
+  const panel = EMAIL_PANELS[kind];
+  const button = panel && el(panel.sendBtn);
+  if (!button) return;
+  clearInterval(emailAuth.cooldownTimers[kind]);
+  let remaining = Math.max(1, Math.floor(Number(seconds) || 60));
+  button.disabled = true;
+  button.textContent = `重新发送（${remaining}s）`;
+  emailAuth.cooldownTimers[kind] = setInterval(() => {
+    remaining -= 1;
+    if (remaining <= 0) {
+      clearInterval(emailAuth.cooldownTimers[kind]);
+      emailAuth.cooldownTimers[kind] = null;
+      button.disabled = false;
+      button.textContent = '发送验证码';
+      return;
+    }
+    button.textContent = `重新发送（${remaining}s）`;
+  }, 1000);
+}
+
+async function sendEmailCode(kind) {
+  const panel = EMAIL_PANELS[kind];
+  if (!panel) return;
+  const emailInput = el(panel.emailInput);
+  const answerInput = el(panel.captchaAnswer);
+  const statusNode = el(panel.status);
+  const button = el(panel.sendBtn);
+  if (!emailInput || !answerInput || !statusNode || !button) return;
+  const email = emailInput.value.trim();
+  const captchaAnswer = answerInput.value.trim().toUpperCase();
+  if (!email) {
+    statusNode.textContent = '请先填写邮箱地址';
+    emailInput.focus();
+    return;
+  }
+  if (!captchaAnswer) {
+    statusNode.textContent = '请先填写图形验证码';
+    answerInput.focus();
+    return;
+  }
+  const captchaId = emailAuth.captchas[kind]?.id || '';
+  if (!captchaId) {
+    const loaded = await loadCaptcha(kind);
+    answerInput.value = '';
+    if (loaded) {
+      statusNode.textContent = '图形验证码已刷新，请按新图片输入后再发送';
+      answerInput.focus();
+    } else {
+      statusNode.textContent = '图形验证码加载失败，请点击“换一张”重试';
+    }
+    return;
+  }
+  button.disabled = true;
+  try {
+    const result = await api('/auth/email/send-code', {
+      method: 'POST',
+      body: { email, purpose: panel.purpose, captchaId, captchaAnswer },
+    });
+    statusNode.textContent = '验证码已发送，请查收邮件（10 分钟内有效）';
+    answerInput.value = '';
+    startSendCooldown(kind, result?.cooldownSeconds || 60);
+  } catch (error) {
+    statusNode.textContent = userErrorMessage(error);
+    button.disabled = false;
+  } finally {
+    // 后端图形验证码一次性消费：无论成功失败都必须换一张
+    loadCaptcha(kind).catch(() => {});
+  }
+}
+
+function showResetPanel(show) {
+  const panel = el('resetPasswordPanel');
+  if (!panel) return;
+  panel.classList.toggle('hidden', !show);
+  el('loginForm').classList.toggle('hidden', show);
+  el('btnShowReset').classList.toggle('hidden', show);
+  el('btnShowReset').setAttribute('aria-expanded', String(show));
+  if (show) {
+    el('resetStatus').textContent = '';
+    loadCaptcha('reset').catch(() => {});
+    el('resetEmail').focus();
+  }
+}
+
+function openBindEmailModal() {
+  const modal = el('bindEmailModal');
+  if (!modal) return;
+  el('bindEmailStatus').textContent = '';
+  if (typeof modal.showModal === 'function' && !modal.open) modal.showModal();
+  else modal.setAttribute('open', '');
+  loadCaptcha('bind').catch(() => {});
+  el('bindEmail').focus();
+}
+
+function closeBindEmailModal() {
+  const modal = el('bindEmailModal');
+  if (!modal) return;
+  if (typeof modal.close === 'function' && modal.open) modal.close();
+  else modal.removeAttribute('open');
+}
+
+for (const [kind, panel] of Object.entries(EMAIL_PANELS)) {
+  const refresh = el(panel.refreshBtn);
+  if (refresh) refresh.onclick = () => { loadCaptcha(kind).catch(() => {}); };
+  const img = el(panel.captchaImg);
+  if (img) img.onclick = () => { loadCaptcha(kind).catch(() => {}); };
+  const send = el(panel.sendBtn);
+  if (send) send.onclick = () => { sendEmailCode(kind).catch(() => {}); };
+}
+
+for (const id of ['regEmail', 'regCaptchaAnswer', 'regEmailCode', 'btnSendRegCode']) {
+  const node = el(id);
+  if (node) node.addEventListener('focus', () => {
+    loadAuthConfig().catch(() => {});
+    if (!emailAuth.captchas.reg) loadCaptcha('reg').catch(() => {});
+  });
+}
+
+el('btnShowReset').onclick = () => showResetPanel(true);
+el('btnBackToLogin').onclick = () => showResetPanel(false);
+
+el('resetPasswordForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const email = el('resetEmail').value.trim();
+  const emailCode = el('resetEmailCode').value.trim();
+  const newPassword = el('resetNewPass').value;
+  const statusNode = el('resetStatus');
+  if (!email || !emailCode) {
+    statusNode.textContent = '请填写邮箱与 6 位邮件验证码';
+    return;
+  }
+  if (newPassword.length < 6) {
+    statusNode.textContent = '新密码至少 6 位';
+    return;
+  }
+  const button = el('doResetPassword');
+  setButtonBusy(button, true, '重置中…');
+  try {
+    const result = await api('/auth/password/reset', { method: 'POST', body: { email, emailCode, newPassword } });
+    const username = String(result?.username || '');
+    showResetPanel(false);
+    el('resetEmail').value = '';
+    el('resetEmailCode').value = '';
+    el('resetNewPass').value = '';
+    el('resetCaptchaAnswer').value = '';
+    el('loginUser').value = username;
+    el('loginPass').value = '';
+    el('loginStatus').textContent = `密码已重置（用户名：${username}），请使用新密码登录`;
+    el('loginPass').focus();
+  } catch (error) {
+    statusNode.textContent = userErrorMessage(error);
+  } finally {
+    setButtonBusy(button, false);
+  }
+});
+
+el('btnOpenBindEmail').onclick = () => openBindEmailModal();
+el('btnDismissBindEmail').onclick = () => {
+  try {
+    sessionStorage.setItem(BIND_EMAIL_DISMISS_KEY, '1');
+  } catch { /* 忽略存储异常 */ }
+  syncEmailBindBanner();
+};
+el('closeBindEmail').onclick = () => closeBindEmailModal();
+
+el('bindEmailForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const email = el('bindEmail').value.trim();
+  const emailCode = el('bindEmailCode').value.trim();
+  const statusNode = el('bindEmailStatus');
+  if (!email || !emailCode) {
+    statusNode.textContent = '请填写邮箱与 6 位邮件验证码';
+    return;
+  }
+  const button = el('doBindEmail');
+  setButtonBusy(button, true, '绑定中…');
+  try {
+    const result = await api('/auth/email/bind', { method: 'POST', body: { email, emailCode } });
+    if (state.user) {
+      state.user.emailBound = true;
+      state.user.emailMasked = result?.emailMasked || null;
+    }
+    try {
+      sessionStorage.removeItem(BIND_EMAIL_DISMISS_KEY);
+    } catch { /* 忽略存储异常 */ }
+    el('bindEmail').value = '';
+    el('bindEmailCode').value = '';
+    el('bindCaptchaAnswer').value = '';
+    closeBindEmailModal();
+    syncEmailBindBanner();
+    renderWhoami();
+    toast('邮箱绑定成功');
+  } catch (error) {
+    statusNode.textContent = userErrorMessage(error);
+  } finally {
+    setButtonBusy(button, false);
+  }
+});
 
 el('btnLogout').onclick = async () => {
   const button = el('btnLogout');

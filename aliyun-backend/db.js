@@ -68,6 +68,7 @@ function runMigrations(db) {
   ensureWorldbookTables(db);
   ensurePacaTables(db);
   ensureLifeTables(db);
+  ensureEmailAuthTables(db);
   ensureOperationalIndexes(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
@@ -951,6 +952,55 @@ function ensureLifeTables(db) {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_life_redemptions_owner_request_key
       ON life_redemptions(owner_id, request_key)
       WHERE request_key IS NOT NULL;
+  `);
+}
+
+// 邮箱唯一认证：users 补充邮箱列（存量老用户保持 NULL），并建立验证码 / 图形码 / IP 注册记录表。
+function ensureEmailAuthTables(db) {
+  const columns = db.prepare('PRAGMA table_info(users)').all().map((row) => row.name);
+  if (!columns.includes('email')) db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+  if (!columns.includes('email_normalized')) db.exec('ALTER TABLE users ADD COLUMN email_normalized TEXT');
+  if (!columns.includes('email_verified_at')) db.exec('ALTER TABLE users ADD COLUMN email_verified_at TEXT');
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_normalized
+      ON users(email_normalized) WHERE email_normalized IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS email_verification_codes (
+      id TEXT PRIMARY KEY,
+      email_normalized TEXT NOT NULL,
+      email_raw TEXT NOT NULL,
+      purpose TEXT NOT NULL CHECK (purpose IN ('register', 'reset_password', 'bind_email')),
+      code_hash TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      ip_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_codes_email_purpose_created
+      ON email_verification_codes(email_normalized, purpose, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_email_codes_ip_created
+      ON email_verification_codes(ip_hash, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS auth_captchas (
+      id TEXT PRIMARY KEY,
+      answer_hash TEXT NOT NULL,
+      ip_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      consumed_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_auth_captchas_expires
+      ON auth_captchas(expires_at);
+
+    CREATE TABLE IF NOT EXISTS auth_registration_ips (
+      id TEXT PRIMARY KEY,
+      ip_hash TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_auth_registration_ips_ip_created
+      ON auth_registration_ips(ip_hash, created_at DESC);
   `);
 }
 

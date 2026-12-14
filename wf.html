@@ -12,7 +12,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=20">
+  <link rel="stylesheet" href="./wf.css?v=21">
   <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
@@ -60,18 +60,51 @@
       <div class="card">
         <h2>登录</h2>
         <form id="loginForm" class="row" method="post" aria-label="登录">
-          <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="用户名" placeholder="用户名" required />
+          <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="用户名或已绑定邮箱" placeholder="用户名或已绑定邮箱" required />
           <input id="loginPass" name="password" autocomplete="current-password" type="password" aria-label="密码" placeholder="密码" required />
           <button id="doLogin" type="submit">登录</button>
           <p id="loginStatus" class="auth-status" role="status"></p>
         </form>
+        <button id="btnShowReset" class="auth-switch" type="button" aria-controls="resetPasswordPanel" aria-expanded="false">忘记账号或密码？</button>
+        <div id="resetPasswordPanel" class="reset-panel hidden">
+          <p class="muted">输入注册或绑定的邮箱，邮件里会同时写明你的用户名与 6 位重置验证码。</p>
+          <form id="resetPasswordForm" class="row" method="post" aria-label="找回账号与重置密码">
+            <input id="resetEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="注册或绑定的邮箱" placeholder="注册或绑定的邮箱" required />
+            <div class="captcha-row">
+              <img id="resetCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
+              <button id="btnRefreshResetCaptcha" class="ghost" type="button">换一张</button>
+              <input id="resetCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
+            </div>
+            <div class="code-row">
+              <input id="resetEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+              <button id="btnSendResetCode" type="button">发送验证码</button>
+            </div>
+            <input id="resetNewPass" name="newPassword" type="password" autocomplete="new-password" aria-label="新密码，至少 6 位" placeholder="新密码（至少 6 位）" minlength="6" required />
+            <button id="doResetPassword" type="submit">重置密码并找回用户名</button>
+            <button id="btnBackToLogin" class="ghost" type="button">返回登录</button>
+            <p id="resetStatus" class="auth-status" role="status"></p>
+          </form>
+        </div>
       </div>
       <div class="card">
         <h2>注册</h2>
-        <p class="muted">注册后即可开始写作。</p>
+        <p class="muted">绑定主流邮箱（一人一号），支持找回账号与密码。</p>
         <form id="registerForm" class="row" method="post" aria-label="注册">
           <input id="regUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="新用户名" placeholder="用户名（至少 2 个字符）" minlength="2" required />
           <input id="regPass" name="password" autocomplete="new-password" type="password" aria-label="新密码，至少 6 位" placeholder="密码（至少 6 位）" minlength="6" required />
+          <div id="regEmailSection" class="email-section">
+            <input id="regEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="主流邮箱" placeholder="主流邮箱（QQ / 163 / 126 / Gmail / Outlook / iCloud 等）" />
+            <div class="captcha-row">
+              <img id="regCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
+              <button id="btnRefreshRegCaptcha" class="ghost" type="button">换一张</button>
+              <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
+            </div>
+            <div class="code-row">
+              <input id="regEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" />
+              <button id="btnSendRegCode" type="button">发送验证码</button>
+            </div>
+            <p class="muted email-hint">一个邮箱只能绑定一个账号，验证码 10 分钟内有效。</p>
+          </div>
           <button id="doRegister" type="submit">注册并进入写作</button>
           <p id="registerStatus" class="auth-status" role="status"></p>
         </form>
@@ -79,6 +112,16 @@
     </section>
 
     <section id="appArea" class="grid hidden">
+      <section id="emailBindBanner" class="email-bind-banner hidden" aria-labelledby="emailBindTitle">
+        <div class="email-bind-text">
+          <h2 id="emailBindTitle">绑定邮箱，保护账号归属</h2>
+          <p class="muted">绑定主流邮箱后可保护账号唯一归属，并支持找回用户名与密码。绑定后不可更换或解绑。</p>
+        </div>
+        <div class="email-bind-actions">
+          <button id="btnOpenBindEmail" type="button">绑定邮箱</button>
+          <button id="btnDismissBindEmail" class="ghost" type="button">暂不</button>
+        </div>
+      </section>
       <section id="writingAwardStrip" class="award-strip hidden" aria-label="写作字数与勋章进度"></section>
       <section id="creatorWorkspace" class="creator-workspace hidden" aria-labelledby="creatorWorkspaceTitle">
         <h2 id="creatorWorkspaceTitle">继续写作</h2>
@@ -352,8 +395,30 @@
     <div class="toast" role="status"></div>
   </dialog>
 
+  <dialog id="bindEmailModal" class="bind-email-modal" aria-labelledby="bindEmailTitle">
+    <div class="collaboration-head">
+      <h2 id="bindEmailTitle">绑定唯一邮箱</h2>
+      <button id="closeBindEmail" class="ghost" type="button">关闭</button>
+    </div>
+    <form id="bindEmailForm" class="row" method="post" aria-label="绑定邮箱">
+      <input id="bindEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="要绑定的邮箱" placeholder="主流邮箱（QQ / 163 / 126 / Gmail / Outlook / iCloud 等）" required />
+      <div class="captcha-row">
+        <img id="bindCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
+        <button id="btnRefreshBindCaptcha" class="ghost" type="button">换一张</button>
+        <input id="bindCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
+      </div>
+      <div class="code-row">
+        <input id="bindEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+        <button id="btnSendBindCode" type="button">发送验证码</button>
+      </div>
+      <p class="muted email-hint">绑定后邮箱不可更换或解绑，验证码 10 分钟内有效。</p>
+      <button id="doBindEmail" type="submit">确认绑定</button>
+      <p id="bindEmailStatus" class="auth-status" role="status"></p>
+    </form>
+  </dialog>
+
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="./wf.js?v=21"></script>
+  <script src="./wf.js?v=22"></script>
 </body>
 </html>
