@@ -102,6 +102,23 @@
     return shanghaiDate(date);
   }
 
+  function diffDays(laterKey, earlierKey) {
+    return Math.round((Date.parse(`${laterKey}T00:00:00Z`) - Date.parse(`${earlierKey}T00:00:00Z`)) / 86400000);
+  }
+
+  function nextMondayFrom(dateKey) {
+    const weekday = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
+    return addDays(dateKey, weekday === 0 ? 1 : 8 - weekday);
+  }
+
+  function relativeDateLabel(dateKey) {
+    const today = shanghaiDate();
+    if (dateKey === today) return '今天';
+    if (dateKey === addDays(today, 1)) return '明天';
+    if (dateKey === addDays(today, 2)) return '后天';
+    return shortDate(dateKey);
+  }
+
   function formatDateLabel(dateKey) {
     const year = dateKey.slice(0, 4);
     const currentYear = shanghaiDate().slice(0, 4);
@@ -174,8 +191,11 @@
     lastTrack: 'main',
     nodeModal: null,
     rewardModal: null,
+    rescheduleModal: null,
     insert: null,
     dailyQuick: { title: '', points: '10', daily: false, busy: false },
+    yesterdayDailyOpen: false,
+    dismissedYesterdayDaily: new Set(),
   };
 
   function nodeById(id) {
@@ -502,6 +522,8 @@
       state.dailyQuick = quickDrafts.get(date) || { ...state.dailyQuick, title: '', busy: false };
       quickDrafts.delete(date);
       closeModal('pickerModal');
+      closeModal('rescheduleModal');
+      state.yesterdayDailyOpen = false;
       if (state.nodeModal?.date) closeModal('nodeModal');
     }
     state.date = date;
@@ -857,35 +879,191 @@
   }
 
   const checking = new Set();
+  const rescheduling = new Set();
+  let triageBusy = false;
+
+  function itemCanReschedule(item) {
+    if (item.doneAt) return false;
+    if (item.canReschedule !== undefined) return Boolean(item.canReschedule);
+    return item.source === 'manual' && !(item.track === 'daily' && item.repeat === 'daily');
+  }
+
+  function yesterdayDismissKey(today = shanghaiDate()) {
+    return state.user ? `wf:life:dismiss-ydaily:${state.user.id}:${today}` : '';
+  }
+
+  function loadDismissedYesterdayIds(today = shanghaiDate()) {
+    const set = new Set();
+    const prefix = `${today}:`;
+    for (const token of state.dismissedYesterdayDaily) {
+      if (token.startsWith(prefix)) set.add(token.slice(prefix.length));
+    }
+    const key = yesterdayDismissKey(today);
+    if (!key) return set;
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) parsed.forEach((id) => set.add(String(id)));
+      }
+    } catch {}
+    return set;
+  }
+
+  function dismissYesterdayIds(ids, today = shanghaiDate()) {
+    const set = loadDismissedYesterdayIds(today);
+    for (const id of ids) {
+      const clean = String(id);
+      set.add(clean);
+      state.dismissedYesterdayDaily.add(`${today}:${clean}`);
+    }
+    const key = yesterdayDismissKey(today);
+    if (key) {
+      try { window.localStorage.setItem(key, JSON.stringify([...set])); } catch {}
+    }
+  }
+
+  function visibleYesterdayDaily(day = state.day) {
+    const today = shanghaiDate();
+    if (!day || day.date !== today) return [];
+    const rows = Array.isArray(day.yesterdayDaily) ? day.yesterdayDaily : [];
+    if (!rows.length) return [];
+    const dismissed = loadDismissedYesterdayIds(today);
+    return rows.filter((row) => !dismissed.has(row.id));
+  }
+
+  function renderDayTriage(day) {
+    const host = el('dayTriage');
+    const today = shanghaiDate();
+    if (!day || day.date !== today) {
+      host.innerHTML = '';
+      host.classList.add('hidden');
+      return;
+    }
+    const carried = day.items.filter((item) => item.carriedFrom && !item.doneAt);
+    const ydaily = visibleYesterdayDaily(day);
+    if (!carried.length && !ydaily.length) {
+      state.yesterdayDailyOpen = false;
+      host.innerHTML = '';
+      host.classList.add('hidden');
+      return;
+    }
+    const parts = [];
+    if (carried.length) {
+      const n = carried.length;
+      const disabled = triageBusy ? 'disabled' : '';
+      parts.push(`
+        <div class="triage-bar carried-bar" data-triage="carried">
+          <div class="triage-summary">
+            <span class="triage-dot" aria-hidden="true"></span>
+            <span>有 <b>${n}</b> 项历史顺延</span>
+          </div>
+          <div class="triage-actions">
+            <button class="small soft" type="button" data-action="batch-carried-today" ${disabled}>${n > 1 ? '全部改到今天' : '改到今天'}</button>
+            <button class="small ghost" type="button" data-action="batch-carried-tomorrow" ${disabled}>${n > 1 ? '全部推到明天' : '推到明天'}</button>
+            <button class="small ghost" type="button" data-action="batch-carried-pick" ${disabled}>${n > 1 ? '批量改期…' : '改期…'}</button>
+            <button class="small link" type="button" data-action="batch-carried-remove" ${disabled}>${n > 1 ? '全部移出' : '移出'}</button>
+          </div>
+        </div>`);
+    }
+    if (ydaily.length) {
+      const m = ydaily.length;
+      const disabled = triageBusy ? 'disabled' : '';
+      parts.push(`
+        <details class="triage-bar yesterday-bar" data-triage="yesterday-daily" ${state.yesterdayDailyOpen ? 'open' : ''}>
+          <summary class="yesterday-summary">
+            <span class="triage-dot daily" aria-hidden="true"></span>
+            <span>昨日有 <b>${m}</b> 项未完成日常</span>
+            <span class="yesterday-hint">查看 / 移到今天</span>
+          </summary>
+          <div class="yesterday-body">
+            <div class="yesterday-list">
+              ${ydaily.map((item) => `
+                <div class="yesterday-row">
+                  <div class="yesterday-row-main">
+                    <strong>${escapeHtml(item.title)}</strong>
+                    ${item.description ? `<span class="crumb">${escapeHtml(item.description)}</span>` : ''}
+                  </div>
+                  <span class="day-points">${item.points} 分</span>
+                  <button class="small soft" type="button" data-action="pull-yesterday-one" data-item-id="${item.id}" ${triageBusy || rescheduling.has(item.id) ? 'disabled' : ''}>移到今天</button>
+                </div>`).join('')}
+            </div>
+            <div class="yesterday-foot">
+              <button class="small soft" type="button" data-action="pull-yesterday-all" ${disabled}>${m > 1 ? '全部移到今天' : '移到今天'}</button>
+              <button class="small link" type="button" data-action="dismiss-yesterday-daily" ${disabled}>今日不再提示</button>
+            </div>
+          </div>
+        </details>`);
+    } else {
+      state.yesterdayDailyOpen = false;
+    }
+    host.innerHTML = parts.join('');
+    host.classList.remove('hidden');
+  }
+
   function renderDayItem(item, isFuture) {
     const done = Boolean(item.doneAt);
     const daily = item.track === 'daily';
     const repeat = item.repeat === 'daily';
     const removable = !done && (!daily || repeat);
-    const meta = [
-      item.carriedFrom ? '顺延自 ' + shortDate(item.carriedFrom) : '',
+    const canReschedule = itemCanReschedule(item);
+    const today = shanghaiDate();
+    const tomorrow = addDays(today, 1);
+    const maxDate = el('dateInput').max || '2100-12-31';
+    const busy = checking.has(item.id) || rescheduling.has(item.id) || triageBusy;
+    const carriedDays = item.carriedFrom
+      ? Math.max(1, Number(item.carriedDays || diffDays(state.day.date, item.carriedFrom)))
+      : 0;
+    const carriedHtml = item.carriedFrom
+      ? `<span class="crumb-carried">已顺延 ${carriedDays} 天（原 ${escapeHtml(shortDate(item.carriedFrom))}）</span>`
+      : '';
+    const extraMeta = [
       repeat ? '每天' : '',
       ...item.path,
     ].filter(Boolean).map(escapeHtml).join(' · ');
+    const metaHtml = [carriedHtml, extraMeta].filter(Boolean).join(' · ');
+
+    let rescheduleActions = '';
+    if (canReschedule) {
+      if (item.carriedFrom && state.day.date === today) {
+        rescheduleActions = `
+          <button class="small soft" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${today}" ${busy ? 'disabled' : ''}>改到今天</button>
+          <button class="small ghost" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${tomorrow}" ${busy ? 'disabled' : ''}>推到明天</button>`;
+      } else {
+        const quickTarget = state.day.date === today
+          ? { date: tomorrow, label: '推到明天' }
+          : state.day.date < today
+            ? { date: today, label: '移到今天' }
+            : addDays(state.day.date, 1) <= maxDate
+              ? { date: addDays(state.day.date, 1), label: '推迟一天' }
+              : null;
+        rescheduleActions = `
+          ${quickTarget ? `<button class="small soft" type="button" data-action="quick-reschedule" data-item-id="${item.id}" data-target="${quickTarget.date}" ${busy ? 'disabled' : ''}>${quickTarget.label}</button>` : ''}
+          ${!item.carriedFrom ? `<button class="small ghost" type="button" data-action="open-reschedule" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>改期…</button>` : ''}`;
+      }
+    }
+
     return `
-      <div class="day-item ${done ? 'done' : ''}" data-track="${item.track}">
+      <div class="day-item ${done ? 'done' : ''}" data-track="${item.track}" data-item-id="${item.id}">
         <button class="day-check" type="button" aria-pressed="${done}"
           aria-label="${done ? '撤销完成' : '标记完成'}：${escapeHtml(item.title)}"
-          data-action="toggle-done" data-item-id="${item.id}" ${isFuture || checking.has(item.id) ? 'disabled' : ''}>✓</button>
+          data-action="toggle-done" data-item-id="${item.id}" ${isFuture || busy ? 'disabled' : ''}>✓</button>
         <div class="day-item-main" data-points="${item.points} 分">
           <strong>${escapeHtml(item.title)}</strong>
-          ${meta ? `<span class="crumb">${meta}</span>` : ''}
+          ${metaHtml ? `<span class="crumb">${metaHtml}</span>` : ''}
           ${item.description ? `<details class="day-note"><summary>备注</summary><p>${escapeHtml(item.description)}</p></details>` : ''}
         </div>
         <div class="day-item-side">
           <span class="day-points">${done ? '+' + item.earnedPoints : item.points} 分</span>
-          ${!done && state.day.date === shanghaiDate() ? `<button class="small ghost start-focus" type="button" data-action="focus" data-item-id="${item.id}">${focusElapsed(item.id) ? '继续专注' : '专注'}</button>` : ''}
+          ${!done && state.day.date === today ? `<button class="small ghost start-focus" type="button" data-action="focus" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${focusElapsed(item.id) ? '继续专注' : '专注'}</button>` : ''}
+          ${!done && item.carriedFrom && canReschedule ? `<button class="small ghost item-reschedule-inline" type="button" data-action="open-reschedule" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>改期</button>` : ''}
           <button class="small link more-item" type="button" data-action="more-item" aria-label="更多操作：${escapeHtml(item.title)}" aria-expanded="false">•••</button>
         </div>
         <div class="item-actions hidden">
-          ${removable ? `<button class="small ghost" type="button" data-action="remove-item" data-item-id="${item.id}">${item.carriedFrom ? '移出并停止顺延' : '移出当天'}</button>` : ''}
+          ${rescheduleActions}
+          ${removable ? `<button class="small ghost" type="button" data-action="remove-item" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${item.carriedFrom ? '移出并停止顺延' : '移出当天'}</button>` : ''}
           <button class="small ghost" type="button" data-action="${daily ? 'edit-daily' : 'edit-node'}" data-id="${item.nodeId}" data-item-id="${item.id}">编辑</button>
-          ${daily ? `<button class="small danger" type="button" data-action="delete-daily" data-item-id="${item.id}">${repeat ? '删除整个日常' : '删除'}</button>` : ''}
+          ${daily ? `<button class="small danger" type="button" data-action="delete-daily" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${repeat ? '删除整个日常' : '删除'}</button>` : ''}
         </div>
       </div>`;
   }
@@ -999,6 +1177,9 @@
     };
     const items = day.items.filter(item => !query ||
       [item.title, item.description, ...item.path].join(' ').toLowerCase().includes(query));
+    if (dayFilter === 'carried' && !query && !day.items.some(filters.carried[1])) {
+      dayFilter = 'all';
+    }
     el('dayFilters').innerHTML = Object.entries(filters).map(([key, [label, match]]) => {
       const count = items.filter(match).length;
       if (key === 'carried' && !count && dayFilter !== key) return '';
@@ -1059,6 +1240,8 @@
     el('dayTools').classList.toggle('hidden', !day);
     el('quickAdd').innerHTML = day ? renderDailyQuickForm() : '';
     if (!day) {
+      el('dayTriage').innerHTML = '';
+      el('dayTriage').classList.add('hidden');
       el('dayCredits').replaceChildren();
       el('daySummary').innerHTML = '';
       el('dayGroups').innerHTML = state.dayError
@@ -1068,6 +1251,7 @@
     }
 
     renderSummary(day);
+    renderDayTriage(day);
     renderDayList();
   }
 
@@ -1185,17 +1369,28 @@
     if (state.day?.date !== date || !dayItemById(id)?.doneAt) return;
     const row = document.querySelector(`.day-check[data-item-id="${id}"]`);
     row?.closest('.day-item').classList.add('just-done');
+    showUndoReceipt(
+      message + (points ? ` · ${TRACK_LABELS[item.track]} +${points} 分` : ''),
+      item.track,
+      () => {
+        if (state.day?.date !== date) return;
+        return setItemDone(id, false);
+      }
+    );
+  }
+
+  function showUndoReceipt(message, track, onUndo) {
+    toast(message);
     const notice = el('toast');
     notice.classList.add('receipt');
-    notice.dataset.track = item.track;
+    notice.dataset.track = track || 'side';
     const undo = document.createElement('button');
     undo.type = 'button';
     undo.className = 'small link';
     undo.textContent = '撤销';
     undo.onclick = () => {
-      if (state.day?.date !== date) return;
       undo.disabled = true;
-      setItemDone(id, false).catch(error => toast(userErrorMessage(error), true));
+      Promise.resolve(onUndo()).catch((error) => toast(userErrorMessage(error), true));
     };
     notice.append(undo);
     clearTimeout(toastTimer);
@@ -1305,7 +1500,7 @@
   }
 
   // ---------- 弹窗 ----------
-  const MODAL_IDS = ['nodeModal', 'rewardModal', 'pickerModal', 'confirmModal'];
+  const MODAL_IDS = ['nodeModal', 'rewardModal', 'pickerModal', 'rescheduleModal', 'confirmModal'];
 
   function syncModalState() {
     const open = MODAL_IDS.some((id) => !el(id).classList.contains('hidden'));
@@ -1319,6 +1514,7 @@
 
   function closeModal(id) {
     el(id).classList.add('hidden');
+    if (id === 'rescheduleModal') state.rescheduleModal = null;
     syncModalState();
   }
 
@@ -1642,6 +1838,196 @@
     el('pickerSearch').focus();
   }
 
+  // ---------- 改期弹窗与执行 ----------
+  function buildReschedulePresets(currentPlanDate, isBatch) {
+    const today = shanghaiDate();
+    const maxDate = el('dateInput').max || '2100-12-31';
+    const tomorrow = addDays(today, 1);
+    const dayAfter = addDays(today, 2);
+    const nextMon = nextMondayFrom(today);
+    const nextWeek = addDays(today, 7);
+    const candidates = [
+      { label: '今天', date: today },
+      { label: '明天', date: tomorrow },
+      { label: '后天', date: dayAfter },
+      { label: '下周一', date: nextMon },
+      { label: '一周后', date: nextWeek },
+    ];
+    const seen = new Set();
+    const presets = [];
+    for (const item of candidates) {
+      if (item.date < today || item.date > maxDate) continue;
+      if (!isBatch && item.date === currentPlanDate) continue;
+      if (seen.has(item.date)) continue;
+      seen.add(item.date);
+      presets.push(item);
+      if (presets.length >= 4) break;
+    }
+    return presets;
+  }
+
+  function openRescheduleModal(options) {
+    if (!state.day) return;
+    const today = shanghaiDate();
+    const maxDate = el('dateInput').max || '2100-12-31';
+    const isBatch = options.mode === 'batch';
+    const currentPlanDate = isBatch ? '' : (options.item.planDate || options.item.carriedFrom || state.day.date);
+    const presets = buildReschedulePresets(currentPlanDate, isBatch);
+    state.rescheduleModal = {
+      mode: isBatch ? 'batch' : 'single',
+      date: state.day.date,
+      itemId: isBatch ? '' : options.item.id,
+      item: isBatch ? null : options.item,
+      itemIds: isBatch ? options.itemIds.slice() : [],
+      carriedOnly: Boolean(options.carriedOnly),
+      track: isBatch ? 'side' : options.item.track,
+      busy: false,
+    };
+    el('rescheduleTitle').textContent = isBatch ? `批量改期（${options.itemIds.length} 项顺延）` : '改期';
+    setModalContext(
+      'rescheduleContext',
+      isBatch
+        ? '选择新的计划日期，所选历史顺延将统一迁移至该日'
+        : `「${options.item.title}」 · 原计划 ${shortDate(currentPlanDate)}`
+    );
+    el('reschedulePresets').innerHTML = presets.map((preset) => `
+      <button class="reschedule-preset" type="button" data-action="reschedule-preset" data-target="${preset.date}">
+        <strong>${preset.label}</strong>
+        <small>${escapeHtml(formatDateLabel(preset.date))}</small>
+      </button>`).join('');
+    const dateInput = el('rescheduleDateInput');
+    dateInput.min = today;
+    dateInput.max = maxDate;
+    const tomorrow = addDays(today, 1);
+    const defaultDate = !isBatch && state.day.date > today && addDays(state.day.date, 1) <= maxDate
+      ? addDays(state.day.date, 1)
+      : presets.find((preset) => preset.date === tomorrow)?.date || presets[0]?.date || today;
+    dateInput.value = defaultDate;
+    openModal('rescheduleModal');
+    const firstPreset = el('reschedulePresets').querySelector('button');
+    if (firstPreset) firstPreset.focus();
+    else dateInput.focus();
+  }
+
+  async function undoReschedule(originDate, undoEntries) {
+    if (!undoEntries || !undoEntries.length || state.day?.date !== originDate) return;
+    triageBusy = true;
+    renderAll();
+    try {
+      await writeDay(originDate, '/items/reschedule-batch', 'POST', { restore: undoEntries });
+    } finally {
+      triageBusy = false;
+      renderAll();
+    }
+    toast('已撤销改期');
+  }
+
+  async function rescheduleSingleItem(item, targetDate, options = {}) {
+    if (!state.day || !item || rescheduling.has(item.id) || triageBusy) return;
+    const today = shanghaiDate();
+    if (!targetDate || targetDate < today) {
+      toast('改期目标日期不能早于今天', true);
+      return;
+    }
+    const date = state.day.date;
+    rescheduling.add(item.id);
+    renderAll();
+    let data;
+    try {
+      data = await writeDay(date, `/items/${item.id}/reschedule`, 'POST', { targetDate });
+      if (options.resetFiltersOnSameDay && state.day?.date === date && targetDate === date) {
+        resetDayFilters();
+      }
+      if (state.rescheduleModal?.itemId === item.id) closeModal('rescheduleModal');
+    } finally {
+      rescheduling.delete(item.id);
+      renderAll();
+    }
+    if (!data.moved) {
+      toast('该事项已在这一天');
+      return;
+    }
+    const label = relativeDateLabel(targetDate);
+    const message = data.merged
+      ? `目标日期已有「${item.title}」，已合并至${label}`
+      : options.fromYesterday
+        ? `已将「${item.title}」移到今天`
+        : targetDate === today
+          ? `已将「${item.title}」改到今天`
+          : `已将「${item.title}」改期到${label}`;
+    if (data.undo?.length && state.day?.date === date) {
+      showUndoReceipt(message, item.track || 'daily', () => undoReschedule(date, data.undo));
+    } else {
+      toast(message);
+    }
+  }
+
+  async function rescheduleBatchItems(itemIds, targetDate, options = {}) {
+    if (!state.day || !itemIds.length || triageBusy) return;
+    const today = shanghaiDate();
+    if (!targetDate || targetDate < today) {
+      toast('改期目标日期不能早于今天', true);
+      return;
+    }
+    const date = state.day.date;
+    triageBusy = true;
+    renderAll();
+    let data;
+    try {
+      data = await writeDay(date, '/items/reschedule-batch', 'POST', {
+        itemIds,
+        targetDate,
+        carriedOnly: Boolean(options.carriedOnly),
+      });
+      if (options.resetFiltersOnSameDay && state.day?.date === date && targetDate === date) {
+        resetDayFilters();
+      }
+      if (state.rescheduleModal?.mode === 'batch') closeModal('rescheduleModal');
+    } finally {
+      triageBusy = false;
+      renderAll();
+    }
+    const label = relativeDateLabel(targetDate);
+    const mergeNote = data.mergedCount ? `（${data.mergedCount} 项合并去重）` : '';
+    const message = options.fromYesterday
+      ? `已将 ${data.movedCount} 项昨日日常移到今天`
+      : targetDate === today
+        ? `已将 ${data.movedCount} 项顺延改到今天${mergeNote}`
+        : `已将 ${data.movedCount} 项顺延改期到${label}${mergeNote}`;
+    if (data.undo?.length && state.day?.date === date) {
+      showUndoReceipt(message, options.track || 'side', () => undoReschedule(date, data.undo));
+    } else {
+      toast(message);
+    }
+  }
+
+  async function executeRescheduleModal(targetDate) {
+    const modal = state.rescheduleModal;
+    if (!modal || modal.busy) return;
+    const today = shanghaiDate();
+    const maxDate = el('dateInput').max || '2100-12-31';
+    if (!targetDate || targetDate < today || targetDate > maxDate) {
+      toast('请选择今天及以后的有效日期', true);
+      return;
+    }
+    const saveBtn = el('rescheduleSaveBtn');
+    const presetButtons = Array.from(el('reschedulePresets').querySelectorAll('button'));
+    modal.busy = true;
+    setBusy(saveBtn, true, '改期中...');
+    for (const btn of presetButtons) btn.disabled = true;
+    try {
+      if (modal.mode === 'batch') {
+        await rescheduleBatchItems(modal.itemIds, targetDate, { carriedOnly: modal.carriedOnly, track: 'side' });
+      } else {
+        await rescheduleSingleItem(modal.item, targetDate);
+      }
+    } finally {
+      modal.busy = false;
+      setBusy(saveBtn, false);
+      for (const btn of presetButtons) btn.disabled = false;
+    }
+  }
+
   // ---------- 奖励弹窗 ----------
   function openRewardModal(options) {
     const { mode, rewardId = '', track = 'main' } = options;
@@ -1921,6 +2307,95 @@
         toast(item && item.carriedFrom ? '已移出清单，不再顺延' : '已移出清单');
         return;
       }
+      case 'quick-reschedule': {
+        const item = dayItemById(button.dataset.itemId);
+        if (!item) return;
+        await rescheduleSingleItem(item, button.dataset.target);
+        return;
+      }
+      case 'open-reschedule': {
+        const item = dayItemById(button.dataset.itemId);
+        if (!item || !itemCanReschedule(item)) return;
+        openRescheduleModal({ mode: 'single', item });
+        return;
+      }
+      case 'reschedule-preset': {
+        await executeRescheduleModal(button.dataset.target);
+        return;
+      }
+      case 'batch-carried-today': {
+        const carried = (state.day?.items || []).filter((item) => item.carriedFrom && !item.doneAt);
+        if (!carried.length) return;
+        await rescheduleBatchItems(carried.map((item) => item.id), shanghaiDate(), { carriedOnly: true, track: 'side' });
+        return;
+      }
+      case 'batch-carried-tomorrow': {
+        const carried = (state.day?.items || []).filter((item) => item.carriedFrom && !item.doneAt);
+        if (!carried.length) return;
+        await rescheduleBatchItems(carried.map((item) => item.id), addDays(shanghaiDate(), 1), { carriedOnly: true, track: 'side' });
+        return;
+      }
+      case 'batch-carried-pick': {
+        const carried = (state.day?.items || []).filter((item) => item.carriedFrom && !item.doneAt);
+        if (!carried.length) return;
+        openRescheduleModal({ mode: 'batch', itemIds: carried.map((item) => item.id), carriedOnly: true });
+        return;
+      }
+      case 'batch-carried-remove': {
+        if (!state.day || triageBusy) return;
+        const date = state.day.date;
+        const carried = state.day.items.filter((item) => item.carriedFrom && !item.doneAt);
+        if (!carried.length) return;
+        const ok = await confirmDialog(
+          '停止顺延',
+          `确定将这 ${carried.length} 项历史顺延移出清单并停止顺延？任务树中会保留这些事情。`,
+          carried.length > 1 ? '全部移出' : '移出'
+        );
+        if (!ok || state.day?.date !== date) return;
+        triageBusy = true;
+        renderAll();
+        let data;
+        try {
+          data = await writeDay(date, '/items/remove-batch', 'POST', {
+            itemIds: carried.map((item) => item.id),
+            carriedOnly: true,
+          });
+        } finally {
+          triageBusy = false;
+          renderAll();
+        }
+        toast(`已移出 ${data.removedCount} 项顺延事项，不再顺延`);
+        return;
+      }
+      case 'pull-yesterday-one': {
+        const item = visibleYesterdayDaily().find((row) => row.id === button.dataset.itemId);
+        if (!item) return;
+        await rescheduleSingleItem(
+          { ...item, track: 'daily' },
+          shanghaiDate(),
+          { fromYesterday: true, resetFiltersOnSameDay: true }
+        );
+        return;
+      }
+      case 'pull-yesterday-all': {
+        const rows = visibleYesterdayDaily();
+        if (!rows.length) return;
+        await rescheduleBatchItems(
+          rows.map((row) => row.id),
+          shanghaiDate(),
+          { fromYesterday: true, track: 'daily', resetFiltersOnSameDay: true }
+        );
+        return;
+      }
+      case 'dismiss-yesterday-daily': {
+        const rows = visibleYesterdayDaily();
+        if (!rows.length) return;
+        dismissYesterdayIds(rows.map((row) => row.id));
+        state.yesterdayDailyOpen = false;
+        renderDayTriage(state.day);
+        toast('今日已隐藏昨日日常提示，昨日记录已保留');
+        return;
+      }
       case 'open-picker':
         openPicker();
         return;
@@ -2060,6 +2535,7 @@
     if (event.key !== 'Escape' || event.isComposing || focusRoom.open) return;
     if (event.target.type === 'search' && event.target.value) return;
     if (!el('confirmModal').classList.contains('hidden')) settleConfirm(false);
+    else if (!el('rescheduleModal').classList.contains('hidden')) closeModal('rescheduleModal');
     else if (!el('nodeModal').classList.contains('hidden')) closeModal('nodeModal');
     else if (!el('rewardModal').classList.contains('hidden')) closeModal('rewardModal');
     else if (!el('pickerModal').classList.contains('hidden')) closeModal('pickerModal');
@@ -2118,6 +2594,15 @@
   });
 
   el('pickerSearch').addEventListener('input', renderPicker);
+  el('rescheduleForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    executeRescheduleModal(el('rescheduleDateInput').value).catch((error) => toast(userErrorMessage(error), true));
+  });
+  el('dayTriage').addEventListener('toggle', (event) => {
+    if (event.target && event.target.classList && event.target.classList.contains('yesterday-bar')) {
+      state.yesterdayDailyOpen = Boolean(event.target.open);
+    }
+  }, true);
   el('rewardForm').addEventListener('submit', submitRewardForm);
   el('rewardDeleteBtn').addEventListener('click', () => {
     const modal = state.rewardModal;

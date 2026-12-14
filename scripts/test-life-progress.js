@@ -769,7 +769,160 @@ async function run() {
     await setDone(bob, '2021-01-02', extra.id, false);
     assert.deepEqual((await sampleDay()).week, days.slice(1, 4).map(date => ({ date, points: 3 })));
 
-    // 18. 旧版 PACA 接口继续可用（已安装的安卓客户端）
+    // 18. 改期、顺延天数、批量整理、昨日未完成单次日常与撤销恢复
+    await call('/wf/api/auth/register', { method: 'POST', body: { username: 'life_dave', password: 'password123' } });
+    const dave = (await call('/wf/api/auth/login', { method: 'POST', body: { username: 'life_dave', password: 'password123' } })).cookie;
+    const daveId = db.prepare("SELECT id FROM users WHERE username = 'life_dave'").get().id;
+    const twoDaysAgo = dateOffset(-2);
+    const threeDaysAgo = dateOffset(-3);
+    const dayAfterTomorrow = dateOffset(2);
+
+    const dSide = await createNode(dave, { track: 'side', kind: 'goal', title: '改期测试支线', points: 50 });
+    const dTaskA = await createNode(dave, { parentId: dSide, kind: 'task', title: '顺延三天任务', points: 10 });
+    const dTaskB = await createNode(dave, { parentId: dSide, kind: 'task', title: '顺延一天任务', points: 15 });
+    const dRoutine = await createNode(dave, { parentId: dSide, kind: 'task', title: '每天固定不可改期', points: 5, repeat: 'daily', isRoutine: true });
+    const dDailyOnce = (await call(`/wf/api/life/day/${today}/daily`, { method: 'POST', cookie: dave, body: { title: '今天单次日常', points: 6 } })).data.id;
+    const dDailyRepeat = (await call(`/wf/api/life/day/${today}/daily`, { method: 'POST', cookie: dave, body: { title: '每天重复日常', points: 4, repeat: 'daily' } })).data.id;
+
+    // 制造两天与三天前的历史顺延
+    db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(threeDaysAgo, daveId, dTaskA);
+    db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(yesterday, daveId, dTaskB);
+
+    // 制造昨日未完成单次日常、昨日已完成单次日常、前日单次日常（仅昨日未完成进入 yesterdayDaily）
+    const yDaily1 = (await call(`/wf/api/life/day/${yesterday}/daily`, { method: 'POST', cookie: dave, body: { title: '昨日取快递', points: 5 } })).data.id;
+    const yDaily2 = (await call(`/wf/api/life/day/${yesterday}/daily`, { method: 'POST', cookie: dave, body: { title: '昨日报销', points: 8 } })).data.id;
+    const yDailyDone = (await call(`/wf/api/life/day/${yesterday}/daily`, { method: 'POST', cookie: dave, body: { title: '昨日已完成日常', points: 3 } })).data.id;
+    await call(`/wf/api/life/day/${twoDaysAgo}/daily`, { method: 'POST', cookie: dave, body: { title: '前日单次日常', points: 2 } });
+    const yDaySnapshot = (await call(`/wf/api/life/day/${yesterday}`, { cookie: dave })).data.day;
+    await setDone(dave, yesterday, itemFor(yDaySnapshot, yDailyDone).id, true);
+
+    const beforeTodayReadCount = db.prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ?').get(daveId).n;
+    let dToday = (await call(`/wf/api/life/day/${today}`, { cookie: dave })).data.day;
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ?').get(daveId).n, beforeTodayReadCount, '读取昨日单次日常不触发额外写入');
+    assert.equal(itemFor(dToday, dTaskA).carriedFrom, threeDaysAgo);
+    assert.equal(itemFor(dToday, dTaskA).carriedDays, 3);
+    assert.equal(itemFor(dToday, dTaskA).canReschedule, true);
+    assert.equal(itemFor(dToday, dTaskB).carriedDays, 1);
+    assert.equal(itemFor(dToday, dDailyOnce).canReschedule, true);
+    assert.equal(itemFor(dToday, dRoutine).canReschedule, false);
+    assert.equal(itemFor(dToday, dDailyRepeat).canReschedule, false);
+    assert.deepEqual(dToday.yesterdayDaily.map((r) => r.title), ['昨日取快递', '昨日报销']);
+    assert.deepEqual((await call(`/wf/api/life/day/${tomorrow}`, { cookie: dave })).data.day.yesterdayDaily, [], '非今日不返回昨日未完成日常');
+
+    // 单条改期校验：拒绝早于今天、拒绝重复项、拒绝他人越权
+    const dDailyOnceItem = itemFor(dToday, dDailyOnce);
+    assert.equal((await call(`/wf/api/life/day/${today}/items/${dDailyOnceItem.id}/reschedule`, {
+      method: 'POST', cookie: dave, body: { targetDate: yesterday },
+    })).response.status, 400);
+    assert.equal((await call(`/wf/api/life/day/${today}/items/${itemFor(dToday, dRoutine).id}/reschedule`, {
+      method: 'POST', cookie: dave, body: { targetDate: tomorrow },
+    })).response.status, 409);
+    assert.equal((await call(`/wf/api/life/day/${today}/items/${itemFor(dToday, dDailyRepeat).id}/reschedule`, {
+      method: 'POST', cookie: dave, body: { targetDate: tomorrow },
+    })).response.status, 409);
+    assert.equal((await call(`/wf/api/life/day/${today}/items/${dDailyOnceItem.id}/reschedule`, {
+      method: 'POST', cookie: bob, body: { targetDate: tomorrow },
+    })).response.status, 404);
+
+    // 单次日常改期到明天并撤销
+    const moveOnce = await call(`/wf/api/life/day/${today}/items/${dDailyOnceItem.id}/reschedule`, {
+      method: 'POST', cookie: dave, body: { targetDate: tomorrow },
+    });
+    assert.equal(moveOnce.response.status, 200);
+    assert.equal(moveOnce.data.moved, true);
+    assert.equal(itemFor(moveOnce.data.day, dDailyOnce), undefined);
+    assert.ok(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: dave })).data.day, dDailyOnce));
+    const undoOnce = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { restore: moveOnce.data.undo },
+    });
+    assert.equal(undoOnce.response.status, 200);
+    assert.ok(itemFor(undoOnce.data.day, dDailyOnce));
+    assert.equal(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: dave })).data.day, dDailyOnce), undefined);
+
+    // 目标日已有同节点未完成排期时合并去重，且撤销可还原历史原日
+    assert.equal((await schedule(dave, tomorrow, dTaskA)).response.status, 200);
+    const taskAItem = itemFor((await call(`/wf/api/life/day/${today}`, { cookie: dave })).data.day, dTaskA);
+    const mergedMove = await call(`/wf/api/life/day/${today}/items/${taskAItem.id}/reschedule`, {
+      method: 'POST', cookie: dave, body: { targetDate: tomorrow },
+    });
+    assert.equal(mergedMove.response.status, 200);
+    assert.equal(mergedMove.data.merged, true);
+    assert.equal(itemFor(mergedMove.data.day, dTaskA), undefined);
+    assert.ok(itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: dave })).data.day, dTaskA));
+    const undoMerged = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { restore: mergedMove.data.undo },
+    });
+    assert.equal(undoMerged.response.status, 200);
+    assert.equal(itemFor(undoMerged.data.day, dTaskA).carriedFrom, threeDaysAgo);
+    // 清理明天的预排期，准备测批量操作
+    const tmrTaskA = itemFor((await call(`/wf/api/life/day/${tomorrow}`, { cookie: dave })).data.day, dTaskA);
+    assert.equal((await call(`/wf/api/life/day/${tomorrow}/items/${tmrTaskA.id}`, { method: 'DELETE', cookie: dave })).response.status, 200);
+
+    // 批量顺延改到今天 + 撤销恢复各自不同的历史原日期
+    dToday = (await call(`/wf/api/life/day/${today}`, { cookie: dave })).data.day;
+    const carriedIds = [itemFor(dToday, dTaskA).id, itemFor(dToday, dTaskB).id];
+    const batchToday = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { itemIds: carriedIds, targetDate: today, carriedOnly: true },
+    });
+    assert.equal(batchToday.response.status, 200);
+    assert.equal(batchToday.data.movedCount, 2);
+    assert.equal(itemFor(batchToday.data.day, dTaskA).carriedFrom, null);
+    assert.equal(itemFor(batchToday.data.day, dTaskB).carriedFrom, null);
+    const undoBatchToday = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { restore: batchToday.data.undo },
+    });
+    assert.equal(undoBatchToday.response.status, 200);
+    assert.equal(itemFor(undoBatchToday.data.day, dTaskA).carriedFrom, threeDaysAgo);
+    assert.equal(itemFor(undoBatchToday.data.day, dTaskB).carriedFrom, yesterday);
+
+    // 批量原子回滚：混入非顺延项时 carriedOnly=true 整体失败，不产生部分修改
+    const mixedFail = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { itemIds: [carriedIds[0], dDailyOnceItem.id], targetDate: dayAfterTomorrow, carriedOnly: true },
+    });
+    assert.equal(mixedFail.response.status, 409);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${today}`, { cookie: dave })).data.day, dTaskA).carriedFrom, threeDaysAgo, '失败事务不得部分迁移');
+
+    // 昨日未完成单次日常：单条拉到今天 -> 撤销 -> 批量拉到今天 -> 撤销
+    const yIds = dToday.yesterdayDaily.map((r) => r.id);
+    const pullOne = await call(`/wf/api/life/day/${today}/items/${yIds[0]}/reschedule`, {
+      method: 'POST', cookie: dave, body: { targetDate: today },
+    });
+    assert.equal(pullOne.response.status, 200);
+    assert.ok(itemFor(pullOne.data.day, yDaily1));
+    assert.equal(pullOne.data.day.yesterdayDaily.length, 1);
+    assert.equal(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: dave })).data.day, yDaily1), undefined, '原昨日记录已直接迁移');
+    const undoPullOne = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { restore: pullOne.data.undo },
+    });
+    assert.equal(undoPullOne.response.status, 200);
+    assert.equal(itemFor(undoPullOne.data.day, yDaily1), undefined);
+    assert.equal(undoPullOne.data.day.yesterdayDaily.length, 2);
+
+    const pullAll = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { itemIds: yIds, targetDate: today },
+    });
+    assert.equal(pullAll.response.status, 200);
+    assert.equal(pullAll.data.movedCount, 2);
+    assert.equal(pullAll.data.day.yesterdayDaily.length, 0);
+    assert.ok(itemFor(pullAll.data.day, yDaily1) && itemFor(pullAll.data.day, yDaily2));
+    const undoPullAll = await call(`/wf/api/life/day/${today}/items/reschedule-batch`, {
+      method: 'POST', cookie: dave, body: { restore: pullAll.data.undo },
+    });
+    assert.equal(undoPullAll.response.status, 200);
+    assert.equal(undoPullAll.data.day.yesterdayDaily.length, 2);
+
+    // 批量移出顺延：清单不再顺延，任务树节点保持 active
+    const removeBatch = await call(`/wf/api/life/day/${today}/items/remove-batch`, {
+      method: 'POST', cookie: dave, body: { itemIds: carriedIds, carriedOnly: true },
+    });
+    assert.equal(removeBatch.response.status, 200);
+    assert.equal(removeBatch.data.removedCount, 2);
+    assert.equal(itemFor(removeBatch.data.day, dTaskA), undefined);
+    assert.equal(itemFor(removeBatch.data.day, dTaskB), undefined);
+    assert.equal(nodeById(removeBatch.data.tree, dTaskA).status, 'active');
+    assert.equal(nodeById(removeBatch.data.tree, dTaskB).status, 'active');
+
+    // 19. 旧版 PACA 接口继续可用（已安装的安卓客户端）
     const legacy = await call(`/wf/api/paca/days/${today}`, { cookie: alice });
     assert.equal(legacy.response.status, 200);
     assert.ok(legacy.data.day);

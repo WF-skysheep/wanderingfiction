@@ -32,6 +32,29 @@ function isValidLifeDate(value) {
   return isValidDateKey(value) && value >= LIFE_MIN_DATE_KEY && value <= LIFE_MAX_DATE_KEY;
 }
 
+function shiftDateKey(dateKey, days) {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function diffDateDays(laterKey, earlierKey) {
+  const later = Date.parse(`${laterKey}T00:00:00Z`);
+  const earlier = Date.parse(`${earlierKey}T00:00:00Z`);
+  return Math.round((later - earlier) / 86400000);
+}
+
+function isRoutineDayItem(item) {
+  return item.source === 'routine' || (item.track === 'daily' && item.repeat_mode === 'daily');
+}
+
+class TxAbortError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
 function parsePoints(value, fallback) {
   if (value === undefined || value === null || value === '') return fallback;
   const parsed = parseInteger(value);
@@ -374,8 +397,11 @@ function registerLifeRoutes(app, ctx) {
         repeat: row.repeat_mode,
         source: row.source,
         status: row.status,
+        planDate: row.plan_date,
         doneAt: row.done_at || null,
         carriedFrom: row.plan_date < date ? row.plan_date : null,
+        carriedDays: row.plan_date < date ? diffDateDays(date, row.plan_date) : 0,
+        canReschedule: !row.done_at && !isRoutineDayItem(row),
         path,
       };
     });
@@ -416,14 +442,39 @@ function registerLifeRoutes(app, ctx) {
        GROUP BY plan_date ORDER BY plan_date`
     ).all(userId, monday, dayKey.toISOString().slice(0, 10));
 
+    const today = beijingDateKey();
+    const yesterday = shiftDateKey(today, -1);
+    // 仅查看今天时只读汇总昨日未完成的单次日常，不触发任何物化写入。
+    const yesterdayDaily = date === today
+      ? db
+          .prepare(
+            `SELECT i.id, i.node_id, i.plan_date, n.title, n.description, n.points
+             FROM life_day_items i
+             JOIN life_nodes n ON n.id = i.node_id
+             WHERE i.owner_id = ? AND i.plan_date = ? AND i.is_skipped = 0 AND i.done_at IS NULL
+               AND n.track = 'daily' AND n.kind = 'task' AND n.repeat_mode = 'once' AND n.status = 'active'
+             ORDER BY i.sort_order ASC, i.created_at ASC, i.id ASC`
+          )
+          .all(userId, yesterday)
+          .map((row) => ({
+            id: row.id,
+            nodeId: row.node_id,
+            planDate: row.plan_date,
+            title: row.title,
+            description: row.description,
+            points: Number(row.points || 0),
+          }))
+      : [];
+
     return {
       date,
-      isFuture: date > beijingDateKey(),
+      isFuture: date > today,
       items,
       summary,
       earned,
       week,
       credits,
+      yesterdayDaily,
     };
   }
 
@@ -472,6 +523,171 @@ function registerLifeRoutes(app, ctx) {
     const open = findOpenItemForDay(row.node_id, userId, date);
     if (!open || open.id !== row.id) return null;
     return { ...row, carried: true };
+  }
+
+  function getReschedulableDayItem(itemId, date, userId) {
+    const item = getOwnedDayItem(itemId, date, userId);
+    if (item) return { ...item, fromYesterdayDaily: false };
+    const today = beijingDateKey();
+    if (date !== today) return null;
+    const yesterday = shiftDateKey(today, -1);
+    const row = db
+      .prepare(
+        `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
+                n.track, n.kind, n.title, n.points, n.repeat_mode, n.status, n.parent_id
+         FROM life_day_items i
+         JOIN life_nodes n ON n.id = i.node_id
+         WHERE i.id = ? AND i.owner_id = ? AND i.plan_date = ? AND i.is_skipped = 0 AND i.done_at IS NULL
+           AND n.track = 'daily' AND n.kind = 'task' AND n.repeat_mode = 'once' AND n.status = 'active'`
+      )
+      .get(String(itemId || ''), userId, yesterday);
+    if (!row) return null;
+    return { ...row, carried: false, fromYesterdayDaily: true };
+  }
+
+  function activeDayCount(userId, planDate) {
+    return Number(
+      db
+        .prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND is_skipped = 0')
+        .get(userId, planDate).n || 0
+    );
+  }
+
+  function nextDaySortOrder(userId, planDate) {
+    return Number(
+      db
+        .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ?')
+        .get(userId, planDate).n || 0
+    );
+  }
+
+  // 在事务中将单条未完成非重复清单项改期到 targetDate；若遇到冲突或超限则抛出 TxAbortError 回滚整个事务。
+  function moveDayItemInTx(userId, item, targetDate, t) {
+    if (item.done_at) {
+      throw new TxAbortError(409, '已完成的事情不能改期，请先撤销完成');
+    }
+    if (item.status !== 'active') {
+      throw new TxAbortError(409, '该事情已完成，不能改期');
+    }
+    if (isRoutineDayItem(item)) {
+      throw new TxAbortError(409, '每天重复的事情不能改期，可以移出当天跳过');
+    }
+    if (item.plan_date === targetDate) {
+      return { moved: false, merged: false, undo: null };
+    }
+    const conflict = db
+      .prepare('SELECT id, is_skipped, done_at FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND node_id = ?')
+      .get(userId, targetDate, item.node_id);
+    if (conflict && conflict.done_at) {
+      throw new TxAbortError(409, `「${item.title}」在目标日期已完成，无法改期到当天`);
+    }
+    if (conflict && !conflict.is_skipped) {
+      // 目标日期已有同一事情的未完成排期：合并去重，删掉旧排期行
+      db.prepare('DELETE FROM life_day_items WHERE id = ? AND owner_id = ?').run(item.id, userId);
+      return {
+        moved: true,
+        merged: true,
+        undo: {
+          itemId: item.id,
+          nodeId: item.node_id,
+          fromDate: item.plan_date,
+          toDate: targetDate,
+          merged: true,
+        },
+      };
+    }
+    if (activeDayCount(userId, targetDate) >= MAX_LIFE_DAY_ITEMS) {
+      throw new TxAbortError(409, `目标日期清单已满（最多 ${MAX_LIFE_DAY_ITEMS} 项）`);
+    }
+    if (conflict && conflict.is_skipped) {
+      db.prepare('DELETE FROM life_day_items WHERE id = ? AND owner_id = ?').run(conflict.id, userId);
+    }
+    const nextOrder = nextDaySortOrder(userId, targetDate);
+    db.prepare(
+      'UPDATE life_day_items SET plan_date = ?, sort_order = ?, updated_at = ? WHERE id = ? AND owner_id = ?'
+    ).run(targetDate, nextOrder, t, item.id, userId);
+    return {
+      moved: true,
+      merged: false,
+      undo: {
+        itemId: item.id,
+        nodeId: item.node_id,
+        fromDate: item.plan_date,
+        toDate: targetDate,
+        merged: false,
+      },
+    };
+  }
+
+  function restoreDayItemInTx(userId, entry, t) {
+    const itemId = String(entry?.itemId || '').trim();
+    const nodeId = String(entry?.nodeId || '').trim();
+    const fromDate = String(entry?.fromDate || '').trim();
+    const toDate = String(entry?.toDate || '').trim();
+    const merged = Boolean(entry?.merged);
+    if (!isValidLifeDate(fromDate) || !isValidLifeDate(toDate)) {
+      throw new TxAbortError(400, '撤销日期格式无效');
+    }
+    if (fromDate === toDate) return false;
+
+    if (merged) {
+      if (!nodeId) throw new TxAbortError(400, '缺少事项信息，无法撤销');
+      const node = getOwnedNode(nodeId, userId);
+      if (!node || node.kind !== 'task' || node.status !== 'active' || (node.track === 'daily' && node.repeat_mode === 'daily')) {
+        throw new TxAbortError(409, '事项状态已变化，无法撤销改期');
+      }
+      const existing = db
+        .prepare('SELECT id, is_skipped, done_at FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND node_id = ?')
+        .get(userId, fromDate, node.id);
+      if (existing && !existing.is_skipped) {
+        return false;
+      }
+      if (activeDayCount(userId, fromDate) >= MAX_LIFE_DAY_ITEMS) {
+        throw new TxAbortError(409, `原日期清单已满（最多 ${MAX_LIFE_DAY_ITEMS} 项），无法撤销`);
+      }
+      if (existing && existing.is_skipped) {
+        db.prepare("UPDATE life_day_items SET is_skipped = 0, source = 'manual', sort_order = ?, updated_at = ? WHERE id = ?")
+          .run(nextDaySortOrder(userId, fromDate), t, existing.id);
+      } else {
+        db.prepare(
+          `INSERT INTO life_day_items
+             (id, owner_id, node_id, plan_date, source, is_skipped, sort_order, done_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'manual', 0, ?, NULL, ?, ?)`
+        ).run(uuidv4(), userId, node.id, fromDate, nextDaySortOrder(userId, fromDate), t, t);
+      }
+      return true;
+    }
+
+    if (!itemId) throw new TxAbortError(400, '缺少清单项信息，无法撤销');
+    const row = db
+      .prepare(
+        `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
+                n.track, n.kind, n.title, n.repeat_mode, n.status
+         FROM life_day_items i
+         JOIN life_nodes n ON n.id = i.node_id
+         WHERE i.id = ? AND i.owner_id = ? AND i.plan_date = ? AND i.is_skipped = 0 AND i.done_at IS NULL
+           AND n.kind = 'task' AND n.status = 'active'`
+      )
+      .get(itemId, userId, toDate);
+    if (!row || isRoutineDayItem(row)) {
+      throw new TxAbortError(409, '事项状态已变化，无法撤销改期');
+    }
+    const conflict = db
+      .prepare('SELECT id, is_skipped FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND node_id = ?')
+      .get(userId, fromDate, row.node_id);
+    if (conflict && !conflict.is_skipped) {
+      throw new TxAbortError(409, '原日期已有相同事项，无法撤销改期');
+    }
+    if (activeDayCount(userId, fromDate) >= MAX_LIFE_DAY_ITEMS) {
+      throw new TxAbortError(409, `原日期清单已满（最多 ${MAX_LIFE_DAY_ITEMS} 项），无法撤销`);
+    }
+    if (conflict && conflict.is_skipped) {
+      db.prepare('DELETE FROM life_day_items WHERE id = ? AND owner_id = ?').run(conflict.id, userId);
+    }
+    db.prepare(
+      'UPDATE life_day_items SET plan_date = ?, sort_order = ?, updated_at = ? WHERE id = ? AND owner_id = ?'
+    ).run(fromDate, nextDaySortOrder(userId, fromDate), t, row.id, userId);
+    return true;
   }
 
   // ---------- 写入辅助 ----------
@@ -1146,6 +1362,170 @@ function registerLifeRoutes(app, ctx) {
     const result = tx.immediate();
     if (!result.ok) return fail(res, result.code, result.error);
     res.json({ ok: true, day: buildDay(userId, date), tree: buildTree(userId) });
+  });
+
+  // 批量改期 / 撤销改期（单事务原子执行，返回 date 当日的最新清单）
+  app.post('/wf/api/life/day/:date/items/reschedule-batch', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const date = String(req.params.date || '').trim();
+    if (!isValidLifeDate(date)) return fail(res, 400, '日期格式应为 YYYY-MM-DD');
+
+    const restoreList = Array.isArray(req.body?.restore) ? req.body.restore : null;
+    if (restoreList) {
+      if (!restoreList.length || restoreList.length > MAX_LIFE_DAY_ITEMS) {
+        return fail(res, 400, '撤销列表数量无效');
+      }
+      const tx = db.transaction(() => {
+        const t = nowIso();
+        let restoredCount = 0;
+        for (const entry of restoreList) {
+          if (restoreDayItemInTx(userId, entry, t)) restoredCount += 1;
+        }
+        return { restoredCount };
+      });
+      try {
+        const result = tx.immediate();
+        return res.json({
+          ok: true,
+          restoredCount: result.restoredCount,
+          day: buildDay(userId, date),
+          tree: buildTree(userId),
+        });
+      } catch (error) {
+        if (error instanceof TxAbortError) return fail(res, error.code, error.message);
+        throw error;
+      }
+    }
+
+    const targetDate = String(req.body?.targetDate || '').trim();
+    const rawIds = Array.isArray(req.body?.itemIds) ? req.body.itemIds : [];
+    const itemIds = Array.from(new Set(rawIds.map((value) => String(value || '').trim()).filter(Boolean)));
+    const carriedOnly = Boolean(req.body?.carriedOnly);
+    if (!isValidLifeDate(targetDate)) return fail(res, 400, '目标日期格式应为 YYYY-MM-DD');
+    if (targetDate < beijingDateKey()) return fail(res, 400, '改期目标日期不能早于今天');
+    if (!itemIds.length || itemIds.length > MAX_LIFE_DAY_ITEMS) {
+      return fail(res, 400, '请选择要改期的清单项');
+    }
+
+    const tx = db.transaction(() => {
+      const t = nowIso();
+      const undo = [];
+      let movedCount = 0;
+      let mergedCount = 0;
+      for (const itemId of itemIds) {
+        const item = getReschedulableDayItem(itemId, date, userId);
+        if (!item) throw new TxAbortError(404, '部分清单项已变化或不存在，请刷新后重试');
+        if (carriedOnly && !item.carried) {
+          throw new TxAbortError(409, '部分顺延事项状态已变化，请刷新后重试');
+        }
+        const outcome = moveDayItemInTx(userId, item, targetDate, t);
+        if (outcome.moved) {
+          movedCount += 1;
+          if (outcome.merged) mergedCount += 1;
+          if (outcome.undo) undo.push(outcome.undo);
+        }
+      }
+      return { movedCount, mergedCount, undo };
+    });
+
+    try {
+      const result = tx.immediate();
+      return res.json({
+        ok: true,
+        movedCount: result.movedCount,
+        mergedCount: result.mergedCount,
+        undo: result.undo,
+        day: buildDay(userId, date),
+        tree: buildTree(userId),
+      });
+    } catch (error) {
+      if (error instanceof TxAbortError) return fail(res, error.code, error.message);
+      throw error;
+    }
+  });
+
+  // 批量移出清单项（常用于一键停止历史顺延，单事务原子执行，任务树节点保留）
+  app.post('/wf/api/life/day/:date/items/remove-batch', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const date = String(req.params.date || '').trim();
+    if (!isValidLifeDate(date)) return fail(res, 400, '日期格式应为 YYYY-MM-DD');
+
+    const rawIds = Array.isArray(req.body?.itemIds) ? req.body.itemIds : [];
+    const itemIds = Array.from(new Set(rawIds.map((value) => String(value || '').trim()).filter(Boolean)));
+    const carriedOnly = Boolean(req.body?.carriedOnly);
+    if (!itemIds.length || itemIds.length > MAX_LIFE_DAY_ITEMS) {
+      return fail(res, 400, '请选择要移出的清单项');
+    }
+
+    const tx = db.transaction(() => {
+      const t = nowIso();
+      let removedCount = 0;
+      for (const itemId of itemIds) {
+        const item = getOwnedDayItem(itemId, date, userId);
+        if (!item) throw new TxAbortError(404, '部分清单项已变化或不存在，请刷新后重试');
+        if (carriedOnly && !item.carried) {
+          throw new TxAbortError(409, '部分顺延事项状态已变化，请刷新后重试');
+        }
+        if (item.done_at) {
+          throw new TxAbortError(409, '已完成的事情不能移出清单，请先撤销完成');
+        }
+        const isDaily = item.track === 'daily';
+        if (isRoutineDayItem(item)) {
+          db.prepare('UPDATE life_day_items SET is_skipped = 1, updated_at = ? WHERE id = ?').run(t, item.id);
+        } else if (isDaily) {
+          db.prepare('DELETE FROM life_nodes WHERE id = ? AND owner_id = ?').run(item.node_id, userId);
+        } else {
+          db.prepare('DELETE FROM life_day_items WHERE id = ? AND owner_id = ?').run(item.id, userId);
+        }
+        removedCount += 1;
+      }
+      return { removedCount };
+    });
+
+    try {
+      const result = tx.immediate();
+      return res.json({
+        ok: true,
+        removedCount: result.removedCount,
+        day: buildDay(userId, date),
+        tree: buildTree(userId),
+      });
+    } catch (error) {
+      if (error instanceof TxAbortError) return fail(res, error.code, error.message);
+      throw error;
+    }
+  });
+
+  // 单条清单项改期（支持主线/支线手动排期项、顺延项、单次日常，以及今天视图下的昨日未完成单次日常）
+  app.post('/wf/api/life/day/:date/items/:itemId/reschedule', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const date = String(req.params.date || '').trim();
+    const itemId = String(req.params.itemId || '').trim();
+    const targetDate = String(req.body?.targetDate || '').trim();
+    if (!isValidLifeDate(date)) return fail(res, 400, '日期格式应为 YYYY-MM-DD');
+    if (!isValidLifeDate(targetDate)) return fail(res, 400, '目标日期格式应为 YYYY-MM-DD');
+    if (targetDate < beijingDateKey()) return fail(res, 400, '改期目标日期不能早于今天');
+
+    const tx = db.transaction(() => {
+      const item = getReschedulableDayItem(itemId, date, userId);
+      if (!item) throw new TxAbortError(404, '清单项不存在');
+      return moveDayItemInTx(userId, item, targetDate, nowIso());
+    });
+
+    try {
+      const result = tx.immediate();
+      return res.json({
+        ok: true,
+        moved: result.moved,
+        merged: result.merged,
+        undo: result.undo ? [result.undo] : [],
+        day: buildDay(userId, date),
+        tree: buildTree(userId),
+      });
+    } catch (error) {
+      if (error instanceof TxAbortError) return fail(res, error.code, error.message);
+      throw error;
+    }
   });
 
   app.delete('/wf/api/life/day/:date/items/:itemId', requireAuth, (req, res) => {

@@ -427,6 +427,148 @@ async function runBrowser(width, today) {
     check(!text('#tree-main').includes('深层目标'), '未恢复原折叠状态');
   });
 
+  // 改期与顺延控制（独立账号隔离历史顺延与昨日日常数据）
+  const triageAccount = { username: `life_triage_${width}`, password: crypto.randomUUID() };
+  await request('auth/register', triageAccount);
+  await request('auth/login', triageAccount);
+  const shiftDate = (dateKey, delta) => {
+    const d = new Date(`${dateKey}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  };
+  const yesterday = shiftDate(today, -1);
+  const twoDaysAgo = shiftDate(today, -2);
+  const tomorrow = shiftDate(today, 1);
+  const dayAfter = shiftDate(today, 2);
+
+  await request('life/nodes', { track: 'side', kind: 'task', title: '顺延两天的支线', points: 12, planDate: twoDaysAgo });
+  await request('life/nodes', { track: 'side', kind: 'task', title: '顺延一天的支线', points: 8, planDate: yesterday });
+  await addDaily(today, '今日单次日常', 5);
+  await request(`life/day/${today}/daily`, { title: '每日固定日常', points: 3, repeat: 'daily' });
+  await addDaily(yesterday, '昨日未取快递', 6);
+  await addDaily(yesterday, '昨日未写周报', 7);
+  const yDoneRes = await addDaily(yesterday, '昨日已做完', 2);
+  const yDoneItem = yDoneRes.day.items.find(i => i.nodeId === yDoneRes.id);
+  await request(`life/day/${yesterday}/items/${yDoneItem.id}/done`, { done: true });
+
+  function rowFor(title) {
+    return [...frame.contentDocument.querySelectorAll('.day-item')].find(row => row.querySelector('strong')?.textContent === title);
+  }
+
+  await test('单条改期入口分层、顺延天数展示与 5 秒撤销', async () => {
+    fits();
+    const carriedRow = rowFor('顺延两天的支线');
+    const dailyRow = rowFor('今日单次日常');
+    const repeatRow = rowFor('每日固定日常');
+    check(carriedRow && carriedRow.textContent.includes('已顺延 2 天'), '顺延项缺少已顺延天数');
+    check(carriedRow.querySelector('.item-reschedule-inline'), '顺延项缺少行内改期入口');
+    check(!dailyRow.querySelector('.item-reschedule-inline'), '普通单次日常不应增加行内改期按钮');
+    check(!repeatRow.querySelector('[data-action="open-reschedule"]') && !repeatRow.querySelector('[data-action="quick-reschedule"]'), '每日重复项不应显示改期操作');
+
+    // 普通单次日常通过「•••」一键推到明天并撤销
+    dailyRow.querySelector('.more-item').click();
+    const deferBtn = dailyRow.querySelector('[data-action="quick-reschedule"]');
+    check(deferBtn && deferBtn.textContent.trim() === '推到明天', '普通待办缺少一键推到明天');
+    deferBtn.click();
+    await until(() => !hasItem('今日单次日常') && text('#toast').includes('改期到明天'), '推到明天未生效');
+    click('#toast button');
+    await until(() => hasItem('今日单次日常'), '推到明天撤销失败');
+
+    // 顺延项通过行内「改期」弹层选明天并撤销
+    click(`.day-item[data-item-id="${carriedRow.dataset.itemId}"] .item-reschedule-inline`);
+    await until(() => !q('#rescheduleModal').classList.contains('hidden'), '改期弹窗未打开');
+    check(q('#rescheduleDateInput').min === today, '自选日期下限不是今天');
+    const tmrPreset = q(`#reschedulePresets [data-target="${tomorrow}"]`);
+    check(tmrPreset && q(`#reschedulePresets [data-target="${today}"]`), '顺延项改期缺少今天/明天快捷项');
+    tmrPreset.click();
+    await until(() => !hasItem('顺延两天的支线') && q('#rescheduleModal').classList.contains('hidden'), '顺延改期到明天未生效');
+    click('#toast button');
+    await until(() => rowFor('顺延两天的支线')?.textContent.includes('已顺延 2 天'), '顺延改期撤销未恢复原顺延天数');
+    fits();
+  });
+
+  await test('顶部顺延整理条批量改到今天、批量改期、全部移出与撤销', async () => {
+    check(text('.carried-bar').includes('有 2 项历史顺延'), '顺延整理条计数错误');
+    fits();
+    click('[data-action="batch-carried-today"]');
+    await until(() => !q('.carried-bar') && hasItem('顺延两天的支线') && !rowFor('顺延两天的支线').textContent.includes('已顺延'), '全部改到今天未生效');
+    click('#toast button');
+    await until(() => text('.carried-bar').includes('有 2 项历史顺延') && rowFor('顺延两天的支线').textContent.includes('已顺延 2 天'), '批量改到今天撤销失败');
+
+    click('[data-action="batch-carried-pick"]');
+    await until(() => !q('#rescheduleModal').classList.contains('hidden'), '批量改期弹窗未打开');
+    input('#rescheduleDateInput', dayAfter, 'change');
+    click('#rescheduleSaveBtn');
+    await until(() => !q('.carried-bar') && !hasItem('顺延两天的支线') && !hasItem('顺延一天的支线'), '批量自选改期未生效');
+    const afterDay = await request(`life/day/${dayAfter}`);
+    check(afterDay.day.items.some(i => i.title === '顺延两天的支线') && afterDay.day.items.some(i => i.title === '顺延一天的支线'), '目标日未收到批量改期项');
+    click('#toast button');
+    await until(() => text('.carried-bar').includes('有 2 项历史顺延'), '批量改期撤销失败');
+
+    click('[data-action="batch-carried-remove"]');
+    click('#confirmYesBtn');
+    await until(() => !q('.carried-bar') && !hasItem('顺延两天的支线') && !hasItem('顺延一天的支线'), '全部移出未生效');
+    const treeAfter = await request('life/tree');
+    check(treeAfter.nodes.filter(n => n.title.startsWith('顺延')).every(n => n.status === 'active'), '批量移出误删或改变了任务树节点');
+    fits();
+  });
+
+  await test('昨日未完成单次日常默认收起、拉取撤销与今日不再提示', async () => {
+    const bar = q('.yesterday-bar');
+    check(bar && !bar.open && text('.yesterday-summary').includes('昨日有 2 项未完成日常'), '昨日日常提示应默认收起且为 2 项');
+    check(!bar.textContent.includes('昨日已做完'), '不应包含昨日已完成的日常');
+    fits();
+
+    click('.yesterday-summary');
+    check(bar.open, '展开昨日日常失败');
+    click('.yesterday-row [data-action="pull-yesterday-one"]');
+    await until(() => hasItem('昨日未取快递') && text('.yesterday-summary').includes('昨日有 1 项未完成日常'), '单条移到今天未生效');
+    click('#toast button');
+    await until(() => !hasItem('昨日未取快递') && text('.yesterday-summary').includes('昨日有 2 项未完成日常'), '单条拉取撤销失败');
+
+    if (!q('.yesterday-bar').open) click('.yesterday-summary');
+    click('[data-action="pull-yesterday-all"]');
+    await until(() => !q('.yesterday-bar') && hasItem('昨日未取快递') && hasItem('昨日未写周报'), '全部移到今天未生效');
+    click('#toast button');
+    await until(() => q('.yesterday-bar') && !hasItem('昨日未取快递'), '全部拉取撤销失败');
+
+    click('.yesterday-summary');
+    click('[data-action="dismiss-yesterday-daily"]');
+    await until(() => !q('.yesterday-bar'), '忽略今日提示未隐藏');
+    await openPage();
+    check(!q('.yesterday-bar'), '刷新后今日忽略状态丢失');
+    const yCheck = await request(`life/day/${yesterday}`);
+    check(yCheck.day.items.some(i => i.title === '昨日未取快递' && !i.doneAt), '忽略提示不应删除昨日历史记录');
+    fits();
+  });
+
+  await test('历史与未来日期隐藏整理条并支持单条移到今天/推迟一天', async () => {
+    date(yesterday);
+    await until(() => hasItem('昨日未取快递'), '昨日清单未加载');
+    check(!q('.carried-bar') && !q('.yesterday-bar'), '历史日期不应显示今日整理条');
+    const yRow = rowFor('昨日未取快递');
+    yRow.querySelector('.more-item').click();
+    const toTodayBtn = yRow.querySelector('[data-action="quick-reschedule"]');
+    check(toTodayBtn && toTodayBtn.textContent.trim() === '移到今天', '历史日期快捷按钮应为移到今天');
+    toTodayBtn.click();
+    await until(() => !hasItem('昨日未取快递'), '历史日常移到今天未生效');
+    click('#toast button');
+    await until(() => hasItem('昨日未取快递'), '历史移到今天撤销失败');
+
+    await addDaily(future, '未来规划日常', 5);
+    date(future);
+    await until(() => hasItem('未来规划日常'), '未来清单未加载');
+    const fRow = rowFor('未来规划日常');
+    fRow.querySelector('.more-item').click();
+    const pushBtn = fRow.querySelector('[data-action="quick-reschedule"]');
+    check(pushBtn && pushBtn.textContent.trim() === '推迟一天', '未来日期快捷按钮应为推迟一天');
+    pushBtn.click();
+    await until(() => !hasItem('未来规划日常'), '未来日常推迟一天未生效');
+    click('#toast button');
+    await until(() => hasItem('未来规划日常'), '未来推迟一天撤销失败');
+    fits();
+  });
+
   frame.remove();
   return results;
 }

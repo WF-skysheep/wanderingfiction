@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=10">
+  <link rel="stylesheet" href="./life.css?v=11">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry2"></script>
 </head>
@@ -102,6 +102,7 @@
               </button>
               <input id="daySearch" type="search" placeholder="搜索清单" aria-label="搜索事项、备注或上级目标" maxlength="120">
             </div>
+            <div id="dayTriage" class="day-triage hidden" aria-label="顺延与昨日日常整理"></div>
             <div id="dayGroups" class="day-groups"></div>
           </div>
           <div class="day-review">
@@ -317,6 +318,30 @@
     </form>
   </div>
 
+  <div id="rescheduleModal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="rescheduleTitle">
+    <form id="rescheduleForm" class="modal modal-compact">
+      <div class="modal-head">
+        <div>
+          <h2 id="rescheduleTitle">改期</h2>
+          <p id="rescheduleContext" class="muted hidden"></p>
+        </div>
+        <button class="icon-btn" type="button" data-action="close-modal" data-modal="rescheduleModal" aria-label="关闭">×</button>
+      </div>
+      <div id="reschedulePresets" class="reschedule-presets" role="group" aria-label="快捷日期"></div>
+      <div class="reschedule-custom">
+        <label>
+          自选日期（今天及以后）
+          <input id="rescheduleDateInput" type="date" max="2100-12-31" required>
+        </label>
+      </div>
+      <div class="form-actions">
+        <span class="spacer"></span>
+        <button class="ghost" type="button" data-action="close-modal" data-modal="rescheduleModal">取消</button>
+        <button id="rescheduleSaveBtn" type="submit">确认改期</button>
+      </div>
+    </form>
+  </div>
+
   <div id="confirmModal" class="modal-mask hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
     <div class="modal">
       <div class="modal-head">
@@ -346,7 +371,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=10"></script>
+  <script src="./life.js?v=11"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>

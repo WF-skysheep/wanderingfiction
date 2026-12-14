@@ -810,7 +810,129 @@ body[data-wf-page="life"] .day-check[aria-pressed="true"] {
 }
 
 .crumb { color: var(--life-muted); font-size: var(--wf-text-xs); line-height: 1.4; overflow-wrap: anywhere; }
-.day-item-side { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.crumb-carried { color: var(--wf-gold); font-weight: 600; }
+.day-item-side { flex: 0 0 auto; margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+body[data-wf-page="life"] .day-item .item-reschedule-inline { color: var(--wf-gold); border-color: var(--wf-gold-line); }
+body[data-wf-page="life"] .day-item .item-reschedule-inline:hover:not(:disabled) { background: var(--wf-gold-soft); border-color: var(--wf-gold); }
+
+/* 顺延整理条与昨日未完成日常折叠条 */
+.day-triage { display: grid; gap: 8px; min-width: 0; }
+.triage-bar {
+  min-width: 0;
+  border: 1px solid var(--wf-gold-line);
+  border-radius: var(--wf-radius-sm);
+  background: var(--life-field);
+}
+.carried-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+.triage-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--life-text);
+  min-width: 0;
+}
+.triage-summary b,
+.yesterday-summary b { color: var(--wf-gold); font-variant-numeric: tabular-nums; }
+.triage-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wf-gold);
+}
+.triage-dot.daily { background: var(--life-daily); }
+.triage-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.yesterday-bar { border-color: var(--life-daily-line); }
+.yesterday-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--life-text);
+  user-select: none;
+}
+.yesterday-summary::-webkit-details-marker { display: none; }
+.yesterday-summary b { color: var(--life-daily); }
+.yesterday-hint {
+  margin-left: auto;
+  color: var(--life-daily);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.yesterday-hint::after { content: ' ▸'; }
+.yesterday-bar[open] .yesterday-hint::after { content: ' ▾'; }
+.yesterday-body {
+  display: grid;
+  gap: 8px;
+  padding: 0 12px 10px;
+  border-top: 1px solid var(--life-border);
+}
+.yesterday-list { display: grid; gap: 6px; padding-top: 8px; }
+.yesterday-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--life-border);
+  border-radius: var(--wf-radius-sm);
+  background: var(--life-surface);
+  min-width: 0;
+}
+.yesterday-row-main { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; }
+.yesterday-row-main strong { font-size: var(--wf-text-sm); line-height: 1.35; overflow-wrap: anywhere; }
+.yesterday-row .day-points { color: var(--life-daily); }
+.yesterday-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 改期紧凑弹层 */
+.modal.modal-compact { width: min(440px, 100%); }
+.reschedule-presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+body[data-wf-page="life"] .reschedule-preset {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 2px;
+  min-height: 52px;
+  padding: 9px 12px;
+  border: 1px solid var(--life-border-strong);
+  border-radius: var(--wf-radius-sm);
+  color: var(--life-text);
+  background: var(--life-surface);
+  box-shadow: none;
+  text-align: left;
+  font-weight: 600;
+}
+body[data-wf-page="life"] .reschedule-preset:hover:not(:disabled) {
+  background: var(--life-surface-2);
+  border-color: var(--wf-gold-line);
+  box-shadow: none;
+}
+body[data-wf-page="life"] .reschedule-preset strong { font-size: 14px; color: var(--life-text); }
+body[data-wf-page="life"] .reschedule-preset:hover:not(:disabled) strong { color: var(--wf-gold); }
+body[data-wf-page="life"] .reschedule-preset small { font-size: 11px; color: var(--life-muted); font-weight: 500; }
+.reschedule-custom { display: grid; gap: 6px; }
 
 .future-note {
   padding: 8px 11px;
@@ -1467,6 +1589,7 @@ body[data-wf-page="life"] .receipt button { color: var(--track); min-height: 34p
   .daily-quick-form:not(:has(input:focus, :checked, .daily-quick-title:not(:placeholder-shown))) :is(.daily-quick-points,.quick-unit,.daily-repeat-toggle) { display: none; }
 
   .day-item { gap: 6px; padding: 8px 5px; }
+  .day-item-main { flex: 1 1 112px; }
   .day-item-side { gap: 3px; }
   .day-item-main strong { font-size: 14px; }
   .day-points { font-size: 12px; }
@@ -1474,4 +1597,10 @@ body[data-wf-page="life"] .receipt button { color: var(--track); min-height: 34p
   body[data-wf-page="life"] .day-item .day-check { min-height: 36px; height: 36px; min-width: 36px; }
   .day-item:has(.start-focus) .day-points { display: none; }
   .day-item:has(.start-focus) .day-item-main::after { content: attr(data-points); font-size: 11px; color: var(--track); }
+  .carried-bar { padding: 8px 9px; gap: 6px; }
+  .triage-actions { width: 100%; gap: 5px; }
+  .yesterday-summary { padding: 8px 9px; font-size: 12px; }
+  .yesterday-body { padding: 0 9px 9px; }
+  .yesterday-row { padding: 6px 8px; gap: 6px; }
+  body[data-wf-page="life"] #rescheduleDateInput { font-size: 16px; }
 }
