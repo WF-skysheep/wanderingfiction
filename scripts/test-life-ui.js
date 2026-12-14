@@ -334,7 +334,32 @@ async function runBrowser(width, today) {
     if (width <= 940) {
       click('[data-action="mobile-goal-nav"]');
       check(q('#goalsShell').dataset.mobilePane === 'nav', '窄屏返回目标目录失败');
+      qa('.goal-nav-item').find(b => b.textContent.includes('身体健康')).click();
     }
+
+    // 目标详情「•••」->「套上层目标」：给「身体健康」套一层上层长期目标「生命活力」
+    click('[data-action="toggle-goal-more"]');
+    click('.goal-more-bar [data-action="wrap-node"]');
+    await until(() => !q('#nodeModal').classList.contains('hidden') && text('#nodeModalTitle') === '套上层目标', '目标套上层弹窗未打开');
+    check(q('#nodeKind').value === 'ongoing' && q('#nodeKindField').classList.contains('hidden'), '长期目标的上层应锁定为长期目标');
+    input('#nodeTitle', '生命活力');
+    click('#nodeSaveBtn');
+    await until(() => text('#goalDetail h2') === '生命活力' && text('.subgoal-list').includes('身体健康'), '目标套上层未生效');
+    check(text('#goalDetail .goal-earned-big b') === '35', '套上层后累计积分未继承');
+
+    // 具体事情「•••」->「套上层目标」：在「身体健康」里给「力量训练」套一层阶段目标「力量进阶」
+    qa('.subgoal-row').find(b => b.textContent.includes('身体健康')).click();
+    await until(() => text('#goalDetail h2') === '身体健康', '切回身体健康失败');
+    const liftTaskRow = qa('.goal-task-row').find(r => r.textContent.includes('力量训练'));
+    liftTaskRow.querySelector('[data-action="more-goal-task"]').click();
+    liftTaskRow.querySelector('[data-action="wrap-node"]').click();
+    await until(() => !q('#nodeModal').classList.contains('hidden') && text('#nodeModalTitle') === '套上层目标', '事情套上层弹窗未打开');
+    check(!q('#nodeKindField').classList.contains('hidden') && !q('#nodeKind option[value="goal"]').disabled, '长期目标下的事情应可选套长期或阶段目标');
+    input('#nodeKind', 'goal', 'change');
+    input('#nodeTitle', '力量进阶');
+    input('#nodePoints', '30');
+    click('#nodeSaveBtn');
+    await until(() => text('#goalDetail h2') === '力量进阶' && text('.goal-task-list').includes('力量训练'), '事情套上层目标未生效');
     fits();
   });
 

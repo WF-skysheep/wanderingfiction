@@ -941,6 +941,7 @@
           <button class="small link more-item" type="button" data-action="more-goal-task" aria-label="更多操作：${escapeHtml(task.title)}" aria-expanded="false">•••</button>
         </div>
         <div class="item-actions hidden">
+          <button class="small soft" type="button" data-action="wrap-node" data-id="${task.id}">⤴ 套上层目标</button>
           ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${task.id}" data-direction="up" ${index <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
           ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${task.id}" data-direction="down" ${index >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
           ${done ? `<button class="small ghost" type="button" data-action="reopen-node" data-id="${task.id}">撤销完成</button>` : ''}
@@ -1103,6 +1104,7 @@
         </div>
         ${state.goalMoreOpen ? `
           <div class="goal-more-bar">
+            <button class="small soft" type="button" data-action="wrap-node" data-id="${goal.id}">⤴ 套上层目标</button>
             ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="up" ${siblingIdx <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
             ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="down" ${siblingIdx >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
             <button class="small danger" type="button" data-action="delete-node" data-id="${goal.id}">删除此目标</button>
@@ -1316,6 +1318,7 @@
     const mainRootless = track === 'main' && !parent;
     const isDaily = track === 'daily';
     const isEdit = modal.mode === 'edit';
+    const isWrap = modal.mode === 'wrap';
     const kindSelect = el('nodeKind');
     const parentAllowsOngoing = canContainOngoing(parent);
 
@@ -1328,8 +1331,9 @@
       && !(isEdit && modal.node.status === 'completed');
     const allowGoal = !isDaily
       && (!modal.lockKind || modal.lockKind === 'goal')
-      && !(isEdit && hasOngoingChildNode(modal.nodeId));
-    const allowTask = !mainRootless && !modal.rootGoalOnly
+      && !(isEdit && hasOngoingChildNode(modal.nodeId))
+      && !(isWrap && isOngoingGoal(modal.node));
+    const allowTask = !mainRootless && !modal.rootGoalOnly && !isWrap
       && (!modal.lockKind || modal.lockKind === 'task')
       && !(isEdit && (modal.node.childCount > 0 || modal.node.status === 'completed'));
 
@@ -1351,18 +1355,18 @@
 
     const enabledCount = Array.from(kindSelect.options).filter((option) => !option.disabled).length;
     kindSelect.disabled = Boolean(modal.lockKind) || isDaily || enabledCount <= 1;
-    el('nodeKindField').classList.toggle('hidden', isDaily || modal.lockKind === 'task');
+    el('nodeKindField').classList.toggle('hidden', isDaily || modal.lockKind === 'task' || (isWrap && enabledCount <= 1));
 
     const isOngoingSel = kindSelect.value === 'ongoing';
     const isTask = kindSelect.value === 'task';
     el('nodePointsField').classList.toggle('hidden', isOngoingSel);
     el('nodePoints').required = !isOngoingSel;
-    el('nodeRepeatField').classList.toggle('hidden', !isTask);
+    el('nodeRepeatField').classList.toggle('hidden', isWrap || !isTask);
     el('nodeRepeat').disabled = !isTask || modal.statusLocked;
     if (el('nodeRepeat').options[1]) {
       el('nodeRepeat').options[1].textContent = isDaily ? '每天重复' : '可重复执行（按次计分）';
     }
-    el('nodeRoutineField').classList.toggle('hidden', isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
+    el('nodeRoutineField').classList.toggle('hidden', isWrap || isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
     el('nodeRoutine').disabled = modal.statusLocked;
 
     el('nodePointsLabel').textContent = `积分（${TRACK_LABELS[track]}）`;
@@ -1375,7 +1379,9 @@
     }
 
     const blockedParent = Boolean(parent) && parent.status === 'completed' && !modal.lockParent;
-    let context = placementContext(track, parentId);
+    let context = isWrap
+      ? `将「${modal.node.title}」移入新建的上层${isOngoingSel ? '长期目标（无完成终点）' : '阶段目标'}`
+      : placementContext(track, parentId);
     if (!context && isOngoingSel) context = '无完成终点，持续累计积分';
     setModalContext(
       'nodeModalContext',
@@ -1390,29 +1396,35 @@
     } = options;
     const node = mode === 'edit' ? givenNode || nodeById(nodeId) : null;
     if (mode === 'edit' && !node) return;
+    const wrapNode = mode === 'wrap' ? nodeById(nodeId) : null;
+    if (mode === 'wrap' && !wrapNode) return;
     const parent = parentId ? nodeById(parentId) : null;
-    const isDaily = (node ? node.track : parent ? parent.track : track) === 'daily';
-    const effectiveTrack = node ? node.track : parent ? parent.track : track;
-    const effectiveParentId = node ? node.parentId || '' : parent ? parent.id : '';
+    const target = node || wrapNode;
+    const isDaily = (target ? target.track : parent ? parent.track : track) === 'daily';
+    const effectiveTrack = target ? target.track : parent ? parent.track : track;
+    const effectiveParentId = target ? target.parentId || '' : parent ? parent.id : '';
+    const effectiveParent = effectiveParentId ? nodeById(effectiveParentId) : null;
     const defaultSelectKind = node
       ? (node.kind === 'task' ? 'task' : isOngoingGoal(node) ? 'ongoing' : 'goal')
-      : kind
-        ? kind
-        : isDaily
-          ? 'task'
-          : parent
+      : mode === 'wrap'
+        ? (isOngoingGoal(wrapNode) || canContainOngoing(effectiveParent) ? 'ongoing' : 'goal')
+        : kind
+          ? kind
+          : isDaily
             ? 'task'
-            : 'ongoing';
+            : parent
+              ? 'task'
+              : 'ongoing';
 
     state.nodeModal = {
       mode,
-      node,
-      nodeId: node ? node.id : '',
+      node: target,
+      nodeId: target ? target.id : '',
       track: effectiveTrack,
       parentId: effectiveParentId,
       date: isDaily ? state.day?.date : '',
       rootGoalOnly: Boolean(rootGoalOnly),
-      lockParent: mode === 'edit' || Boolean(parent) || isDaily || Boolean(rootGoalOnly),
+      lockParent: mode === 'edit' || mode === 'wrap' || Boolean(parent) || isDaily || Boolean(rootGoalOnly),
       lockKind: kind === 'task' && !node ? 'task' : '',
       statusLocked: mode === 'edit' && node.status === 'completed',
       pointsTouched: (mode === 'edit' && !isOngoingGoal(node)) || initialPoints !== '',
@@ -1421,13 +1433,14 @@
 
     el('nodeModalTitle').textContent = mode === 'edit'
       ? isDaily ? '编辑日常' : `编辑${isOngoingGoal(node) ? '长期目标' : node.kind === 'goal' ? '阶段目标' : '事情'}`
+      : mode === 'wrap' ? '套上层目标'
       : isDaily ? '新建日常'
       : kind === 'task' ? '添加具体事情'
       : effectiveTrack === 'main' && !rootsOf('main').length ? '设定人生主线'
       : `新建${TRACK_LABELS[effectiveTrack]}`;
     el('nodePlacement').classList.toggle('hidden', modal.lockParent);
     el('nodeDeleteBtn').classList.toggle('hidden', mode !== 'edit');
-    el('nodeSaveBtn').textContent = mode === 'edit' ? '保存' : '创建';
+    el('nodeSaveBtn').textContent = mode === 'edit' ? '保存' : mode === 'wrap' ? '确认套入' : '创建';
 
     el('nodeTitle').value = node ? node.title : initialTitle;
     el('nodeDescription').value = node ? node.description : '';
@@ -1436,8 +1449,8 @@
       ? (isOngoingGoal(node) ? 10 : node.points)
       : initialPoints !== ''
         ? initialPoints
-        : parent && !isOngoingGoal(parent)
-          ? parent.points
+        : effectiveParent && !isOngoingGoal(effectiveParent)
+          ? effectiveParent.points
           : 10;
     el('nodeRepeat').value = node ? node.repeat : initialRepeat;
     el('nodeRoutine').checked = node ? node.isRoutine : false;
@@ -1485,6 +1498,19 @@
         });
         applyTree(data);
         toast('已保存');
+      } else if (modal.mode === 'wrap') {
+        const data = await api(`/life/nodes/${modal.nodeId}/wrap`, {
+          method: 'POST',
+          body: { title: payload.title, description: payload.description, isOngoing, points: payload.points },
+        });
+        applyTree(data);
+        state.goalMoreOpen = false;
+        if (data.id) {
+          state.selectedGoalId = data.id;
+          state.mobileGoalPane = 'detail';
+          state.tab = 'goals';
+        }
+        toast(`已为「${modal.node.title}」套上层${isOngoing ? '长期目标' : '阶段目标'}`);
       } else if (isDaily) {
         await writeDay(modal.date, '/daily', 'POST', {
           title: payload.title,
@@ -1975,6 +2001,9 @@
       }
       case 'edit-node':
         openNodeModal({ mode: 'edit', nodeId: id });
+        return;
+      case 'wrap-node':
+        openNodeModal({ mode: 'wrap', nodeId: id });
         return;
       case 'delete-node':
         await deleteNode(id);
