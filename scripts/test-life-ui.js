@@ -131,8 +131,9 @@ async function runBrowser(width, today) {
     click(`[data-action="toggle-done"][data-item-id="${item.querySelector('.day-check').dataset.itemId}"]`);
   }
 
-  await test('三标签清爽布局：无专注弹窗、无周视图、留三环进度图', async () => {
-    check(qa('#tabBar .tab').length === 3, '主导航应收敛为 3 个标签');
+  await test('四标签清爽布局：无专注弹窗、无周视图、留三环进度图', async () => {
+    check(qa('#tabBar .tab').length === 4, '主导航应为 4 个标签（今日清单/目标/复盘/生命商店）');
+    check(Boolean(q('#tab-review')), '应包含复盘标签');
     check(!q('#focusRoom') && !q('.start-focus'), '不应保留专注弹窗或专注按钮');
     check(!q('#weekStrip') && !q('#daySearch') && !q('#dayTriage'), '不应保留周视图、搜索和厚重整理条');
     check(Boolean(q('#daySummary .day-dial svg')), '应保留三环进度图');
@@ -329,6 +330,8 @@ async function runBrowser(width, today) {
 
     click('#tab-goals');
     await until(() => text('#goalDetail .goal-earned-big b') === '35', '长期目标未累计 35 分');
+    check(Boolean(q('.goal-momentum-card')) && qa('.goal-spark-bar').length === 14, '长期目标缺少近 14 天节奏条');
+    check(text('.goal-momentum-card').includes('+35 分'), '长期目标近期节奏未显示近 7 天 +35 分');
     const goalFold = q('[data-goal-done-fold]');
     check(goalFold && !goalFold.open && goalFold.textContent.includes('已完成 1 项') && goalFold.textContent.includes('+20 分'), '长期目标下已完成事情未折叠');
     if (width <= 940) {
@@ -360,6 +363,58 @@ async function runBrowser(width, today) {
     input('#nodePoints', '30');
     click('#nodeSaveBtn');
     await until(() => text('#goalDetail h2') === '力量进阶' && text('.goal-task-list').includes('力量训练'), '事情套上层目标未生效');
+    check(Boolean(q('.goal-progress-card .goal-meter')), '阶段目标缺少线性进度条');
+    // 领取阶段目标「力量进阶」形成一条真实的人生里程碑
+    click('#goalDetail [data-action="complete-node"]');
+    await until(() => text('#goalDetail .goal-pill.done') === '已完成' && text('.goal-progress-pct') === '100%', '阶段目标完成进度条未到 100%');
+    fits();
+  });
+
+  await test('复盘驾驶舱：热力图点查跳转、周月趋势、目标分布与里程碑及失败重试', async () => {
+    const failGate = network().hold('GET /wf/api/life/review');
+    click('#tab-review');
+    await release(failGate, 'fail');
+    const retryBtn = q('[data-action="retry-review"]');
+    check(Boolean(retryBtn), '复盘读取失败缺少重试按钮');
+    retryBtn.click();
+    await until(() => Boolean(q('.review-kpis')) && Boolean(q('.review-heatmap-card')), '复盘数据重试未恢复');
+    check(text('.review-kpis').includes('+65'), '复盘累计获分应包含 35 + 30 = 65 分');
+    check(qa('.trend-col').length === 12, '周趋势应展示 12 周柱状图');
+    fits();
+
+    // 切换周期、轨道与按月趋势
+    click('[data-action="review-range"][data-range="7d"]');
+    click('[data-action="review-track"][data-filter="main"]');
+    click('[data-action="review-trend-mode"][data-mode="monthly"]');
+    check(qa('.trend-col').length === 12 && text('.review-trend-card').includes('近 12 个自然月'), '切换按月趋势失败');
+    click('[data-action="review-track"][data-filter="all"]');
+    fits();
+
+    // 点击今日热力图格子展开当日摘要并回看完成项
+    const todayCell = q(`.heatmap-cell[data-date="${today}"]`);
+    check(Boolean(todayCell) && Number(todayCell.dataset.level) >= 1, '今日热力图格子未点亮');
+    todayCell.click();
+    await until(() => Boolean(q('.heatmap-day-preview')) && text('.heatmap-day-preview').includes('五公里夜跑'), '点击热力图未展示当日摘要明细');
+    fits();
+
+    // 点击目标精力分布行直达目标详情
+    check(text('.review-goals-card').includes('生命活力'), '目标精力分布应展开到主线一级子目标');
+    const distBtn = qa('.dist-row.clickable').find(b => b.textContent.includes('生命活力'));
+    check(Boolean(distBtn), '目标分布行不可点击');
+    distBtn.click();
+    await until(() => !q('#panel-goals').classList.contains('hidden') && text('#goalDetail h2') === '生命活力', '从目标分布跳转目标详情失败');
+
+    // 回复盘点击里程碑时间线直达已完成阶段目标
+    click('#tab-review');
+    await until(() => text('.review-milestones-card').includes('力量进阶'), '人生里程碑未展示已完成阶段目标');
+    q('.milestone-item').click();
+    await until(() => !q('#panel-goals').classList.contains('hidden') && text('#goalDetail h2') === '力量进阶', '从里程碑跳转阶段目标失败');
+
+    // 从复盘热力图「查看该日清单」切回今日清单
+    click('#tab-review');
+    await until(() => Boolean(q('[data-action="review-open-day"]')), '当日摘要跳转按钮丢失');
+    click('[data-action="review-open-day"]');
+    await until(() => !q('#panel-day').classList.contains('hidden') && q('#dateInput').value === today, '从热力图跳转该日清单失败');
     fits();
   });
 

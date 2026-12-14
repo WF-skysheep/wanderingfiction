@@ -6,17 +6,17 @@
   <script defer src="./scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>人生进度条 | 流浪地</title>
-  <meta name="description" content="人生进度条：规划主线与支线目标，专注推进今日清单，在生命商店兑换奖励。">
+  <meta name="description" content="人生进度条：规划主线与支线目标，专注推进今日清单，复盘长期轨迹，在生命商店兑换奖励。">
   <meta name="theme-color" content="#090a0d">
   <meta property="og:type" content="website">
   <meta property="og:title" content="人生进度条 | 流浪地">
-  <meta property="og:description" content="今日清单 · 目标规划 · 生命商店">
+  <meta property="og:description" content="今日清单 · 目标规划 · 复盘轨迹 · 生命商店">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Crect x='8' y='13' width='16' height='6' rx='3' fill='none' stroke='%23fff8f0' stroke-width='1.5'/%3E%3Crect x='9.5' y='14.5' width='8' height='3' rx='1.5' fill='%23fff8f0'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=13">
+  <link rel="stylesheet" href="./life.css?v=14">
   <script src="./site-config.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry2"></script>
 </head>
@@ -39,7 +39,7 @@
     <header class="topbar panel writing-page-banner">
       <div class="brand">
         <h1>人生进度条</h1>
-        <p class="banner-pitch">今日清单 · 目标规划 · 生命商店</p>
+        <p class="banner-pitch">今日清单 · 目标规划 · 复盘轨迹 · 生命商店</p>
         <div id="mainLine"></div>
         <p id="whoami" class="muted">正在检查登录状态...</p>
       </div>
@@ -109,6 +109,10 @@
         </div>
       </section>
 
+      <section id="panel-review" class="tab-panel hidden" role="tabpanel">
+        <div id="reviewRoot" class="review-cockpit"></div>
+      </section>
+
       <section id="panel-shop" class="tab-panel hidden" role="tabpanel">
         <section class="shop-panel panel">
           <div class="section-head">
@@ -131,7 +135,7 @@
 
     <footer class="site-footer" aria-label="站点说明">
       <h2>关于人生进度条</h2>
-      <p>在目标工作台规划主线与支线，每天在今日清单聚焦执行，用积累的积分在生命商店兑换奖励。</p>
+      <p>在目标工作台规划主线与支线，每天在今日清单聚焦执行，在复盘页回看长期轨迹，用积累的积分在生命商店兑换奖励。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
         <a href="worldbook.html">前往流浪世界书</a>
@@ -308,7 +312,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=14"></script>
+  <script src="./life.js?v=15"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>

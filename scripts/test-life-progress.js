@@ -1059,7 +1059,94 @@ async function run() {
     assert.equal(nodeById(backToMilestone.data.tree, eSideMilestone).isOngoing, false);
     assert.equal(nodeById(backToMilestone.data.tree, eSideMilestone).points, 25);
 
-    // 20. 旧版 PACA 接口继续可用（已安装的安卓客户端）
+    // 20. 长期复盘接口 (/wf/api/life/review) 与目标近期投入节奏 (tree.nodes[].recent)
+    {
+      await call('/wf/api/auth/register', { method: 'POST', body: { username: 'life_review', password: 'password123' } });
+      const revCookie = (await call('/wf/api/auth/login', { method: 'POST', body: { username: 'life_review', password: 'password123' } })).cookie;
+
+      const revTwoDaysAgo = (() => {
+        const d = new Date(`${today}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() - 2);
+        return d.toISOString().slice(0, 10);
+      })();
+      const rMain = await createNode(revCookie, { track: 'main', kind: 'goal', isOngoing: true, title: '主线人生' });
+      const rMainSubStage = await createNode(revCookie, { parentId: rMain, kind: 'goal', isOngoing: false, title: '季度书单', points: 30 });
+      const rMainSubTask = await createNode(revCookie, { parentId: rMainSubStage, kind: 'task', title: '精读第一本', points: 20 });
+      const rMainDirectTask = await createNode(revCookie, { parentId: rMain, kind: 'task', title: '主线直属小事', points: 10 });
+      const rSide = await createNode(revCookie, { track: 'side', kind: 'goal', isOngoing: true, title: '摄影探索' });
+      const rSideTask = await createNode(revCookie, { parentId: rSide, kind: 'task', title: '扫街练习', points: 15, repeat: 'daily' });
+
+      // 前天完成一条 0 分日常（验证 0 分完成同样计入活跃天数与连续推进）
+      const revZeroDaily = await call(`/wf/api/life/day/${revTwoDaysAgo}/daily`, {
+        method: 'POST', cookie: revCookie, body: { title: '零分早起打卡', points: 0 },
+      });
+      assert.equal(revZeroDaily.response.status, 200);
+      const revZeroItem = revZeroDaily.data.day.items.find((i) => i.title === '零分早起打卡');
+      assert.equal((await setDone(revCookie, revTwoDaysAgo, revZeroItem.id, true)).response.status, 200);
+
+      // 昨天完成支线任务（+15 分）并在商店兑换消耗 10 分（兑换扣分不得拉低复盘正向获分）
+      assert.equal((await schedule(revCookie, yesterday, rSideTask)).response.status, 200);
+      const revYday = (await call(`/wf/api/life/day/${yesterday}`, { cookie: revCookie })).data.day;
+      assert.equal((await setDone(revCookie, yesterday, itemFor(revYday, rSideTask).id, true)).response.status, 200);
+      const revReward = await call('/wf/api/life/rewards', {
+        method: 'POST', cookie: revCookie, body: { track: 'side', title: '胶卷一卷', cost: 10 },
+      });
+      assert.equal(revReward.response.status, 200);
+      assert.equal((await call(`/wf/api/life/rewards/${revReward.data.id}/redeem`, { method: 'POST', cookie: revCookie })).response.status, 200);
+
+      // 今日未完成前查询复盘：应承接截至昨天的 2 天连击并标记 pendingToday = true
+      const revBefore = await call('/wf/api/life/review', { cookie: revCookie });
+      assert.equal(revBefore.response.status, 200);
+      assert.equal(revBefore.data.streaks.all.current, 2, '前天 0 分 + 昨天 15 分应承接 2 天连击');
+      assert.equal(revBefore.data.streaks.all.pendingToday, true);
+      assert.equal(revBefore.data.streaks.all.activeToday, false);
+      assert.equal(revBefore.data.ranges['7d'].summary.all.points, 15, '商店兑换 -10 不应扣减正向获分');
+      assert.equal(revBefore.data.ranges['7d'].summary.all.activeDays, 2);
+
+      // 今日完成主线任务、直接完成主线直属任务、并领取阶段目标「季度书单」
+      assert.equal((await schedule(revCookie, today, rMainSubTask)).response.status, 200);
+      const revToday = (await call(`/wf/api/life/day/${today}`, { cookie: revCookie })).data.day;
+      assert.equal((await setDone(revCookie, today, itemFor(revToday, rMainSubTask).id, true)).response.status, 200);
+      assert.equal((await call(`/wf/api/life/nodes/${rMainDirectTask}/complete`, { method: 'POST', cookie: revCookie })).response.status, 200);
+      assert.equal((await call(`/wf/api/life/nodes/${rMainSubStage}/complete`, { method: 'POST', cookie: revCookie })).response.status, 200);
+
+      const revAfter = await call('/wf/api/life/review', { cookie: revCookie });
+      assert.equal(revAfter.response.status, 200);
+      assert.equal(revAfter.data.streaks.all.current, 3);
+      assert.equal(revAfter.data.streaks.all.longest, 3);
+      assert.equal(revAfter.data.streaks.all.activeToday, true);
+      assert.equal(revAfter.data.streaks.all.pendingToday, false);
+      assert.equal(revAfter.data.ranges['7d'].summary.all.points, 75, '15 + 20 + 10 + 30 = 75');
+      assert.equal(revAfter.data.ranges['7d'].summary.all.doneCount, 5, '0分日常 + 支线任务 + 主线子任务 + 主线直属 + 阶段目标');
+      assert.equal(revAfter.data.weekly.length, 12);
+      assert.equal(revAfter.data.monthly.length, 12);
+
+      // 目标分布：主线展开到一级子目标 + 直属项，与顶层支线并列排行
+      const goalDist = revAfter.data.ranges['30d'].goals;
+      assert.equal(goalDist.find((g) => g.id === rMainSubStage)?.points, 50, '季度书单 20+30');
+      assert.equal(goalDist.find((g) => g.id === rSide)?.points, 15, '摄影探索 15');
+      assert.equal(goalDist.find((g) => g.id === rMain)?.points, 10, '主线直属 10');
+
+      // 里程碑时间线仅记录真实完成的阶段目标
+      assert.equal(revAfter.data.milestones.length, 1);
+      assert.equal(revAfter.data.milestones[0].id, rMainSubStage);
+      assert.equal(revAfter.data.milestones[0].earnedPoints, 50);
+      assert.deepEqual(revAfter.data.milestones[0].path, ['主线人生']);
+
+      // 目标树每个目标节点均携带近期投入节奏 recent
+      const revTree = await treeOf(revCookie);
+      const mainRecent = nodeById(revTree, rMain).recent;
+      assert.ok(mainRecent && Array.isArray(mainRecent.spark14) && mainRecent.spark14.length === 14);
+      assert.equal(mainRecent.points7, 60);
+      assert.equal(mainRecent.points30, 60);
+      assert.equal(mainRecent.activeDays30, 1);
+      assert.equal(mainRecent.spark14[13], 60);
+      const sideRecent = nodeById(revTree, rSide).recent;
+      assert.equal(sideRecent.points7, 15);
+      assert.equal(sideRecent.spark14[12], 15);
+    }
+
+    // 21. 旧版 PACA 接口继续可用（已安装的安卓客户端）
     const legacy = await call(`/wf/api/paca/days/${today}`, { cookie: alice });
     assert.equal(legacy.response.status, 200);
     assert.ok(legacy.data.day);

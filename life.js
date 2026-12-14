@@ -9,12 +9,26 @@
   const TABS = [
     { id: 'day', label: '今日清单' },
     { id: 'goals', label: '目标' },
+    { id: 'review', label: '复盘' },
     { id: 'shop', label: '生命商店' },
+  ];
+  const REVIEW_RANGES = [
+    { id: '7d', label: '近 7 天', days: 7, prevLabel: '前 7 天' },
+    { id: '30d', label: '近 30 天', days: 30, prevLabel: '前 30 天' },
+    { id: '90d', label: '近 90 天', days: 90, prevLabel: '前 90 天' },
+    { id: 'all', label: '全部', days: null, prevLabel: '' },
+  ];
+  const REVIEW_TRACKS = [
+    { id: 'all', label: '全部' },
+    { id: 'main', label: '主线' },
+    { id: 'side', label: '支线' },
+    { id: 'daily', label: '日常' },
   ];
 
   const ICONS = {
     day: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.6M10.5 1.8v2.6"/></svg>',
     goals: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12.6 6.2 7.8l3 2.5L14 3.4"/><circle cx="14" cy="3.4" r="1.3"/></svg>',
+    review: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.2h12M4.2 10.8V7.6M8 10.8V3.8M11.8 10.8V6"/></svg>',
     main: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13 6.2 8.2l3 2.6L14 3.4"/><circle cx="14" cy="3.4" r="1.3"/></svg>',
     side: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3.6" r="1.5"/><circle cx="4" cy="12.4" r="1.5"/><circle cx="12" cy="5.6" r="1.5"/><path d="M4 5.1v5.8M12 7.1c0 2.6-2.2 3.4-8 3.8"/></svg>',
     daily: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8a5.4 5.4 0 1 1-1.7-3.9"/><path d="M12.3 1.7v2.9H9.4"/></svg>',
@@ -201,10 +215,19 @@
     user: null,
     tab: 'day',
     date: shanghaiDate(),
+    treeToday: shanghaiDate(),
     nodes: [],
     wallet: { main: 0, side: 0, daily: 0 },
     day: null,
     dayError: '',
+    review: null,
+    reviewError: '',
+    reviewLoadedRev: -1,
+    reviewRange: '30d',
+    reviewTrack: 'all',
+    reviewTrendMode: 'weekly',
+    reviewSelectedDate: '',
+    reviewDayDetail: null,
     shop: null,
     shopError: '',
     selectedGoalId: '',
@@ -378,7 +401,10 @@
   function applyTree(data) {
     if (!data) return;
     const tree = data.tree || (Array.isArray(data.nodes) ? data : null);
-    if (tree) state.nodes = tree.nodes || [];
+    if (tree) {
+      state.nodes = tree.nodes || [];
+      if (tree.today) state.treeToday = tree.today;
+    }
     const wallet = data.wallet || (tree && tree.wallet);
     if (wallet) state.wallet = wallet;
   }
@@ -441,10 +467,59 @@
       state.day = data.day;
       applyTree(data);
       if (state.tab === 'shop') await loadShop();
+      if (state.tab === 'review') await loadReview(true);
     } else {
       await refresh();
     }
     return data;
+  }
+
+  let reviewRequest = 0;
+  async function loadReview(force = false) {
+    if (!force && state.review && !state.reviewError && state.reviewLoadedRev === lifeRevision) {
+      renderReview();
+      return;
+    }
+    const request = ++reviewRequest;
+    const revision = lifeRevision;
+    try {
+      const data = await api('/life/review');
+      if (request !== reviewRequest) return;
+      if (revision !== lifeRevision) return loadReview(true);
+      state.review = data;
+      state.reviewError = '';
+      state.reviewLoadedRev = revision;
+      if (state.reviewSelectedDate && state.reviewDayDetail?.date === state.reviewSelectedDate) {
+        loadReviewDayDetail(state.reviewSelectedDate, true);
+      }
+      renderReview();
+    } catch (error) {
+      if (request !== reviewRequest) return;
+      if (revision !== lifeRevision) return loadReview(true);
+      state.reviewError = userErrorMessage(error);
+      renderReview();
+    }
+  }
+
+  let reviewDayRequest = 0;
+  async function loadReviewDayDetail(dateKey, silent = false) {
+    if (!dateKey) return;
+    const request = ++reviewDayRequest;
+    state.reviewSelectedDate = dateKey;
+    if (!silent || state.reviewDayDetail?.date !== dateKey) {
+      state.reviewDayDetail = { date: dateKey, loading: true, error: '', day: null };
+      renderReview();
+    }
+    try {
+      const data = await api(`/life/day/${dateKey}`);
+      if (request !== reviewDayRequest || state.reviewSelectedDate !== dateKey) return;
+      state.reviewDayDetail = { date: dateKey, loading: false, error: '', day: data.day || null };
+      renderReview();
+    } catch (error) {
+      if (request !== reviewDayRequest || state.reviewSelectedDate !== dateKey) return;
+      state.reviewDayDetail = { date: dateKey, loading: false, error: userErrorMessage(error), day: null };
+      renderReview();
+    }
   }
 
   let shopRequest = 0;
@@ -472,6 +547,7 @@
 
   async function refresh(options = {}) {
     const jobs = [loadTree(), loadDay()];
+    if (options.review || state.tab === 'review') jobs.push(loadReview(true));
     if (options.shop || state.tab === 'shop') jobs.push(loadShop());
     await Promise.all(jobs);
     renderAll();
@@ -491,6 +567,7 @@
     renderTabs();
     renderDay();
     renderGoals();
+    if (state.tab === 'review') renderReview();
     renderShop();
     if (keepSelector) {
       const target = document.querySelector(keepSelector);
@@ -887,21 +964,36 @@
   function renderSubgoalRow(node) {
     const ongoing = isOngoingGoal(node);
     const done = node.status === 'completed';
+    const progress = node.progress || { done: 0, total: 0, percent: 0 };
+    const percent = done ? 100 : progress.percent;
+    const recent = node.recent || null;
     const glyph = ongoing
       ? '<span class="goal-glyph ongoing" aria-hidden="true">∞</span>'
       : done
         ? '<span class="goal-glyph done" aria-hidden="true">✓</span>'
         : '<span class="goal-glyph" aria-hidden="true">○</span>';
     const metaParts = [];
-    if (ongoing) metaParts.push('长期目标');
-    else if (done) metaParts.push('已完成');
-    else if (node.readyToClaim) metaParts.push(`可领取 ${node.points} 分`);
-    else metaParts.push(`阶段 ${node.points} 分`);
+    if (ongoing) {
+      if (recent && recent.points7 > 0) metaParts.push(`近 7 天 +${recent.points7} 分`);
+      else metaParts.push('长期目标');
+    } else if (done) {
+      metaParts.push('已完成');
+    } else if (node.readyToClaim) {
+      metaParts.push(`可领取 ${node.points} 分`);
+    } else if (progress.total > 0) {
+      metaParts.push(`${progress.done}/${progress.total} · ${percent}%`);
+    } else {
+      metaParts.push(`阶段 ${node.points} 分`);
+    }
     metaParts.push(`已获 ${earnedOf(node)} 分`);
+    const miniMeter = !ongoing && progress.total > 0
+      ? `<span class="subgoal-mini-meter" aria-hidden="true"><span class="meter-track"><span class="meter-fill" style="width:${percent}%"></span></span></span>`
+      : '';
     return `
       <button class="subgoal-row ${done ? 'done' : ''}" type="button" data-action="select-goal" data-id="${node.id}">
         ${glyph}
         <span class="subgoal-row-title">${escapeHtml(node.title)}</span>
+        ${miniMeter}
         <span class="subgoal-row-meta">${metaParts.join(' · ')}</span>
         <span class="subgoal-row-arrow" aria-hidden="true">›</span>
       </button>`;
@@ -1084,6 +1176,71 @@
 
     const doneTaskPoints = doneTasks.reduce((sum, task) => sum + earnedOf(task), 0);
 
+    let heroProgressHtml = '';
+    if (ongoing) {
+      const recent = goal.recent || {
+        points7: 0,
+        points30: 0,
+        activeDays30: 0,
+        spark14: Array(14).fill(0),
+        spark14Active: Array(14).fill(0),
+      };
+      const spark14 = Array.isArray(recent.spark14) && recent.spark14.length === 14 ? recent.spark14 : Array(14).fill(0);
+      const spark14Active = Array.isArray(recent.spark14Active) && recent.spark14Active.length === 14
+        ? recent.spark14Active
+        : spark14.map((v) => (v > 0 ? 1 : 0));
+      const maxSpark = Math.max(1, ...spark14);
+      const activeIn7 = spark14Active.slice(-7).some(Boolean) || recent.points7 > 0;
+      const momentumState = activeIn7
+        ? { cls: 'active', label: '近期推进中' }
+        : recent.activeDays30 > 0
+          ? { cls: 'idle', label: '近 7 天暂无推进' }
+          : { cls: 'quiet', label: '等待首次推进' };
+      const baseToday = state.treeToday || shanghaiDate();
+      const barsHtml = spark14.map((pts, idx) => {
+        const dayKey = addDays(baseToday, idx - 13);
+        const active = Boolean(spark14Active[idx] || pts > 0);
+        const heightPct = pts > 0 ? Math.max(24, Math.round((pts / maxSpark) * 100)) : active ? 22 : 10;
+        const tip = pts > 0
+          ? `${shortDate(dayKey)} · +${pts} 分`
+          : active
+            ? `${shortDate(dayKey)} · 已推进（0 分）`
+            : `${shortDate(dayKey)} · 无记录`;
+        return `<span class="goal-spark-bar ${active ? 'active' : ''}" style="height:${heightPct}%" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></span>`;
+      }).join('');
+      heroProgressHtml = `
+        <div class="goal-momentum-card" aria-label="长期目标近期投入节奏">
+          <div class="goal-momentum-stats">
+            <div class="goal-momentum-item"><span>近 7 天</span><b>+${recent.points7} 分</b></div>
+            <div class="goal-momentum-item"><span>近 30 天</span><b>+${recent.points30} 分</b></div>
+            <div class="goal-momentum-item"><span>30 天活跃</span><b>${recent.activeDays30} 天</b></div>
+            <span class="goal-momentum-badge ${momentumState.cls}">${momentumState.label}</span>
+          </div>
+          <div class="goal-spark-wrap">
+            <div class="goal-spark14" role="img" aria-label="近 14 天投入节奏">${barsHtml}</div>
+            <span class="goal-spark-caption">近 14 天节奏</span>
+          </div>
+        </div>`;
+    } else {
+      const progress = goal.progress || { done: 0, total: 0, percent: 0 };
+      const percent = done ? 100 : progress.percent;
+      const statusText = done
+        ? '阶段目标已达成'
+        : goal.readyToClaim
+          ? `全部子项已完成，可领取 ${goal.points} 分`
+          : progress.total > 0
+            ? `已完成 ${progress.done} / ${progress.total} 项`
+            : '尚未拆解待办子项';
+      heroProgressHtml = `
+        <div class="goal-progress-card ${done ? 'done' : goal.readyToClaim ? 'ready' : ''}" aria-label="阶段目标进度">
+          <div class="goal-progress-head">
+            <span class="goal-progress-label">${escapeHtml(statusText)}</span>
+            <b class="goal-progress-pct">${percent}%</b>
+          </div>
+          <div class="meter-track goal-meter"><div class="meter-fill" style="width:${percent}%"></div></div>
+        </div>`;
+    }
+
     host.innerHTML = `
       ${backBtn}
       <div class="goal-hero" data-node-id="${goal.id}" data-ongoing="${ongoing ? '1' : '0'}">
@@ -1102,6 +1259,7 @@
             <div class="goal-hero-actions">${heroActions.join('')}</div>
           </div>
         </div>
+        ${heroProgressHtml}
         ${state.goalMoreOpen ? `
           <div class="goal-more-bar">
             <button class="small soft" type="button" data-action="wrap-node" data-id="${goal.id}">⤴ 套上层目标</button>
@@ -1140,6 +1298,456 @@
     el('goalsShell').dataset.mobilePane = state.mobileGoalPane;
     renderGoalNav(selectedId);
     renderGoalDetail(selectedId);
+  }
+
+  // ---------- 复盘驾驶舱（周期指标 / 热力图 / 趋势 / 精力分布 / 里程碑） ----------
+  function reviewDayMetric(day, trackFilter) {
+    if (!day) return { points: 0, doneCount: 0 };
+    if (trackFilter === 'all') {
+      return { points: Number(day.points?.total || 0), doneCount: Number(day.doneCount?.total || 0) };
+    }
+    return { points: Number(day.points?.[trackFilter] || 0), doneCount: Number(day.doneCount?.[trackFilter] || 0) };
+  }
+
+  function computeHeatmapThresholds(days, trackFilter) {
+    const positives = days
+      .map((day) => reviewDayMetric(day, trackFilter).points)
+      .filter((pts) => pts > 0)
+      .sort((a, b) => a - b);
+    if (!positives.length) return [1, 10, 25, 50];
+    const pick = (ratio) => positives[Math.min(positives.length - 1, Math.floor((positives.length - 1) * ratio))];
+    const q1 = Math.max(1, pick(0.25));
+    const q2 = Math.max(q1 + 1, pick(0.55));
+    const q3 = Math.max(q2 + 1, pick(0.82));
+    return [1, q1, q2, q3];
+  }
+
+  function heatmapLevel(points, doneCount, thresholds) {
+    if (points <= 0 && doneCount <= 0) return 0;
+    if (points <= 0) return 1;
+    if (points < thresholds[1]) return 1;
+    if (points < thresholds[2]) return 2;
+    if (points < thresholds[3]) return 3;
+    return 4;
+  }
+
+  function renderHeatmapPreview(review, dayByDate) {
+    const selected = state.reviewSelectedDate;
+    if (!selected) return '';
+    const record = dayByDate.get(selected) || {
+      date: selected,
+      points: { main: 0, side: 0, daily: 0, total: 0 },
+      doneCount: { main: 0, side: 0, daily: 0, total: 0 },
+    };
+    const detail = state.reviewDayDetail && state.reviewDayDetail.date === selected ? state.reviewDayDetail : null;
+    const trackChips = TRACKS.map((track) => {
+      const pts = Number(record.points[track] || 0);
+      const cnt = Number(record.doneCount[track] || 0);
+      return `<span class="chip ${pts > 0 ? 'points' : ''}" data-track="${track}">${TRACK_LABELS[track]} +${pts} 分 · ${cnt} 项</span>`;
+    }).join('');
+
+    let itemsHtml = '';
+    if (detail?.loading) {
+      itemsHtml = '<p class="muted review-preview-note">正在读取当日完成事项...</p>';
+    } else if (detail?.error) {
+      itemsHtml = `<p class="muted review-preview-note">当日明细读取失败：${escapeHtml(detail.error)}</p>`;
+    } else if (detail?.day) {
+      const doneItems = (detail.day.items || []).filter((item) => item.doneAt);
+      const goalCredits = (detail.day.credits || []).filter((row) => row.reason === 'goal');
+      if (doneItems.length || goalCredits.length) {
+        const rows = [
+          ...goalCredits.map((row) => `
+            <div class="review-preview-row" data-track="${row.track}">
+              <span>${TRACK_LABELS[row.track]}目标</span>
+              <strong>${escapeHtml(row.title)}</strong>
+              <b>+${row.delta} 分</b>
+            </div>`),
+          ...doneItems.map((item) => `
+            <div class="review-preview-row" data-track="${item.track}">
+              <span>${TRACK_LABELS[item.track]}</span>
+              <strong>${escapeHtml(item.title)}</strong>
+              <b>${Number(item.earnedPoints || 0) > 0 ? '+' + item.earnedPoints + ' 分' : '已完成'}</b>
+            </div>`),
+        ];
+        itemsHtml = `<div class="review-preview-list">${rows.join('')}</div>`;
+      } else if (record.points.total === 0 && record.doneCount.total === 0) {
+        itemsHtml = '<p class="muted review-preview-note">这一天暂无完成记录，可点击右侧按钮前往补录或查看。</p>';
+      } else {
+        itemsHtml = '<p class="muted review-preview-note">当日记录来自目标直接完成或已删除的历史事项。</p>';
+      }
+    }
+
+    return `
+      <div class="heatmap-day-preview" role="region" aria-label="所选日期摘要">
+        <div class="heatmap-preview-head">
+          <div class="heatmap-preview-title">
+            <strong>${escapeHtml(formatDateLabel(selected).replace('周', ' 周'))}</strong>
+            <span class="muted">${selected} · 共 +${record.points.total} 分 · ${record.doneCount.total} 项完成</span>
+          </div>
+          <div class="heatmap-preview-actions">
+            <button class="small soft" type="button" data-action="review-open-day" data-date="${selected}">查看该日清单 →</button>
+            <button class="icon-btn" type="button" data-action="review-close-day" aria-label="收起当日摘要">×</button>
+          </div>
+        </div>
+        <div class="heatmap-preview-chips">${trackChips}</div>
+        ${itemsHtml}
+      </div>`;
+  }
+
+  function renderReviewHeatmap(review, trackFilter) {
+    const today = review.today || shanghaiDate();
+    const start = review.heatmapStart || addDays(today, -364);
+    const dayByDate = new Map((review.heatmapDays || []).map((day) => [day.date, day]));
+    const thresholds = computeHeatmapThresholds(review.heatmapDays || [], trackFilter);
+
+    const weeks = [];
+    let cursor = start;
+    let guard = 0;
+    while (cursor <= today && guard < 60) {
+      const cells = [];
+      for (let d = 0; d < 7; d += 1) {
+        const dateKey = addDays(cursor, d);
+        if (dateKey > today) {
+          cells.push(null);
+        } else {
+          const rec = dayByDate.get(dateKey) || null;
+          const metric = reviewDayMetric(rec, trackFilter);
+          cells.push({
+            date: dateKey,
+            points: metric.points,
+            doneCount: metric.doneCount,
+            level: heatmapLevel(metric.points, metric.doneCount, thresholds),
+          });
+        }
+      }
+      weeks.push({ start: cursor, cells });
+      cursor = addDays(cursor, 7);
+      guard += 1;
+    }
+
+    let lastMonth = '';
+    const monthLabels = weeks.map((week, idx) => {
+      const firstValid = week.cells.find(Boolean);
+      const month = firstValid ? firstValid.date.slice(0, 7) : '';
+      let label = '';
+      if (month && month !== lastMonth) {
+        if (idx === 0 || weeks.length - idx >= 2) {
+          label = `${Number(month.slice(5, 7))}月`;
+        }
+        lastMonth = month;
+      }
+      return `<span class="heatmap-month">${label}</span>`;
+    }).join('');
+
+    const yearActiveDays = (review.heatmapDays || []).filter((day) => {
+      const m = reviewDayMetric(day, trackFilter);
+      return m.points > 0 || m.doneCount > 0;
+    }).length;
+    const yearPoints = (review.heatmapDays || []).reduce((sum, day) => sum + reviewDayMetric(day, trackFilter).points, 0);
+
+    const colsHtml = weeks.map((week) => `
+      <div class="heatmap-col">${week.cells.map((cell) => {
+        if (!cell) return '<span class="heatmap-spacer" aria-hidden="true"></span>';
+        const selected = state.reviewSelectedDate === cell.date;
+        const tip = cell.points > 0 || cell.doneCount > 0
+          ? `${cell.date} · +${cell.points} 分 · ${cell.doneCount} 项完成`
+          : `${cell.date} · 无推进记录`;
+        return `<button class="heatmap-cell ${selected ? 'selected' : ''}" type="button"
+          data-action="review-select-day" data-date="${cell.date}" data-level="${cell.level}"
+          aria-pressed="${selected}" aria-label="${escapeHtml(tip)}" title="${escapeHtml(tip)}"></button>`;
+      }).join('')}</div>`).join('');
+
+    return `
+      <section class="panel review-card review-heatmap-card" data-filter="${trackFilter}">
+        <div class="review-card-head">
+          <div>
+            <h3>近一年活跃热力图</h3>
+            <p class="muted">活跃 ${yearActiveDays} 天 · 累计 +${yearPoints} 分（点击任意格子可看当日摘要）</p>
+          </div>
+          <div class="heatmap-legend" aria-hidden="true">
+            <span>少</span>
+            <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i>
+            <span>多</span>
+          </div>
+        </div>
+        <div class="heatmap-scroll">
+          <div class="heatmap-matrix">
+            <div class="heatmap-months" style="--weeks:${weeks.length}">
+              <span class="heatmap-corner"></span>
+              ${monthLabels}
+            </div>
+            <div class="heatmap-body">
+              <div class="heatmap-weekdays" aria-hidden="true">
+                <span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span>
+              </div>
+              <div class="heatmap-grid" style="--weeks:${weeks.length}">${colsHtml}</div>
+            </div>
+          </div>
+        </div>
+        ${renderHeatmapPreview(review, dayByDate)}
+      </section>`;
+  }
+
+  function renderReviewTrend(review, trackFilter) {
+    const mode = state.reviewTrendMode === 'monthly' ? 'monthly' : 'weekly';
+    const series = mode === 'monthly' ? (review.monthly || []) : (review.weekly || []);
+    const valueOf = (bucket) => (trackFilter === 'all' ? Number(bucket.total || 0) : Number(bucket[trackFilter] || 0));
+    const maxVal = Math.max(0, ...series.map(valueOf));
+    const safeMax = Math.max(1, maxVal);
+    const totalTrend = series.reduce((sum, bucket) => sum + valueOf(bucket), 0);
+
+    const legendTracks = trackFilter === 'all' ? TRACKS : [trackFilter];
+    const legendHtml = legendTracks.map((track) =>
+      `<span class="trend-legend-item" data-track="${track}"><i></i>${TRACK_LABELS[track]}</span>`
+    ).join('');
+
+    const barsHtml = series.map((bucket) => {
+      const val = valueOf(bucket);
+      const heightPct = val > 0 ? Math.max(6, Math.round((val / safeMax) * 100)) : 0;
+      const segOrder = trackFilter === 'all' ? ['daily', 'side', 'main'] : [trackFilter];
+      const segs = val > 0
+        ? segOrder
+            .filter((track) => Number(bucket[track] || 0) > 0)
+            .map((track) => {
+              const share = (Number(bucket[track] || 0) / val) * 100;
+              return `<span class="trend-seg" data-track="${track}" style="height:${share.toFixed(2)}%"></span>`;
+            }).join('')
+        : '';
+      const rangeText = mode === 'monthly' ? bucket.month : `${bucket.start} ~ ${bucket.end}`;
+      const detailTip = trackFilter === 'all'
+        ? `${rangeText}：共 +${bucket.total} 分（主线 ${bucket.main} · 支线 ${bucket.side} · 日常 ${bucket.daily}），完成 ${bucket.doneCount} 项`
+        : `${rangeText}：${TRACK_LABELS[trackFilter]} +${val} 分`;
+      const xLabel = bucket.isCurrent ? (mode === 'monthly' ? '本月' : '本周') : bucket.label;
+      return `
+        <div class="trend-col ${bucket.isCurrent ? 'current' : ''}" title="${escapeHtml(detailTip)}">
+          <span class="trend-val">${val > 0 ? val : ''}</span>
+          <div class="trend-bar-slot">
+            <div class="trend-stack" style="height:${heightPct}%">${segs}</div>
+          </div>
+          <span class="trend-label">${escapeHtml(xLabel)}</span>
+        </div>`;
+    }).join('');
+
+    return `
+      <section class="panel review-card review-trend-card">
+        <div class="review-card-head">
+          <div>
+            <h3>投入趋势</h3>
+            <p class="muted">${mode === 'monthly' ? '近 12 个自然月' : '近 12 个自然周（周一至周日）'} · 共 +${totalTrend} 分</p>
+          </div>
+          <div class="review-trend-tools">
+            <div class="trend-legend">${legendHtml}</div>
+            <div class="segmented" role="group" aria-label="趋势时间粒度">
+              <button class="seg-btn ${mode === 'weekly' ? 'active' : ''}" type="button" data-action="review-trend-mode" data-mode="weekly">按周</button>
+              <button class="seg-btn ${mode === 'monthly' ? 'active' : ''}" type="button" data-action="review-trend-mode" data-mode="monthly">按月</button>
+            </div>
+          </div>
+        </div>
+        ${maxVal > 0
+          ? `<div class="trend-chart" role="img" aria-label="${mode === 'monthly' ? '近12个月' : '近12周'}三轨积分趋势">${barsHtml}</div>`
+          : '<div class="empty">该筛选条件下近 12 个周期还没有正向积分记录。</div>'}
+      </section>`;
+  }
+
+  function renderReviewGoalDistribution(rangeData, rangeSpec, trackFilter) {
+    if (trackFilter === 'daily') {
+      return `
+        <section class="panel review-card review-goals-card">
+          <div class="review-card-head">
+            <div>
+              <h3>目标精力分布</h3>
+              <p class="muted">${rangeSpec.label} · 主线一级子目标与各顶层支线</p>
+            </div>
+          </div>
+          <div class="empty">日常事项直接记录在每日清单中，不挂载目标。<br>${rangeSpec.label}日常累计获得 <b>+${rangeData.dailyPoints || 0} 分</b>。</div>
+        </section>`;
+    }
+
+    const filteredGoals = (rangeData.goals || []).filter((item) => trackFilter === 'all' || item.track === trackFilter);
+    const totalPoints = filteredGoals.reduce((sum, item) => sum + Number(item.points || 0), 0);
+    const rowsHtml = filteredGoals.map((item) => {
+      const pct = totalPoints > 0 ? Math.round((item.points / totalPoints) * 100) : 0;
+      const barPct = totalPoints > 0 ? Math.max(4, Math.round((item.points / totalPoints) * 100)) : 0;
+      const clickable = Boolean(item.id && !item.isDeleted);
+      const tag = clickable ? 'button' : 'div';
+      const attrs = clickable
+        ? `type="button" data-action="review-goto-goal" data-id="${escapeHtml(item.id)}"`
+        : '';
+      return `
+        <${tag} class="dist-row ${clickable ? 'clickable' : ''}" data-track="${item.track}" ${attrs}>
+          <div class="dist-row-top">
+            <span class="dist-title">
+              <i class="dist-dot" aria-hidden="true"></i>
+              <strong>${escapeHtml(item.title)}</strong>
+              ${item.isOngoing ? '<span class="dist-ongoing" title="长期目标">∞</span>' : ''}
+            </span>
+            <span class="dist-figures"><b>+${item.points} 分</b><small>${pct}%</small></span>
+          </div>
+          <div class="meter-track dist-meter"><div class="meter-fill" style="width:${barPct}%"></div></div>
+        </${tag}>`;
+    }).join('');
+
+    const dailyFootnote = trackFilter === 'all' && Number(rangeData.dailyPoints || 0) > 0
+      ? `<p class="review-footnote muted">同期日常事项另获得 +${rangeData.dailyPoints} 分（未计入目标占比）</p>`
+      : '';
+
+    return `
+      <section class="panel review-card review-goals-card">
+        <div class="review-card-head">
+          <div>
+            <h3>目标精力分布</h3>
+            <p class="muted">${rangeSpec.label} · 主线一级子目标与各顶层支线</p>
+          </div>
+          ${totalPoints > 0 ? `<span class="chip points">目标共 +${totalPoints} 分</span>` : ''}
+        </div>
+        ${rowsHtml ? `<div class="dist-list">${rowsHtml}</div>${dailyFootnote}` : `<div class="empty">${rangeSpec.label}暂无主线或支线目标入账记录。</div>`}
+      </section>`;
+  }
+
+  function renderReviewMilestones(review, trackFilter) {
+    if (trackFilter === 'daily') {
+      return `
+        <section class="panel review-card review-milestones-card">
+          <div class="review-card-head">
+            <div>
+              <h3>人生里程碑</h3>
+              <p class="muted">已完成的阶段目标时间线</p>
+            </div>
+          </div>
+          <div class="empty">日常轨道没有阶段目标，切回「全部」「主线」或「支线」即可查看人生里程碑。</div>
+        </section>`;
+    }
+    const items = (review.milestones || []).filter((item) => trackFilter === 'all' || item.track === trackFilter);
+    const listHtml = items.map((item) => `
+      <button class="milestone-item" type="button" data-track="${item.track}" data-action="review-goto-goal" data-id="${escapeHtml(item.id)}">
+        <span class="milestone-rail" aria-hidden="true"><i class="milestone-node"></i></span>
+        <div class="milestone-body">
+          <div class="milestone-meta">
+            <time>${escapeHtml(item.completedDate || '历史记录')}</time>
+            <span class="chip" data-track="${item.track}">${TRACK_LABELS[item.track]}</span>
+            ${item.path?.length ? `<span class="milestone-path">${escapeHtml(item.path.join(' › '))}</span>` : ''}
+          </div>
+          <div class="milestone-title-row">
+            <strong>${escapeHtml(item.title)}</strong>
+            <span class="milestone-score">累计 +${item.earnedPoints} 分</span>
+          </div>
+        </div>
+      </button>`).join('');
+
+    return `
+      <section class="panel review-card review-milestones-card">
+        <div class="review-card-head">
+          <div>
+            <h3>人生里程碑</h3>
+            <p class="muted">真实达成的阶段目标，按完成时间倒序沉淀</p>
+          </div>
+          ${items.length ? `<span class="chip done">已达成 ${items.length} 个</span>` : ''}
+        </div>
+        ${listHtml
+          ? `<div class="milestone-list">${listHtml}</div>`
+          : '<div class="empty">完成的阶段目标会按时间沉淀在这里，成为你的人生里程碑。</div>'}
+      </section>`;
+  }
+
+  function renderReview() {
+    const host = el('reviewRoot');
+    if (!host) return;
+    const prevScrollEl = host.querySelector('.heatmap-scroll');
+    const prevScrollLeft = prevScrollEl ? prevScrollEl.scrollLeft : null;
+
+    const review = state.review;
+    if (!review) {
+      host.innerHTML = state.reviewError
+        ? `<div class="panel review-card"><div class="empty"><span role="status">复盘数据读取失败：${escapeHtml(state.reviewError)}</span><button type="button" data-action="retry-review">重试</button></div></div>`
+        : '<div class="panel review-card"><div class="empty" role="status">正在汇总复盘数据...</div></div>';
+      return;
+    }
+
+    const rangeSpec = REVIEW_RANGES.find((item) => item.id === state.reviewRange) || REVIEW_RANGES[1];
+    const trackFilter = state.reviewTrack || 'all';
+    const rangeData = review.ranges?.[rangeSpec.id] || { summary: {}, goals: [], totalGoalPoints: 0, dailyPoints: 0 };
+    const kpi = rangeData.summary?.[trackFilter] || { points: 0, prevPoints: null, deltaPoints: null, activeDays: 0, doneCount: 0 };
+    const streak = review.streaks?.[trackFilter] || { current: 0, longest: 0, activeToday: false, pendingToday: false };
+
+    let deltaHtml = '<span class="kpi-sub muted">全部历史正向累计</span>';
+    if (kpi.deltaPoints !== null && kpi.deltaPoints !== undefined) {
+      const sign = kpi.deltaPoints > 0 ? '+' : '';
+      const cls = kpi.deltaPoints > 0 ? 'up' : kpi.deltaPoints < 0 ? 'down' : 'flat';
+      const txt = kpi.deltaPoints === 0 ? `较${rangeSpec.prevLabel}持平` : `较${rangeSpec.prevLabel} ${sign}${kpi.deltaPoints} 分`;
+      deltaHtml = `<span class="kpi-sub kpi-delta ${cls}">${txt}</span>`;
+    }
+
+    const activeSub = rangeSpec.days
+      ? `占周期 ${Math.round((kpi.activeDays / rangeSpec.days) * 100)}%（共 ${rangeSpec.days} 天）`
+      : '有正向推进记录的自然日';
+    const streakSub = streak.pendingToday
+      ? `今日待延续 · 历史最长 ${streak.longest} 天`
+      : streak.activeToday && streak.current > 0
+        ? `今日已延续 · 历史最长 ${streak.longest} 天`
+        : `历史最长 ${streak.longest} 天`;
+    const doneSub = rangeSpec.days
+      ? `日均 ${(kpi.doneCount / rangeSpec.days).toFixed(1)} 项（含事情与目标）`
+      : '含完成事情与阶段目标';
+
+    const rangeDesc = rangeData.start ? `${rangeSpec.label} · ${rangeData.start} 至 ${rangeData.end}` : '全部历史正向记录';
+    const trackAttr = trackFilter === 'all' ? '' : ` data-track="${trackFilter}"`;
+
+    host.innerHTML = `
+      <header class="panel review-head">
+        <div class="review-head-title">
+          <h2>复盘与进度轨迹</h2>
+          <p class="muted">${escapeHtml(rangeDesc)}</p>
+        </div>
+        <div class="review-controls">
+          <div class="segmented" role="group" aria-label="统计周期">
+            ${REVIEW_RANGES.map((item) => `
+              <button class="seg-btn ${item.id === rangeSpec.id ? 'active' : ''}" type="button"
+                data-action="review-range" data-range="${item.id}">${item.label}</button>`).join('')}
+          </div>
+          <div class="segmented" role="group" aria-label="轨道筛选">
+            ${REVIEW_TRACKS.map((item) => `
+              <button class="seg-btn ${item.id === trackFilter ? 'active' : ''}" type="button"
+                ${item.id !== 'all' ? `data-track="${item.id}"` : ''}
+                data-action="review-track" data-filter="${item.id}">${item.label}</button>`).join('')}
+          </div>
+        </div>
+      </header>
+
+      <section class="review-kpis" aria-label="周期核心指标">
+        <article class="panel kpi-card"${trackAttr}>
+          <span class="kpi-label">累计获分</span>
+          <strong class="kpi-value">+${kpi.points}<i>分</i></strong>
+          ${deltaHtml}
+        </article>
+        <article class="panel kpi-card">
+          <span class="kpi-label">活跃天数</span>
+          <strong class="kpi-value">${kpi.activeDays}<i>天</i></strong>
+          <span class="kpi-sub muted">${activeSub}</span>
+        </article>
+        <article class="panel kpi-card">
+          <span class="kpi-label">连续推进</span>
+          <strong class="kpi-value">${streak.current}<i>天</i></strong>
+          <span class="kpi-sub ${streak.pendingToday ? 'kpi-pending' : 'muted'}">${streakSub}</span>
+        </article>
+        <article class="panel kpi-card">
+          <span class="kpi-label">完成事项</span>
+          <strong class="kpi-value">${kpi.doneCount}<i>项</i></strong>
+          <span class="kpi-sub muted">${doneSub}</span>
+        </article>
+      </section>
+
+      ${renderReviewHeatmap(review, trackFilter)}
+      ${renderReviewTrend(review, trackFilter)}
+
+      <div class="review-bottom">
+        ${renderReviewGoalDistribution(rangeData, rangeSpec, trackFilter)}
+        ${renderReviewMilestones(review, trackFilter)}
+      </div>`;
+
+    const nextScrollEl = host.querySelector('.heatmap-scroll');
+    if (nextScrollEl) {
+      nextScrollEl.scrollLeft = prevScrollLeft === null ? nextScrollEl.scrollWidth : prevScrollLeft;
+    }
   }
 
   // ---------- 生命商店 ----------
@@ -1921,10 +2529,77 @@
         state.tab = nextTab;
         renderTabs();
         if (state.tab === 'goals') renderGoals();
+        if (state.tab === 'review') {
+          renderReview();
+          await loadReview();
+        }
         if (state.tab === 'shop') {
           renderShop();
           await loadShop();
         }
+        return;
+      }
+      case 'retry-review':
+        await loadReview(true);
+        return;
+      case 'review-range': {
+        const nextRange = button.dataset.range;
+        if (nextRange && state.reviewRange !== nextRange) {
+          state.reviewRange = nextRange;
+          renderReview();
+        }
+        return;
+      }
+      case 'review-track': {
+        const nextFilter = button.dataset.filter;
+        if (nextFilter && state.reviewTrack !== nextFilter) {
+          state.reviewTrack = nextFilter;
+          renderReview();
+        }
+        return;
+      }
+      case 'review-trend-mode': {
+        const nextMode = button.dataset.mode === 'monthly' ? 'monthly' : 'weekly';
+        if (state.reviewTrendMode !== nextMode) {
+          state.reviewTrendMode = nextMode;
+          renderReview();
+        }
+        return;
+      }
+      case 'review-select-day': {
+        const targetDate = button.dataset.date || '';
+        if (!targetDate) return;
+        if (state.reviewSelectedDate === targetDate) {
+          state.reviewSelectedDate = '';
+          state.reviewDayDetail = null;
+          renderReview();
+          return;
+        }
+        await loadReviewDayDetail(targetDate);
+        return;
+      }
+      case 'review-close-day':
+        state.reviewSelectedDate = '';
+        state.reviewDayDetail = null;
+        renderReview();
+        return;
+      case 'review-open-day': {
+        const targetDate = button.dataset.date || '';
+        if (!targetDate) return;
+        state.tab = 'day';
+        renderTabs();
+        await selectDate(targetDate);
+        return;
+      }
+      case 'review-goto-goal': {
+        if (!id) return;
+        state.tab = 'goals';
+        state.selectedGoalId = id;
+        state.mobileGoalPane = 'detail';
+        state.goalMoreOpen = false;
+        state.subgoalComposer = null;
+        renderTabs();
+        renderGoals();
         return;
       }
       case 'goto-main-goal': {

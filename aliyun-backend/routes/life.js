@@ -18,6 +18,7 @@ const {
   LIFE_MAX_DATE_KEY,
   nowIso,
   beijingDateKey,
+  beijingDateKeyFromTimestamp,
   isValidDateKey,
   parseInteger,
   fail,
@@ -42,6 +43,22 @@ function diffDateDays(laterKey, earlierKey) {
   const later = Date.parse(`${laterKey}T00:00:00Z`);
   const earlier = Date.parse(`${earlierKey}T00:00:00Z`);
   return Math.round((later - earlier) / 86400000);
+}
+
+function weekStartMonday(dateKey) {
+  const dow = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
+  return shiftDateKey(dateKey, dow === 0 ? -6 : 1 - dow);
+}
+
+function shiftMonthKey(monthKey, deltaMonths) {
+  const [year, month] = monthKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1 + deltaMonths, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function resolveDayKey(planDate, createdAt) {
+  if (planDate && isValidDateKey(planDate)) return planDate;
+  return beijingDateKeyFromTimestamp(createdAt) || '';
 }
 
 function isRoutineDayItem(item) {
@@ -202,6 +219,11 @@ function registerLifeRoutes(app, ctx) {
 
   // 进度口径：叶子节点中「仅一次」的事情与没有子项的目标计入分母；每天重复的习惯不计入。
   function buildTree(userId) {
+    const today = beijingDateKey();
+    const start30 = shiftDateKey(today, -29);
+    const start7 = shiftDateKey(today, -6);
+    const spark14Dates = Array.from({ length: 14 }, (_, idx) => shiftDateKey(today, idx - 13));
+
     // 日常只在每天的清单里体现：目标树只包含主线与支线
     const rows = loadNodeRows(userId).filter((row) => row.track !== 'daily');
     const byId = new Map(rows.map((row) => [row.id, row]));
@@ -228,6 +250,46 @@ function registerLifeRoutes(app, ctx) {
         .map((row) => [row.node_id, Number(row.total || 0)])
     );
 
+    // 近 30 天节点入账积分与活跃日期（向目标子树向上汇总，用于长期目标近期投入节奏）
+    const recentPointsByNode = new Map();
+    const recentActiveByNode = new Map();
+    const markRecentActive = (nodeId, dayKey) => {
+      if (!nodeId || !dayKey || dayKey < start30 || dayKey > today) return;
+      if (!recentActiveByNode.has(nodeId)) recentActiveByNode.set(nodeId, new Set());
+      recentActiveByNode.get(nodeId).add(dayKey);
+    };
+    const recentAwardRows = db
+      .prepare(
+        `SELECT node_id, plan_date, created_at, delta
+         FROM life_point_ledger
+         WHERE owner_id = ? AND node_id IS NOT NULL AND reason IN ('task', 'goal') AND delta > 0`
+      )
+      .all(userId);
+    for (const award of recentAwardRows) {
+      const dayKey = resolveDayKey(award.plan_date, award.created_at);
+      if (!dayKey || dayKey < start30 || dayKey > today) continue;
+      if (!recentPointsByNode.has(award.node_id)) recentPointsByNode.set(award.node_id, new Map());
+      const map = recentPointsByNode.get(award.node_id);
+      map.set(dayKey, (map.get(dayKey) || 0) + Number(award.delta || 0));
+      markRecentActive(award.node_id, dayKey);
+    }
+    const recentDoneRows = db
+      .prepare(
+        `SELECT node_id, plan_date AS day_key
+         FROM life_day_items
+         WHERE owner_id = ? AND done_at IS NOT NULL AND plan_date >= ? AND plan_date <= ?
+         GROUP BY node_id, plan_date`
+      )
+      .all(userId, start30, today);
+    for (const doneRow of recentDoneRows) {
+      markRecentActive(doneRow.node_id, doneRow.day_key);
+    }
+    for (const row of rows) {
+      if (row.status === 'completed' && row.completed_at) {
+        markRecentActive(row.id, beijingDateKeyFromTimestamp(row.completed_at));
+      }
+    }
+
     function depthOf(row) {
       if (depthCache.has(row.id)) return depthCache.get(row.id);
       let depth = 0;
@@ -249,11 +311,19 @@ function registerLifeRoutes(app, ctx) {
       let repeatChildCount = 0;
       // 这棵子树里已获得的积分：自己 + 所有下级
       let earned = Number(awardByNode.get(row.id) || 0);
+      const recentDayPoints = new Map(recentPointsByNode.get(row.id) || []);
+      const recentActiveDays = new Set(recentActiveByNode.get(row.id) || []);
       for (const kid of kids) {
         const kidStats = visit(kid);
         total += kidStats.total;
         done += kidStats.done;
         earned += kidStats.earned;
+        for (const [dayKey, pts] of kidStats.recentDayPoints.entries()) {
+          recentDayPoints.set(dayKey, (recentDayPoints.get(dayKey) || 0) + pts);
+        }
+        for (const dayKey of kidStats.recentActiveDays) {
+          recentActiveDays.add(dayKey);
+        }
         if (isDailyTask(kid)) repeatChildCount += 1;
         else if (!(kid.kind === 'goal' && kid.is_ongoing) && kid.status !== 'completed') pending += 1;
       }
@@ -264,7 +334,16 @@ function registerLifeRoutes(app, ctx) {
         total += 1;
         if (row.status === 'completed') done += 1;
       }
-      const value = { total, done, pending, repeatChildCount, childCount: kids.length, earned };
+      const value = {
+        total,
+        done,
+        pending,
+        repeatChildCount,
+        childCount: kids.length,
+        earned,
+        recentDayPoints,
+        recentActiveDays,
+      };
       stats.set(row.id, value);
       return value;
     }
@@ -287,6 +366,26 @@ function registerLifeRoutes(app, ctx) {
         !ongoing &&
         row.status === 'active' &&
         ((row.kind === 'goal' && stat.pending === 0) || (row.kind === 'task' && !daily));
+      let recent;
+      if (row.kind === 'goal') {
+        let points7 = 0;
+        let points30 = 0;
+        for (const [dayKey, pts] of stat.recentDayPoints.entries()) {
+          points30 += pts;
+          if (dayKey >= start7) points7 += pts;
+        }
+        const spark14 = spark14Dates.map((dayKey) => Number(stat.recentDayPoints.get(dayKey) || 0));
+        const spark14Active = spark14Dates.map((dayKey) =>
+          stat.recentActiveDays.has(dayKey) || Number(stat.recentDayPoints.get(dayKey) || 0) > 0 ? 1 : 0
+        );
+        recent = {
+          points7,
+          points30,
+          activeDays30: stat.recentActiveDays.size,
+          spark14,
+          spark14Active,
+        };
+      }
       return {
         id: row.id,
         track: row.track,
@@ -309,12 +408,372 @@ function registerLifeRoutes(app, ctx) {
         progress: { done: stat.done, total: stat.total, percent },
         // 这棵子树里已完成的目标和事情实际拿到的积分总和（前端显示为「已获得」）
         earnedPoints: stat.earned,
+        ...(recent ? { recent } : {}),
         canComplete,
         readyToClaim: !ongoing && row.kind === 'goal' && row.status === 'active' && stat.childCount > 0 && stat.pending === 0,
       };
     });
 
-    return { nodes, wallet: getWallet(userId) };
+    return { nodes, wallet: getWallet(userId), today };
+  }
+
+  // ---------- 长期复盘与统计聚合 ----------
+  function buildReview(userId) {
+    const today = beijingDateKey();
+    const yesterday = shiftDateKey(today, -1);
+    const currentWeekMonday = weekStartMonday(today);
+    const heatmapStart = shiftDateKey(currentWeekMonday, -52 * 7);
+    const currentMonth = today.slice(0, 7);
+
+    const allNodes = loadNodeRows(userId);
+    const nodeById = new Map(allNodes.map((row) => [row.id, row]));
+    const tree = buildTree(userId);
+    const treeNodeById = new Map(tree.nodes.map((node) => [node.id, node]));
+
+    const dayMap = new Map();
+    const ensureDay = (dateKey) => {
+      if (!dayMap.has(dateKey)) {
+        dayMap.set(dateKey, {
+          date: dateKey,
+          points: { main: 0, side: 0, daily: 0, total: 0 },
+          doneCount: { main: 0, side: 0, daily: 0, total: 0 },
+        });
+      }
+      return dayMap.get(dateKey);
+    };
+
+    // 1. 正向积分流水（仅计完成事情/完成目标，商店兑换扣分不计入）
+    const ledgerRows = db
+      .prepare(
+        `SELECT track, delta, reason, node_id, title_snapshot, plan_date, created_at
+         FROM life_point_ledger
+         WHERE owner_id = ? AND reason IN ('task', 'goal') AND delta > 0`
+      )
+      .all(userId);
+    const validLedger = [];
+    for (const row of ledgerRows) {
+      if (!LIFE_TRACKS.includes(row.track)) continue;
+      const dayKey = resolveDayKey(row.plan_date, row.created_at);
+      if (!dayKey || dayKey > today) continue;
+      const delta = Number(row.delta || 0);
+      if (delta <= 0) continue;
+      const day = ensureDay(dayKey);
+      day.points[row.track] += delta;
+      day.points.total += delta;
+      // 已被删除的历史节点仍保留在积分流水里，补回 1 次完成计数
+      if (!row.node_id) {
+        day.doneCount[row.track] += 1;
+        day.doneCount.total += 1;
+      }
+      validLedger.push({ ...row, dayKey, delta });
+    }
+
+    // 2. 清单已完成记录（含 0 分完成），并记录已计数的单次任务 ID 防止与节点完成态重复
+    const doneDayItems = db
+      .prepare(
+        `SELECT i.node_id, i.plan_date AS day_key, n.track, n.repeat_mode
+         FROM life_day_items i
+         JOIN life_nodes n ON n.id = i.node_id
+         WHERE i.owner_id = ? AND i.done_at IS NOT NULL`
+      )
+      .all(userId);
+    const countedOnceNodeIds = new Set();
+    for (const item of doneDayItems) {
+      if (!LIFE_TRACKS.includes(item.track) || !isValidDateKey(item.day_key) || item.day_key > today) continue;
+      const day = ensureDay(item.day_key);
+      day.doneCount[item.track] += 1;
+      day.doneCount.total += 1;
+      if (item.repeat_mode === 'once') countedOnceNodeIds.add(item.node_id);
+    }
+
+    // 3. 目标页直接完成的阶段目标与未经过清单的单次事情（含 0 分完成）
+    for (const row of allNodes) {
+      if (row.status !== 'completed' || !LIFE_TRACKS.includes(row.track)) continue;
+      if (row.kind === 'goal' && !row.is_ongoing) {
+        const dayKey = beijingDateKeyFromTimestamp(row.completed_at || row.updated_at);
+        if (dayKey && dayKey <= today) {
+          const day = ensureDay(dayKey);
+          day.doneCount[row.track] += 1;
+          day.doneCount.total += 1;
+        }
+      } else if (row.kind === 'task' && row.repeat_mode === 'once' && !countedOnceNodeIds.has(row.id)) {
+        const dayKey = beijingDateKeyFromTimestamp(row.completed_at || row.updated_at);
+        if (dayKey && dayKey <= today) {
+          const day = ensureDay(dayKey);
+          day.doneCount[row.track] += 1;
+          day.doneCount.total += 1;
+        }
+      }
+    }
+
+    const sortedDays = Array.from(dayMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+    const heatmapDays = sortedDays.filter(
+      (day) => day.date >= heatmapStart && day.date <= today && (day.points.total > 0 || day.doneCount.total > 0)
+    );
+
+    const FILTERS = ['all', 'main', 'side', 'daily'];
+    const dayPointsFor = (day, filter) => (filter === 'all' ? day.points.total : day.points[filter]);
+    const dayDoneFor = (day, filter) => (filter === 'all' ? day.doneCount.total : day.doneCount[filter]);
+    const isDayActiveFor = (day, filter) => dayPointsFor(day, filter) > 0 || dayDoneFor(day, filter) > 0;
+
+    // 连续推进天数：若今日尚未完成但昨日活跃，承接截至昨天的连击并标记 pendingToday
+    const streaks = {};
+    for (const filter of FILTERS) {
+      const activeDates = sortedDays.filter((day) => isDayActiveFor(day, filter)).map((day) => day.date);
+      const activeSet = new Set(activeDates);
+      let longest = 0;
+      let run = 0;
+      for (let i = 0; i < activeDates.length; i += 1) {
+        if (i > 0 && diffDateDays(activeDates[i], activeDates[i - 1]) === 1) run += 1;
+        else run = 1;
+        if (run > longest) longest = run;
+      }
+      const activeToday = activeSet.has(today);
+      let current = 0;
+      let pendingToday = false;
+      let cursor = activeToday ? today : activeSet.has(yesterday) ? yesterday : '';
+      if (!activeToday && cursor) pendingToday = true;
+      while (cursor && activeSet.has(cursor)) {
+        current += 1;
+        cursor = shiftDateKey(cursor, -1);
+      }
+      streaks[filter] = { current, longest, activeToday, pendingToday };
+    }
+
+    // 近 12 自然周（周一至周日）与近 12 自然月三轨堆叠趋势
+    const weekly = [];
+    for (let i = 11; i >= 0; i -= 1) {
+      const start = shiftDateKey(currentWeekMonday, -i * 7);
+      const end = shiftDateKey(start, 6);
+      const effectiveEnd = end > today ? today : end;
+      let main = 0;
+      let side = 0;
+      let daily = 0;
+      let doneCount = 0;
+      for (const day of sortedDays) {
+        if (day.date < start || day.date > effectiveEnd) continue;
+        main += day.points.main;
+        side += day.points.side;
+        daily += day.points.daily;
+        doneCount += day.doneCount.total;
+      }
+      weekly.push({
+        start,
+        end,
+        label: `${Number(start.slice(5, 7))}/${Number(start.slice(8, 10))}`,
+        isCurrent: i === 0,
+        main,
+        side,
+        daily,
+        total: main + side + daily,
+        doneCount,
+      });
+    }
+
+    const monthly = [];
+    for (let i = 11; i >= 0; i -= 1) {
+      const month = shiftMonthKey(currentMonth, -i);
+      let main = 0;
+      let side = 0;
+      let daily = 0;
+      let doneCount = 0;
+      for (const day of sortedDays) {
+        if (day.date.slice(0, 7) !== month) continue;
+        main += day.points.main;
+        side += day.points.side;
+        daily += day.points.daily;
+        doneCount += day.doneCount.total;
+      }
+      monthly.push({
+        month,
+        year: Number(month.slice(0, 4)),
+        label: `${Number(month.slice(5, 7))}月`,
+        isCurrent: i === 0,
+        main,
+        side,
+        daily,
+        total: main + side + daily,
+        doneCount,
+      });
+    }
+
+    // 目标精力分布聚合桶：主线展开到一级子目标（无子目标或直属项归主线本身），支线按顶层支线
+    const mainRoot = allNodes.find((row) => row.track === 'main' && !row.parent_id) || null;
+    const mainHasSubgoals = Boolean(
+      mainRoot && allNodes.some((row) => row.parent_id === mainRoot.id && row.kind === 'goal')
+    );
+
+    const resolveGoalBucket = (entry) => {
+      if (entry.track === 'daily') return null;
+      const node = entry.node_id ? nodeById.get(entry.node_id) : null;
+      if (!node) {
+        return {
+          key: `deleted:${entry.track}`,
+          id: null,
+          track: entry.track,
+          title: entry.track === 'main' ? '已删除主线项' : '已删除支线项',
+          isOngoing: false,
+          isDeleted: true,
+        };
+      }
+      const chain = [node];
+      let cursor = node;
+      let guard = 0;
+      while (cursor.parent_id && nodeById.has(cursor.parent_id) && guard < 64) {
+        cursor = nodeById.get(cursor.parent_id);
+        chain.unshift(cursor);
+        guard += 1;
+      }
+      if (node.track === 'main') {
+        if (mainRoot && mainHasSubgoals && chain[1] && chain[1].kind === 'goal') {
+          return {
+            key: chain[1].id,
+            id: chain[1].id,
+            track: 'main',
+            title: chain[1].title,
+            isOngoing: Boolean(chain[1].is_ongoing),
+            isDeleted: false,
+          };
+        }
+        const root = chain[0];
+        return {
+          key: mainHasSubgoals ? `${root.id}:direct` : root.id,
+          id: root.id,
+          track: 'main',
+          title: mainHasSubgoals ? `${root.title}（主线直属）` : root.title,
+          isOngoing: Boolean(root.is_ongoing),
+          isDeleted: false,
+        };
+      }
+      const root = chain[0];
+      if (root.kind === 'goal') {
+        return {
+          key: root.id,
+          id: root.id,
+          track: 'side',
+          title: root.title,
+          isOngoing: Boolean(root.is_ongoing),
+          isDeleted: false,
+        };
+      }
+      return {
+        key: '__side_loose__',
+        id: '__side_loose__',
+        track: 'side',
+        title: '其他支线事情',
+        isOngoing: false,
+        isDeleted: false,
+      };
+    };
+
+    const rangeSpecs = {
+      '7d': { start: shiftDateKey(today, -6), end: today, prevStart: shiftDateKey(today, -13), prevEnd: shiftDateKey(today, -7) },
+      '30d': { start: shiftDateKey(today, -29), end: today, prevStart: shiftDateKey(today, -59), prevEnd: shiftDateKey(today, -30) },
+      '90d': { start: shiftDateKey(today, -89), end: today, prevStart: shiftDateKey(today, -179), prevEnd: shiftDateKey(today, -90) },
+      all: { start: null, end: today, prevStart: null, prevEnd: null },
+    };
+
+    const ranges = {};
+    for (const [key, spec] of Object.entries(rangeSpecs)) {
+      const inCurrent = (dateKey) => (!spec.start || dateKey >= spec.start) && dateKey <= spec.end;
+      const inPrev = (dateKey) => Boolean(spec.prevStart) && dateKey >= spec.prevStart && dateKey <= spec.prevEnd;
+
+      const summary = {};
+      for (const filter of FILTERS) {
+        let points = 0;
+        let prevPoints = spec.prevStart ? 0 : null;
+        let activeDays = 0;
+        let doneCount = 0;
+        for (const day of sortedDays) {
+          if (inCurrent(day.date)) {
+            points += dayPointsFor(day, filter);
+            doneCount += dayDoneFor(day, filter);
+            if (isDayActiveFor(day, filter)) activeDays += 1;
+          } else if (inPrev(day.date)) {
+            prevPoints += dayPointsFor(day, filter);
+          }
+        }
+        summary[filter] = {
+          points,
+          prevPoints,
+          deltaPoints: prevPoints === null ? null : points - prevPoints,
+          activeDays,
+          doneCount,
+        };
+      }
+
+      const bucketMap = new Map();
+      let dailyPoints = 0;
+      for (const entry of validLedger) {
+        if (!inCurrent(entry.dayKey)) continue;
+        if (entry.track === 'daily') {
+          dailyPoints += entry.delta;
+          continue;
+        }
+        const bucket = resolveGoalBucket(entry);
+        if (!bucket) continue;
+        if (!bucketMap.has(bucket.key)) {
+          bucketMap.set(bucket.key, { ...bucket, points: 0 });
+        }
+        bucketMap.get(bucket.key).points += entry.delta;
+      }
+      const goals = Array.from(bucketMap.values())
+        .sort((a, b) => b.points - a.points || a.title.localeCompare(b.title, 'zh-CN'))
+        .map(({ key: _unused, ...rest }) => rest);
+      const totalGoalPoints = goals.reduce((sum, item) => sum + item.points, 0);
+
+      ranges[key] = {
+        start: spec.start,
+        end: spec.end,
+        summary,
+        goals,
+        totalGoalPoints,
+        dailyPoints,
+      };
+    }
+
+    // 人生里程碑时间线：仅收录真实已完成的阶段目标
+    const pathFor = (node) => {
+      const titles = [];
+      let cursor = node;
+      let guard = 0;
+      while (cursor && cursor.parentId && treeNodeById.has(cursor.parentId) && guard < 64) {
+        const parent = treeNodeById.get(cursor.parentId);
+        titles.unshift(parent.title);
+        cursor = parent;
+        guard += 1;
+      }
+      return titles;
+    };
+
+    const milestones = tree.nodes
+      .filter((node) => node.kind === 'goal' && !node.isOngoing && node.status === 'completed')
+      .map((node) => {
+        const raw = nodeById.get(node.id);
+        const completedAt = node.completedAt || (raw && raw.updated_at) || '';
+        return {
+          id: node.id,
+          track: node.track,
+          title: node.title,
+          path: pathFor(node),
+          points: node.points,
+          earnedPoints: node.earnedPoints,
+          completedAt,
+          completedDate: beijingDateKeyFromTimestamp(completedAt) || '',
+        };
+      })
+      .sort((a, b) => String(b.completedAt || '').localeCompare(String(a.completedAt || '')) || b.id.localeCompare(a.id));
+
+    return {
+      today,
+      heatmapStart,
+      heatmapDays,
+      streaks,
+      weekly,
+      monthly,
+      ranges,
+      milestones,
+    };
   }
 
   // 每天自动进清单的事情：主线 / 支线里勾了「每天自动加入清单」的，以及日常里设为「每天重复」的
@@ -769,10 +1228,14 @@ function registerLifeRoutes(app, ctx) {
     return res.json({ ok: true, tree: buildTree(userId), wallet: getWallet(userId) });
   }
 
-  // ---------- 目标树 ----------
+  // ---------- 目标树与复盘 ----------
 
   app.get('/wf/api/life/tree', requireAuth, (req, res) => {
     res.json(buildTree(req.user.id));
+  });
+
+  app.get('/wf/api/life/review', requireAuth, (req, res) => {
+    res.json(buildReview(req.user.id));
   });
 
   app.post('/wf/api/life/nodes', requireAuth, (req, res) => {
