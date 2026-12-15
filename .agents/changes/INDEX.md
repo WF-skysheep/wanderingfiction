@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 00:28 | `fullstack` | `deployed-aliyun` | 升级为全员强制绑定邮箱门禁：所有存量账号（含管理员）未绑定主流邮箱前拦截全部业务 API（403 EMAIL_BIND_REQUIRED）与页面，提供不可跳过绑定卡片与跨页回跳 | [2026-12-16-0028-mandatory-email-binding-gate.md](./2026-12-16-0028-mandatory-email-binding-gate.md) |
 | 2026-12-15 23:04 | `android` | `deployed-aliyun` | 同步网站最新能力至 Android v1.1.27（versionCode 29）：四标签人生进度条与复盘驾驶舱、长期目标/按次计分/改期撤销、邮箱唯一认证与账号找回、世界书下线与本人只读归档 | [2026-12-15-2304-android-v1-1-27-life-cockpit-email-auth-worldbook-archive.md](./2026-12-15-2304-android-v1-1-27-life-cockpit-email-auth-worldbook-archive.md) |
 | 2026-12-14 23:51 | `fullstack` | `deployed-aliyun` | 上线主流邮箱唯一认证与账号找回体系：26域白名单与别名归一化去重、自托管暗夜活字SVG图形码、零依赖原生SMTP发信、单IP每日注册上限、用户名/邮箱双登录、找回用户名重置密码及老账号绑定引导 | [2026-12-14-2351-email-unique-auth-and-recovery.md](./2026-12-14-2351-email-unique-auth-and-recovery.md) |
 | 2026-12-14 23:14 | `fullstack` | `deployed-aliyun` | 阶段一下线流浪世界书：全站收拢为流浪小说与人生进度条双入口，小说内仅对历史关联作品保留只读折叠备注，独立页瘦身为本人只读归档与TXT/JSON导出，后端写接口统一退役410 | [2026-12-14-2314-retire-worldbook-to-readonly-archive.md](./2026-12-14-2314-retire-worldbook-to-readonly-archive.md) |

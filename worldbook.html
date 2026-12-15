@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
   <script src="./site-config.js?v=1"></script>
-  <script defer src="./site-notices.js?v=entry2"></script>
+  <script defer src="./site-notices.js?v=entry3"></script>
 </head>
 <body data-wf-page="worldbook" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -42,8 +42,8 @@
     </header>
 
     <section id="authGate" class="auth-gate panel hidden">
-      <h2>登录后查看与导出本人历史世界书</h2>
-      <p class="muted">所有历史世界书已转为仅原创建者本人可见的只读归档。曾经关联到流浪小说的设定，也已整理保留在对应作品顶部的只读「原世界书备注」中。</p>
+      <h2 id="authGateTitle">登录后查看与导出本人历史世界书</h2>
+      <p class="muted" id="authGateHint">所有历史世界书已转为仅原创建者本人可见的只读归档。曾经关联到流浪小说的设定，也已整理保留在对应作品顶部的只读「原世界书备注」中。</p>
       <a id="authGateLoginLink" class="btn" href="wf.html?next=worldbook.html">登录或注册</a>
     </section>
 
@@ -105,7 +105,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./worldbook.js?v=11"></script>
+  <script src="./worldbook.js?v=12"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>

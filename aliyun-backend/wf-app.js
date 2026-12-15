@@ -53,6 +53,7 @@ function createApp({
   aiProvider,
   emailProvider,
   requireRegisterEmail,
+  requireEmailBinding,
   maxRegistrationsPerIp24h,
   corsOrigin,
   siteRoot,
@@ -79,6 +80,16 @@ function createApp({
       : (envRequireRegisterEmail === 'false' || envRequireRegisterEmail === '0'
         ? false
         : (String(process.env.NODE_ENV || '').toLowerCase() === 'production' || mailProvider.configured === true)));
+  // 全员强制绑定邮箱：显式参数 > 环境变量 > 跟随注册邮箱验证开关。
+  // 开启后，存量未绑定邮箱的老账号（含管理员）在绑定完成前不得使用任何业务页面与业务 API。
+  const envRequireEmailBinding = String(process.env.WF_REQUIRE_EMAIL_BINDING || '').trim().toLowerCase();
+  const resolvedRequireEmailBinding = typeof requireEmailBinding === 'boolean'
+    ? requireEmailBinding
+    : (envRequireEmailBinding === 'true' || envRequireEmailBinding === '1'
+      ? true
+      : (envRequireEmailBinding === 'false' || envRequireEmailBinding === '0'
+        ? false
+        : resolvedRequireRegisterEmail));
   const resolvedMaxRegPerIp24h = Number(maxRegistrationsPerIp24h ?? process.env.WF_MAX_REGISTRATIONS_PER_IP_24H) || 2;
   const resolvedSiteRoot = path.resolve(siteRoot || process.env.WF_SITE_ROOT || path.join(__dirname, '..'));
   const resolvedWriterLockTimeoutMs =
@@ -230,13 +241,36 @@ function createApp({
     return next();
   }
 
+  const EMAIL_BIND_REQUIRED_CODE = 'EMAIL_BIND_REQUIRED';
+  const EMAIL_BIND_REQUIRED_WEB = '请先绑定主流邮箱后再使用本站功能';
+  const EMAIL_BIND_REQUIRED_ANDROID = '请先在网页端（wanderingfiction.xyz/wf.html）登录后绑定主流邮箱，再回到 App 使用';
+
+  function isAndroidClient(req) {
+    return /WanderingFictionAndroid/.test(String(req.get('user-agent') || ''));
+  }
+
+  function rejectUnboundEmail(req, res) {
+    return res.status(403).json({
+      error: isAndroidClient(req) ? EMAIL_BIND_REQUIRED_ANDROID : EMAIL_BIND_REQUIRED_WEB,
+      code: EMAIL_BIND_REQUIRED_CODE,
+    });
+  }
+
+  // 仅校验登录态：绑定邮箱、查询绑定状态、退出登录等门禁白名单路由使用
+  function requireSession(req, res, next) {
+    if (!req.user) return fail(res, 401, '请先登录');
+    return next();
+  }
+
   function requireAuth(req, res, next) {
     if (!req.user) return fail(res, 401, '请先登录');
+    if (resolvedRequireEmailBinding && !req.user.emailBound) return rejectUnboundEmail(req, res);
     return next();
   }
 
   function requireAdmin(req, res, next) {
     if (!req.user) return fail(res, 401, '请先登录');
+    if (resolvedRequireEmailBinding && !req.user.emailBound) return rejectUnboundEmail(req, res);
     if (req.user.role !== 'admin') return fail(res, 403, '仅管理员可操作');
     return next();
   }
@@ -2579,6 +2613,7 @@ function createApp({
     emailCodeLimiter,
     mailProvider,
     resolvedRequireRegisterEmail,
+    resolvedRequireEmailBinding,
     resolvedMaxRegPerIp24h,
     communityWriteLimiter,
     writingWriteLimiter,
@@ -2590,6 +2625,7 @@ function createApp({
     cookieSameSite,
     cookieSecure,
     cookieDomain,
+    requireSession,
     requireAuth,
     requireAdmin,
     mapWritingDraft,

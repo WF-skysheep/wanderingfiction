@@ -2,6 +2,7 @@ const API_CANDIDATES = window.WF_SITE_CONFIG.getApiBases();
 
 let state = {
   user: null,
+  emailBindRequired: false,
   projects: [],
   projectsPage: 1,
   projectsHasMore: false,
@@ -60,6 +61,12 @@ async function api(path, options = {}) {
         const msg = data && data.error ? data.error : '请求失败';
         const error = new Error(msg);
         error.responseReceived = true;
+        error.status = resp.status;
+        if (data && data.code) error.code = String(data.code);
+        // 已打开的旧标签页兜底：业务调用被强制绑定门禁拦下时，立即切回绑定视图
+        if (resp.status === 403 && error.code === 'EMAIL_BIND_REQUIRED') {
+          switchToMandatoryBindGate();
+        }
         throw error;
       }
       state.activeApiBase = base;
@@ -82,20 +89,64 @@ function authVisible(loggedIn) {
   el('mainNav').classList.toggle('hidden', !loggedIn);
 }
 
+// 全员强制绑定邮箱：未绑定前不进入任何业务视图，也不发起任何业务请求。
+// 视图不可跳过：只保留「退出登录」，方便用户换账号登录后再绑定。
+function applyMandatoryBindGate(required) {
+  const gate = Boolean(required);
+  state.emailBindRequired = gate;
+  const area = el('mandatoryEmailBindArea');
+  if (area) area.classList.toggle('hidden', !gate);
+  if (gate) {
+    el('authArea').classList.add('hidden');
+    el('appArea').classList.add('hidden');
+    el('mainNav').classList.remove('hidden');
+    for (const id of ['btnAwards', 'btnCommunity', 'btnMessages', 'btnAdmin']) {
+      const node = el(id);
+      if (node) node.classList.add('hidden');
+    }
+    const who = el('whoami');
+    if (who) who.textContent = `当前用户：${state.user?.username || ''}（待绑定邮箱）`;
+    loadCaptcha('bind').catch(() => {});
+    return;
+  }
+  for (const id of ['btnAwards', 'btnCommunity', 'btnMessages']) {
+    const node = el(id);
+    if (node) node.classList.remove('hidden');
+  }
+  const adminButton = el('btnAdmin');
+  if (adminButton) adminButton.classList.toggle('hidden', state.user?.role !== 'admin');
+}
+
+let mandatoryBindSwitching = false;
+function switchToMandatoryBindGate() {
+  if (mandatoryBindSwitching || state.emailBindRequired) return;
+  mandatoryBindSwitching = true;
+  Promise.resolve()
+    .then(() => bootstrap())
+    .catch(() => {})
+    .finally(() => { mandatoryBindSwitching = false; });
+}
+
 async function bootstrap() {
   let me;
   try {
     me = await api('/auth/me');
   } catch (err) {
+    applyMandatoryBindGate(false);
     authVisible(false);
     el('whoami').textContent = '暂时无法确认登录状态，请刷新重试';
     toast(userErrorMessage(err), true);
     return;
   }
   state.user = me.user || null;
+  if (me.loggedIn && me.emailBindRequired === true) {
+    // 强制绑定门禁：到此为止，不加载项目、工作台、勋章等任何业务数据
+    applyMandatoryBindGate(true);
+    return;
+  }
+  applyMandatoryBindGate(false);
   authVisible(me.loggedIn);
   renderWhoami();
-  syncEmailBindBanner();
   if (!me.loggedIn) {
     // 注册面板按需读取是否强制邮箱验证；接口不可用或字段缺失时保持邮箱区可见
     loadAuthConfig().catch(() => {});
@@ -3628,8 +3679,13 @@ async function submitAuth(event) {
       el('loginUser').value = username;
       el('regPass').value = '';
     }
-    await api('/auth/login', { method: 'POST', body: { username, password } });
+    const loginRes = await api('/auth/login', { method: 'POST', body: { username, password } });
     el('loginPass').value = '';
+    if (loginRes?.emailBindRequired === true) {
+      // 未绑定邮箱：先留在本页完成强制绑定，保留 ?next= 以便绑定后无缝回跳
+      await bootstrap();
+      return;
+    }
     const nextPage = new URLSearchParams(location.search).get('next') || '';
     if (/^(life\.html|worldbook\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
       location.href = './' + nextPage;
@@ -3660,7 +3716,6 @@ const emailAuth = {
   captchas: { reg: null, reset: null, bind: null },
   cooldownTimers: { reg: null, reset: null, bind: null },
 };
-const BIND_EMAIL_DISMISS_KEY = 'wf_bind_email_dismissed';
 
 const EMAIL_PANELS = {
   reg: {
@@ -3703,18 +3758,6 @@ function renderWhoami() {
   node.textContent = user.emailBound && user.emailMasked
     ? `当前用户：${user.username} · 已绑定 ${user.emailMasked}`
     : `当前用户：${user.username}`;
-}
-
-function syncEmailBindBanner() {
-  const banner = el('emailBindBanner');
-  if (!banner) return;
-  const user = state.user;
-  let dismissed = false;
-  try {
-    dismissed = sessionStorage.getItem(BIND_EMAIL_DISMISS_KEY) === '1';
-  } catch { /* 忽略存储异常 */ }
-  const shouldShow = Boolean(user) && user.emailBound === false && !dismissed;
-  banner.classList.toggle('hidden', !shouldShow);
 }
 
 function applyAuthConfig() {
@@ -3850,23 +3893,6 @@ function showResetPanel(show) {
   }
 }
 
-function openBindEmailModal() {
-  const modal = el('bindEmailModal');
-  if (!modal) return;
-  el('bindEmailStatus').textContent = '';
-  if (typeof modal.showModal === 'function' && !modal.open) modal.showModal();
-  else modal.setAttribute('open', '');
-  loadCaptcha('bind').catch(() => {});
-  el('bindEmail').focus();
-}
-
-function closeBindEmailModal() {
-  const modal = el('bindEmailModal');
-  if (!modal) return;
-  if (typeof modal.close === 'function' && modal.open) modal.close();
-  else modal.removeAttribute('open');
-}
-
 for (const [kind, panel] of Object.entries(EMAIL_PANELS)) {
   const refresh = el(panel.refreshBtn);
   if (refresh) refresh.onclick = () => { loadCaptcha(kind).catch(() => {}); };
@@ -3922,15 +3948,6 @@ el('resetPasswordForm').addEventListener('submit', async (event) => {
   }
 });
 
-el('btnOpenBindEmail').onclick = () => openBindEmailModal();
-el('btnDismissBindEmail').onclick = () => {
-  try {
-    sessionStorage.setItem(BIND_EMAIL_DISMISS_KEY, '1');
-  } catch { /* 忽略存储异常 */ }
-  syncEmailBindBanner();
-};
-el('closeBindEmail').onclick = () => closeBindEmailModal();
-
 el('bindEmailForm').addEventListener('submit', async (event) => {
   event.preventDefault();
   const email = el('bindEmail').value.trim();
@@ -3944,19 +3961,24 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
   setButtonBusy(button, true, '绑定中…');
   try {
     const result = await api('/auth/email/bind', { method: 'POST', body: { email, emailCode } });
+    if (result?.ok !== true) throw new Error('绑定结果异常，请刷新重试');
+    state.emailBindRequired = false;
     if (state.user) {
       state.user.emailBound = true;
       state.user.emailMasked = result?.emailMasked || null;
     }
-    try {
-      sessionStorage.removeItem(BIND_EMAIL_DISMISS_KEY);
-    } catch { /* 忽略存储异常 */ }
+    statusNode.textContent = '';
     el('bindEmail').value = '';
     el('bindEmailCode').value = '';
     el('bindCaptchaAnswer').value = '';
-    closeBindEmailModal();
-    syncEmailBindBanner();
-    renderWhoami();
+    // 绑定成功后按 ?next= 无缝回跳来源页；否则直接丝滑进入写作区
+    const nextPage = new URLSearchParams(location.search).get('next') || '';
+    if (/^(life\.html|worldbook\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
+      location.href = './' + nextPage;
+      return;
+    }
+    await bootstrap();
+    window.dispatchEvent(new Event('wf-signed-in'));
     toast('邮箱绑定成功');
   } catch (error) {
     statusNode.textContent = userErrorMessage(error);

@@ -93,6 +93,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     emailCodeLimiter,
     mailProvider,
     resolvedRequireRegisterEmail,
+    resolvedRequireEmailBinding,
     resolvedMaxRegPerIp24h,
     assistantInFlight,
     deleteSession,
@@ -102,6 +103,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     cookieSameSite,
     cookieSecure,
     cookieDomain,
+    requireSession,
     requireAuth,
     getCreatorWorkspace,
     getFlowSummary,
@@ -212,6 +214,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     res.json({
       ok: true,
       requireRegisterEmail: resolvedRequireRegisterEmail,
+      requireEmailBinding: resolvedRequireEmailBinding,
       emailConfigured: Boolean(mailProvider.configured),
       maxRegistrationsPerIp24h: resolvedMaxRegPerIp24h,
     });
@@ -546,6 +549,7 @@ function registerAuthAssistantRoutes(app, ctx) {
         emailBound: Boolean(user.email_normalized),
         emailMasked: user.email ? maskEmail(user.email) : null,
       },
+      emailBindRequired: Boolean(resolvedRequireEmailBinding && !user.email_normalized),
     });
   }));
 
@@ -589,7 +593,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     return res.json({ ok: true, username: user.username });
   }));
 
-  app.post('/wf/api/auth/email/bind', requireAuth, authLimiter, asyncHandler(async (req, res) => {
+  app.post('/wf/api/auth/email/bind', requireSession, authLimiter, asyncHandler(async (req, res) => {
     const rawEmail = String(req.body?.email || '').trim();
     const emailCode = String(req.body?.emailCode || '').trim();
     if (!rawEmail || !emailCode) return fail(res, 400, '请填写主流邮箱并输入 6 位邮件验证码');
@@ -635,9 +639,14 @@ function registerAuthAssistantRoutes(app, ctx) {
 
   app.get('/wf/api/auth/me', (req, res) => {
     if (!req.user) return res.json({ loggedIn: false });
+    const emailBindRequired = Boolean(resolvedRequireEmailBinding && !req.user.emailBound);
+    // 未绑定邮箱时不再查询或暴露任何业务数据，前端据此直接进入强制绑定视图
+    if (emailBindRequired) {
+      return res.json({ loggedIn: true, user: req.user, unreadCount: 0, emailBindRequired: true });
+    }
     cleanMessageData(db);
     const unread = db.prepare('SELECT COUNT(*) AS c FROM messages WHERE user_id = ? AND is_read = 0').get(req.user.id).c;
-    return res.json({ loggedIn: true, user: req.user, unreadCount: unread });
+    return res.json({ loggedIn: true, user: req.user, unreadCount: unread, emailBindRequired: false });
   });
 
   app.get('/wf/api/creator/workspace', requireAuth, (req, res) => {

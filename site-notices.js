@@ -56,7 +56,8 @@
     try {
       const me = await api('auth/me');
       if (id !== generation) return;
-      if (!me.loggedIn || !me.unreadCount) { dialog.close(); return; }
+      // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
+      if (!me.loggedIn || me.emailBindRequired || !me.unreadCount) { dialog.close(); return; }
       dialog.querySelector('h2').textContent = `你有 ${me.unreadCount} 条未读消息`;
       list.replaceChildren();
       status.textContent = '正在读取消息…';

@@ -3026,15 +3026,52 @@
   });
 
   // ---------- 启动 ----------
+  // 门禁文案：未登录保持原有引导；已登录但未绑定邮箱时切换为强制绑定提示
+  const AUTH_GATE_COPY = {
+    login: {
+      title: '登录后使用人生进度条',
+      hint: '先在「目标」拆解主线与支线，每天在「今日清单」挑选行动，攒够积分去生命商店兑换奖励。',
+      button: '登录或注册',
+    },
+    bind: {
+      title: '请先绑定主流邮箱',
+      hint: '所有账号均须绑定唯一主流邮箱，绑定完成后才能继续使用人生进度条。绑定后不可更换或解绑，并可用于找回账号密码。',
+      button: '前往绑定邮箱',
+    },
+  };
+
+  function setAuthGateMode(mode) {
+    const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : 'login'];
+    const title = el('authGateTitle');
+    const hint = el('authGateHint');
+    const link = el('authGateLoginLink');
+    const intro = el('authGateIntro');
+    if (title) title.textContent = copy.title;
+    if (hint) hint.textContent = copy.hint;
+    if (link) link.textContent = copy.button;
+    if (intro) intro.classList.toggle('hidden', mode === 'bind');
+  }
+
   async function bootstrap() {
     try {
       const me = await api('/auth/me');
       if (!me.loggedIn) {
+        setAuthGateMode('login');
         el('whoami').textContent = '当前未登录';
         el('authGate').classList.remove('hidden');
         el('lifeApp').classList.add('hidden');
         return;
       }
+      if (me.emailBindRequired) {
+        // 强制绑定门禁：不展示进度条、不拉取任何业务数据，只引导回 wf.html 完成绑定后跳回本页
+        setAuthGateMode('bind');
+        el('whoami').textContent = `${me.user.username}（待绑定邮箱）`;
+        el('authGate').classList.remove('hidden');
+        el('lifeApp').classList.add('hidden');
+        el('walletBar').classList.add('hidden');
+        return;
+      }
+      setAuthGateMode('login');
       state.user = me.user;
       el('whoami').textContent = me.user.username;
       el('authGate').classList.add('hidden');
@@ -3043,6 +3080,7 @@
       el('walletBar').classList.remove('hidden');
       document.body.classList.add('life-ready');
     } catch (error) {
+      setAuthGateMode('login');
       el('whoami').textContent = '连接失败';
       el('authGate').classList.remove('hidden');
       el('lifeApp').classList.add('hidden');

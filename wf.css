@@ -1695,7 +1695,7 @@ details.legacy-wb-note[open] > summary::before {
 }
 .reset-panel.hidden,
 .email-section.hidden,
-.email-bind-banner.hidden { display: none !important; }
+.mandatory-email-bind.hidden { display: none !important; }
 .reset-panel > .muted { margin: 0 0 10px; }
 
 .email-section {
@@ -1731,48 +1731,35 @@ details.legacy-wb-note[open] > summary::before {
   cursor: pointer;
 }
 
-.email-bind-banner {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid rgba(207, 169, 104, 0.3);
-  border-radius: 4px;
-  background: rgba(207, 169, 104, 0.07);
-}
-.email-bind-text { flex: 1 1 240px; min-width: 0; }
-.email-bind-text h2 { margin: 0 0 4px; font-size: 15px; color: var(--wf-text); }
-.email-bind-text p { margin: 0; }
-.email-bind-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-
-.bind-email-modal {
-  width: min(520px, 94vw);
-  max-height: 90vh;
-  padding: 16px;
-  overflow: auto;
-  color: var(--wf-text);
-  background: var(--card);
-  border: 1px solid rgba(207, 169, 104, 0.3);
+/* 全员强制绑定邮箱门禁：主区域内的独立卡片，没有「暂不」或「关闭」，不可跳过 */
+.mandatory-email-bind {
+  width: 100%;
+  max-width: 540px;
+  margin: 24px auto;
+  padding: 20px;
+  border: 1px solid rgba(207, 169, 104, 0.34);
   border-top: 2px solid var(--wf-primary);
-  border-radius: 4px;
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.76);
 }
-.bind-email-modal::backdrop {
-  background: rgba(5, 6, 9, 0.78);
-  backdrop-filter: blur(6px);
+.mandatory-email-bind h2 {
+  margin: 0 0 10px;
+  font-size: 19px;
+  color: var(--wf-gold);
 }
-.bind-email-modal .collaboration-head { margin-bottom: 12px; }
+.mandatory-email-bind > .muted {
+  margin: 0 0 14px;
+  line-height: 1.65;
+}
+.mandatory-email-bind .row { gap: 10px; }
+.mandatory-email-bind input { min-width: 0; }
+.mandatory-email-bind .email-hint { margin: 0; }
+/* 压过 site-ui.css 的全站按钮基准高度（36px），门禁按钮统一 44px 触控目标 */
+body[data-wf-page] .mandatory-email-bind button { min-height: 44px; }
+.mandatory-email-bind #doBindEmail { width: 100%; }
 
 @media (max-width: 660px) {
   .captcha-row button,
   .code-row button,
-  .email-bind-actions button,
   .reset-panel button { min-height: 44px; }
   .captcha-img { height: 44px; }
-  .email-bind-actions { width: 100%; }
-  .email-bind-actions button { flex: 1 1 120px; }
+  .mandatory-email-bind { margin: 16px auto; padding: 16px; }
 }

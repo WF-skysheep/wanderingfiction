@@ -2,7 +2,7 @@
 'use strict';
 
 // 邮箱唯一认证专项回归：白名单 / 别名归一化 / 图形验证码一次性消费 / 强制邮箱注册 /
-// 用户名与邮箱双登录 / 忘记账号密码 / 存量老账号绑定邮箱 / 真实本地 TCP SMTP 发信。
+// 用户名与邮箱双登录 / 忘记账号密码 / 存量老账号绑定邮箱 / 全员强制绑定门禁 / 真实本地 TCP SMTP 发信。
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -214,6 +214,7 @@ async function runHttpFlows() {
     const config = await request(baseUrl, '/wf/api/auth/config');
     assert.equal(config.status, 200);
     assert.equal(config.data.requireRegisterEmail, true);
+    assert.equal(config.data.requireEmailBinding, true);
     assert.equal(config.data.emailConfigured, true);
     assert.equal(config.data.maxRegistrationsPerIp24h, 2);
 
@@ -469,12 +470,49 @@ async function runHttpFlows() {
     });
     assert.equal(newPasswordLogin.status, 200, JSON.stringify(newPasswordLogin.data));
 
-    // ── 存量老账号登录后绑定邮箱 ──
+    // ── 全员强制绑定邮箱：存量老账号（含管理员）绑定前禁止使用任何业务功能 ──
     const legacyHash = await bcrypt.hash('legacypass', 12);
-    db.prepare('INSERT INTO users (id, username, password_hash, role, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)')
-      .run('legacy-user-1', 'legacy_user', legacyHash, 'user', formatBeijingTime(new Date()));
-    db.prepare('INSERT INTO users (id, username, password_hash, role, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)')
-      .run('legacy-user-2', 'legacy_user_two', legacyHash, 'user', formatBeijingTime(new Date()));
+    for (const [id, username, role] of [
+      ['legacy-user-1', 'legacy_user', 'user'],
+      ['legacy-user-2', 'legacy_user_two', 'user'],
+      ['legacy-admin-1', 'legacy_admin', 'admin'],
+    ]) {
+      db.prepare('INSERT INTO users (id, username, password_hash, role, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)')
+        .run(id, username, legacyHash, role, formatBeijingTime(new Date()));
+    }
+
+    const BUSINESS_ROUTES = [
+      '/wf/api/projects',
+      '/wf/api/life/tree',
+      '/wf/api/community/profile',
+      '/wf/api/creator/workspace',
+      '/wf/api/messages',
+    ];
+    const ANDROID_UA = 'WanderingFictionAndroid/1.1.26';
+
+    async function assertBlockedByEmailGate(cookie, ip, routes, label) {
+      for (const route of routes) {
+        const res = await request(baseUrl, route, { headers: Object.assign({ Cookie: cookie }, ipHeader(ip)) });
+        assert.equal(res.status, 403, label + ' 访问 ' + route + ' 应被门禁拦截：' + JSON.stringify(res.data));
+        assert.equal(res.data.code, 'EMAIL_BIND_REQUIRED', label + ' ' + route + ' 应返回 EMAIL_BIND_REQUIRED');
+        assert.equal(res.data.error, '请先绑定主流邮箱后再使用本站功能');
+      }
+    }
+
+    async function assertBusinessRestored(cookie, ip, routes, label) {
+      for (const route of routes) {
+        const res = await request(baseUrl, route, { headers: Object.assign({ Cookie: cookie }, ipHeader(ip)) });
+        assert.equal(res.status, 200, label + ' 绑定后访问 ' + route + ' 应恢复 200：' + JSON.stringify(res.data));
+      }
+    }
+
+    async function assertAndroidBlocked(cookie, route, label) {
+      const res = await request(baseUrl, route, { headers: { Cookie: cookie, 'User-Agent': ANDROID_UA } });
+      assert.equal(res.status, 403, label + ' 安卓端访问 ' + route + ' 应被门禁拦截');
+      assert.equal(res.data.code, 'EMAIL_BIND_REQUIRED');
+      assert.match(res.data.error, /wanderingfiction\.xyz\/wf\.html/);
+      assert.match(res.data.error, /再回到 App 使用/);
+    }
 
     const legacyLogin = await request(baseUrl, '/wf/api/auth/login', {
       method: 'POST',
@@ -484,11 +522,24 @@ async function runHttpFlows() {
     assert.equal(legacyLogin.status, 200, JSON.stringify(legacyLogin.data));
     assert.equal(legacyLogin.data.user.emailBound, false);
     assert.equal(legacyLogin.data.user.emailMasked, null);
+    assert.equal(legacyLogin.data.emailBindRequired, true, '登录响应应提示必须先绑定邮箱');
     const legacyCookie = legacyLogin.cookie;
     const legacyMe = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: legacyCookie } });
     assert.equal(legacyMe.data.loggedIn, true);
     assert.equal(legacyMe.data.user.emailBound, false);
+    assert.equal(legacyMe.data.emailBindRequired, true);
+    assert.equal(legacyMe.data.unreadCount, 0, '未绑定期间不得暴露业务未读数');
     assert.equal(legacyMe.data.user.email, undefined, 'me 接口不应直出完整邮箱');
+
+    // 业务接口一律 403；管理员接口先过邮箱门禁再判角色
+    await assertBlockedByEmailGate(legacyCookie, IP_BIND, [...BUSINESS_ROUTES, '/wf/api/admin/users'], '存量普通用户');
+    await assertAndroidBlocked(legacyCookie, '/wf/api/projects', '存量普通用户');
+    await assertAndroidBlocked(legacyCookie, '/wf/api/creator/workspace', '存量普通用户');
+
+    // 白名单：未绑定期间仍可取图形码、发绑定验证码、绑定邮箱
+    const unboundCaptcha = await request(baseUrl, '/wf/api/auth/captcha', { headers: ipHeader(IP_BIND) });
+    assert.equal(unboundCaptcha.status, 200, JSON.stringify(unboundCaptcha.data));
+    assert.ok(unboundCaptcha.data.captchaId, '未绑定用户应能获取图形验证码');
 
     const anonymousBindSend = await sendCode(IP_BIND, 'legacy@qq.com', 'bind_email');
     assert.equal(anonymousBindSend.status, 401);
@@ -510,7 +561,9 @@ async function runHttpFlows() {
     const boundMe = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: legacyCookie } });
     assert.equal(boundMe.data.user.emailBound, true);
     assert.equal(boundMe.data.user.emailMasked, 'le***@qq.com');
+    assert.equal(boundMe.data.emailBindRequired, false);
     assert.equal(boundMe.data.user.email, undefined);
+    await assertBusinessRestored(legacyCookie, IP_BIND, BUSINESS_ROUTES, '存量普通用户');
 
     // 已绑定后不可换绑 / 解绑
     const rebindSend = await sendCode(IP_BIND, 'other@qq.com', 'bind_email', legacyCookie);
@@ -553,6 +606,67 @@ async function runHttpFlows() {
     });
     assert.equal(legacyEmailLogin.status, 200, JSON.stringify(legacyEmailLogin.data));
     assert.equal(legacyEmailLogin.data.user.username, 'legacy_user');
+    assert.equal(legacyEmailLogin.data.emailBindRequired, false);
+
+    // ── 存量管理员账号：同样必须先绑定邮箱，管理员台也不例外 ──
+    const adminLogin = await request(baseUrl, '/wf/api/auth/login', {
+      method: 'POST',
+      headers: ipHeader(IP_BIND),
+      body: { username: 'legacy_admin', password: 'legacypass' },
+    });
+    assert.equal(adminLogin.status, 200, JSON.stringify(adminLogin.data));
+    assert.equal(adminLogin.data.user.role, 'admin');
+    assert.equal(adminLogin.data.user.emailBound, false);
+    assert.equal(adminLogin.data.emailBindRequired, true);
+    const adminCookie = adminLogin.cookie;
+
+    const adminMe = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: adminCookie } });
+    assert.equal(adminMe.data.loggedIn, true);
+    assert.equal(adminMe.data.user.emailBound, false);
+    assert.equal(adminMe.data.emailBindRequired, true);
+    assert.equal(adminMe.data.unreadCount, 0);
+
+    const ADMIN_ROUTES = [...BUSINESS_ROUTES, '/wf/api/admin/users'];
+    await assertBlockedByEmailGate(adminCookie, IP_BIND, ADMIN_ROUTES, '存量管理员');
+    await assertAndroidBlocked(adminCookie, '/wf/api/admin/users', '存量管理员');
+
+    // 未绑定期间仍可退出登录，切换其他账号
+    const adminLogout = await request(baseUrl, '/wf/api/auth/logout', {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(adminLogout.status, 200);
+    const adminAfterLogout = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: adminCookie } });
+    assert.equal(adminAfterLogout.data.loggedIn, false, '退出后旧 Cookie 必须失效');
+
+    const adminRelogin = await request(baseUrl, '/wf/api/auth/login', {
+      method: 'POST',
+      headers: ipHeader(IP_BIND),
+      body: { username: 'legacy_admin', password: 'legacypass' },
+    });
+    assert.equal(adminRelogin.status, 200, JSON.stringify(adminRelogin.data));
+    assert.equal(adminRelogin.data.emailBindRequired, true);
+    const adminCookie2 = adminRelogin.cookie;
+
+    const adminBindSend = await sendCode(IP_BIND, 'legacyadmin@163.com', 'bind_email', adminCookie2);
+    assert.equal(adminBindSend.status, 200, JSON.stringify(adminBindSend.data));
+    const adminBindMail = lastMail();
+    assert.equal(adminBindMail.subject, '【流浪小说】账号绑定邮箱验证码');
+    assert.ok(adminBindMail.text.includes('legacy_admin'));
+    const adminBind = await request(baseUrl, '/wf/api/auth/email/bind', {
+      method: 'POST',
+      headers: Object.assign(ipHeader(IP_BIND), { Cookie: adminCookie2 }),
+      body: { email: 'legacyadmin@163.com', emailCode: adminBindMail.code },
+    });
+    assert.equal(adminBind.status, 200, JSON.stringify(adminBind.data));
+    assert.equal(adminBind.data.emailBound, true);
+    assert.equal(adminBind.data.emailMasked, 'le***@163.com');
+
+    const adminBoundMe = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: adminCookie2 } });
+    assert.equal(adminBoundMe.data.emailBindRequired, false);
+    assert.equal(adminBoundMe.data.user.emailBound, true);
+    assert.equal(adminBoundMe.data.user.emailMasked, 'le***@163.com');
+    await assertBusinessRestored(adminCookie2, IP_BIND, ADMIN_ROUTES, '存量管理员');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();

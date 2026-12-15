@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
   <link rel="stylesheet" href="./life.css?v=14">
   <script src="./site-config.js?v=1"></script>
-  <script defer src="./site-notices.js?v=entry2"></script>
+  <script defer src="./site-notices.js?v=entry3"></script>
 </head>
 <body data-wf-page="life" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -46,9 +46,9 @@
     </header>
 
     <section id="authGate" class="auth-gate panel hidden">
-      <h2>登录后使用人生进度条</h2>
-      <p class="muted">先在「目标」拆解主线与支线，每天在「今日清单」挑选行动，攒够积分去生命商店兑换奖励。</p>
-      <div class="intro-grid">
+      <h2 id="authGateTitle">登录后使用人生进度条</h2>
+      <p class="muted" id="authGateHint">先在「目标」拆解主线与支线，每天在「今日清单」挑选行动，攒够积分去生命商店兑换奖励。</p>
+      <div class="intro-grid" id="authGateIntro">
         <div class="intro-card" data-track="main">
           <strong><i>01</i>主线</strong>
           <p>唯一人生主轴，拆解长期方向、阶段目标与行动。</p>
@@ -66,7 +66,7 @@
           <p>三轨积分独立累计，各自兑换奖励。</p>
         </div>
       </div>
-      <a class="btn" href="wf.html?next=life.html">登录或注册</a>
+      <a class="btn" id="authGateLoginLink" href="wf.html?next=life.html">登录或注册</a>
     </section>
 
     <section id="lifeApp" class="hidden">
@@ -310,7 +310,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=15"></script>
+  <script src="./life.js?v=16"></script>
   <script src="./site-assistant.js?v=visible2" defer></script>
 </body>
 </html>

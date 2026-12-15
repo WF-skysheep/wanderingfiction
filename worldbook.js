@@ -338,9 +338,34 @@ function downloadExport(format) {
   location.href = url;
 }
 
+// 门禁文案：未登录保持原有引导；已登录但未绑定邮箱时切换为强制绑定提示
+const AUTH_GATE_COPY = {
+  login: {
+    title: '登录后查看与导出本人历史世界书',
+    hint: '所有历史世界书已转为仅原创建者本人可见的只读归档。曾经关联到流浪小说的设定，也已整理保留在对应作品顶部的只读「原世界书备注」中。',
+    button: '登录或注册',
+  },
+  bind: {
+    title: '请先绑定主流邮箱',
+    hint: '所有账号均须绑定唯一主流邮箱，绑定完成后才能继续查看与导出本人历史世界书归档。绑定后不可更换或解绑，并可用于找回账号密码。',
+    button: '前往绑定邮箱',
+  },
+};
+
+function setAuthGateMode(mode) {
+  const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : 'login'];
+  const title = el('authGateTitle');
+  const hint = el('authGateHint');
+  const link = el('authGateLoginLink');
+  if (title) title.textContent = copy.title;
+  if (hint) hint.textContent = copy.hint;
+  if (link) link.textContent = copy.button;
+}
+
 async function bootstrap() {
   const loginLink = el('authGateLoginLink');
   if (loginLink) loginLink.href = buildLoginNextLink();
+  setAuthGateMode('login');
 
   let me;
   try {
@@ -354,6 +379,15 @@ async function bootstrap() {
 
   if (!me.loggedIn) {
     el('whoami').textContent = '未登录';
+    el('authGate').classList.remove('hidden');
+    el('appShell').classList.add('hidden');
+    return;
+  }
+
+  if (me.emailBindRequired) {
+    // 强制绑定门禁：不展示归档、不请求世界书列表，只引导回 wf.html 完成绑定后跳回本页
+    setAuthGateMode('bind');
+    el('whoami').textContent = `${me.user.username}（待绑定邮箱）`;
     el('authGate').classList.remove('hidden');
     el('appShell').classList.add('hidden');
     return;
