@@ -41,8 +41,8 @@ public final class FeaturesScreen implements AppScreen {
         TextView detail = Ui.text(
             activity,
             Ui.isCompact(activity)
-                ? "小说 · 世界书 · 人生进度条"
-                : "流浪小说、流浪世界书与人生进度条，账号与数据全端同步。",
+                ? "流浪小说 · 人生进度条"
+                : "流浪小说与人生进度条，账号与数据全端同步。",
             13,
             Ui.MUTED
         );
@@ -59,13 +59,10 @@ public final class FeaturesScreen implements AppScreen {
         grid.setAlignmentMode(GridLayout.ALIGN_BOUNDS);
         grid.setUseDefaultMargins(false);
 
-        addModule(grid, activity, narrow, compact, "01", "流浪小说", "接力续写与共享创作",
+        addModule(grid, activity, narrow, compact, "01", "流浪小说", "纯正文接力续写与共享创作",
             R.drawable.ic_story, Ui.PRIMARY_SOFT, Ui.PRIMARY_INK,
             () -> activity.requireLogin(() -> activity.navigate(new NovelScreen(activity))));
-        addModule(grid, activity, narrow, compact, "02", "流浪世界书", "正典设定与关系图谱",
-            R.drawable.ic_world, Ui.SOFT_GOLD, Ui.GOLD,
-            () -> activity.requireLogin(() -> activity.navigate(new WorldbookScreen(activity))));
-        addModule(grid, activity, narrow, compact, "03", "人生进度条", "主线支线任务树与商店",
+        addModule(grid, activity, narrow, compact, "02", "人生进度条", "目标工作台、今日清单与复盘",
             R.drawable.ic_life, Ui.SOFT_BLUE, Ui.BLUE,
             () -> activity.requireLogin(() -> activity.navigate(new LifeProgressScreen(activity))));
         return grid;

@@ -1,11 +1,11 @@
 # 流浪地 Android
 
-这是“流浪地”的原生 Android 客户端，提供小说创作、协作室、创作者社区、读者反馈、世界书、PACA、账号通知与全局 AI 助手；图书馆、Keeper 和酒馆下线。
+这是“流浪地”的原生 Android 客户端，提供流浪小说创作与阅读、人生进度条（今日清单 / 目标 / 复盘 / 生命商店）、协作室、写作勋章、创作者社区、邮箱账号找回、历史世界书本人只读归档、账号通知与全局 AI 助手。
 
 ## 版本
 
 - 应用 ID：`xyz.wanderingfiction.app`
-- 版本名：`1.1.23`
+- 版本名：`1.1.27`
 - 最低系统：Android 7.0（API 24）
 - 目标系统：Android 16 / API 36
 
@@ -27,7 +27,7 @@ npm run apk:build
 ./scripts/create-release-signing.sh
 ```
 
-构建结果写入 `release/WanderingFiction-v1.1.23.apk`，并同时生成 SHA-256 校验文件和
+构建结果写入 `release/WanderingFiction-v1.1.27.apk`，并同时生成 SHA-256 校验文件和
 `release/android-release.json` 在线版本清单。
 
 ## 发布更新

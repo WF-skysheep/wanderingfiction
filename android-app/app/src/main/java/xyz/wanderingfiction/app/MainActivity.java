@@ -154,17 +154,12 @@ public final class MainActivity extends Activity {
             ));
         } else if ("awards".equals(action)) {
             navigate(new WritingAwardsScreen(this));
-        } else if ("worldbook".equals(action)) {
-            String kind = notification.optString("kind");
-            if (!targetId.isEmpty()) {
-                int tab = "worldbook_proposal".equals(kind)
-                    ? WorldbookCanonScreen.TAB_PROPOSALS
-                    : WorldbookCanonScreen.TAB_REVISIONS;
-                navigate(new WorldbookCanonScreen(this, targetId, projectId, tab));
-            } else if (!projectId.isEmpty()) {
+        // 世界书已下线：历史 worldbook 通知直接回到关联作品详情（若存在），否则回到“我的”
+        } else if ("worldbook".equals(action) || "worldbook_proposal".equals(action)) {
+            if (!projectId.isEmpty()) {
                 navigate(new NovelScreen.NovelDetailScreen(this, projectId));
             } else {
-                navigate(new WorldbookScreen(this));
+                showRoot(new ProfileScreen(this));
             }
         } else if ("comments".equals(action) && !projectId.isEmpty() && !targetId.isEmpty()) {
             navigate(new ParagraphCommentsScreen(
@@ -221,80 +216,14 @@ public final class MainActivity extends Activity {
     }
 
     public void showAuthDialog(Runnable afterLogin) {
-        LinearLayout form = Ui.column(this);
-        int pad = Ui.dp(this, 20);
-        form.setPadding(pad, 0, pad, 0);
-        EditText username = Ui.input(this, "用户名", false);
-        EditText password = Ui.input(this, "密码（至少 6 位）", false);
-        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        form.addView(username);
-        form.addView(Ui.space(this, 10));
-        form.addView(password);
-
-        AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("登录流浪地")
-            .setView(form)
-            .setNegativeButton("取消", null)
-            .setNeutralButton("注册", null)
-            .setPositiveButton("登录", null)
-            .create();
-        dialog.setOnShowListener(ignored -> {
-            Button login = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            Button register = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-            login.setOnClickListener(view -> authenticate(
-                false, username, password, login, dialog, afterLogin
-            ));
-            register.setOnClickListener(view -> authenticate(
-                true, username, password, register, dialog, afterLogin
-            ));
-        });
-        dialog.show();
+        EmailAuthDialogs.showLogin(this, afterLogin, "");
     }
 
-    private void authenticate(
-        boolean register,
-        EditText usernameInput,
-        EditText passwordInput,
-        Button actionButton,
-        AlertDialog dialog,
-        Runnable afterLogin
-    ) {
-        String username = usernameInput.getText().toString().trim();
-        String password = passwordInput.getText().toString();
-        if (username.length() < 2 || password.length() < 6) {
-            Ui.toast(this, "用户名至少 2 个字符，密码至少 6 位");
-            return;
-        }
-        String label = register ? "注册" : "登录";
-        Ui.setBusy(actionButton, true, label);
-        JSONObject body = new JSONObject();
-        try {
-            body.put("username", username);
-            body.put("password", password);
-        } catch (Exception ignored) {
-        }
-        api.post("/auth/" + (register ? "register" : "login"), body, new ApiClient.JsonCallback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                if (register) {
-                    Ui.setBusy(actionButton, false, label);
-                    Ui.toast(MainActivity.this, "注册成功，请使用新账号登录");
-                    return;
-                }
-                user = data.optJSONObject("user");
-                unreadCount = 0;
-                dialog.dismiss();
-                Ui.toast(MainActivity.this, "已登录");
-                refreshCurrent();
-                if (afterLogin != null) afterLogin.run();
-            }
-
-            @Override
-            public void onError(String message, int status) {
-                Ui.setBusy(actionButton, false, label);
-                Ui.toast(MainActivity.this, message);
-            }
-        });
+    /** 登录成功后由认证弹窗回填会话用户，并刷新当前页面。 */
+    public void applyLoginSession(JSONObject userData) {
+        user = userData;
+        unreadCount = 0;
+        refreshCurrent();
     }
 
     public void logout() {

@@ -40,7 +40,7 @@ public final class ProfileScreen implements AppScreen {
         if (!activity.isLoggedIn()) {
             LinearLayout panel = Ui.panel(activity);
             panel.addView(Ui.heading(activity, "登录后同步全部数据", 21));
-            TextView detail = Ui.text(activity, "流浪小说、流浪世界书与人生进度条使用同一账号。", 14, Ui.MUTED);
+            TextView detail = Ui.text(activity, "流浪小说与人生进度条使用同一账号。", 14, Ui.MUTED);
             detail.setPadding(0, Ui.dp(activity, 9), 0, Ui.dp(activity, 18));
             panel.addView(detail);
             Button login = Ui.button(activity, "登录或注册", true);
@@ -69,7 +69,45 @@ public final class ProfileScreen implements AppScreen {
         roleText.setPadding(0, Ui.dp(activity, 5), 0, 0);
         names.addView(roleText);
         row.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        account.addView(row);
+        account.addView(row, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        boolean emailBound = activity.user().optBoolean("emailBound", false);
+        String emailMasked = activity.user().optString("emailMasked", "");
+        if (emailBound) {
+            TextView emailText = Ui.text(
+                activity,
+                emailMasked.isEmpty() ? "已绑定邮箱" : "已绑定邮箱：" + emailMasked,
+                12,
+                Ui.GOLD
+            );
+            emailText.setPadding(0, Ui.dp(activity, 8), 0, 0);
+            account.addView(emailText);
+        } else {
+            View divider = Ui.divider(activity);
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 1)
+            );
+            dividerParams.topMargin = Ui.dp(activity, 12);
+            dividerParams.bottomMargin = Ui.dp(activity, 10);
+            account.addView(divider, dividerParams);
+            TextView hint = Ui.text(
+                activity,
+                "账号尚未绑定邮箱：绑定主流邮箱后可用邮箱登录并找回用户名或密码，绑定后不可更换或解绑。",
+                12,
+                Ui.GOLD
+            );
+            hint.setLineSpacing(Ui.dp(activity, 2), 1f);
+            account.addView(hint);
+            Button bind = Ui.softButton(activity, "绑定邮箱");
+            LinearLayout.LayoutParams bindParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 42)
+            );
+            bindParams.topMargin = Ui.dp(activity, 10);
+            account.addView(bind, bindParams);
+            bind.setOnClickListener(view -> EmailAuthDialogs.showBindEmail(activity, null));
+        }
         page.addView(account);
 
         page.addView(Ui.sectionTitle(activity, "创作通知"));
@@ -94,6 +132,10 @@ public final class ProfileScreen implements AppScreen {
         addShortcut(shortcuts, "全局 AI 助手", "询问网站功能和操作", () -> AssistantDialog.show(activity));
         page.addView(shortcuts);
 
+        LinearLayout archiveSlot = Ui.column(activity);
+        page.addView(archiveSlot);
+        loadArchivedWorldbookEntry(archiveSlot);
+
         addUpdateSection(page);
 
         Button logout = Ui.dangerButton(activity, "退出登录");
@@ -107,6 +149,33 @@ public final class ProfileScreen implements AppScreen {
         ));
         addVersion(page);
         return Ui.scroll(activity, page);
+    }
+
+    /** 仅当本人名下有存量历史世界书时，展示只读归档入口（与网页端个人主页规则一致）。 */
+    private void loadArchivedWorldbookEntry(LinearLayout slot) {
+        activity.api().get("/community/profile", new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                JSONObject profile = data.optJSONObject("profile");
+                if (profile == null) return;
+                int count = profile.optInt("archivedWorldbookCount", 0);
+                if (count <= 0) return;
+                slot.removeAllViews();
+                slot.addView(Ui.sectionTitle(activity, "历史归档"));
+                LinearLayout panel = Ui.panel(activity);
+                addShortcut(
+                    panel,
+                    "历史世界书归档（" + count + " 本）",
+                    "仅本人可见的只读归档，可浏览、复制全文与导出 TXT / JSON",
+                    () -> activity.navigate(new WorldbookScreen(activity))
+                );
+                slot.addView(panel);
+            }
+
+            @Override
+            public void onError(String message, int status) {
+            }
+        });
     }
 
     private void addUpdateSection(LinearLayout page) {
