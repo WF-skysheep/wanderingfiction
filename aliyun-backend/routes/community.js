@@ -10,7 +10,48 @@ const {
   fail,
   checkMaxLength,
   normalizeCreatorSpecialties,
+  getWritingAwardMeta,
+  compactTextPreview,
 } = require('../wf-shared');
+
+const PLAZA_OPEN_PROJECT_LIMIT = 12;
+const PLAZA_RECENT_RELAY_LIMIT = 24;
+const PLAZA_ENDING_SNIPPET_LENGTH = 90;
+const PLAZA_EXCERPT_LENGTH = 120;
+const CO_WRITTEN_PROJECT_LIMIT = 12;
+
+// 已佩戴称号：必须同时满足「创作者名片里设置了称号」且「该称号确实已解锁」
+const EQUIPPED_AWARD_SQL = (profileAlias, userExpr) => `
+  CASE
+    WHEN COALESCE(${profileAlias}.equipped_award_key, '') <> ''
+      AND EXISTS(
+        SELECT 1 FROM creator_writing_awards a
+        WHERE a.user_id = ${userExpr} AND a.award_key = ${profileAlias}.equipped_award_key
+      )
+    THEN ${profileAlias}.equipped_award_key
+    ELSE ''
+  END`;
+
+function awardBadge(awardKey) {
+  const meta = getWritingAwardMeta(awardKey);
+  if (!meta) return null;
+  return {
+    key: meta.key,
+    track: meta.track,
+    threshold: meta.threshold,
+    unit: meta.unit,
+    title: meta.title,
+    tier: meta.tier,
+    description: meta.description,
+  };
+}
+
+// 最后一段正文的结尾引子：让读者一眼看到故事钩子
+function endingSnippet(content) {
+  const text = compactTextPreview(content, 4000);
+  if (text.length <= PLAZA_ENDING_SNIPPET_LENGTH) return text;
+  return `…${text.slice(-PLAZA_ENDING_SNIPPET_LENGTH)}`;
+}
 
 function registerCommunityRoutes(app, ctx) {
   const {
@@ -65,31 +106,52 @@ function registerCommunityRoutes(app, ctx) {
   });
 
   app.get('/wf/api/community/profile', requireAuth, (req, res) => {
-    res.json({ profile: getCreatorProfile(req.user.id, req.user.id) });
+    res.json({
+      profile: getCreatorProfile(req.user.id, req.user.id),
+      projects: getCreatorProjects(req.user.id),
+    });
   });
 
   app.post('/wf/api/community/profile', requireAuth, communityWriteLimiter, (req, res) => {
     const displayName = String(req.body?.displayName || '').trim();
     const bio = String(req.body?.bio || '').trim();
-    const collaborationStatus = String(req.body?.collaborationStatus || 'open').trim();
-    const rawSpecialties = Array.isArray(req.body?.specialties)
-      ? req.body.specialties
-      : String(req.body?.specialties || '').split(/[,，、]/);
-    const populatedSpecialties = rawSpecialties
-      .map((item) => String(item || '').trim())
-      .filter(Boolean);
     if (checkMaxLength(res, displayName, MAX_CREATOR_DISPLAY_NAME_LENGTH, '显示名')) return;
     if (checkMaxLength(res, bio, MAX_CREATOR_BIO_LENGTH, '个人简介')) return;
-    if (populatedSpecialties.length > MAX_CREATOR_SPECIALTIES) {
-      return fail(res, 400, `擅长方向最多填写 ${MAX_CREATOR_SPECIALTIES} 项`);
+
+    // 旧客户端（安卓 v1.1.26）会传完整参数；新版 Web 只提交笔名与签名，
+    // 未传的字段一律保留该用户已有值（无记录时用默认值），且不放宽任何长度上限。
+    const existing = db
+      .prepare('SELECT specialties, collaboration_status FROM creator_profiles WHERE user_id = ?')
+      .get(req.user.id);
+    const hasSpecialties = req.body?.specialties !== undefined && req.body?.specialties !== null;
+    const hasCollaborationStatus = req.body?.collaborationStatus !== undefined
+      && req.body?.collaborationStatus !== null;
+
+    let specialtiesJson = existing?.specialties || '[]';
+    if (hasSpecialties) {
+      const rawSpecialties = Array.isArray(req.body.specialties)
+        ? req.body.specialties
+        : String(req.body.specialties || '').split(/[,，、]/);
+      const populatedSpecialties = rawSpecialties
+        .map((item) => String(item || '').trim())
+        .filter(Boolean);
+      if (populatedSpecialties.length > MAX_CREATOR_SPECIALTIES) {
+        return fail(res, 400, `擅长方向最多填写 ${MAX_CREATOR_SPECIALTIES} 项`);
+      }
+      if (populatedSpecialties.some((item) => item.length > MAX_CREATOR_SPECIALTY_LENGTH)) {
+        return fail(res, 400, `每项擅长方向不能超过 ${MAX_CREATOR_SPECIALTY_LENGTH} 个字符`);
+      }
+      specialtiesJson = JSON.stringify(normalizeCreatorSpecialties(populatedSpecialties));
     }
-    if (populatedSpecialties.some((item) => item.length > MAX_CREATOR_SPECIALTY_LENGTH)) {
-      return fail(res, 400, `每项擅长方向不能超过 ${MAX_CREATOR_SPECIALTY_LENGTH} 个字符`);
+
+    let collaborationStatus = existing?.collaboration_status || 'open';
+    if (hasCollaborationStatus) {
+      collaborationStatus = String(req.body.collaborationStatus || '').trim();
+      if (!CREATOR_COLLABORATION_STATUSES.has(collaborationStatus)) {
+        return fail(res, 400, '合作状态无效');
+      }
     }
-    if (!CREATOR_COLLABORATION_STATUSES.has(collaborationStatus)) {
-      return fail(res, 400, '合作状态无效');
-    }
-    const specialties = normalizeCreatorSpecialties(populatedSpecialties);
+
     db.prepare(
       `INSERT INTO creator_profiles
        (user_id, display_name, bio, specialties, collaboration_status, updated_at)
@@ -104,11 +166,154 @@ function registerCommunityRoutes(app, ctx) {
       req.user.id,
       displayName,
       bio,
-      JSON.stringify(specialties),
+      specialtiesJson,
       collaborationStatus,
       nowIso()
     );
-    res.json({ ok: true, profile: getCreatorProfile(req.user.id, req.user.id) });
+    res.json({
+      ok: true,
+      profile: getCreatorProfile(req.user.id, req.user.id),
+      projects: getCreatorProjects(req.user.id),
+    });
+  });
+
+  // 我与某位创作者共同写过的作品：双方都在同一部作品里「发起或续写过」才算合写。
+  function listCoWrittenProjects(viewerId, creatorId) {
+    if (!viewerId || !creatorId || viewerId === creatorId) return [];
+    return db
+      .prepare(
+        `WITH involved AS (
+           SELECT c.project_id AS project_id, c.author_id AS user_id
+           FROM continuations c
+           WHERE c.author_id IN (?, ?)
+           UNION
+           SELECT p.id, p.creator_id
+           FROM projects p
+           WHERE p.creator_id IN (?, ?)
+         )
+         SELECT p.id, p.name, p.status, p.updated_at,
+                (SELECT COUNT(*) FROM continuations c
+                 WHERE c.project_id = p.id AND c.author_id = ?) AS my_count,
+                (SELECT COUNT(*) FROM continuations c
+                 WHERE c.project_id = p.id AND c.author_id = ?) AS their_count
+         FROM projects p
+         WHERE EXISTS (SELECT 1 FROM involved i WHERE i.project_id = p.id AND i.user_id = ?)
+           AND EXISTS (SELECT 1 FROM involved i WHERE i.project_id = p.id AND i.user_id = ?)
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT ?`
+      )
+      .all(
+        viewerId,
+        creatorId,
+        viewerId,
+        creatorId,
+        viewerId,
+        creatorId,
+        viewerId,
+        creatorId,
+        CO_WRITTEN_PROJECT_LIMIT
+      )
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        updatedAt: row.updated_at,
+        myCount: Number(row.my_count || 0),
+        theirCount: Number(row.their_count || 0),
+      }));
+  }
+
+  // 接力广场：一次返回「等你接力（空笔待续）」与「全站新鲜接力流」两块高信噪比数据。
+  app.get('/wf/api/community/plaza', requireAuth, (req, res) => {
+    const viewerId = req.user.id;
+
+    const openRelayProjects = db
+      .prepare(
+        `SELECT p.id, p.name, p.creator_id, p.updated_at,
+                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username, '已删除用户') AS creator_name,
+                COALESCE(NULLIF(TRIM(lcp.display_name), ''), lu.username, '已删除用户') AS last_author_name,
+                last.id AS last_continuation_id,
+                last.author_id AS last_author_id,
+                last.content AS last_content,
+                last.created_at AS last_created_at,
+                (SELECT COUNT(*) FROM continuations c
+                 WHERE c.project_id = p.id) AS continuation_count,
+                COALESCE((SELECT SUM(COALESCE(c.effective_chars, effective_char_count(c.content)))
+                          FROM continuations c WHERE c.project_id = p.id), 0) AS total_words,
+                ${EQUIPPED_AWARD_SQL('lcp', 'last.author_id')} AS last_author_award_key,
+                EXISTS(
+                  SELECT 1 FROM project_subscriptions ps
+                  WHERE ps.project_id = p.id AND ps.subscriber_id = ?
+                ) AS is_subscribed
+         FROM projects p
+         LEFT JOIN continuations last ON last.id = (
+           SELECT c2.id FROM continuations c2
+           WHERE c2.project_id = p.id
+           ORDER BY c2.seq DESC, c2.rowid DESC
+           LIMIT 1
+         )
+         LEFT JOIN users u ON u.id = p.creator_id AND u.deleted_at IS NULL
+         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
+         LEFT JOIN users lu ON lu.id = last.author_id AND lu.deleted_at IS NULL
+         LEFT JOIN creator_profiles lcp ON lcp.user_id = lu.id
+         WHERE p.status = 'in_progress'
+           AND p.current_writer_id IS NULL
+         ORDER BY COALESCE(last.created_at, p.updated_at) DESC, p.updated_at DESC, p.id DESC
+         LIMIT ?`
+      )
+      .all(viewerId, PLAZA_OPEN_PROJECT_LIMIT)
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        creatorId: row.creator_id || '',
+        creatorName: row.creator_name,
+        continuationCount: Number(row.continuation_count || 0),
+        totalWords: Number(row.total_words || 0),
+        lastContinuationId: row.last_continuation_id || '',
+        lastAuthorId: row.last_author_id || '',
+        lastAuthorName: row.last_author_name,
+        lastAuthorAward: awardBadge(row.last_author_award_key),
+        lastUpdatedAt: row.last_created_at || row.updated_at,
+        endingSnippet: endingSnippet(row.last_content),
+        isSubscribed: row.is_subscribed === 1,
+      }));
+
+    const recentRelays = db
+      .prepare(
+        `SELECT c.id, c.project_id, c.seq, c.author_id, c.content, c.created_at,
+                COALESCE(c.effective_chars, effective_char_count(c.content)) AS word_count,
+                p.name AS project_name,
+                p.status AS project_status,
+                CASE
+                  WHEN p.status = 'in_progress' AND p.current_writer_id IS NULL THEN 1
+                  ELSE 0
+                END AS is_open_for_relay,
+                COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS author_name,
+                ${EQUIPPED_AWARD_SQL('cp', 'u.id')} AS author_award_key
+         FROM continuations c
+         JOIN projects p ON p.id = c.project_id
+         JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
+         LEFT JOIN creator_profiles cp ON cp.user_id = u.id
+         ORDER BY c.created_at DESC, c.rowid DESC
+         LIMIT ?`
+      )
+      .all(PLAZA_RECENT_RELAY_LIMIT)
+      .map((row) => ({
+        id: row.id,
+        projectId: row.project_id,
+        projectName: row.project_name,
+        projectStatus: row.project_status,
+        seq: Number(row.seq || 0),
+        authorId: row.author_id,
+        authorName: row.author_name,
+        authorAward: awardBadge(row.author_award_key),
+        wordCount: Number(row.word_count || 0),
+        excerpt: compactTextPreview(row.content, PLAZA_EXCERPT_LENGTH),
+        createdAt: row.created_at,
+        isOpenForRelay: row.is_open_for_relay === 1,
+      }));
+
+    res.json({ openRelayProjects, recentRelays });
   });
 
   app.get('/wf/api/community/creators', requireAuth, (req, res) => {
@@ -156,6 +361,7 @@ function registerCommunityRoutes(app, ctx) {
     return res.json({
       profile,
       projects: getCreatorProjects(profile.id),
+      coWrittenProjects: listCoWrittenProjects(req.user.id, profile.id),
       activities: getCreatorActivities({
         viewerId: req.user.id,
         creatorId: profile.id,

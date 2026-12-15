@@ -627,26 +627,37 @@ function createApp({
     });
   }
 
+  // 我发起或参与续写的作品：创作者本人发起的作品 + 我在其中写过任何一段的作品。
+  // 安卓 v1.1.26 仍只读 id/name/status/continuationCount/authorCount 等既有字段，新增字段均为增量。
   function getCreatorProjects(userId) {
     return db
       .prepare(
         `SELECT p.id, p.name, p.status, p.created_at, p.updated_at,
                 COUNT(c.id) AS continuation_count,
-                COUNT(DISTINCT c.author_id) AS author_count
+                COUNT(DISTINCT c.author_id) AS author_count,
+                (p.creator_id = ?) AS is_creator,
+                (SELECT COUNT(*) FROM continuations mine
+                 WHERE mine.project_id = p.id AND mine.author_id = ?) AS my_count
          FROM projects p
          LEFT JOIN continuations c ON c.project_id = p.id
          WHERE p.creator_id = ?
+            OR EXISTS (
+              SELECT 1 FROM continuations joined
+              WHERE joined.project_id = p.id AND joined.author_id = ?
+            )
          GROUP BY p.id
-         ORDER BY p.updated_at DESC
-         LIMIT 8`
+         ORDER BY p.updated_at DESC, p.id DESC
+         LIMIT 24`
       )
-      .all(userId)
+      .all(userId, userId, userId, userId)
       .map((row) => ({
         id: row.id,
         name: row.name,
         status: row.status,
         continuationCount: Number(row.continuation_count || 0),
         authorCount: Number(row.author_count || 0),
+        isCreator: row.is_creator === 1,
+        myCount: Number(row.my_count || 0),
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       }));

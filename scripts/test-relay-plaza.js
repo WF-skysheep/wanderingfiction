@@ -1,0 +1,378 @@
+// 接力广场（阶段一）专项回归：广场接口、合写记录、极简资料兼容与静态防回归。
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { openDatabase, runMigrations } = require('../aliyun-backend/db');
+const { createApp } = require('../aliyun-backend/wf-app');
+
+async function request(baseUrl, reqPath, options = {}) {
+  const response = await fetch(`${baseUrl}${reqPath}`, {
+    method: options.method || 'GET',
+    headers: {
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.headers || {}),
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const text = await response.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = text;
+  }
+  return { response, data };
+}
+
+function assertStaticGuard() {
+  const root = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'wf.html'), 'utf8');
+  for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
+    assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
+  }
+  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=23', 'wf.js?v=24']) {
+    assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
+  }
+  for (const tab of ['plaza', 'activity', 'profile']) {
+    assert.ok(html.includes(`data-community-tab="${tab}"`), `wf.html 缺少 ${tab} 标签`);
+  }
+  assert.ok(!html.includes('创作者社区'), 'wf.html 不应再出现旧「创作者社区」文案');
+  assert.ok(html.includes('id="communityCreatorDetail"'), 'wf.html 缺少极简作者卡容器');
+  assert.ok(html.includes('id="communityMyProjects"'), 'wf.html 缺少我的作品入口');
+}
+
+async function main() {
+  assertStaticGuard();
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-plaza-'));
+  const dbPath = path.join(tmpDir, 'wf.db');
+  const db = openDatabase(dbPath);
+  runMigrations(db);
+  const app = createApp({
+    db,
+    aiProvider: { name: 'test' },
+    requireRegisterEmail: false,
+    requireEmailBinding: false,
+    maxRegistrationsPerIp24h: 100,
+  });
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const register = async (username) => {
+      let res = await request(baseUrl, '/wf/api/auth/register', {
+        method: 'POST',
+        body: { username, password: 'password123' },
+      });
+      assert.equal(res.response.status, 200, JSON.stringify(res.data));
+      res = await request(baseUrl, '/wf/api/auth/login', {
+        method: 'POST',
+        body: { username, password: 'password123' },
+      });
+      assert.equal(res.response.status, 200, JSON.stringify(res.data));
+      return { cookie: res.response.headers.get('set-cookie'), id: res.data.user.id, name: username };
+    };
+
+    const A = await register('plaza_author');
+    const B = await register('plaza_relay');
+    const C = await register('plaza_reader');
+
+    // 未登录一律 401
+    let res = await request(baseUrl, '/wf/api/community/plaza');
+    assert.equal(res.response.status, 401);
+
+    // A 发起两部作品：P1 会被 B 接力，P2 之后会被完结
+    const openingA = `${'起'.repeat(120)}铜摆闷响。`;
+    res = await request(baseUrl, '/wf/api/projects', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { name: '雾港奇案', openingMode: 'manual', openingText: openingA },
+    });
+    assert.equal(res.response.status, 200, JSON.stringify(res.data));
+    const p1 = res.data.projectId;
+
+    const openingP2 = `${'灯'.repeat(40)}回声渐远。`;
+    res = await request(baseUrl, '/wf/api/projects', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { name: '灯塔回声', openingMode: 'manual', openingText: openingP2 },
+    });
+    assert.equal(res.response.status, 200, JSON.stringify(res.data));
+    const p2 = res.data.projectId;
+
+    res = await request(baseUrl, `/wf/api/projects/${p1}`, { headers: { Cookie: A.cookie } });
+    assert.equal(res.response.status, 200);
+    const p1OpeningId = res.data.project.continuations.find((line) => line.seq === 1).id;
+
+    // 空笔作品出现在「等你接力」，字段齐全
+    res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: C.cookie } });
+    assert.equal(res.response.status, 200);
+    assert.ok(Array.isArray(res.data.openRelayProjects));
+    assert.ok(Array.isArray(res.data.recentRelays));
+    assert.ok(res.data.openRelayProjects.length <= 12);
+    assert.ok(res.data.recentRelays.length <= 24);
+    const p2Card = res.data.openRelayProjects.find((item) => item.id === p2);
+    assert.ok(p2Card, '空笔作品应出现在等你接力');
+    assert.equal(p2Card.name, '灯塔回声');
+    assert.equal(p2Card.creatorId, A.id);
+    assert.equal(p2Card.creatorName, A.name);
+    assert.equal(p2Card.continuationCount, 1);
+    assert.equal(p2Card.totalWords, 45);
+    assert.equal(p2Card.lastAuthorId, A.id);
+    assert.equal(p2Card.lastAuthorName, A.name);
+    assert.equal(p2Card.lastAuthorAward, null);
+    assert.equal(p2Card.isSubscribed, false);
+    assert.equal(p2Card.endingSnippet, openingP2, '不超过引子长度时原样返回结尾引子');
+
+    // B 领笔后 P1 立即从「等你接力」消失（绝不自动锁笔之外的正常领笔行为）
+    res = await request(baseUrl, `/wf/api/projects/${p1}/claim`, {
+      method: 'POST',
+      headers: { Cookie: B.cookie },
+    });
+    assert.equal(res.response.status, 200);
+    res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: C.cookie } });
+    assert.ok(!res.data.openRelayProjects.some((item) => item.id === p1), '已被领取续写权的作品不应出现在等你接力');
+    assert.ok(res.data.openRelayProjects.some((item) => item.id === p2));
+
+    // B 提交续写（提交后执笔权自动释放），并佩戴称号
+    const relayB = `${'潮'.repeat(600)}灯塔熄灭。`;
+    res = await request(baseUrl, `/wf/api/projects/${p1}/continue`, {
+      method: 'POST',
+      headers: { Cookie: B.cookie },
+      body: { content: relayB },
+    });
+    assert.equal(res.response.status, 200);
+    assert.equal(res.data.addedContent, true);
+
+    res = await request(baseUrl, '/wf/api/writing-awards/equip', {
+      method: 'POST',
+      headers: { Cookie: B.cookie },
+      body: { awardKey: 'words_500' },
+    });
+    assert.equal(res.response.status, 200, JSON.stringify(res.data));
+    assert.equal(res.data.equippedAward.key, 'words_500');
+
+    // 固定时间戳，确保排序断言稳定
+    db.prepare('UPDATE continuations SET created_at = ? WHERE project_id = ? AND seq = 1')
+      .run('2026-01-01 10:00:00', p1);
+    db.prepare('UPDATE continuations SET created_at = ? WHERE project_id = ? AND seq = 2')
+      .run('2026-01-01 11:00:00', p1);
+    db.prepare('UPDATE continuations SET created_at = ? WHERE project_id = ? AND seq = 1')
+      .run('2026-01-02 10:00:00', p2);
+
+    res = await request(baseUrl, `/wf/api/projects/${p1}`, { headers: { Cookie: C.cookie } });
+    const p1RelayId = res.data.project.continuations.find((line) => line.seq === 2).id;
+
+    res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: C.cookie } });
+    assert.equal(res.response.status, 200);
+    assert.deepEqual(
+      res.data.openRelayProjects.map((item) => item.id),
+      [p2, p1],
+      '等你接力按最新续写时间倒序'
+    );
+    const p1Card = res.data.openRelayProjects.find((item) => item.id === p1);
+    assert.equal(p1Card.continuationCount, 2);
+    assert.equal(p1Card.totalWords, 125 + 605);
+    assert.equal(p1Card.lastContinuationId, p1RelayId);
+    assert.equal(p1Card.lastAuthorId, B.id);
+    assert.equal(p1Card.lastAuthorName, B.name);
+    assert.equal(p1Card.lastAuthorAward.key, 'words_500');
+    assert.equal(p1Card.lastAuthorAward.title, '初试锋芒');
+    assert.equal(p1Card.lastUpdatedAt, '2026-01-01 11:00:00');
+    assert.ok(p1Card.endingSnippet.startsWith('…'), '超长结尾引子以省略号开头');
+    assert.ok(p1Card.endingSnippet.endsWith('灯塔熄灭。'), '结尾引子取最后一段正文末尾');
+    assert.equal(p1Card.endingSnippet.length, 91);
+    assert.equal(p1Card.isSubscribed, false);
+
+    // 全站新鲜接力流：最新倒序 + 摘录 + 有效字数 + 佩戴称号
+    const recent = res.data.recentRelays;
+    assert.deepEqual(recent.map((item) => item.projectId), [p2, p1, p1]);
+    assert.deepEqual(recent.map((item) => item.seq), [1, 2, 1]);
+    const bRelay = recent.find((item) => item.authorId === B.id);
+    assert.equal(bRelay.id, p1RelayId);
+    assert.equal(bRelay.projectName, '雾港奇案');
+    assert.equal(bRelay.projectStatus, 'in_progress');
+    assert.equal(bRelay.wordCount, 605);
+    assert.equal(bRelay.authorName, B.name);
+    assert.equal(bRelay.authorAward.key, 'words_500');
+    assert.equal(bRelay.isOpenForRelay, true);
+    assert.equal(bRelay.createdAt, '2026-01-01 11:00:00');
+    assert.equal(bRelay.excerpt, '潮'.repeat(120));
+    const aOpening = recent.find((item) => item.id === p1OpeningId);
+    assert.equal(aOpening.authorId, A.id);
+    assert.equal(aOpening.authorAward, null);
+    assert.equal(aOpening.wordCount, 125);
+    assert.equal(aOpening.excerpt, '起'.repeat(120));
+
+    // 追更标记按查看者区分
+    res = await request(baseUrl, `/wf/api/projects/${p1}/subscription`, {
+      method: 'POST',
+      headers: { Cookie: C.cookie },
+    });
+    assert.equal(res.response.status, 200);
+    res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: C.cookie } });
+    assert.equal(res.data.openRelayProjects.find((item) => item.id === p1).isSubscribed, true);
+    res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: A.cookie } });
+    assert.equal(res.data.openRelayProjects.find((item) => item.id === p1).isSubscribed, false);
+
+    // 已完结作品不出现在「等你接力」，接力流里也不再标记空笔待续
+    res = await request(baseUrl, `/wf/api/projects/${p2}/complete`, {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+    });
+    assert.equal(res.response.status, 200);
+    res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: C.cookie } });
+    assert.ok(!res.data.openRelayProjects.some((item) => item.id === p2), '已完结作品不应出现在等你接力');
+    const completedRelay = res.data.recentRelays.find((item) => item.projectId === p2);
+    assert.equal(completedRelay.projectStatus, 'completed');
+    assert.equal(completedRelay.isOpenForRelay, false);
+
+    // 合写记录
+    res = await request(baseUrl, `/wf/api/community/creators/${A.id}`, { headers: { Cookie: B.cookie } });
+    assert.equal(res.response.status, 200);
+    assert.deepEqual(res.data.coWrittenProjects.map((item) => item.id), [p1]);
+    assert.equal(res.data.coWrittenProjects[0].name, '雾港奇案');
+    assert.equal(res.data.coWrittenProjects[0].status, 'in_progress');
+    assert.equal(res.data.coWrittenProjects[0].myCount, 1);
+    assert.equal(res.data.coWrittenProjects[0].theirCount, 1);
+    assert.ok(res.data.coWrittenProjects[0].updatedAt);
+    // 兼容字段保持不变（安卓 v1.1.26）
+    assert.ok(Array.isArray(res.data.projects));
+    assert.ok(Array.isArray(res.data.activities));
+    assert.equal(res.data.profile.id, A.id);
+
+    res = await request(baseUrl, `/wf/api/community/creators/${B.id}`, { headers: { Cookie: B.cookie } });
+    assert.deepEqual(res.data.coWrittenProjects, [], '查看自己时返回空合写列表');
+    res = await request(baseUrl, `/wf/api/community/creators/${A.id}`, { headers: { Cookie: C.cookie } });
+    assert.deepEqual(res.data.coWrittenProjects, [], '未合写时返回空合写列表');
+    res = await request(baseUrl, `/wf/api/community/creators/${C.id}`, { headers: { Cookie: A.cookie } });
+    assert.deepEqual(res.data.coWrittenProjects, []);
+    res = await request(baseUrl, '/wf/api/community/creators/does-not-exist', { headers: { Cookie: A.cookie } });
+    assert.equal(res.response.status, 404);
+
+    // projects 覆盖「我发起或参与续写」
+    res = await request(baseUrl, `/wf/api/community/creators/${B.id}`, { headers: { Cookie: A.cookie } });
+    assert.deepEqual(res.data.projects.map((item) => item.id), [p1], 'B 参与续写的作品应出现在其作品列表');
+    res = await request(baseUrl, '/wf/api/community/profile', { headers: { Cookie: B.cookie } });
+    assert.deepEqual(res.data.projects.map((item) => item.id), [p1]);
+    assert.equal(res.data.projects[0].myCount, 1);
+    assert.equal(res.data.projects[0].isCreator, false);
+    res = await request(baseUrl, '/wf/api/community/profile', { headers: { Cookie: A.cookie } });
+    assert.deepEqual(res.data.projects.map((item) => item.id).sort(), [p1, p2].sort());
+    assert.equal(res.data.projects.find((item) => item.id === p1).isCreator, true);
+    assert.equal(res.data.projects.find((item) => item.id === p1).myCount, 1);
+
+    // 极简资料：旧客户端完整参数仍按原校验保存
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: {
+        displayName: '林叙',
+        bio: '海岸悬疑作者',
+        specialties: ['悬疑', '推理'],
+        collaborationStatus: 'selective',
+      },
+    });
+    assert.equal(res.response.status, 200);
+    assert.equal(res.data.profile.displayName, '林叙');
+    assert.deepEqual(res.data.profile.specialties, ['悬疑', '推理']);
+    assert.equal(res.data.profile.collaborationStatus, 'selective');
+    assert.ok(Array.isArray(res.data.projects));
+
+    // 新版只提交笔名与签名：既有 specialties / collaborationStatus 必须保留
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { displayName: '林叙·夜航', bio: '一句话签名' },
+    });
+    assert.equal(res.response.status, 200);
+    assert.equal(res.data.profile.displayName, '林叙·夜航');
+    assert.equal(res.data.profile.bio, '一句话签名');
+    assert.deepEqual(res.data.profile.specialties, ['悬疑', '推理']);
+    assert.equal(res.data.profile.collaborationStatus, 'selective');
+
+    res = await request(baseUrl, '/wf/api/community/profile', { headers: { Cookie: A.cookie } });
+    assert.deepEqual(res.data.profile.specialties, ['悬疑', '推理']);
+    assert.equal(res.data.profile.collaborationStatus, 'selective');
+
+    // 长度上限不放宽
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { displayName: '林叙', bio: '长'.repeat(501) },
+    });
+    assert.equal(res.response.status, 400);
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { displayName: '名'.repeat(41), bio: 'ok' },
+    });
+    assert.equal(res.response.status, 400);
+
+    // 非法合作状态 / 超量擅长方向仍然拦截
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { displayName: '林叙', bio: 'ok', collaborationStatus: 'bogus' },
+    });
+    assert.equal(res.response.status, 400);
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { displayName: '林叙', bio: 'ok', specialties: Array.from({ length: 9 }, (_, i) => `方向${i}`) },
+    });
+    assert.equal(res.response.status, 400);
+
+    // 旧客户端传空数组仍按原行为写入
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: A.cookie },
+      body: { displayName: '林叙', bio: '签名', specialties: [], collaborationStatus: 'open' },
+    });
+    assert.equal(res.response.status, 200);
+    assert.deepEqual(res.data.profile.specialties, []);
+    assert.equal(res.data.profile.collaborationStatus, 'open');
+
+    // 从未写过名片的新用户：默认 '[]' / 'open'
+    res = await request(baseUrl, '/wf/api/community/profile', {
+      method: 'POST',
+      headers: { Cookie: C.cookie },
+      body: { displayName: '', bio: '' },
+    });
+    assert.equal(res.response.status, 200);
+    assert.deepEqual(res.data.profile.specialties, []);
+    assert.equal(res.data.profile.collaborationStatus, 'open');
+    assert.equal(res.data.profile.displayName, C.name);
+
+    // 广场作者名优先展示 display_name
+    res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: C.cookie } });
+    assert.equal(res.data.openRelayProjects.find((item) => item.id === p1).creatorName, '林叙');
+
+    // 既有社区接口保持可用（安卓 v1.1.26 兼容）
+    res = await request(baseUrl, '/wf/api/community/creators?query=%E6%9E%97%E5%8F%99', { headers: { Cookie: C.cookie } });
+    assert.equal(res.response.status, 200);
+    assert.equal(res.data.total, 1);
+    res = await request(baseUrl, '/wf/api/community/subscriptions', { headers: { Cookie: C.cookie } });
+    assert.equal(res.response.status, 200);
+    assert.equal(res.data.total, 1);
+    res = await request(baseUrl, '/wf/api/community/feed', { headers: { Cookie: C.cookie } });
+    assert.equal(res.response.status, 200);
+    assert.ok(Array.isArray(res.data.activities));
+    res = await request(baseUrl, '/wf/api/community/collaboration', { headers: { Cookie: A.cookie } });
+    assert.equal(res.response.status, 200);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  console.log('relay plaza test passed');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

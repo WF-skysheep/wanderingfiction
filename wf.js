@@ -100,7 +100,7 @@ function applyMandatoryBindGate(required) {
     el('authArea').classList.add('hidden');
     el('appArea').classList.add('hidden');
     el('mainNav').classList.remove('hidden');
-    for (const id of ['btnAwards', 'btnCommunity', 'btnMessages', 'btnAdmin']) {
+    for (const id of ['btnCommunity', 'btnMessages', 'btnAdmin']) {
       const node = el(id);
       if (node) node.classList.add('hidden');
     }
@@ -109,7 +109,7 @@ function applyMandatoryBindGate(required) {
     loadCaptcha('bind').catch(() => {});
     return;
   }
-  for (const id of ['btnAwards', 'btnCommunity', 'btnMessages']) {
+  for (const id of ['btnCommunity', 'btnMessages']) {
     const node = el(id);
     if (node) node.classList.remove('hidden');
   }
@@ -193,7 +193,6 @@ async function refreshUnreadDot() {
 
 const AWARD_TIER_CLASSES = new Set(['bronze', 'silver', 'gold', 'vermilion', 'obsidian']);
 let writingAwardsData = null;
-let writingAwardsRequestId = 0;
 
 function formatWordNumber(value) {
   return Number(value || 0).toLocaleString('zh-CN');
@@ -212,7 +211,7 @@ function awardPillHtml(award, extraClass = '') {
 function announceUnlockedAwards(awards) {
   if (!Array.isArray(awards) || !awards.length) return;
   const titles = awards.map((item) => `「${item.title}」`).join('、');
-  toast(`恭喜解锁写作称号${titles}！可在「写作勋章」中佩戴展示`);
+  toast(`恭喜解锁写作称号${titles}！可在「接力广场 · 我的」中佩戴展示`);
   refreshUnreadDot().catch(() => {});
 }
 
@@ -251,13 +250,13 @@ function renderWritingAwardStrip(summary) {
     </div>
     <button type="button" class="soft js-open-awards">写作勋章</button>
   `;
-  const openBtn = strip.querySelector('.js-open-awards');
-  if (openBtn) openBtn.onclick = () => openWritingAwardsModal();
+  // 整条进度条可点：直达「接力广场 → 我的 → 写作勋章墙」。
+  strip.onclick = () => openCommunityProfileAwards();
 }
 
-function renderWritingAwardsModal(data) {
-  const body = el('awardsModalBody');
-  if (!body || !data?.summary) return;
+function renderWritingAwardsWall(data) {
+  const root = el('communityProfileAwards');
+  if (!root || !data?.summary) return;
   const { summary } = data;
   const awards = Array.isArray(data.awards) ? data.awards : [];
   const wordAwards = awards.filter((item) => item.track === 'words');
@@ -288,7 +287,8 @@ function renderWritingAwardsModal(data) {
     `;
   }).join('');
 
-  body.innerHTML = `
+  root.innerHTML = `
+    <h3>写作勋章与称号</h3>
     <div class="awards-summary-grid">
       <div class="awards-stat-box"><span>累计有效字数</span><strong>${formatWordNumber(summary.totalWords)}</strong></div>
       <div class="awards-stat-box"><span>今日有效字数</span><strong>${formatWordNumber(summary.todayWords)}</strong></div>
@@ -318,47 +318,9 @@ function renderWritingAwardsModal(data) {
     </section>
   `;
 
-  body.querySelectorAll('.js-equip-award').forEach((button) => {
+  root.querySelectorAll('.js-equip-award').forEach((button) => {
     button.onclick = () => equipWritingAward(button.dataset.awardKey || '', button);
   });
-}
-
-async function openWritingAwardsModal() {
-  const modal = el('awardsModal');
-  if (!modal) return;
-  modal.classList.add('show');
-  modal.setAttribute('aria-hidden', 'false');
-  const loading = el('awardsLoading');
-  const body = el('awardsModalBody');
-  const reqId = ++writingAwardsRequestId;
-  if (loading) {
-    loading.textContent = '正在读取写作字数与勋章...';
-    loading.classList.remove('hidden');
-  }
-  if (writingAwardsData) renderWritingAwardsModal(writingAwardsData);
-  try {
-    const data = await api('/writing-awards/me');
-    if (reqId !== writingAwardsRequestId) return;
-    writingAwardsData = data;
-    if (state.workspace) state.workspace.writingAwards = data.summary;
-    renderWritingAwardStrip(data.summary);
-    renderWritingAwardsModal(data);
-    if (loading) loading.classList.add('hidden');
-  } catch (error) {
-    if (reqId !== writingAwardsRequestId) return;
-    if (loading) {
-      loading.textContent = '读取写作勋章失败：' + userErrorMessage(error);
-      loading.classList.remove('hidden');
-    }
-    if (body && !writingAwardsData) body.innerHTML = '';
-  }
-}
-
-function closeWritingAwardsModal() {
-  const modal = el('awardsModal');
-  if (!modal) return;
-  modal.classList.remove('show');
-  modal.setAttribute('aria-hidden', 'true');
 }
 
 async function equipWritingAward(awardKey, trigger) {
@@ -371,8 +333,8 @@ async function equipWritingAward(awardKey, trigger) {
     writingAwardsData = { summary: data.summary, awards: data.awards };
     if (state.workspace) state.workspace.writingAwards = data.summary;
     renderWritingAwardStrip(data.summary);
-    renderWritingAwardsModal(writingAwardsData);
-    communityLoaded.clear();
+    renderWritingAwardsWall(writingAwardsData);
+    communityLoaded.delete('plaza');
     communityDetail = null;
     toast(data.equippedAward ? `已佩戴写作称号「${data.equippedAward.title}」` : '已卸下写作称号');
     if (state.selectedProjectId) {
@@ -1796,7 +1758,7 @@ async function openNotificationTarget(message) {
     return;
   }
   if (action === 'awards') {
-    openWritingAwardsModal();
+    openCommunityProfileAwards();
     return;
   }
   if (action === 'worldbook') {
@@ -2106,98 +2068,57 @@ function bindCollaborationRequestActions(root, refresh) {
   });
 }
 
-// ===== 创作者社区 =====
-const COMMUNITY_TABS = new Set(['discover', 'activity', 'profile']);
-const CREATOR_STATUS_CLASSES = new Set(['open', 'selective', 'unavailable']);
-let communityTab = 'discover';
-let communityCreators = [];
-let communityRecruitments = [];
+// ===== 接力广场 =====
+const COMMUNITY_TABS = new Set(['plaza', 'activity', 'profile']);
+const COMMUNITY_META = {
+  plaza: '挑个故事接下一棒，或看看谁刚写完新一段',
+  activity: '正在追更的作品与已关注创作者的近期动态',
+  profile: '笔名、一句话签名、写作勋章与我的作品',
+};
+let communityTab = 'plaza';
+let communityOpenRelays = [];
+let communityRecentRelays = [];
 let communitySubscriptions = [];
 let communityProfile = null;
+let communityProfileProjects = [];
 let communityDetail = null;
+let communityDetailReturnTab = '';
 let communityCollaboration = null;
-let communityCreatorsRequestId = 0;
-let communityRecruitmentsRequestId = 0;
+let communityPlazaRequestId = 0;
 let communityFeedRequestId = 0;
 let communitySubscriptionsRequestId = 0;
 let communityDetailRequestId = 0;
-let communityCollaborationRequestId = 0;
+let communityProfileRequestId = 0;
 const communityLoaded = new Set();
 
 function normalizeCommunityTab(tab) {
   if (COMMUNITY_TABS.has(tab)) return tab;
   if (tab === 'feed' || tab === 'subscriptions') return 'activity';
-  return 'discover';
-}
-
-function creatorStatusClass(value) {
-  return CREATOR_STATUS_CLASSES.has(value) ? value : 'open';
+  // 已下线的旧标签（发现创作者 / 招募 / 协作中心）统一回落到「接力广场」。
+  return 'plaza';
 }
 
 function creatorInitial(profile) {
   return String(profile?.displayName || profile?.username || '创').trim().slice(0, 1) || '创';
 }
 
+// 极简作者卡只保留「累计有效字数 / 段落数 / 连更天数 / 关注者」，不再展示擅长方向与合作状态。
 function creatorStatsHtml(profile) {
   const stats = profile?.stats || {};
-  const streakPart = Number(stats.currentStreak || 0) > 0
-    ? `<span class="creator-stat"><strong>${Number(stats.currentStreak)}</strong>天连更</span>`
-    : '';
   return `
     <div class="creator-stats">
       <span class="creator-stat"><strong>${formatWordNumber(stats.words || 0)}</strong>字</span>
-      <span class="creator-stat"><strong>${Number(stats.projects || 0)}</strong>作品</span>
       <span class="creator-stat"><strong>${Number(stats.contributions || 0)}</strong>段落</span>
-      ${streakPart}
+      <span class="creator-stat"><strong>${Number(stats.currentStreak || 0)}</strong>天连更</span>
       <span class="creator-stat"><strong>${Number(stats.followers || 0)}</strong>关注者</span>
     </div>
   `;
 }
 
-function creatorSpecialtiesHtml(profile) {
-  const specialties = Array.isArray(profile?.specialties) ? profile.specialties : [];
-  return specialties.length
-    ? specialties.map((item) => `<span class="creator-specialty">${escapeHtml(item)}</span>`).join('')
-    : '<span class="meta">尚未填写擅长方向</span>';
-}
-
-function creatorCardHtml(profile, options = {}) {
-  const detail = Boolean(options.detail);
-  const actions = [];
-  if (!detail) {
-    actions.push(
-      `<button class="ghost js-community-detail" type="button" data-creator-id="${escapeHtml(profile.id)}">查看主页</button>`
-    );
-  }
-  if (profile.isSelf) {
-    actions.push('<button class="soft js-community-edit-profile" type="button">编辑名片</button>');
-  } else {
-    actions.push(
-      `<button class="${profile.isFollowing ? 'ghost' : ''} js-community-follow" type="button" ` +
-      `data-creator-id="${escapeHtml(profile.id)}" data-following="${profile.isFollowing ? '1' : '0'}">` +
-      `${profile.isFollowing ? '已关注' : '关注'}</button>`
-    );
-  }
-  return `
-    <article class="creator-card">
-      <div class="creator-card-head">
-        <div class="creator-identity">
-          <span class="creator-avatar" aria-hidden="true">${escapeHtml(creatorInitial(profile))}</span>
-          <div>
-            <div class="creator-name-row">
-              <h3 class="creator-name">${escapeHtml(profile.displayName || profile.username)}</h3>
-              ${profile.equippedAward ? awardPillHtml(profile.equippedAward) : ''}
-            </div>
-            <p class="meta creator-handle">@${escapeHtml(profile.username)}</p>
-          </div>
-        </div>
-      </div>
-      <p class="creator-bio">${escapeHtml(profile.bio || '还没有填写个人简介。')}</p>
-      <div class="creator-specialties">${creatorSpecialtiesHtml(profile)}</div>
-      ${creatorStatsHtml(profile)}
-      <div class="creator-actions">${actions.join('')}</div>
-    </article>
-  `;
+function creatorNameButton(creatorId, name) {
+  return creatorId
+    ? `<button class="creator-link js-community-detail" type="button" data-creator-id="${escapeHtml(creatorId)}">${escapeHtml(name)}</button>`
+    : escapeHtml(name);
 }
 
 function communityActivitiesHtml(activities, includeActor = true) {
@@ -2209,7 +2130,7 @@ function communityActivitiesHtml(activities, includeActor = true) {
       <div class="community-activity-head">
         <div>
           ${includeActor
-            ? `<button class="creator-link js-community-detail" type="button" data-creator-id="${escapeHtml(item.actorId)}">${escapeHtml(item.actorName)}</button>`
+            ? creatorNameButton(item.actorId, item.actorName)
             : `<strong>${escapeHtml(item.actorName)}</strong>`}
           <span class="meta"> · ${fmtTime(item.createdAt)}</span>
         </div>
@@ -2224,11 +2145,9 @@ function communityActivitiesHtml(activities, includeActor = true) {
 }
 
 function bindCommunityActions(root) {
+  if (!root) return;
   root.querySelectorAll('.js-community-detail').forEach((button) => {
     button.onclick = () => showCommunityCreator(button.dataset.creatorId);
-  });
-  root.querySelectorAll('.js-community-edit-profile').forEach((button) => {
-    button.onclick = () => setCommunityTab('profile');
   });
   root.querySelectorAll('.js-community-follow').forEach((button) => {
     button.onclick = () => toggleCommunityFollow(
@@ -2244,190 +2163,119 @@ function bindCommunityActions(root) {
     button.onclick = () => {
       const projectId = button.dataset.projectId;
       closeCommunity();
-      openCollaboration(projectId, 'team');
+      openCollaboration(projectId);
     };
   });
-  root.querySelectorAll('.js-community-apply').forEach((button) => {
-    button.onclick = () => showRecruitmentApplicationForm(
+  root.querySelectorAll('.js-relay-go').forEach((button) => {
+    button.onclick = () => openRelayProject(button.dataset.projectId, '');
+  });
+  root.querySelectorAll('.js-relay-read').forEach((button) => {
+    button.onclick = () => openRelayProject(
       button.dataset.projectId,
-      button
+      button.dataset.continuationId || ''
     );
   });
-  root.querySelectorAll('.js-community-invite').forEach((button) => {
-    button.onclick = () => showCommunityInviteForm(button.dataset.creatorId, button);
-  });
 }
 
-function renderCommunityCreators() {
-  const root = el('communityCreators');
-  root.innerHTML = communityCreators.length
-    ? communityCreators.map((profile) => creatorCardHtml(profile)).join('')
-    : '<p class="community-empty">没有找到匹配的创作者。</p>';
-  bindCommunityActions(root);
-}
+// ---------- Tab 1：接力广场 ----------
 
-async function loadCommunityCreators(query = el('communitySearch').value.trim()) {
-  const requestId = ++communityCreatorsRequestId;
-  el('communityLoading').textContent = '正在读取创作者社区...';
-  el('communityLoading').classList.remove('hidden');
-  try {
-    const data = await api('/community/creators?query=' + encodeURIComponent(query));
-    if (requestId !== communityCreatorsRequestId) return;
-    communityCreators = Array.isArray(data.creators) ? data.creators : [];
-    communityLoaded.add('discover');
-    renderCommunityCreators();
-  } finally {
-    if (requestId === communityCreatorsRequestId) el('communityLoading').classList.add('hidden');
-  }
-}
-
-function communityRecruitmentCardHtml(item) {
-  const roles = Array.isArray(item.roles) && item.roles.length
-    ? item.roles
-    : ['协作者'];
-  let statusAction = '';
-  let viewerState = '';
-  if (item.canManage) {
-    viewerState = item.isOwner ? ' · 我发起的招募' : ' · 可管理招募';
-    statusAction = '<button class="ghost js-community-recruitment-room" type="button" ' +
-      `data-project-id="${escapeHtml(item.projectId)}">管理招募</button>`;
-  } else if (item.isTeamMember) {
-    viewerState = ' · 你已在团队';
-    statusAction = '<button class="ghost js-community-recruitment-room" type="button" ' +
-      `data-project-id="${escapeHtml(item.projectId)}">已在团队 · 打开协作室</button>`;
-  } else if (item.hasPendingApplication) {
-    viewerState = ' · 申请待处理';
-    statusAction = '<button class="ghost js-community-recruitment-room" type="button" ' +
-      `data-project-id="${escapeHtml(item.projectId)}">查看招募</button>`;
-  } else if (item.canApply) {
-    statusAction = '<button class="soft js-community-apply" type="button" ' +
-      `data-project-id="${escapeHtml(item.projectId)}">申请加入</button>`;
-  } else {
-    statusAction = '<button class="ghost js-community-recruitment-room" type="button" ' +
-      `data-project-id="${escapeHtml(item.projectId)}">查看招募</button>`;
-  }
+function openRelayCardHtml(item) {
   return `
-    <article class="community-recruitment-card" data-recruitment-project="${escapeHtml(item.projectId)}">
-      <div class="community-recruitment-head">
-        <div>
-          <h3>《${escapeHtml(item.projectName)}》</h3>
-          <p class="meta">
-            发起人：
-            <button class="creator-link js-community-detail" type="button" data-creator-id="${escapeHtml(item.creatorId)}">${escapeHtml(item.creatorName)}</button>
-            · ${fmtTime(item.updatedAt)}
-          </p>
-        </div>
-        <span class="creator-status open">招募中</span>
+    <article class="relay-card" data-open-relay="${escapeHtml(item.id)}">
+      <div class="relay-card-head">
+        <h4 class="relay-card-title">《${escapeHtml(item.name)}》</h4>
+        <span class="meta relay-card-stats">${Number(item.continuationCount || 0)} 段 · ${formatWordNumber(item.totalWords || 0)} 字</span>
       </div>
-      <p class="community-recruitment-pitch">${escapeHtml(item.pitch || '项目正在寻找新的共创伙伴。')}</p>
-      <div class="creator-specialties">
-        ${roles.map((role) => `<span class="creator-specialty">${escapeHtml(role)}</span>`).join('')}
-      </div>
-      <p class="community-recruitment-stats">
-        ${Number(item.teamCount || 0)} / ${Number(item.teamCapacity || 20)} 位团队成员 ·
-        ${Number(item.continuationCount || 0)} 段正文${viewerState}
+      <p class="meta relay-card-byline">
+        上一棒：${creatorNameButton(item.lastAuthorId, item.lastAuthorName)}
+        ${item.lastAuthorAward ? awardPillHtml(item.lastAuthorAward) : ''}
+        · ${fmtTime(item.lastUpdatedAt)}
       </p>
-      <div class="creator-actions">
-        <button class="ghost js-community-project" type="button" data-project-id="${escapeHtml(item.projectId)}">查看小说</button>
-        ${statusAction}
+      ${item.endingSnippet
+        ? `<blockquote class="relay-quote">${escapeHtml(item.endingSnippet)}</blockquote>`
+        : '<p class="meta">这部作品还没有正文。</p>'}
+      <div class="relay-card-actions">
+        <button class="js-relay-go" type="button" data-project-id="${escapeHtml(item.id)}">去接力</button>
+        ${item.isSubscribed
+          ? '<span class="relay-flag">已追更</span>'
+          : '<span class="meta relay-flag-muted">未追更</span>'}
       </div>
-      <div data-recruitment-form></div>
     </article>
   `;
 }
 
-function renderCommunityRecruitments() {
-  const root = el('communityRecruitments');
-  root.innerHTML = communityRecruitments.length
-    ? communityRecruitments.map(communityRecruitmentCardHtml).join('')
-    : '<p class="community-empty">当前没有匹配的共创招募。</p>';
-  bindCommunityActions(root);
-}
-
-async function loadCommunityRecruitments(
-  query = el('communityRecruitmentSearch').value.trim()
-) {
-  const requestId = ++communityRecruitmentsRequestId;
-  el('communityLoading').textContent = '正在读取共创招募...';
-  el('communityLoading').classList.remove('hidden');
-  try {
-    const data = await api('/community/recruitments?query=' + encodeURIComponent(query));
-    if (requestId !== communityRecruitmentsRequestId) return;
-    communityRecruitments = Array.isArray(data.recruitments) ? data.recruitments : [];
-    communityLoaded.add('recruitments');
-    renderCommunityRecruitments();
-  } finally {
-    if (requestId === communityRecruitmentsRequestId) {
-      el('communityLoading').classList.add('hidden');
-    }
-  }
-}
-
-function showRecruitmentApplicationForm(projectId, trigger) {
-  const recruitment = communityRecruitments.find((item) => item.projectId === projectId);
-  const card = trigger.closest('[data-recruitment-project]');
-  const root = card?.querySelector('[data-recruitment-form]');
-  if (!recruitment || !root || !recruitment.canApply) return;
-  const roles = Array.isArray(recruitment.roles) && recruitment.roles.length
-    ? recruitment.roles
-    : ['协作者'];
-  root.innerHTML = `
-    <div class="community-application-form">
-      <label>希望承担的角色</label>
-      <select data-application-role>
-        ${roles.map((role) => `<option value="${escapeHtml(role)}">${escapeHtml(role)}</option>`).join('')}
-      </select>
-      <label>申请说明</label>
-      <textarea data-application-message maxlength="800" placeholder="介绍你能怎样参与这次创作"></textarea>
-      <div class="creator-actions">
-        <button class="ghost" data-application-cancel type="button">取消</button>
-        <button data-application-send type="button">提交申请</button>
+function recentRelayCardHtml(item) {
+  return `
+    <article class="relay-card" data-recent-relay="${escapeHtml(item.id)}">
+      <div class="relay-card-head">
+        <div class="relay-card-byline">
+          ${creatorNameButton(item.authorId, item.authorName)}
+          ${item.authorAward ? awardPillHtml(item.authorAward) : ''}
+          <span class="meta"> · ${fmtTime(item.createdAt)}</span>
+        </div>
+        ${item.isOpenForRelay ? '<span class="relay-flag open">空笔待续</span>' : ''}
       </div>
-    </div>
+      <p class="meta relay-card-stats">
+        《${escapeHtml(item.projectName)}》第 ${Number(item.seq || 1)} 段 · ${formatWordNumber(item.wordCount || 0)} 字
+      </p>
+      ${item.excerpt
+        ? `<blockquote class="relay-quote">${escapeHtml(item.excerpt)}</blockquote>`
+        : ''}
+      <div class="relay-card-actions">
+        <button class="ghost js-relay-read" type="button"
+          data-project-id="${escapeHtml(item.projectId)}"
+          data-continuation-id="${escapeHtml(item.id)}">读这一段</button>
+      </div>
+    </article>
   `;
-  root.querySelector('[data-application-cancel]').onclick = () => {
-    root.innerHTML = '';
-  };
-  root.querySelector('[data-application-send]').onclick = async () => {
-    const button = root.querySelector('[data-application-send]');
-    setButtonBusy(button, true, '提交中...');
-    try {
-      await api(
-        '/projects/' + encodeURIComponent(projectId) + '/collaboration/applications',
-        {
-          method: 'POST',
-          body: {
-            role: root.querySelector('[data-application-role]').value,
-            message: root.querySelector('[data-application-message]').value.trim(),
-          },
-        }
-      );
-      invalidateCommunityCollaboration();
-      communityLoaded.delete('recruitments');
-      toast('加入申请已提交，项目方会收到创作通知');
-      await loadCommunityRecruitments();
-    } catch (error) {
-      setButtonBusy(button, false);
-      toast(userErrorMessage(error), true);
-    }
-  };
 }
 
-async function loadCommunityFeed() {
-  const requestId = ++communityFeedRequestId;
-  el('communityLoading').textContent = '正在读取关注动态...';
-  el('communityLoading').classList.remove('hidden');
-  try {
-    const data = await api('/community/feed');
-    if (requestId !== communityFeedRequestId) return;
-    const root = el('communityFeed');
-    root.innerHTML = communityActivitiesHtml(data.activities, true);
-    bindCommunityActions(root);
-    communityLoaded.add('feed');
-  } finally {
-    if (requestId === communityFeedRequestId) el('communityLoading').classList.add('hidden');
+function renderCommunityPlaza() {
+  const openRoot = el('communityOpenRelays');
+  if (openRoot) {
+    openRoot.innerHTML = communityOpenRelays.length
+      ? communityOpenRelays.map(openRelayCardHtml).join('')
+      : `
+        <div class="community-empty">
+          <p>暂时没有空笔待续的作品，去写个新开篇吧。</p>
+          <button type="button" class="soft" id="plazaStartOpening">写新开篇</button>
+        </div>
+      `;
+    const startBtn = el('plazaStartOpening');
+    if (startBtn) {
+      startBtn.onclick = () => {
+        closeCommunity();
+        openComposer();
+      };
+    }
+    bindCommunityActions(openRoot);
+  }
+  const recentRoot = el('communityRecentRelays');
+  if (recentRoot) {
+    recentRoot.innerHTML = communityRecentRelays.length
+      ? communityRecentRelays.map(recentRelayCardHtml).join('')
+      : '<p class="community-empty">还没有人发布新段落，去写第一段吧。</p>';
+    bindCommunityActions(recentRoot);
   }
 }
+
+async function loadCommunityPlaza() {
+  const requestId = ++communityPlazaRequestId;
+  el('communityLoading').textContent = '正在读取接力广场...';
+  el('communityLoading').classList.remove('hidden');
+  try {
+    const data = await api('/community/plaza');
+    if (requestId !== communityPlazaRequestId) return;
+    communityOpenRelays = Array.isArray(data.openRelayProjects) ? data.openRelayProjects : [];
+    communityRecentRelays = Array.isArray(data.recentRelays) ? data.recentRelays : [];
+    renderCommunityPlaza();
+    communityLoaded.add('plaza');
+  } finally {
+    if (requestId === communityPlazaRequestId) el('communityLoading').classList.add('hidden');
+  }
+}
+
+// ---------- Tab 2：追更与动态 ----------
 
 function communitySubscriptionCardHtml(item) {
   return `
@@ -2436,7 +2284,7 @@ function communitySubscriptionCardHtml(item) {
         <div>
           <h3>《${escapeHtml(item.projectName)}》</h3>
           <p class="meta">
-            ${escapeHtml(item.creatorName)} · ${fmtTime(item.updatedAt)}
+            ${creatorNameButton(item.creatorId, item.creatorName)} · ${fmtTime(item.updatedAt)}
           </p>
         </div>
         <span class="creator-status ${item.status === 'completed' ? 'unavailable' : 'open'}">
@@ -2463,6 +2311,7 @@ function communitySubscriptionCardHtml(item) {
 
 function renderCommunitySubscriptions() {
   const root = el('communitySubscriptions');
+  if (!root) return;
   root.innerHTML = communitySubscriptions.length
     ? communitySubscriptions.map(communitySubscriptionCardHtml).join('')
     : '<p class="community-empty">还没有追更作品。打开感兴趣的小说即可开始追更。</p>';
@@ -2480,6 +2329,7 @@ function renderCommunitySubscriptions() {
         );
         if (project) project.isSubscribed = false;
         communityLoaded.delete('activity');
+        communityLoaded.delete('plaza');
         toast('已取消追更');
         await loadCommunityActivity();
         if (project && state.selectedProjectId === project.id) {
@@ -2520,48 +2370,40 @@ async function loadCommunityActivity() {
   }
 }
 
-async function loadCommunitySubscriptions() {
-  return loadCommunityActivity();
+// ---------- Tab 3：我的 ----------
+
+function renderCommunityMyProjects() {
+  const root = el('communityMyProjects');
+  if (!root) return;
+  root.innerHTML = communityProfileProjects.length
+    ? communityProfileProjects.map((project) => `
+        <button class="ghost community-project-link js-community-project" type="button" data-project-id="${escapeHtml(project.id)}">
+          <span>《${escapeHtml(project.name)}》</span>
+          <span class="meta">${project.status === 'completed' ? '已完结' : '连载中'} · ${Number(project.continuationCount || 0)} 段${project.isCreator ? ' · 我发起' : ` · 我写 ${Number(project.myCount || 0)} 段`}</span>
+        </button>
+      `).join('')
+    : '<p class="community-empty">你还没有发起或参与任何作品。</p>';
+  bindCommunityActions(root);
 }
 
-function fillCommunityProfile(profile) {
-  communityProfile = profile;
-  el('communityDisplayName').value = profile?.displayName === profile?.username
-    ? ''
-    : (profile?.displayName || '');
-  el('communityBio').value = profile?.bio || '';
-  el('communitySpecialties').value = Array.isArray(profile?.specialties)
-    ? profile.specialties.join('，')
-    : '';
-  const statusEl = el('communityCollaborationStatus');
-  if (statusEl) statusEl.value = creatorStatusClass(profile?.collaborationStatus);
-  const awardsBox = el('communityProfileAwards');
-  if (awardsBox) {
-    const stats = profile?.stats || {};
-    const unlocked = Array.isArray(profile?.awards) ? profile.awards : [];
-    awardsBox.innerHTML = `
-      <div class="community-profile-awards-head">
-        <div>
-          <strong>写作里程碑与称号</strong>
-          <p class="meta">累计 ${formatWordNumber(stats.words || 0)} 有效字 · 连更 ${Number(stats.currentStreak || 0)} 天（最长 ${Number(stats.longestStreak || 0)} 天）· 已解锁 ${unlocked.length} 枚勋章</p>
-        </div>
-        <button type="button" class="soft" id="openAwardsFromProfile">管理写作勋章</button>
-      </div>
-      <div class="community-profile-awards-row">
-        <span class="meta">当前佩戴：</span>
-        ${profile?.equippedAward ? awardPillHtml(profile.equippedAward) : '<span class="meta">暂未佩戴称号</span>'}
-      </div>
-      ${unlocked.length
-        ? `<div class="community-awards-wall compact">${unlocked.map((award) => awardPillHtml(award)).join('')}</div>`
-        : ''}
-    `;
-    const btn = el('openAwardsFromProfile');
-    if (btn) {
-      btn.onclick = () => {
-        closeCommunity();
-        openWritingAwardsModal();
-      };
-    }
+function fillCommunityProfile() {
+  const profile = communityProfile;
+  const nameInput = el('communityDisplayName');
+  const bioInput = el('communityBio');
+  const bioHint = el('communityBioHint');
+  if (nameInput) {
+    nameInput.value = profile?.displayName === profile?.username
+      ? ''
+      : (profile?.displayName || '');
+  }
+  if (bioInput) bioInput.value = profile?.bio || '';
+  if (bioHint) {
+    // 历史签名可能超过 60 字：原样回显、不截断数据，仅提示可以自行精简。
+    const length = String(profile?.bio || '').length;
+    bioHint.hidden = length <= 60;
+    bioHint.textContent = length > 60
+      ? `当前签名为历史内容，共 ${length} 字；可自行精简后保存。`
+      : '';
   }
   const archiveBox = el('communityProfileArchive');
   if (archiveBox) {
@@ -2574,233 +2416,143 @@ function fillCommunityProfile(profile) {
       archiveBox.classList.add('hidden');
     }
   }
+  renderCommunityMyProjects();
 }
 
 async function loadCommunityProfile() {
-  el('communityLoading').textContent = '正在读取你的创作者名片...';
+  const requestId = ++communityProfileRequestId;
+  el('communityLoading').textContent = '正在读取你的资料与写作勋章...';
   el('communityLoading').classList.remove('hidden');
   try {
-    const data = await api('/community/profile');
-    fillCommunityProfile(data.profile);
+    const [profileData, awardsData] = await Promise.all([
+      api('/community/profile'),
+      api('/writing-awards/me'),
+    ]);
+    if (requestId !== communityProfileRequestId) return;
+    communityProfile = profileData.profile || null;
+    communityProfileProjects = Array.isArray(profileData.projects) ? profileData.projects : [];
+    writingAwardsData = awardsData;
+    if (state.workspace) state.workspace.writingAwards = awardsData.summary;
+    renderWritingAwardStrip(awardsData.summary);
+    fillCommunityProfile();
+    renderWritingAwardsWall(awardsData);
     communityLoaded.add('profile');
   } finally {
-    el('communityLoading').classList.add('hidden');
+    if (requestId === communityProfileRequestId) {
+      el('communityLoading').classList.add('hidden');
+    }
   }
 }
 
+// 协作室（创作团队 / 招募 / 申请）仍依赖这个失效标记，必须保留。
 function invalidateCommunityCollaboration() {
   communityCollaboration = null;
   communityLoaded.delete('collaboration');
   refreshCreatorWorkspaceSoon();
 }
 
-function communityRequestSection(title, requests, emptyText) {
-  return `
-    <section class="collaboration-section">
-      <div class="collaboration-section-head">
-        <h3>${escapeHtml(title)}</h3>
-        <span class="meta">${requests.length} 项</span>
-      </div>
-      ${requests.length
-        ? `<div class="collaboration-request-list">${requests.map(collaborationRequestHtml).join('')}</div>`
-        : `<p class="community-empty">${escapeHtml(emptyText)}</p>`}
-    </section>
-  `;
-}
-
-function renderCommunityCollaboration() {
-  const root = el('communityCollaboration');
-  const data = communityCollaboration;
-  if (!data) return;
-  const memberships = Array.isArray(data.memberships) ? data.memberships : [];
-  const incoming = Array.isArray(data.incomingRequests) ? data.incomingRequests : [];
-  const outgoing = Array.isArray(data.outgoingRequests)
-    ? data.outgoingRequests.filter((request) => request.status === 'pending')
-    : [];
-  const history = Array.isArray(data.history) ? data.history : [];
-  root.innerHTML = `
-    <div class="community-collaboration-layout">
-      <div>
-        <section class="collaboration-section">
-          <div class="collaboration-section-head">
-            <h3>我的创作团队</h3>
-            <span class="meta">${memberships.length} 个项目</span>
-          </div>
-          ${memberships.length
-            ? `<div class="collaboration-memberships">${memberships.map((membership) => `
-                <div class="collaboration-membership">
-                  <div>
-                    <strong>《${escapeHtml(membership.projectName)}》</strong>
-                    <p class="meta">${escapeHtml(membership.role)} · ${membership.projectStatus === 'completed' ? '已完成' : '连载中'}</p>
-                  </div>
-                  <button class="ghost js-community-project" type="button" data-project-id="${escapeHtml(membership.projectId)}">打开项目</button>
-                </div>
-              `).join('')}</div>`
-            : '<p class="community-empty">你还没有加入创作团队。</p>'}
-        </section>
-        ${communityRequestSection('待你处理', incoming, '当前没有待处理的合作邀请或申请。')}
-      </div>
-      <div>
-        ${communityRequestSection('我发出的', outgoing, '当前没有待处理的合作请求。')}
-        ${communityRequestSection('处理记录', history, '合作请求处理后会保留在这里。')}
-      </div>
-    </div>
-  `;
-  bindCommunityActions(root);
-  bindCollaborationRequestActions(root, async () => {
-    invalidateCommunityCollaboration();
-    await loadCommunityCollaboration();
-  });
-}
-
-async function loadCommunityCollaboration() {
-  const requestId = ++communityCollaborationRequestId;
-  el('communityLoading').textContent = '正在读取协作中心...';
-  el('communityLoading').classList.remove('hidden');
-  try {
-    const data = await api('/community/collaboration');
-    if (requestId !== communityCollaborationRequestId) return;
-    communityCollaboration = data;
-    communityLoaded.add('collaboration');
-    renderCommunityCollaboration();
-  } finally {
-    if (requestId === communityCollaborationRequestId) {
-      el('communityLoading').classList.add('hidden');
-    }
-  }
-}
-
-async function showCommunityInviteForm(creatorId, trigger) {
-  if (!creatorId || !communityDetail?.profile || communityDetail.profile.id !== creatorId) return;
-  setButtonBusy(trigger, true, '读取项目...');
-  try {
-    if (!communityCollaboration) await loadCommunityCollaboration();
-    const projects = (communityCollaboration?.ownedProjects || []).filter(
-      (project) => project.status === 'in_progress'
-    );
-    if (!projects.length) {
-      toast('请先创建一部连载中的流浪小说', true);
-      return;
-    }
-    const root = el('communityInviteComposer');
-    if (!root) return;
-    root.innerHTML = `
-      <div class="community-invite-form">
-        <h3>邀请加入创作团队</h3>
-        <label for="communityInviteProject">项目</label>
-        <select id="communityInviteProject">
-          ${projects.map((project) => `<option value="${escapeHtml(project.id)}">《${escapeHtml(project.name)}》</option>`).join('')}
-        </select>
-        <label for="communityInviteRole">合作角色</label>
-        <input id="communityInviteRole" maxlength="30" placeholder="例如：续写伙伴、世界观顾问" />
-        <label for="communityInviteMessage">邀请说明</label>
-        <textarea id="communityInviteMessage" maxlength="800" placeholder="说明你希望怎样一起创作"></textarea>
-        <div class="creator-actions">
-          <button class="ghost" id="cancelCommunityInvite" type="button">取消</button>
-          <button id="sendCommunityInvite" type="button">发送邀请</button>
-        </div>
-      </div>
-    `;
-    el('cancelCommunityInvite').onclick = () => { root.innerHTML = ''; };
-    el('sendCommunityInvite').onclick = async () => {
-      const role = el('communityInviteRole').value.trim();
-      if (!role) {
-        toast('请填写合作角色', true);
-        return;
-      }
-      const button = el('sendCommunityInvite');
-      setButtonBusy(button, true, '发送中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(el('communityInviteProject').value) +
-          '/collaboration/invitations',
-          {
-            method: 'POST',
-            body: {
-              targetUserId: creatorId,
-              role,
-              message: el('communityInviteMessage').value.trim(),
-            },
-          }
-        );
-        invalidateCommunityCollaboration();
-        root.innerHTML = '';
-        toast('合作邀请已发送');
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(userErrorMessage(error), true);
-      }
-    };
-  } catch (error) {
-    toast(userErrorMessage(error), true);
-  } finally {
-    setButtonBusy(trigger, false);
-  }
-}
+// ---------- 极简作者卡 ----------
 
 function renderCommunityCreatorDetail() {
   const root = el('communityCreatorDetail');
   const data = communityDetail;
-  if (!data?.profile) return;
+  if (!root || !data?.profile) return;
+  const profile = data.profile;
   const projects = Array.isArray(data.projects) ? data.projects : [];
-  const awards = Array.isArray(data.profile.awards) ? data.profile.awards : [];
+  const coWritten = Array.isArray(data.coWrittenProjects) ? data.coWrittenProjects : [];
+  const awards = Array.isArray(profile.awards) ? profile.awards : [];
   root.innerHTML = `
-    <button class="ghost" id="backToCommunityCreators" type="button">返回创作者列表</button>
-    <div style="margin-top:12px;">${creatorCardHtml(data.profile, { detail: true })}</div>
-    <div id="communityInviteComposer"></div>
-    <h3>写作勋章墙（${awards.length}）</h3>
-    <div class="community-awards-wall">
-      ${awards.length
-        ? awards.map((award) => `
-            <div class="community-award-chip ${awardTierClass(award.tier)}">
-              ${awardPillHtml(award)}
-              <span class="meta">${formatWordNumber(award.threshold)} ${escapeHtml(award.unit || '')}${award.unlockedAt ? ' · ' + escapeHtml(fmtTime(award.unlockedAt).slice(0, 10)) : ''}</span>
-            </div>
-          `).join('')
-        : '<p class="community-empty">还没有解锁写作勋章。</p>'}
+    <div class="creator-detail-top">
+      <button class="ghost" id="backToCommunityCreators" type="button">← 返回</button>
     </div>
-    <h3>最近作品</h3>
+    <article class="creator-card creator-card-minimal">
+      <div class="creator-card-head">
+        <div class="creator-identity">
+          <span class="creator-avatar" aria-hidden="true">${escapeHtml(creatorInitial(profile))}</span>
+          <div>
+            <div class="creator-name-row">
+              <h3 class="creator-name">${escapeHtml(profile.displayName || profile.username)}</h3>
+              ${profile.equippedAward ? awardPillHtml(profile.equippedAward) : ''}
+            </div>
+            <p class="meta creator-handle">@${escapeHtml(profile.username)}</p>
+          </div>
+        </div>
+        ${profile.isSelf ? '' : `
+          <button class="${profile.isFollowing ? 'ghost' : ''} js-community-follow" type="button"
+            data-creator-id="${escapeHtml(profile.id)}"
+            data-following="${profile.isFollowing ? '1' : '0'}">${profile.isFollowing ? '已关注' : '关注'}</button>
+        `}
+      </div>
+      <p class="creator-bio">${escapeHtml(profile.bio || '这位作者还没有写签名。')}</p>
+      ${creatorStatsHtml(profile)}
+      ${awards.length
+        ? `<div class="community-awards-wall compact">${awards.map((award) => awardPillHtml(award)).join('')}</div>`
+        : ''}
+    </article>
+    ${coWritten.length ? `
+      <section class="creator-cowritten">
+        <h3>同舟笔友 · 合写过 ${coWritten.length} 部作品</h3>
+        <div class="community-detail-projects">
+          ${coWritten.map((item) => `
+            <button class="ghost community-project-link js-community-project" type="button" data-project-id="${escapeHtml(item.id)}">
+              <span>《${escapeHtml(item.name)}》</span>
+              <span class="meta">我 ${Number(item.myCount || 0)} 段 · TA ${Number(item.theirCount || 0)} 段</span>
+            </button>
+          `).join('')}
+        </div>
+      </section>
+    ` : ''}
+    <h3>TA 参与的作品</h3>
     <div class="community-detail-projects">
       ${projects.length
         ? projects.map((project) => `
             <button class="ghost community-project-link js-community-project" type="button" data-project-id="${escapeHtml(project.id)}">
               <span>《${escapeHtml(project.name)}》</span>
-              <span class="meta">${project.status === 'completed' ? '已完成' : '连载中'} · ${Number(project.continuationCount || 0)} 段</span>
+              <span class="meta">${project.status === 'completed' ? '已完结' : '连载中'} · ${Number(project.continuationCount || 0)} 段</span>
             </button>
           `).join('')
-        : '<p class="community-empty">还没有创建流浪小说。</p>'}
+        : '<p class="community-empty">还没有参与任何作品。</p>'}
     </div>
-    <h3>创作动态</h3>
+    <h3>近期创作动态</h3>
     <div>${communityActivitiesHtml(data.activities, false)}</div>
   `;
-  el('backToCommunityCreators').onclick = showCommunityCreatorList;
+  const back = el('backToCommunityCreators');
+  if (back) back.onclick = closeCommunityCreatorDetail;
   bindCommunityActions(root);
 }
 
-function showCommunityCreatorList() {
+function closeCommunityCreatorDetail() {
+  const tab = communityDetailReturnTab || communityTab || 'plaza';
   communityDetailRequestId++;
   communityDetail = null;
-  el('communityCreatorDetail').classList.add('hidden');
-  el('communityDiscoverListView').classList.remove('hidden');
-  el('communityMeta').textContent = '发现可以一起创作的人';
+  communityDetailReturnTab = '';
+  const root = el('communityCreatorDetail');
+  if (root) root.classList.add('hidden');
+  setCommunityTab(tab, false);
 }
 
 async function showCommunityCreator(creatorId) {
   if (!creatorId) return;
-  setCommunityTab('discover', false);
+  const modal = el('communityModal');
+  if (!modal.classList.contains('show')) openCommunity(communityTab);
+  if (!communityDetailReturnTab) communityDetailReturnTab = communityTab;
   const requestId = ++communityDetailRequestId;
-  el('communityDiscoverListView').classList.add('hidden');
-  el('communityCreatorDetail').classList.remove('hidden');
-  el('communityCreatorDetail').innerHTML = '<p class="community-empty">正在读取创作者主页...</p>';
+  const root = el('communityCreatorDetail');
+  if (!root) return;
+  document.querySelectorAll('[data-community-panel]').forEach((panel) => {
+    panel.classList.add('hidden');
+  });
+  root.classList.remove('hidden');
+  root.innerHTML = '<p class="community-empty">正在读取创作者名片...</p>';
+  el('communityMeta').textContent = '创作者名片';
   try {
     const data = await api('/community/creators/' + encodeURIComponent(creatorId));
     if (requestId !== communityDetailRequestId) return;
     communityDetail = data;
-    el('communityMeta').textContent = data.profile?.isSelf ? '你的公开创作者主页' : '作品、专长与近期创作';
     renderCommunityCreatorDetail();
   } catch (error) {
     if (requestId !== communityDetailRequestId) return;
-    el('communityCreatorDetail').innerHTML = `<p class="community-empty">${escapeHtml(userErrorMessage(error))}</p>`;
+    root.innerHTML = `<p class="community-empty">${escapeHtml(userErrorMessage(error))}</p>`;
   }
 }
 
@@ -2811,20 +2563,20 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
     const data = await api('/community/creators/' + encodeURIComponent(creatorId) + '/follow', {
       method: isFollowing ? 'DELETE' : 'POST',
     });
-    const index = communityCreators.findIndex((profile) => profile.id === creatorId);
-    if (index >= 0) communityCreators[index] = data.profile;
     communityLoaded.delete('activity');
-    toast(isFollowing ? '已取消关注' : '已关注，之后可在动态中看到 TA 的创作');
+    communityLoaded.delete('plaza');
+    toast(isFollowing ? '已取消关注' : '已关注，之后可在「追更与动态」看到 TA 的创作');
     if (communityDetail?.profile?.id === creatorId) {
-      await showCommunityCreator(creatorId);
-    } else {
-      renderCommunityCreators();
+      communityDetail.profile = data.profile;
+      renderCommunityCreatorDetail();
     }
   } catch (error) {
     setButtonBusy(button, false);
     toast(userErrorMessage(error), true);
   }
 }
+
+// ---------- 广场 → 作品详情 ----------
 
 async function openCommunityProject(projectId) {
   if (!projectId) return;
@@ -2838,8 +2590,60 @@ async function openCommunityProject(projectId) {
   el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// 关闭广场 → 打开作品详情 → 滚动定位并短暂高亮目标段落。
+// 绝不自动锁笔：只做定位与高亮，不触发任何领笔接口或「接力续写」按钮。
+function focusRelayTarget(projectId, continuationId) {
+  const card = document.querySelector(
+    '#projectDetail .project[data-id="' + CSS.escape(String(projectId)) + '"]'
+  );
+  if (!card) return;
+  const nodes = [];
+  if (continuationId) {
+    const marker = card.querySelector(
+      '.js-comment-line[data-line-id="' + CSS.escape(String(continuationId)) + '"]'
+    );
+    const line = marker?.closest('.line');
+    if (line) nodes.push(line);
+  } else {
+    const lines = card.querySelectorAll('.line');
+    if (lines.length) nodes.push(lines[lines.length - 1]);
+    const actions = card.querySelector('.project-reading-actions');
+    if (actions) nodes.push(actions);
+  }
+  if (!nodes.length) return;
+  const scrollTarget = nodes[0];
+  setTimeout(() => {
+    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    nodes.forEach((node) => node.classList.add('relay-focus'));
+    setTimeout(() => {
+      nodes.forEach((node) => node.classList.remove('relay-focus'));
+    }, 2600);
+  }, 240);
+}
+
+async function openRelayProject(projectId, continuationId) {
+  if (!projectId) return;
+  closeCommunity();
+  if (!state.projects.some((project) => project.id === projectId)) {
+    await refreshProjectsAndWorkspace();
+  }
+  state.selectedProjectId = projectId;
+  renderProjectBriefList();
+  await loadProjectDetail(projectId);
+  focusRelayTarget(projectId, continuationId);
+}
+
+// ---------- 弹窗与标签切换 ----------
+
 function setCommunityTab(tab, load = true) {
   communityTab = normalizeCommunityTab(tab);
+  if (communityDetailReturnTab) {
+    communityDetailReturnTab = '';
+    communityDetail = null;
+    communityDetailRequestId++;
+  }
+  const detail = el('communityCreatorDetail');
+  if (detail) detail.classList.add('hidden');
   document.querySelectorAll('[data-community-tab]').forEach((button) => {
     const active = button.dataset.communityTab === communityTab;
     button.classList.toggle('active', active);
@@ -2848,19 +2652,13 @@ function setCommunityTab(tab, load = true) {
   document.querySelectorAll('[data-community-panel]').forEach((panel) => {
     panel.classList.toggle('hidden', panel.dataset.communityPanel !== communityTab);
   });
-  if (communityTab === 'discover') {
-    el('communityMeta').textContent = communityDetail ? '作品、专长与近期创作' : '发现可以一起创作的人';
-  } else if (communityTab === 'activity') {
-    el('communityMeta').textContent = '查看追更作品及已关注创作者的近期动态';
-  } else {
-    el('communityMeta').textContent = '编辑你在流浪地的公开创作者名片';
-  }
+  el('communityMeta').textContent = COMMUNITY_META[communityTab];
   if (!load || communityLoaded.has(communityTab)) return;
   const task = communityTab === 'activity'
     ? loadCommunityActivity()
     : communityTab === 'profile'
       ? loadCommunityProfile()
-      : loadCommunityCreators();
+      : loadCommunityPlaza();
   task.catch((error) => {
     el('communityLoading').textContent = userErrorMessage(error);
     el('communityLoading').classList.remove('hidden');
@@ -2868,25 +2666,36 @@ function setCommunityTab(tab, load = true) {
   });
 }
 
-function openCommunity(tab = 'discover') {
+function openCommunity(tab = 'plaza') {
   el('communityModal').classList.add('show');
   el('communityModal').setAttribute('aria-hidden', 'false');
   document.body.style.overflow = 'hidden';
   setCommunityTab(tab);
 }
 
+// 顶部写作字数进度条 / 通知里的「查看勋章」：直达「我的」标签并滚动到写作勋章墙。
+function openCommunityProfileAwards() {
+  communityLoaded.delete('profile');
+  openCommunity('profile');
+  setTimeout(() => {
+    el('communityProfileAwards')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 260);
+}
+
 function openCommunityCreator(creatorId) {
-  openCommunity('discover');
   showCommunityCreator(creatorId);
 }
 
 function closeCommunity() {
-  communityCreatorsRequestId++;
-  communityRecruitmentsRequestId++;
+  communityPlazaRequestId++;
   communityFeedRequestId++;
   communitySubscriptionsRequestId++;
   communityDetailRequestId++;
-  communityCollaborationRequestId++;
+  communityProfileRequestId++;
+  communityDetail = null;
+  communityDetailReturnTab = '';
+  const detail = el('communityCreatorDetail');
+  if (detail) detail.classList.add('hidden');
   el('communityModal').classList.remove('show');
   el('communityModal').setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
@@ -2895,55 +2704,29 @@ function closeCommunity() {
 document.querySelectorAll('[data-community-tab]').forEach((button) => {
   button.onclick = () => setCommunityTab(button.dataset.communityTab);
 });
-el('btnCommunity').onclick = () => openCommunity('discover');
+el('btnCommunity').onclick = () => openCommunity('plaza');
 el('closeCommunity').onclick = closeCommunity;
 el('communityModal').addEventListener('click', (event) => {
   if (event.target === el('communityModal')) closeCommunity();
 });
-el('searchCreators').onclick = () => {
-  showCommunityCreatorList();
-  loadCommunityCreators().catch((error) => toast(userErrorMessage(error), true));
-};
-el('communitySearch').addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter') return;
-  event.preventDefault();
-  el('searchCreators').click();
-});
-if (el('searchRecruitments')) {
-  el('searchRecruitments').onclick = () => {
-    communityLoaded.delete('recruitments');
-    loadCommunityRecruitments().catch((error) => toast(userErrorMessage(error), true));
-  };
-}
-if (el('communityRecruitmentSearch')) {
-  el('communityRecruitmentSearch').addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    el('searchRecruitments')?.click();
-  });
-}
 el('saveCommunityProfile').onclick = async () => {
   const button = el('saveCommunityProfile');
-  const specialties = el('communitySpecialties').value
-    .split(/[,，、]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
   setButtonBusy(button, true, '保存中...');
   try {
+    // 新版只提交笔名与一句话签名；后端会保留既有 specialties / collaborationStatus。
     const data = await api('/community/profile', {
       method: 'POST',
       body: {
         displayName: el('communityDisplayName').value.trim(),
         bio: el('communityBio').value.trim(),
-        specialties,
-        collaborationStatus: el('communityCollaborationStatus')?.value || communityProfile?.collaborationStatus || 'open',
       },
     });
-    fillCommunityProfile(data.profile);
-    communityLoaded.delete('discover');
-    invalidateCommunityCollaboration();
+    communityProfile = data.profile || null;
+    if (Array.isArray(data.projects)) communityProfileProjects = data.projects;
+    communityLoaded.delete('plaza');
     communityDetail = null;
-    toast('创作者名片已保存');
+    fillCommunityProfile();
+    toast('资料已保存');
   } catch (error) {
     toast(userErrorMessage(error), true);
   } finally {
@@ -3299,7 +3082,6 @@ el('readerShell').addEventListener('scroll', scheduleReaderProgress, { passive: 
 window.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape' || revisionDialog.open || commentsDialog.open) return;
   if (el('msgModal').classList.contains('show') && state.canCloseMessageModal) closeMessageModal();
-  else if (el('awardsModal')?.classList.contains('show')) closeWritingAwardsModal();
   else if (el('communityModal').classList.contains('show')) closeCommunity();
   else if (el('collaborationModal').classList.contains('show')) closeCollaboration();
 });
@@ -4088,18 +3870,6 @@ el('btnMessages').onclick = async () => {
     await openMessageCenter(true);
   } catch (e) { toast(userErrorMessage(e), true); }
 };
-
-if (el('btnAwards')) {
-  el('btnAwards').onclick = () => openWritingAwardsModal();
-}
-if (el('closeAwardsModal')) {
-  el('closeAwardsModal').onclick = () => closeWritingAwardsModal();
-}
-if (el('awardsModal')) {
-  el('awardsModal').addEventListener('click', (event) => {
-    if (event.target === el('awardsModal')) closeWritingAwardsModal();
-  });
-}
 
 el('markAllRead').onclick = async () => {
   try {

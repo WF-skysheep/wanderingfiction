@@ -70,8 +70,16 @@ async function browserTest() {
   renderCreatorWorkspace();
   const strip = el('writingAwardStrip');
   check(!strip.classList.contains('hidden') && strip.textContent.includes('2,400') && strip.textContent.includes('夜航执笔') && strip.textContent.includes('行文成卷'), 'writing award progress strip renders metrics, equipped pill, and next goal');
+  const sampleCreator = {
+    id:'owner', username:'linxu', displayName:'林叙', bio:'海岸悬疑作者', specialties:['悬疑'],
+    equippedAward:{key:'words_10000', title:'万字灯塔', tier:'gold'},
+    stats:{projects:2, contributions:9, words:12500, currentStreak:5, longestStreak:7, followers:3, following:1},
+    awards:[{key:'words_500', title:'初试锋芒', tier:'bronze', threshold:500, unit:'字', unlockedAt:'2026-12-01 10:00:00'}],
+    isSelf:false, isFollowing:false,
+  };
   api = async (url, opts) => {
     if (url === '/writing-awards/me') return structuredClone(mockAwardsPayload);
+    if (url === '/community/profile') return { profile: { ...sampleCreator, isSelf: true, archivedWorldbookCount: 0 }, projects: [] };
     if (url === '/writing-awards/equip') {
       const key = opts?.body?.awardKey || '';
       const next = structuredClone(mockAwardsPayload);
@@ -82,27 +90,33 @@ async function browserTest() {
     if (url === '/projects/wb-demo') return { project: wbProj };
     throw Error(url);
   };
+  check(!el('awardsModal') && !document.getElementById('btnAwards'), 'standalone awards modal and nav button are removed');
   strip.querySelector('.js-open-awards').click();
   await new Promise(resolve => setTimeout(resolve, 0));
-  check(el('awardsModal').classList.contains('show') && el('awardsModalBody').textContent.includes('半百传世') && el('awardsModalBody').textContent.includes('周岁恒星'), 'awards modal renders word (500k) and streak (365d) milestones');
-  el('awardsModalBody').querySelector('[data-award-key="words_500"]').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(el('communityModal').classList.contains('show') && communityTab === 'profile', 'award strip opens the plaza modal on the profile tab');
+  check(el('communityProfileAwards').textContent.includes('半百传世') && el('communityProfileAwards').textContent.includes('周岁恒星'), 'awards wall renders word (500k) and streak (365d) milestones');
+  check(el('communityProfileAwards').textContent.includes('2,400') && el('communityProfileAwards').textContent.includes('写作勋章与称号'), 'awards wall renders summary metrics and heading');
+  check(!document.getElementById('communitySpecialties'), 'minimal profile form drops the specialties field');
+  el('communityProfileAwards').querySelector('[data-award-key="words_500"]').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
   check(el('writingAwardStrip').textContent.includes('初试锋芒'), 'equipping award updates strip live');
-  closeWritingAwardsModal();
-  const sampleCreator = {
-    id:'owner', username:'linxu', displayName:'林叙', bio:'海岸悬疑作者', specialties:['悬疑'],
-    equippedAward:{key:'words_10000', title:'万字灯塔', tier:'gold'},
-    stats:{projects:2, contributions:9, words:12500, currentStreak:5, longestStreak:7, followers:3, following:1},
-    awards:[{key:'words_500', title:'初试锋芒', tier:'bronze', threshold:500, unit:'字', unlockedAt:'2026-12-01 10:00:00'}],
-    isSelf:false, isFollowing:false,
-  };
-  communityDetail = { profile: sampleCreator, projects: [], activities: [] };
+  closeCommunity();
+  communityDetail = { profile: sampleCreator, projects: [], coWrittenProjects: [], activities: [] };
   renderCommunityCreatorDetail();
-  check(el('communityCreatorDetail').textContent.includes('12,500') && el('communityCreatorDetail').textContent.includes('万字灯塔') && el('communityCreatorDetail').textContent.includes('写作勋章墙（1）'), 'community creator detail displays words, equipped pill, and badge wall');
-  fillCommunityProfile({ ...sampleCreator, isSelf: true, archivedWorldbookCount: 2 });
-  check(el('communityProfileAwards').textContent.includes('12,500') && el('communityProfileAwards').textContent.includes('管理写作勋章'), 'community self profile renders awards summary box');
+  const detailText = el('communityCreatorDetail').textContent;
+  check(detailText.includes('12,500') && detailText.includes('万字灯塔') && detailText.includes('初试锋芒'), 'minimal creator card displays words, equipped pill and badge wall');
+  check(detailText.includes('返回') && !detailText.includes('擅长方向') && !detailText.includes('合作状态'), 'minimal creator card has a back button and drops resume tags');
+  communityDetail = { profile: sampleCreator, projects: [], coWrittenProjects: [{ id:'wb-demo', name:'雾港奇案', status:'in_progress', updatedAt:'2026-12-06 01:00:00', myCount:2, theirCount:1 }], activities: [] };
+  renderCommunityCreatorDetail();
+  check(el('communityCreatorDetail').textContent.includes('同舟笔友 · 合写过 1 部作品') && el('communityCreatorDetail').textContent.includes('我 2 段 · TA 1 段'), 'co-written block highlights shared novels');
+  communityProfile = { ...sampleCreator, isSelf: true, archivedWorldbookCount: 2 };
+  communityProfileProjects = [];
+  fillCommunityProfile();
   check(!el('communityProfileArchive').classList.contains('hidden') && el('communityProfileArchive').textContent.includes('2 本历史世界书'), 'self profile shows archive link when user owns archived worldbooks');
-  fillCommunityProfile({ ...sampleCreator, isSelf: true, archivedWorldbookCount: 0 });
+  communityProfile = { ...sampleCreator, isSelf: true, archivedWorldbookCount: 0 };
+  fillCommunityProfile();
   check(el('communityProfileArchive').classList.contains('hidden') && el('communityProfileArchive').textContent === '', 'self profile hides archive link when count is 0');
   const legacyNote = document.querySelector('details.legacy-wb-note');
   check(legacyNote && !legacyNote.open && legacyNote.textContent.includes('雾港编年史') && legacyNote.textContent.includes('第七任守夜人'), 'historically linked project renders collapsed read-only legacy worldbook note');
@@ -111,9 +125,16 @@ async function browserTest() {
   check(document.querySelectorAll('[data-relay-tab]').length === 0, 'relay reference has no worldbook tab');
   check(typeof renderProjectFeedbackItems === 'undefined', 'project feedback renderer completely removed');
   const communityTabs = [...document.querySelectorAll('[data-community-tab]')];
-  check(communityTabs.map(b => b.dataset.communityTab).join() === 'discover,activity,profile', 'community streamlined to 3 tabs');
+  check(communityTabs.map(b => b.dataset.communityTab).join() === 'plaza,activity,profile', 'plaza modal exposes plaza/activity/profile tabs');
+  check(el('communityTitle').textContent === '接力广场' && el('communityPlazaPanel').textContent.includes('等你接力') && el('communityPlazaPanel').textContent.includes('全站新鲜接力流'), 'plaza modal title and two plaza sections');
+  check(!document.getElementById('communityDiscoverPanel') && !document.getElementById('communitySearch'), 'creator search directory is removed');
   check(normalizeCommunityTab('feed') === 'activity' && normalizeCommunityTab('subscriptions') === 'activity', 'legacy activity tabs map to activity');
-  check(normalizeCommunityTab('recruitments') === 'discover' && normalizeCommunityTab('collaboration') === 'discover', 'retired recruitment tabs fall back to discover');
+  check(normalizeCommunityTab('recruitments') === 'plaza' && normalizeCommunityTab('collaboration') === 'plaza' && normalizeCommunityTab('discover') === 'plaza', 'retired tabs fall back to plaza');
+  communityOpenRelays = [{ id:'wb-demo', name:'雾港奇案', creatorId:'owner', creatorName:'林叙', continuationCount:2, totalWords:1200, lastContinuationId:'c1', lastAuthorId:'owner', lastAuthorName:'林叙', lastAuthorAward:{key:'words_10000', title:'万字灯塔', tier:'gold'}, lastUpdatedAt:'2026-12-06 01:00:00', endingSnippet:'…铜摆闷响', isSubscribed:false }];
+  communityRecentRelays = [{ id:'c1', projectId:'wb-demo', projectName:'雾港奇案', projectStatus:'in_progress', seq:1, authorId:'owner', authorName:'林叙', authorAward:null, wordCount:12, excerpt:'顾闻提灯走过钟楼', createdAt:'2026-12-06 01:00:00', isOpenForRelay:true }];
+  renderCommunityPlaza();
+  check(el('communityOpenRelays').textContent.includes('去接力') && el('communityOpenRelays').textContent.includes('铜摆闷响') && el('communityOpenRelays').textContent.includes('万字灯塔'), 'open-relay card shows go button, ending hook and last author title');
+  check(el('communityRecentRelays').textContent.includes('读这一段') && el('communityRecentRelays').textContent.includes('空笔待续') && el('communityRecentRelays').textContent.includes('顾闻提灯走过钟楼'), 'recent relay card shows read button, open flag and excerpt');
   const lockCard = renderProjectDetail({
     id:'lock-demo', name:'接力锁展示', status:'in_progress', creatorId:'reader', currentWriterId:'reader',
     lockExpiresAt:'2026-12-06 18:30:00', writerLockTimeoutHours:24, feedbackCount:5, continuations:[]

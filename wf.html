@@ -12,7 +12,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=22">
+  <link rel="stylesheet" href="./wf.css?v=23">
   <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
@@ -45,8 +45,7 @@
         </div>
         <section id="mainNav" class="writing-menu hidden">
           <div class="btn-row">
-            <button class="soft" id="btnAwards" type="button">写作勋章</button>
-            <button class="soft" id="btnCommunity" type="button">创作者社区</button>
+            <button class="soft" id="btnCommunity" type="button">接力广场</button>
             <button class="soft" id="btnMessages" type="button">消息中心<span id="msgDot" class="dot" aria-hidden="true"></span></button>
             <button class="soft hidden" id="btnAdmin" type="button">管理员台</button>
             <button class="ghost" id="btnLogout" type="button">退出登录</button>
@@ -258,28 +257,34 @@
     <div class="modal community-modal" role="dialog" aria-modal="true" aria-labelledby="communityTitle">
       <div class="collaboration-head">
         <div>
-          <h2 id="communityTitle">创作者社区</h2>
-          <p class="meta" id="communityMeta">发现可以一起创作的人</p>
+          <h2 id="communityTitle">接力广场</h2>
+          <p class="meta" id="communityMeta">挑个故事接下一棒，或看看谁刚写完新一段</p>
         </div>
         <button id="closeCommunity" class="ghost" type="button">关闭</button>
       </div>
-      <div class="collaboration-tabs" role="tablist" aria-label="创作者社区视图">
-        <button class="collaboration-tab active" type="button" role="tab" data-community-tab="discover">发现创作者</button>
+      <div class="collaboration-tabs" role="tablist" aria-label="接力广场视图">
+        <button class="collaboration-tab active" type="button" role="tab" data-community-tab="plaza">接力广场</button>
         <button class="collaboration-tab" type="button" role="tab" data-community-tab="activity">追更与动态</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="profile">我的主页</button>
+        <button class="collaboration-tab" type="button" role="tab" data-community-tab="profile">我的</button>
       </div>
       <div class="community-body">
-        <p class="muted" id="communityLoading">正在读取创作者社区...</p>
+        <p class="muted" id="communityLoading">正在读取接力广场...</p>
 
-        <section id="communityDiscoverPanel" data-community-panel="discover">
-          <div id="communityDiscoverListView">
-            <div class="community-toolbar">
-              <input id="communitySearch" maxlength="80" placeholder="搜索创作者、简介或擅长方向" />
-              <button id="searchCreators" type="button">搜索</button>
+        <section id="communityPlazaPanel" data-community-panel="plaza">
+          <div class="community-plaza-section">
+            <div class="community-section-head">
+              <h3>等你接力</h3>
+              <span class="meta">空笔待续 · 领笔即可写下一棒</span>
             </div>
-            <div id="communityCreators" class="community-grid"></div>
+            <div id="communityOpenRelays" class="community-relay-list"></div>
           </div>
-          <div id="communityCreatorDetail" class="hidden"></div>
+          <div class="community-plaza-section">
+            <div class="community-section-head">
+              <h3>全站新鲜接力流</h3>
+              <span class="meta">刚刚发布的新段落</span>
+            </div>
+            <div id="communityRecentRelays" class="community-relay-list"></div>
+          </div>
         </section>
 
         <section id="communityActivityPanel" class="hidden" data-community-panel="activity">
@@ -288,26 +293,37 @@
             <div id="communitySubscriptions" class="community-grid"></div>
           </div>
           <div class="community-activity-section">
-            <h3>关注动态</h3>
+            <h3>关注与追更动态</h3>
             <div id="communityFeed"></div>
           </div>
         </section>
 
         <section id="communityProfilePanel" class="hidden" data-community-panel="profile">
-          <div id="communityProfileAwards" class="community-profile-awards"></div>
-          <div class="community-profile-form">
-            <label for="communityDisplayName">显示名</label>
-            <input id="communityDisplayName" maxlength="40" placeholder="未填写时使用登录用户名" />
-            <label for="communityBio">个人简介</label>
-            <textarea id="communityBio" maxlength="500" placeholder="介绍你的创作兴趣与风格"></textarea>
-            <label for="communitySpecialties">擅长方向</label>
-            <input id="communitySpecialties" maxlength="175" placeholder="用逗号分隔，最多 8 项" />
-            <div class="creator-actions">
-              <button id="saveCommunityProfile" type="button">保存名片</button>
+          <section class="community-profile-card">
+            <h3>我的资料</h3>
+            <div class="community-profile-form">
+              <label for="communityDisplayName">笔名（显示名）</label>
+              <input id="communityDisplayName" maxlength="40" placeholder="留空则使用登录用户名" />
+              <label for="communityBio">一句话签名</label>
+              <input id="communityBio" maxlength="60" placeholder="一句话介绍你的写作风格（最多 60 字）" />
+              <p class="meta" id="communityBioHint" hidden></p>
+              <div class="creator-actions">
+                <button id="saveCommunityProfile" type="button">保存资料</button>
+              </div>
             </div>
-          </div>
+          </section>
+
+          <section id="communityProfileAwards" class="community-profile-awards"></section>
+
+          <section class="community-my-projects">
+            <h3>我的作品</h3>
+            <div id="communityMyProjects" class="community-detail-projects"></div>
+          </section>
+
           <div id="communityProfileArchive" class="community-profile-archive hidden"></div>
         </section>
+
+        <section id="communityCreatorDetail" class="hidden" aria-live="polite"></section>
       </div>
     </div>
   </div>
@@ -321,22 +337,6 @@
         <button id="closeMsg" class="ghost" type="button">关闭</button>
       </div>
       <div id="msgList"></div>
-    </div>
-  </div>
-
-  <div class="modal-mask" id="awardsModal" aria-hidden="true">
-    <div class="modal collaboration-modal awards-modal" role="dialog" aria-modal="true" aria-labelledby="awardsModalTitle">
-      <div class="collaboration-head">
-        <div>
-          <h2 id="awardsModalTitle">写作勋章与称号</h2>
-          <p class="meta" id="awardsModalMeta">按已发布小说正文的不含空白有效字数与连续创作天数解锁，自动追溯历史正文，每档永久解锁一次。</p>
-        </div>
-        <button id="closeAwardsModal" class="ghost" type="button">关闭</button>
-      </div>
-      <div class="collaboration-body">
-        <p class="muted" id="awardsLoading">正在读取写作字数与勋章...</p>
-        <div id="awardsModalBody"></div>
-      </div>
     </div>
   </div>
 
@@ -407,6 +407,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="./wf.js?v=23"></script>
+  <script src="./wf.js?v=24"></script>
 </body>
 </html>
