@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 20:12:08 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "ced2f8f"
 summary: "长篇详情按十段切换与直达最新，大厅只保留摘要，沉浸和上文保持全文，删除前核对段落"
 files_changed:
@@ -35,7 +35,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 隔离 Chrome 240 段、170552 字和 717 条评论。360px 三次响应结束至首次详情布局中位数 56→6ms，元素 6964→329，高 445875→17298px，均为首次 4 请求，不计网络传输。320/360/390/767/980/1280，双主题 axe、跨组定位、评论、修订、完整目录均通过。隔离库 10→11→10 验证发布、取消删除、真实删除和编辑草稿不丢失。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `ad5da63` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.2Rhm215H`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 正式站真实账号专属作品，逐段核对到 11 段 49 字，1 位作者无追更。第 10 段无翻页，第 11 段自动到末组。回到开篇、最新一段、取消删除后刷新都正确。沉浸阅读全文逐句一致、目录 11 项、点末项到 100%。临时评论先删除重开为空；作品清理后刷新同名零结果，原字数和首页恢复。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
