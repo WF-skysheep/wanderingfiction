@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 15:18:31 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "1c48db5"
 summary: "统一主站纸色与夜间主题，首页加入今日进度，精简登录与写作，改进清单复盘并为管理台增加服务端检索与分页"
 files_changed:
@@ -69,7 +69,10 @@ files_changed:
 - `git diff --check`、`npm run check` 和 `npm test` 全部通过。`scripts/test-email-auth.js`、`test-life-progress.js`、`test-writing-awards.js` 覆盖门禁、跨账号、日期边界、无副作用清单和旧协议。`test-relay-plaza.js` 用超过 200 条样本验证两种管理检索、权限、翻页与字面匹配。`test-writing-guide.js` 检查助手提示。
 - `node scripts/test-site-ui.js` 使用隔离 SQLite 和独立 Chrome 临时配置，覆盖 320、360、1280 像素的表单登录、请求数、主题、助手、前进后退、草稿选区、管理操作、测试收件人与消息去重。`test-continuation-ui.js`、`test-collaboration-room.js`、`test-relay-reference.js`、`test-life-ui.js` 也通过了手机和桌面测试，包括热力图迟到请求、焦点和配色。
 - 仓库外临时 Chrome 验证覆盖 320 至 1536 像素共 18 档宽度，31 个页面及交互状态在 320 和 1280 像素、两套配色共 124 次 axe 自动检查无违规。另测邮箱门禁、无存储、连接失败重试、两标签页配色联动、模拟可见性和跨日刷新。用 40 天活跃样本确认五档色阶可区分。自动检查并非真机或完整无障碍认证。
-- 发布前基准为 `1c48db5`。GitHub main 与本地基准相同，阿里云 23 个目标文件的 SHA-256 与该基准一致。`committed-local`，随代码提交并推送后再按清单部署。线上登录验收待发布后回填。
+- Git 基准 `1c48db5`。代码提交 `a1149d9eb8766cec62d869283081f9e35e9239cb` 已先推送 GitHub main，使用 `git ls-remote` 验证远端提交，再基于该提交打包发布。
+- `deployed-aliyun`。2026-12-16 15:20:47 北京时间，阿里云 `39.97.40.93:/var/www/wanderingfiction` 已更新 23 个运行文件。更新前核对旧版 SHA-256，将源码与 SQLite 热备保存在服务器 `/home/tianyang/backups/wf-paper.g7KHcO80/`，数据库 `quick_check` 正常。先更新 6 个后端文件并重载 `wanderingfiction-api`，确认健康后原子替换资源再替换四页 HTML。无迁移、无 APK 或服务器配置改动。
+- 发布后服务器 23 个文件的 SHA-256 和公网 17 个前端文件（含版本参数）及根路径 `/` 分别与提交匹配。`/health`、`/wf/api/health` 正常，邮箱注册和绑定仍开启。`/wf/api/auth/me?overview=1` 游客仅返回 `loggedIn: false`。助手 `/wf/api/assistant/status` 扫描 3 页，线上版本 `54bffcfe5dd91a7c`，与本地提取的知识正文 SHA-256 一致，版本值本身包含文件修改时间。
+- 真实登录验收使用 Chrome 已有会话。首页清单进度与当天三环一致。纸色跨页保留，点今天热力格后摘要展开，收起时焦点返回该日期。在确认无重名和空白草稿后，仅创建 `临时验收纸色窗边1216U7V3`（9 个有效字），开篇换色保留输入，阅读换色保持段落和进度。第一段新建一条专属测试评论，删除后重新打开确认空列表。首页显示新增 9 字。核对仅本次一段、单一作者、无追更后清除测试作品，刷新按完整书名检索为空，首页进度、累计字数、勋章和原夜间配色均恢复，验收页未记录控制台错误。未更改既有作品或清单。线上未发送管理消息，未触发真实密码重置、注册或换绑，相关写流程仅在本地隔离环境测试。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
