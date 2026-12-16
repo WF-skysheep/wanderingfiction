@@ -1900,21 +1900,55 @@
   // ---------- 弹窗基础设施 ----------
   const MODAL_IDS = ['nodeModal', 'rewardModal', 'pickerModal', 'rescheduleModal', 'confirmModal'];
 
+  const modalOrigins = new Map();
+
+  function activeModal() {
+    return MODAL_IDS.map(el).reverse().find(modal => !modal.classList.contains('hidden'));
+  }
+
   function syncModalState() {
-    const open = MODAL_IDS.some((id) => !el(id).classList.contains('hidden'));
-    document.body.classList.toggle('life-modal-open', open);
+    const current = activeModal();
+    document.body.classList.toggle('life-modal-open', Boolean(current));
+    for (const area of document.querySelectorAll('body > :is(header, main, .skip-link, .modal-mask)')) {
+      area.inert = Boolean(current && area !== current);
+    }
   }
 
   function openModal(id) {
-    el(id).classList.remove('hidden');
+    const modal = el(id);
+    if (modal.classList.contains('hidden')) modalOrigins.set(id, document.activeElement);
+    modal.classList.remove('hidden');
     syncModalState();
   }
 
   function closeModal(id) {
-    el(id).classList.add('hidden');
+    const modal = el(id);
+    if (modal.classList.contains('hidden')) return;
+    const wasActive = activeModal() === modal;
+    const origin = modalOrigins.get(id);
+    modalOrigins.delete(id);
+    modal.classList.add('hidden');
     if (id === 'rescheduleModal') state.rescheduleModal = null;
     syncModalState();
+    if (!wasActive) return;
+    const target = origin?.isConnected && origin !== document.body && !origin.disabled ? origin
+      : activeModal()?.querySelector('button:not(:disabled)') || (id === 'pickerModal' ? el('openPickerBtn') : el('tab-' + state.tab));
+    target?.focus({ preventScroll: true });
   }
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+    const modal = activeModal();
+    if (!modal) return;
+    const controls = [...modal.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex]')]
+      .filter(item => item.tabIndex >= 0 && !item.matches(':disabled') && item.getClientRects().length);
+    if (!controls.length) return;
+    const index = controls.indexOf(document.activeElement);
+    if (index < 0 || (event.shiftKey ? index === 0 : index === controls.length - 1)) {
+      event.preventDefault();
+      controls[event.shiftKey ? controls.length - 1 : 0].focus();
+    }
+  });
 
   let confirmResolver = null;
   function confirmDialog(title, text, yesText = '确认', destructive = true) {
@@ -2226,42 +2260,66 @@
   }
 
   // ---------- 从目标挑选弹窗（纯粹挑任务，不套娃建节点） ----------
+  const pendingSchedules = new Set();
+  const scheduleKey = (nodeId) => state.date + ':' + nodeId;
+
   function renderPicker() {
-    const query = el('pickerSearch').value.trim().toLowerCase();
+    if (!state.day) return;
+    const search = el('pickerSearch');
+    const query = search.value.trim().toLowerCase();
     const scheduled = scheduledNodeIds();
-    const tasks = state.nodes.filter((node) => node.kind === 'task' && node.status === 'active' && node.track !== 'daily');
-    const groups = TREE_TRACKS.map((track) => {
-      const rows = tasks.filter((node) => {
-        if (node.track !== track) return false;
-        if (!query) return true;
-        return [node.title, ...pathOf(node)].some((text) => text.toLowerCase().includes(query));
-      });
+    const list = el('pickerList');
+    const focused = list.contains(document.activeElement) ? document.activeElement.closest('.picker-row') : null;
+    const previousIndex = focused ? [...list.querySelectorAll('.picker-row')].indexOf(focused) : -1;
+    const tasks = state.nodes.filter(node => node.kind === 'task' && node.status === 'active' && node.track !== 'daily');
+    const matches = tasks.map(node => ({ node, path: pathOf(node) }))
+      .filter(({node, path}) => !query || [node.title, ...path].some(text => text.toLowerCase().includes(query)));
+    const available = matches.filter(({node}) => !scheduled.has(node.id)).length;
+    el('pickerClear').hidden = !search.value;
+    const summary = matches.length ? `${available} 可加入 · ${matches.length - available} 已加入` : '';
+    setModalContext('pickerModalContext', [formatDateLabel(state.day.date), summary].filter(Boolean).join(' · '));
+    const groups = TREE_TRACKS.map(track => {
+      const rows = matches.filter(({node}) => node.track === track);
       if (!rows.length) return '';
       return `
         <div class="picker-group" data-track="${track}">
           <h3>${TRACK_LABELS[track]}</h3>
-          ${rows.map((node) => `
+          ${rows.map(({node, path}) => {
+            const pending = pendingSchedules.has(scheduleKey(node.id));
+            return `
             <div class="picker-row" data-track="${node.track}">
               <div class="day-item-main">
                 <strong>${escapeHtml(node.title)}</strong>
-                ${pathOf(node).length ? `<span class="crumb">${escapeHtml(pathOf(node).join(' › '))}</span>` : ''}
+                ${path.length ? `<span class="crumb">${escapeHtml(path.join(' › '))}</span>` : ''}
               </div>
               <span class="chip points">${node.points} 分</span>
               ${scheduled.has(node.id)
                 ? '<span class="chip done">已加入</span>'
-                : `<button class="small" type="button" data-action="picker-add" data-id="${node.id}">加入</button>`}
-            </div>`).join('')}
+                : `<button class="small" type="button" data-action="picker-add" data-id="${node.id}"
+                    aria-label="加入清单：${escapeHtml(node.title)}" aria-disabled="${pending}">${pending ? '加入中' : '加入'}</button>`}
+            </div>`;
+          }).join('')}
         </div>`;
     }).join('');
-    el('pickerList').innerHTML = groups || '<div class="empty">目标里还没有待安排的事情，可以先去「目标」规划。</div>';
+    const empty = tasks.length && query ? '没有匹配的目标或事情，换个词试试。' : '目标里还没有待安排的事情，可以先去「目标」规划。';
+    list.innerHTML = groups || `<div class="empty" role="status">${empty}</div>`;
+    if (previousIndex >= 0) {
+      const rows = [...list.querySelectorAll('.picker-row')];
+      const next = [...rows.slice(previousIndex), ...rows.slice(0, previousIndex)].find(row => row.querySelector('button[aria-disabled="false"]'));
+      (next?.querySelector('button') || el('pickerModal').querySelector('.form-actions [data-action="close-modal"]')).focus();
+    }
+  }
+
+  function filterPicker() {
+    renderPicker();
+    el('pickerList').scrollTop = 0;
   }
 
   function openPicker() {
     if (!state.day) return;
-    setModalContext('pickerModalContext', formatDateLabel(state.day.date));
     el('pickerSearch').value = '';
-    renderPicker();
     openModal('pickerModal');
+    filterPicker();
     el('pickerSearch').focus();
   }
 
@@ -2558,14 +2616,26 @@
     });
   }
 
-  async function scheduleNode(nodeId) {
-    if (!state.day) return;
+  async function scheduleNode(nodeId, button) {
+    const key = scheduleKey(nodeId);
+    if (!state.day || pendingSchedules.has(key) || scheduledNodeIds().has(nodeId)) return;
     const date = state.day.date;
     const node = nodeById(nodeId);
-    await writeDay(date, '/items', 'POST', { nodeId });
-    renderAll();
-    if (!el('pickerModal').classList.contains('hidden')) renderPicker();
-    toast(`「${node ? node.title : '事情'}」已排入${date === shanghaiDate() ? '今日' : shortDate(date)}`);
+    const label = button.textContent;
+    pendingSchedules.add(key);
+    button.setAttribute('aria-disabled', 'true');
+    button.textContent = '加入中';
+    try {
+      // Scheduling does not change goal progress. Only the updated day is needed.
+      await writeDay(date, '/items', 'POST', { nodeId, includeTree: false });
+      renderAll();
+      toast(`「${node ? node.title : '事情'}」已排入${date === shanghaiDate() ? '今日' : shortDate(date)}`);
+    } finally {
+      pendingSchedules.delete(key);
+      button.setAttribute('aria-disabled', 'false');
+      button.textContent = label;
+      if (state.day?.date === date && !el('pickerModal').classList.contains('hidden')) renderPicker();
+    }
   }
 
   async function handleAction(action, button) {
@@ -2765,7 +2835,7 @@
         return;
       }
       case 'schedule-node':
-        await scheduleNode(id);
+        await scheduleNode(id, button);
         return;
       case 'show-day-progress':
       case 'back-to-agenda': {
@@ -2844,13 +2914,14 @@
         openPicker();
         return;
       case 'picker-add':
-        await scheduleNode(id);
+        await scheduleNode(id, button);
         return;
       case 'picker-goto-goals':
         closeModal('pickerModal');
         state.tab = 'goals';
         renderTabs();
         renderGoals();
+        el('tab-goals').focus();
         return;
       case 'new-reward':
         openRewardModal({ mode: 'create', track: button.dataset.track });
@@ -3092,7 +3163,15 @@
     if (modal && modal.mode === 'edit') deleteNode(modal.nodeId, modal.node).catch((error) => toast(userErrorMessage(error), true));
   });
 
-  el('pickerSearch').addEventListener('input', renderPicker);
+  el('pickerSearch').addEventListener('input', (event) => {
+    if (!event.isComposing) filterPicker();
+  });
+  el('pickerSearch').addEventListener('compositionend', filterPicker);
+  el('pickerClear').addEventListener('click', () => {
+    el('pickerSearch').value = '';
+    filterPicker();
+    el('pickerSearch').focus();
+  });
   el('rescheduleForm').addEventListener('submit', (event) => {
     event.preventDefault();
     executeRescheduleModal(el('rescheduleDateInput').value).catch((error) => toast(userErrorMessage(error), true));

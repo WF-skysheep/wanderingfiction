@@ -7,7 +7,7 @@ const path = require('node:path');
 const { openDatabase, runMigrations } = require('../aliyun-backend/db');
 const { createApp } = require('../aliyun-backend/wf-app');
 const { createAIProvider } = require('../aliyun-backend/ai-provider');
-const { beijingDateKey, formatBeijingTime } = require('../aliyun-backend/wf-shared');
+const { beijingDateKey, formatBeijingTime, MAX_LIFE_DAY_ITEMS } = require('../aliyun-backend/wf-shared');
 
 async function listen(app) {
   return new Promise((resolve, reject) => {
@@ -162,8 +162,15 @@ async function run() {
 
     let day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
     assert.deepEqual(day.items.map((item) => item.track), ['daily', 'daily'], '目标里新建的事情默认留在目标池，不自动塞入今天');
-    assert.equal((await schedule(alice, today, readTask)).response.status, 200);
-    assert.equal((await schedule(alice, today, exercise)).response.status, 200);
+    const fullSchedule = await schedule(alice, today, readTask);
+    assert.equal(fullSchedule.response.status, 200);
+    assert.ok(fullSchedule.data.tree.nodes.length, '默认保留原客户端所需的完整目标树');
+    const dayOnly = await call(`/wf/api/life/day/${today}/items`, {
+      method: 'POST', cookie: alice, body: { nodeId: exercise, includeTree: false },
+    });
+    assert.equal(dayOnly.response.status, 200);
+    assert.equal(dayOnly.data.tree, undefined, '只排期无需回传整棵目标树');
+    assert.ok(itemFor(dayOnly.data.day, exercise));
     assert.equal((await schedule(alice, today, sideTask)).response.status, 200);
     day = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
     assert.deepEqual(day.items.map((item) => item.track), ['main', 'main', 'side', 'daily', 'daily'], '主动排入后按轨道出现在当天清单');
@@ -270,6 +277,29 @@ async function run() {
     const removed = await call(`/wf/api/life/day/${tomorrow}/items/${routineItem.id}`, { method: 'DELETE', cookie: alice });
     assert.equal(removed.response.status, 200);
     assert.equal(itemFor(removed.data.day, sideHabit), undefined);
+    // A skipped routine keeps its row. Restoring it must still respect the same capacity as adding.
+    const capacityOwner = db.prepare('SELECT owner_id AS id FROM life_nodes WHERE id = ?').get(sideHabit).id;
+    const fillNode = db.prepare(`INSERT INTO life_nodes (id, owner_id, track, kind, title, created_at, updated_at)
+      VALUES (?, ?, 'daily', 'task', '容量测试', datetime('now'), datetime('now'))`);
+    const fillItem = db.prepare(`INSERT INTO life_day_items (id, owner_id, node_id, plan_date, source, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'manual', datetime('now'), datetime('now'))`);
+    const fixtureIds = [];
+    db.transaction(() => {
+      for (let i = removed.data.day.items.length; i < MAX_LIFE_DAY_ITEMS; i++) {
+        const id = 'slot-test-' + i;
+        fillNode.run(id, capacityOwner);
+        fillItem.run(id, capacityOwner, id, tomorrow);
+        fixtureIds.push(id);
+      }
+    })();
+    const overCap = await schedule(alice, tomorrow, sideHabit);
+    assert.equal(overCap.response.status, 409);
+    assert.match(overCap.data.error, /最多安排/);
+    const removeFixture = db.prepare('DELETE FROM life_nodes WHERE id = ?');
+    for (const id of fixtureIds) removeFixture.run(id);
+    const restored = await schedule(alice, tomorrow, sideHabit);
+    assert.equal(itemFor(restored.data.day, sideHabit).id, routineItem.id);
+    await call(`/wf/api/life/day/${tomorrow}/items/${routineItem.id}`, { method: 'DELETE', cookie: alice });
     const dayAfter = dateOffset(2);
     assert.ok(itemFor((await call(`/wf/api/life/day/${dayAfter}`, { cookie: alice })).data.day, sideHabit));
     const routineOff = await call(`/wf/api/life/nodes/${sideHabit}`, { method: 'POST', cookie: alice, body: { isRoutine: false } });

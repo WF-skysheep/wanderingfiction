@@ -1883,26 +1883,17 @@ function registerLifeRoutes(app, ctx) {
       const existing = db
         .prepare('SELECT id, is_skipped FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND node_id = ?')
         .get(userId, date, node.id);
+      if (existing && !existing.is_skipped) return { ok: false, code: 409, error: '该事情已在当天清单中' };
+      // Reinstating a previously skipped item consumes one slot too.
+      if (activeDayCount(userId, date) >= MAX_LIFE_DAY_ITEMS) {
+        return { ok: false, code: 409, error: `每天最多安排 ${MAX_LIFE_DAY_ITEMS} 项事情` };
+      }
       if (existing) {
-        if (!existing.is_skipped) return { ok: false, code: 409, error: '该事情已在当天清单中' };
         db.prepare('UPDATE life_day_items SET is_skipped = 0, updated_at = ? WHERE id = ?').run(nowIso(), existing.id);
         return { ok: true };
       }
 
-      const count = Number(
-        db
-          .prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND is_skipped = 0')
-          .get(userId, date).n || 0
-      );
-      if (count >= MAX_LIFE_DAY_ITEMS) {
-        return { ok: false, code: 409, error: `每天最多安排 ${MAX_LIFE_DAY_ITEMS} 项事情` };
-      }
-
-      const nextOrder = Number(
-        db
-          .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ?')
-          .get(userId, date).n || 0
-      );
+      const nextOrder = nextDaySortOrder(userId, date);
       const t = nowIso();
       db.prepare(
         `INSERT INTO life_day_items
@@ -1913,7 +1904,10 @@ function registerLifeRoutes(app, ctx) {
     });
     const result = tx.immediate();
     if (!result.ok) return fail(res, result.code, result.error);
-    res.json({ ok: true, day: buildDay(userId, date), tree: buildTree(userId) });
+    const payload = { ok: true, day: buildDay(userId, date) };
+    // Retain the existing response by default for native clients and older web bundles.
+    if (req.body?.includeTree !== false) payload.tree = buildTree(userId);
+    res.json(payload);
   });
 
   // 批量改期 / 撤销改期（单事务原子执行，返回 date 当日的最新清单）

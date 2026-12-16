@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
-  <link rel="stylesheet" href="./life.css?v=15">
+  <link rel="stylesheet" href="./life.css?v=16">
   <script src="./site-config.js?v=2"></script>
   <script defer src="./site-notices.js?v=entry4"></script>
 </head>
@@ -220,12 +220,15 @@
       <div class="modal-head">
         <div>
           <h2 id="pickerModalTitle">从目标挑选事情</h2>
-          <p id="pickerModalContext" class="muted hidden"></p>
+          <p id="pickerModalContext" class="muted hidden" role="status"></p>
         </div>
         <button class="icon-btn" type="button" data-action="close-modal" data-modal="pickerModal" aria-label="关闭">×</button>
       </div>
-      <input id="pickerSearch" type="search" aria-label="搜索目标或事情" placeholder="搜索目标或事情名称">
-      <div id="pickerList" class="picker-list"></div>
+      <div class="picker-find">
+        <input id="pickerSearch" type="search" aria-label="搜索目标或事情" aria-controls="pickerList" placeholder="搜索目标或事情名称" autocomplete="off" maxlength="120" enterkeyhint="search">
+        <button id="pickerClear" type="button" class="ghost" hidden aria-label="清空搜索">×</button>
+      </div>
+      <div id="pickerList" class="picker-list" aria-label="事情列表" role="region"></div>
       <div class="form-actions">
         <button class="ghost" type="button" data-action="picker-goto-goals">前往目标规划</button>
         <span class="spacer"></span>
@@ -323,7 +326,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./life.js?v=17"></script>
+  <script defer src="./life.js?v=18"></script>
   <script src="./site-assistant.js?v=header1" defer></script>
 </body>
 </html>

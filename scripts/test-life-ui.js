@@ -304,10 +304,28 @@ async function runBrowser(width, today) {
     click('#openPickerBtn');
     await until(() => !q('#pickerModal').classList.contains('hidden') && text('#pickerList').includes('五公里夜跑'), '挑选弹窗未列出目标事情');
     check(!q('[data-action="picker-new"]'), '挑选弹窗不应再套娃新建事情');
+    check(q('#main').inert && frame.contentDocument.activeElement === q('#pickerSearch'), '打开挑选后应限制焦点');
+    input('#pickerSearch', '火星计划');
+    check(text('#pickerList').includes('没有匹配') && !q('#pickerClear').hidden, '不把搜索为空误报为没有任务');
+    click('#pickerClear');
+    check(!q('#pickerSearch').value && q('#pickerClear').hidden, '一键清空筛选');
+    input('#pickerSearch', '终身成长');
+    check(qa('.picker-row').length === 2 && text('#pickerModalContext').includes('2 可加入'), '按上级目标筛选');
     const runPickerRow = qa('.picker-row').find(r => r.textContent.includes('五公里夜跑'));
-    runPickerRow.querySelector('[data-action="picker-add"]').click();
-    await until(() => runPickerRow.textContent.includes('已加入') || text('#pickerList').includes('已加入'), '加入清单失败');
+    const join = runPickerRow.querySelector('[data-action="picker-add"]');
+    const route = `POST /wf/api/life/day/${today}/items`;
+    const gate = network().hold(route);
+    const prior = network().requests.filter(key => key === route).length;
+    join.focus();
+    join.click();
+    join.click();
+    await gate.ready;
+    check(network().requests.filter(key => key === route).length === prior + 1 && join.getAttribute('aria-disabled') === 'true', '快速连点只排一次');
+    gate.resume();
+    await until(() => text('#pickerList').includes('已加入') && text('#pickerModalContext').includes('1 可加入'), '加入清单失败');
+    check(frame.contentDocument.activeElement?.closest('.picker-row')?.textContent.includes('力量训练'), '加入后焦点移至下个可安排项');
     click('#pickerModal [data-action="close-modal"]');
+    check(!q('#main').inert && frame.contentDocument.activeElement === q('#openPickerBtn'), '关闭挑选恢复入口焦点');
     await until(() => hasItem('五公里夜跑'), '今日清单未显示挑入的事情');
 
     // 回目标工作台用行内一键「排入今日」拉入「力量训练」
