@@ -33,7 +33,7 @@
     let lastError = null;
     for (const base of bases) {
       try {
-        const response = await fetch(`${base}/wf/api/${path}`, {
+        const response = await (window.WF_SITE_CONFIG?.accountFetch || fetch)(`${base}/wf/api/${path}`, {
           method,
           signal,
           credentials: 'include',
@@ -46,6 +46,7 @@
         }
         return await response.json();
       } catch (error) {
+        if (error.accountMismatch) throw error;
         if (signal?.aborted) throw new Error('读取超时，请重试');
         if (error.isHttpError) throw error;
         lastError = error;
@@ -80,12 +81,89 @@
     }
   }
 
+  // A back/forward snapshot can still contain the previous user's open editor.
+  // Keep the DOM (including unsaved input) intact but covered until verified.
+  const guard = document.createElement('dialog');
+  guard.className = 'entry-notices session-guard';
+  guard.setAttribute('aria-labelledby', 'accountCheckTitle');
+  guard.innerHTML = `<h2 id="accountCheckTitle" aria-live="polite" tabindex="-1"></h2>
+    <p></p><div class="entry-notices-actions">
+    <button type="button" data-later hidden>刷新页面</button>
+    <button type="button" data-recheck>重新检查</button></div>`;
+  const retry = guard.querySelector('[data-recheck]');
+  const reload = guard.querySelector('[data-later]');
+  const heading = guard.querySelector('h2');
+  guard.addEventListener('cancel', event => event.preventDefault());
+  guard.addEventListener('keydown', event => event.stopPropagation());
+  document.body.append(guard);
+  let savedFocus = null;
+  let frozen = false;
+  let changed = false;
+  let edited = false;
+  document.addEventListener('input', event => {
+    if (event.target.matches('textarea, input:not([type="search"])')) edited = true;
+  });
+  function hold(title = '正在确认登录状态…', hint = '', mismatch = false) {
+    if (!guard.open) {
+      savedFocus = document.activeElement;
+      document.documentElement.dataset.accountCheck = '';
+      guard.showModal();
+    }
+    changed = mismatch;
+    heading.textContent = title;
+    guard.querySelector('p').textContent = hint;
+    reload.hidden = !mismatch;
+    retry.parentElement.hidden = !hint;
+    retry.textContent = mismatch ? '已切回，恢复此页' : '重新检查';
+    heading.focus({ preventScroll: true });
+  }
+  function resume() {
+    if (!guard.open) return;
+    changed = false;
+    delete document.documentElement.dataset.accountCheck;
+    guard.close();
+    if (savedFocus?.isConnected) savedFocus.focus({ preventScroll: true });
+    savedFocus = null;
+  }
+  function verifyAccount(me) {
+    const site = window.WF_SITE_CONFIG;
+    const previous = site?.currentAccount?.();
+    const next = me.loggedIn ? me.user.id : 'guest';
+    if (previous && (previous !== next || site?.accessChanged?.(me))) {
+      if (!isHome && previous !== next && previous !== 'guest' && edited) {
+        hold('登录账号已改变', '已暂停此页。请在另一标签页切回原账号，再恢复编辑。刷新会放弃此页未保存的输入。', true);
+        return false;
+      }
+      if (!isHome) {
+        hold('正在切换账号…');
+        location.reload();
+        return false;
+      }
+      dialog.close();
+      list.replaceChildren();
+    }
+    site?.setAccount?.(me);
+    resume();
+    return true;
+  }
+  function recheck() {
+    hold();
+    if (!frozen) check(null, true);
+  }
+  retry.onclick = recheck;
+  reload.onclick = () => location.reload();
+  window.addEventListener('wf-account-check', recheck);
+  window.addEventListener('online', () => {
+    if (guard.open && !changed && !retry.parentElement.hidden) recheck();
+  });
+
   async function check(session, quiet = false) {
     const id = ++generation;
     let me = session;
     try {
       if (!me) me = await api(isHome ? 'auth/me?overview=1' : 'auth/me');
       if (id !== generation) return;
+      if (!session && !verifyAccount(me)) return;
       overviewFailed = false;
       if (isHome) renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
       // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
@@ -110,6 +188,10 @@
       status.textContent = '';
     } catch {
       if (id !== generation) return;
+      if (!me && guard.open) {
+        hold('暂时无法确认登录状态', '请检查网络后重试。原页面和输入仍保留在这里。');
+        return;
+      }
       if (isHome && !me) {
         overviewFailed = true;
         renderOverview(null);
@@ -151,11 +233,14 @@
   }
   window.addEventListener('pageshow', event => {
     if (event.persisted) {
+      frozen = false;
       resumeOverview = false;
       check();
     }
   });
-  window.addEventListener('pagehide', () => {
+  window.addEventListener('pagehide', event => {
+    frozen = event.persisted;
+    if (frozen && (!isHome || document.querySelector('.wfai-open'))) hold();
     resumeOverview = false;
     generation++;
     dialog.close();

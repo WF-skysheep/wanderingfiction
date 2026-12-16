@@ -227,6 +227,30 @@ async function exercise(today, admin) {
   check(q('.entry-notices-list').textContent.includes('隔离测试消息') && calls('messages') === 1, '目标账号仅拉取一次新消息');
   q('.entry-notices [data-read]').click();
   await until(() => !q('.entry-notices').open && !q('#msgDot.show'), '标记已读后消息角标同步消失');
+
+  q('#openComposerBtn').click();
+  await until(() => visible('#openingText:enabled'), '返回测试的开篇输入框');
+  const unsent = '留在这个标签页的原文';
+  const field = q('#openingText');
+  field.value = unsent;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  field.focus();
+  field.setSelectionRange(2, 5);
+  const tab = frame.contentWindow;
+  const transition = type => tab.dispatchEvent(new PageTransitionEvent(type, { persisted: true }));
+  transition('pagehide');
+  check(getComputedStyle(field).visibility === 'hidden', '缓存快照遮住原账号的编辑内容');
+  await post('auth/logout', {});
+  await post('auth/login', admin);
+  transition('pageshow');
+  await until(() => visible('.session-guard [data-later]'), '账号变更时保留未提交编辑');
+  check(getComputedStyle(field).visibility === 'hidden', '新账号不显示旧稿');
+  await post('auth/logout', {});
+  await post('auth/login', account);
+  q('.session-guard [data-recheck]').click();
+  await until(() => !q('.session-guard').open, '切回原账号恢复编辑');
+  check(field.value === unsent && field.selectionStart === 2 && field.selectionEnd === 5 && doc().activeElement === field,
+    '返回原账号时选区、输入与焦点一致');
 }
 
 async function main() {

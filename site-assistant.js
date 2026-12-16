@@ -4,7 +4,10 @@
   if (window.__WF_SITE_ASSISTANT__) return;
   window.__WF_SITE_ASSISTANT__ = true;
 
-  const STORAGE_KEY = 'wf_site_assistant_history_v1';
+  // Do not attribute unscoped v1 conversations to the next signed-in person.
+  let account = window.WF_SITE_CONFIG?.currentAccount?.() || null;
+  const storageKey = () => account && account !== 'guest' ? 'wf_site_assistant_history_v2:' + account : null;
+  let chatVersion = 0;
   const MAX_STORED_MESSAGES = 24;
   const MAX_HISTORY_MESSAGES = 8;
   const MAX_MESSAGE_LENGTH = 1200;
@@ -34,9 +37,10 @@
   }
 
   function saveConversation() {
+    if (!storageKey()) return;
     try {
       window.localStorage.setItem(
-        STORAGE_KEY,
+        storageKey(),
         JSON.stringify((conversation || []).slice(-MAX_STORED_MESSAGES))
       );
     } catch {
@@ -45,8 +49,9 @@
   }
 
   function loadConversation() {
+    if (!storageKey()) return [];
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]');
+      const parsed = JSON.parse(window.localStorage.getItem(storageKey()) || '[]');
       if (!Array.isArray(parsed)) return [];
       return parsed
         .filter((message) => message && ['user', 'assistant'].includes(message.role))
@@ -207,7 +212,7 @@
     let lastNetworkError = null;
     for (const base of apiBases) {
       try {
-        const response = await fetch(`${base}/wf/api/assistant/chat`, {
+        const response = await (window.WF_SITE_CONFIG?.accountFetch || fetch)(`${base}/wf/api/assistant/chat`, {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
@@ -233,6 +238,7 @@
         }
         return String(data.answer);
       } catch (error) {
+        if (error.accountMismatch) throw error;
         if (error.isResponseError) throw error;
         lastNetworkError = error;
       }
@@ -240,8 +246,25 @@
     throw lastNetworkError || new Error('暂时无法连接助手');
   }
 
+  window.addEventListener('wf-account', event => {
+    if (event.detail === account) return;
+    const switching = account !== null;
+    account = event.detail;
+    ++chatVersion;
+    setPending(false);
+    conversation = null;
+    conversationRendered = false;
+    messages.replaceChildren();
+    if (switching) {
+      input.value = '';
+      input.style.height = '';
+      if (root.classList.contains('wfai-open')) setOpen(false);
+    } else if (root.classList.contains('wfai-open')) renderConversation();
+  });
+
   async function submitQuestion() {
     if (pending) return;
+    const version = chatVersion;
     const question = input.value.trim();
     if (!question) return;
     ensureConversationLoaded();
@@ -253,9 +276,11 @@
     const typing = renderTyping();
     try {
       const answer = await requestAnswer(question, history);
+      if (version !== chatVersion) return;
       typing.remove();
       addMessage('assistant', answer);
     } catch (error) {
+      if (version !== chatVersion) return;
       typing.remove();
       renderMessage(
         'assistant',
@@ -263,6 +288,7 @@
         { error: true }
       );
     } finally {
+      if (version !== chatVersion) return;
       setPending(false);
       if (root.classList.contains('wfai-open') && document.activeElement === document.body) input.focus();
     }
@@ -273,7 +299,8 @@
   });
   closeButton.addEventListener('click', () => setOpen(false));
   clearButton.addEventListener('click', () => {
-    ensureConversationLoaded();
+    ++chatVersion;
+    setPending(false);
     conversation = [];
     saveConversation();
     renderConversation();

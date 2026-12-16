@@ -413,6 +413,28 @@ async function run() {
     // Android-style JSON POST without Origin/Referer/Sec-Fetch-Site + DELETE without Content-Type
     const alice = await registerAndLogin(baseUrl, 'alice_h');
     const bob = await registerAndLogin(baseUrl, 'bob_h');
+    // A delayed save or logout must not target the next account in the tab group.
+    const draftsPath = '/wf/api/writing-drafts/opening';
+    const origin = 'https://wanderingfiction.xyz';
+    const preflight = await request(baseUrl, draftsPath, {
+      method: 'OPTIONS', headers: { Origin: origin, 'Access-Control-Request-Headers': 'x-wf-account,content-type' },
+    });
+    assert.equal(preflight.response.status, 204);
+    assert.match(preflight.response.headers.get('access-control-allow-headers'), /X-WF-Account/i);
+    const stale = { Cookie: bob.cookie, Origin: origin, 'X-WF-Account': alice.user.id };
+    for (const [method, route] of [['POST', draftsPath], ['DELETE', draftsPath], ['POST', '/wf/api/auth/logout']]) {
+      const blocked = await request(baseUrl, route, {
+        method, headers: stale, body: { openingMode: 'manual', content: '仍在原页面的草稿' },
+      });
+      assert.equal(blocked.response.status, 409);
+      assert.equal(blocked.data.code, 'ACCOUNT_CHANGED');
+    }
+    const current = await request(baseUrl, draftsPath, { headers: { Cookie: bob.cookie, Origin: origin } });
+    assert.equal(current.data.draft, null);
+    assert.equal(current.response.headers.get('x-wf-account'), bob.user.id);
+    assert.match(current.response.headers.get('access-control-expose-headers'), /X-WF-Account/i);
+    const expired = await request(baseUrl, draftsPath, { method: 'POST', headers: { 'X-WF-Account': alice.user.id } });
+    assert.equal(expired.response.status, 409);
     const androidStyleCreate = await request(baseUrl, '/wf/api/writing-drafts/opening', {
       method: 'POST',
       headers: { Cookie: alice.cookie, 'Content-Type': 'application/json; charset=utf-8' },

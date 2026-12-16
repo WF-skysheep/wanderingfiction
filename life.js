@@ -62,7 +62,7 @@
     let lastError = null;
     for (const base of API_BASES) {
       try {
-        const response = await fetch(base + '/wf/api' + path, {
+        const response = await (window.WF_SITE_CONFIG?.accountFetch || fetch)(base + '/wf/api' + path, {
           method: options.method || 'GET',
           signal,
           credentials: 'include',
@@ -80,6 +80,7 @@
         if (path.startsWith('/life/') && options.method && options.method !== 'GET') lifeRevision += 1;
         return data;
       } catch (error) {
+        if (error.accountMismatch) throw error;
         if (signal?.aborted) throw new Error('读取超时，请重试');
         if (error.responseReceived) throw error;
         if (options.method && options.method !== 'GET' && !options.body?.requestKey) {

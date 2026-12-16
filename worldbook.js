@@ -61,7 +61,7 @@ async function api(path, options = {}) {
   for (const base of API_CANDIDATES) {
     const endpoint = base + '/wf/api' + path;
     try {
-      const resp = await fetch(endpoint, {
+      const resp = await (window.WF_SITE_CONFIG?.accountFetch || fetch)(endpoint, {
         method: options.method || 'GET',
         signal,
         credentials: 'include',
@@ -81,6 +81,7 @@ async function api(path, options = {}) {
       state.activeApiBase = base;
       return data;
     } catch (err) {
+      if (err.accountMismatch) throw err;
       if (signal?.aborted) throw new Error('读取超时，请重试');
       lastError = err;
       if (err && typeof err.status === 'number') throw err;

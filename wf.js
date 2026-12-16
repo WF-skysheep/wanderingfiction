@@ -45,7 +45,7 @@ async function api(path, options = {}) {
   for (const base of API_CANDIDATES) {
     const endpoint = base + '/wf/api' + path;
     try {
-      const resp = await fetch(endpoint, {
+      const resp = await (window.WF_SITE_CONFIG?.accountFetch || fetch)(endpoint, {
         method: options.method || 'GET',
         signal,
         credentials: 'include',
@@ -73,6 +73,7 @@ async function api(path, options = {}) {
       state.activeApiBase = base;
       return data;
     } catch (e) {
+      if (e.accountMismatch) throw e;
       if (options.signal?.aborted) throw e;
       if (signal?.aborted) throw new Error('读取超时，请重试');
       if (e.responseReceived) throw e;
@@ -4063,6 +4064,7 @@ async function submitAuth(event) {
       el('regPass').value = '';
     }
     const loginRes = await api('/auth/login', { method: 'POST', body: { username, password } });
+    window.WF_SITE_CONFIG?.notifyAccountChange?.();
     el('loginPass').value = '';
     if (loginRes?.emailBindRequired === true) {
       // 未绑定邮箱：先留在本页完成强制绑定，保留 ?next= 以便绑定后无缝回跳
@@ -4358,6 +4360,7 @@ el('resetPasswordForm').addEventListener('submit', async (event) => {
   setButtonBusy(button, true, '重置中…');
   try {
     const result = await api('/auth/password/reset', { method: 'POST', body: { email, emailCode, newPassword } });
+    window.WF_SITE_CONFIG?.notifyAccountChange?.();
     const username = String(result?.username || '');
     showResetPanel(false);
     el('resetEmail').value = '';
@@ -4388,6 +4391,7 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
   setButtonBusy(button, true, '绑定中…');
   try {
     const result = await api('/auth/email/bind', { method: 'POST', body: { email, emailCode } });
+    window.WF_SITE_CONFIG?.notifyAccountChange?.();
     if (result?.ok !== true) throw new Error('绑定结果异常，请刷新重试');
     state.emailBindRequired = false;
     if (state.user) {
@@ -4419,6 +4423,7 @@ el('btnLogout').onclick = async () => {
   try {
     await syncOpeningDraft();
     await api('/auth/logout', { method: 'POST' });
+    window.WF_SITE_CONFIG?.notifyAccountChange?.();
     location.reload();
   } catch (error) {
     button.disabled = false;

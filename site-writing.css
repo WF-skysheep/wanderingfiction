@@ -94,6 +94,16 @@
   border-color: var(--home-gold-line);
 }
 
+/* Keep layout and scroll position intact while the cached account is checked. */
+:root[data-account-check] body > :not(.session-guard),
+:root[data-account-check] body > :not(.session-guard) * { visibility: hidden !important; }
+.entry-notices.session-guard::backdrop { background: var(--home-background); backdrop-filter: none; }
+.session-guard :is(p:empty, [hidden]) { display: none !important; }
+.session-guard h2 { font-size: 1.15rem; margin: 0; }
+.session-guard h2:focus { outline: none; }
+.session-guard p { color: var(--home-muted); line-height: 1.7; }
+.session-guard .entry-notices-actions button { min-height: 44px; }
+
 /* Architectural Masthead */
 .home-header {
   width: min(1320px, 100%);

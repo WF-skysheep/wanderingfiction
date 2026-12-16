@@ -67,11 +67,50 @@
     return controller.signal;
   }
 
+  const accountEvent = 'wf_account_change_v1';
+  let account = null;
+  let access = null;
+  const accessFor = me => me.loggedIn ? [me.user.role, Boolean(me.emailBindRequired)].join('/') : 'guest';
+  function setAccount(me) {
+    const next = me.loggedIn ? me.user.id : 'guest';
+    access = accessFor(me);
+    if (next === account) return;
+    account = next;
+    window.dispatchEvent(new CustomEvent('wf-account', { detail: account }));
+  }
+
+  // Only a change notification goes to other tabs. Recheck with the server
+  // before resuming an editor; never use storage as proof of identity.
+  function notifyAccountChange() {
+    try { localStorage.setItem(accountEvent, String(Date.now()) + Math.random()); } catch { /* Server guard still applies. */ }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === accountEvent) window.dispatchEvent(new Event('wf-account-check'));
+  });
+
+  async function accountFetch(url, options) {
+    if (/\/auth\/me(?:\?|$)/.test(url)) return fetch(url, options);
+    const expected = account;
+    if (expected && options.method && options.method !== 'GET') {
+      options = { ...options, headers: { ...options.headers, 'X-WF-Account': expected } };
+    }
+    const response = await fetch(url, options);
+    // Read responses identify their account without adding a preflight to GETs.
+    const actual = response.headers.get('X-WF-Account');
+    if (expected && (expected !== account || (actual && actual !== expected))) {
+      if (account === expected) window.dispatchEvent(new Event('wf-account-check'));
+      throw Object.assign(new Error('登录状态已改变，请确认当前账号'), { accountMismatch: true });
+    }
+    return response;
+  }
+
   let reconnect = null;
   window.addEventListener('online', () => reconnect?.());
 
   // 各页通过自己的 API 客户端校验一次会话，消息组件只接收必要的状态。
-  function announceSession({ loggedIn, emailBindRequired, unreadCount }) {
+  function announceSession(me) {
+    const { loggedIn, emailBindRequired, unreadCount } = me;
+    setAccount(me);
     reconnect = null;
     delete root.dataset.sessionState;
     window.dispatchEvent(new CustomEvent('wf-session', {
@@ -98,6 +137,11 @@
   }
 
   window.WF_SITE_CONFIG = Object.freeze({
+    accountFetch,
+    currentAccount: () => account,
+    accessChanged: me => access !== null && access !== accessFor(me),
+    setAccount,
+    notifyAccountChange,
     readSignal,
     sessionUnavailable,
     announceSession,

@@ -186,7 +186,8 @@ function createApp({
     if (allowed) {
       res.header('Access-Control-Allow-Origin', origin);
       res.header('Access-Control-Allow-Credentials', 'true');
-      res.header('Access-Control-Allow-Headers', 'Content-Type');
+      res.header('Access-Control-Allow-Headers', 'Content-Type, X-WF-Account');
+      res.header('Access-Control-Expose-Headers', 'X-WF-Account');
       res.header('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
     }
     if (req.method === 'OPTIONS') return res.status(allowed ? 204 : 403).end();
@@ -2653,7 +2654,17 @@ function createApp({
     return reviseContinuationTxInner.immediate(params);
   }
 
-  app.use('/wf/api', attachUser);
+  app.use('/wf/api', attachUser, (req, res, next) => {
+    // The cookie alone establishes identity. A tab may only narrow a request to
+    // the account its form was loaded for, never select another account.
+    const account = req.user?.id || 'guest';
+    res.set('X-WF-Account', account);
+    const expected = req.get('X-WF-Account');
+    if (expected !== undefined && expected !== account) {
+      return res.status(409).json({ code: 'ACCOUNT_CHANGED', error: '登录状态已改变，请确认当前账号' });
+    }
+    next();
+  });
 
   const routeContext = {
     db,
