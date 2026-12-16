@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=29','wf.js?v=32']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=30','wf.js?v=33']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -213,6 +213,35 @@ async function browserTest() {
   ok(smallModal.innerText.includes('仍可阅读') && !smallModal.querySelector('[data-comment-reply="gone"]'), 'withdrawn reply leads to live descendants but cannot be replied to');
   el('continuationCommentsModal').close();
   reads.length = 0;
+  {
+    const long = { ...p, id:'long-book', status:'in_progress', continuations:Array.from({length:21}, (_,i) => ({
+      id:'line-'+i, authorId:user.id, authorName:'乙', content:'原文'+(i+1)
+    })) };
+    const savedRole = user.role;
+    user.role = 'user';
+    state.projects = [long]; state.selectedProjectId = long.id; renderSelectedProjectDetail();
+    const section = el('projectDetail');
+    eq(section.querySelectorAll('.line').length,10,'only render one group');
+    ok(!section.querySelector('.js-del-line'),'non-final paragraph cannot be deleted');
+    section.querySelector('[data-group-step="1"]').click();
+    eq(section.querySelector('.js-comment-line').dataset.seq,'11','absolute segment numbering after group change');
+    section.querySelector('[data-group-target]').click();
+    eq(section.querySelector('.js-del-line').dataset.lineId,'line-20','owner can only delete the final segment');
+    const originalConfirm = window.confirm;
+    let warning = '';
+    window.confirm = text => { warning = text; return false; };
+    section.querySelector('.js-del-line').click();
+    window.confirm = originalConfirm;
+    ok(warning.includes('第 21 段') && warning.includes('原文21') && !deletes.length,'confirm exact text before deletion');
+    focusRelayTarget(long.id,'line-10');
+    eq(section.querySelector('.line-number').textContent,'第 11 段','relay jumps across detail groups');
+    const bounds = el('projectDetailPanel').getBoundingClientRect();
+    for (const nav of section.querySelectorAll('.line-nav')) {
+      const rect = nav.getBoundingClientRect();
+      ok(nav.scrollWidth <= nav.clientWidth + 1 && rect.left >= bounds.left && rect.right <= bounds.right, 'group controls fit');
+    }
+    user.role = savedRole;
+  }
   state.projects = [p]; state.selectedProjectId = 'p'; renderSelectedProjectDetail();
   const card = el('projectDetail');
   const panel = node => node.querySelector('[data-thread-line="a"]');

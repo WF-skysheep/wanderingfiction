@@ -603,6 +603,7 @@ body #main:has(.account-panel:not(.hidden)) {
   transition: none;
 }
 .writing-page #projectBriefList .project-brief[aria-pressed="true"] {
+  content-visibility: visible;
   background: var(--wf-primary-soft);
   border-color: transparent;
   box-shadow: inset 3px 0 var(--home-accent);
@@ -684,6 +685,42 @@ body #main:has(.account-panel:not(.hidden)) {
   padding: 12px;
   border-radius: var(--wf-radius-sm);
   background: var(--wf-surface);
+}
+#projectDetail .stats-line { display: flex; flex-wrap: wrap; column-gap: 14px; }
+#projectDetail .stats-line > span { white-space: nowrap; }
+.line-nav {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 180px) 44px minmax(max-content, 1fr);
+  align-items: center;
+  gap: 4px;
+  margin-top: 18px;
+  padding: 6px 0;
+  border-block: 1px solid var(--wf-border);
+}
+#projectDetail .line-nav :is(button, select) {
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  padding: 4px;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  color: var(--wf-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+#projectDetail .line-nav :is(button, select):not(:disabled):hover { color: var(--wf-text); background: var(--wf-surface); }
+#projectDetail .line-nav select { width: 100%; text-align: center; text-align-last: center; color: var(--wf-text); }
+#projectDetail .line-nav option { background: var(--wf-panel); }
+#projectDetail .line-nav .line-step { font: 24px/1 var(--wf-font-serif); }
+#projectDetail .line-nav .line-step:disabled { opacity: .46; cursor: default; }
+#projectDetail .line-nav .line-jump { justify-self: end; padding-inline: 10px; color: var(--wf-gold); }
+#projectDetail .line-nav + .line { margin-top: 0; border-top: none; }
+.line-number { scroll-margin-top: 80px; }
+@media (max-width: 660px) {
+  .line-nav { gap: 2px; grid-template-columns: 42px minmax(0, 180px) 42px minmax(max-content, 1fr); }
+  #projectDetail .line-nav .line-jump { padding-inline: 4px; }
 }
 .line {
   margin-top: 22px;

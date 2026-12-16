@@ -669,7 +669,12 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
   state.detail = data.project;
   renderRecentRead(state.detail);
   const index = state.projects.findIndex(project => project.id === projectId);
-  if (index >= 0) state.projects[index] = data.project;
+  // Keep one complete manuscript. The lobby never needs bodies or comment trees.
+  if (index >= 0) {
+    const { continuations, ...summary } = data.project;
+    const { segs, chars, authors } = projectStats(data.project);
+    state.projects[index] = { ...summary, continuationCount: segs, characterCount: chars, authorCount: authors };
+  }
   renderProjectBriefList();
   renderSelectedProjectDetail();
   return true;
@@ -734,6 +739,7 @@ function countEffectiveChars(text) {
   return String(text || '').replace(/\s+/g, '').length;
 }
 
+const manuscriptStats = new WeakMap();
 function projectStats(p) {
   if (!Array.isArray(p.continuations)) {
     return {
@@ -742,10 +748,13 @@ function projectStats(p) {
       authors: Number(p.authorCount || 0),
     };
   }
-  const lines = p.continuations || [];
+  const lines = p.continuations;
+  if (manuscriptStats.has(lines)) return manuscriptStats.get(lines);
   const chars = lines.reduce((sum, x) => sum + countEffectiveChars(x.content), 0);
   const authors = new Set(lines.map((x) => x.authorId || x.authorName)).size;
-  return { segs: lines.length, chars, authors };
+  const stats = { segs: lines.length, chars, authors };
+  manuscriptStats.set(lines, stats);
+  return stats;
 }
 
 function relayReference(lines) {
@@ -819,7 +828,7 @@ function renderProjectDetail(p) {
     </div>
     <div class="project-byline">
       <p class="meta">${creatorLabel} 创建于 ${fmtTime(p.createdAt).slice(0, 10)}</p>
-      <p class="stats-line">共 ${st.segs} 段 · 约 ${st.chars.toLocaleString('zh-CN')} 字 · ${st.authors} 位作者参与 · ${Number(p.subscriberCount || 0)} 人追更</p>
+      <p class="stats-line"><span>共 ${st.segs} 段 · 约 ${st.chars.toLocaleString('zh-CN')} 字</span> <span>${st.authors} 位作者参与 · ${Number(p.subscriberCount || 0)} 人追更</span></p>
     </div>
     ${renderLegacyWorldbookNote(p)}
     ${penBanner}
@@ -838,45 +847,7 @@ function renderProjectDetail(p) {
       <button class="danger js-del-project" type="button">删除项目</button>
     </div>` : ''}
 
-    <div>
-      ${(p.continuations || []).map((line, i, arr) => {
-        const canDeleteLine = isAdmin || (line.authorId === state.user.id && i === arr.length - 1);
-        const canReviseLine = line.authorId === state.user.id;
-        const revisionCount = Number(line.revisionCount || 0);
-        return `
-          <div class="line">
-            <div class="line-head">
-              <span class="line-number">第 ${i + 1} 段</span>
-              ${line.authorId
-                ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(line.authorId)}">${escapeHtml(line.authorName)}</button>`
-                : escapeHtml(line.authorName)}
-              ${line.authorAward ? awardPillHtml(line.authorAward, 'author-award-pill') : ''}
-              · ${fmtTime(line.createdAt)}
-              ${revisionCount ? ` · 已修订 ${revisionCount} 次` : ''}
-            </div>
-            <p class="line-content">${escapeHtml(line.content)}</p>
-            <section class="line-menu">
-              <div class="line-actions">
-              <button class="ghost js-comment-line" type="button" data-line-id="${escapeHtml(line.id)}" data-seq="${i + 1}">写评论</button>
-              ${canReviseLine
-                ? `<button
-                    class="soft js-revise-line"
-                    type="button"
-                    data-line-id="${escapeHtml(line.id)}"
-                  >修订本段</button>`
-                : ''}
-              <button class="ghost js-revision-history" type="button" data-line-id="${escapeHtml(line.id)}">版本历史</button>
-
-              ${canDeleteLine
-                ? `<button class="ghost js-del-line" type="button" data-line-id="${escapeHtml(line.id)}">删除本段</button>`
-                : ''}
-              </div>
-            </section>
-            ${paragraphDiscussion(p.id, line, i + 1)}
-          </div>
-        `;
-      }).join('')}
-    </div>
+    <div class="project-lines"></div>
 
     ${canWrite ? `
     <dialog class="continuation-dialog" aria-labelledby="continuationTitle">
@@ -923,6 +894,128 @@ function renderProjectDetail(p) {
   </article>`;
 }
 
+// Keep detail navigation local to the already fetched book. Reading and writing
+// always receive the full array, with absolute segment numbers and stable IDs.
+const LINES_PER_GROUP = 10;
+let detailGroup;
+function lineNavigator(start, total, footer) {
+  if (total <= LINES_PER_GROUP) return '';
+  const last = start + LINES_PER_GROUP >= total;
+  const label = from => from + 1 === total ? `第 ${total} 段`
+    : `第 ${from + 1}–${Math.min(total, from + LINES_PER_GROUP)} 段`;
+  const options = footer ? '' : Array.from({ length: Math.ceil(total / LINES_PER_GROUP) }, (_, page) => {
+    const from = page * LINES_PER_GROUP;
+    return `<option value="${from}"${from === start ? ' selected' : ''}>${label(from)}</option>`;
+  }).join('');
+  const picker = footer
+    ? `<button type="button" data-group-top aria-label="${label(start)} ↑ 返回段落选择">${label(start)} ↑</button>`
+    : `<select aria-label="选择正文段落范围">${options}</select>`;
+  return `<nav class="line-nav" aria-label="正文${footer ? '底部' : '顶部'}翻页">
+    <button class="line-step" type="button" data-group-step="-1" aria-label="上一组正文" title="上一组正文" ${start ? '' : 'disabled'}>‹</button>
+    ${picker}
+    <button class="line-step" type="button" data-group-step="1" aria-label="下一组正文" title="下一组正文" ${last ? 'disabled' : ''}>›</button>
+    <button class="line-jump" type="button" data-group-target="${last && footer ? 0 : total - 1}">${last && footer ? '回到开篇' : '最新一段'}</button>
+  </nav>`;
+}
+
+function renderLineGroup(container, p, requested) {
+  const pid = p.id;
+  const lines = p.continuations;
+  const isAdmin = state.user?.role === 'admin';
+  const index = Math.max(0, Math.min(requested, lines.length - 1));
+  const start = Math.floor(index / LINES_PER_GROUP) * LINES_PER_GROUP;
+  detailGroup = { id: pid, start };
+  const visible = lines.slice(start, start + LINES_PER_GROUP);
+  const html = visible.map((line, offset) => {
+    const i = start + offset;
+    const canDeleteLine = isAdmin || (line.authorId === state.user.id && p.status !== 'completed' &&
+      i > 0 && (line.seq ?? i + 1) !== 1 && i === lines.length - 1 && (!p.currentWriterId || p.currentWriterId === state.user.id));
+    const canReviseLine = line.authorId === state.user.id;
+    const revisionCount = Number(line.revisionCount || 0);
+    return `
+      <div class="line" data-segment-index="${i}">
+        <div class="line-head">
+          <span class="line-number" tabindex="-1">第 ${i + 1} 段</span>
+          ${line.authorId
+            ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(line.authorId)}">${escapeHtml(line.authorName)}</button>`
+            : escapeHtml(line.authorName)}
+          ${line.authorAward ? awardPillHtml(line.authorAward, 'author-award-pill') : ''}
+          · ${fmtTime(line.createdAt)}
+          ${revisionCount ? ` · 已修订 ${revisionCount} 次` : ''}
+        </div>
+        <p class="line-content">${escapeHtml(line.content)}</p>
+        <section class="line-menu">
+          <div class="line-actions">
+          <button class="ghost js-comment-line" type="button" data-line-id="${escapeHtml(line.id)}" data-seq="${i + 1}">写评论</button>
+          ${canReviseLine
+            ? `<button
+                class="soft js-revise-line"
+                type="button"
+                data-line-id="${escapeHtml(line.id)}"
+              >修订本段</button>`
+            : ''}
+          <button class="ghost js-revision-history" type="button" data-line-id="${escapeHtml(line.id)}">版本历史</button>
+
+          ${canDeleteLine
+            ? `<button class="ghost js-del-line" type="button" data-line-id="${escapeHtml(line.id)}">删除本段</button>`
+            : ''}
+          </div>
+        </section>
+        ${paragraphDiscussion(p.id, line, i + 1)}
+      </div>
+    `;
+  }).join('');
+  container.innerHTML = lineNavigator(start, lines.length, false) + html + lineNavigator(start, lines.length, true);
+  mountParagraphTrees(container, visible);
+
+  function jump(to) {
+    if (to < start || to >= start + visible.length) renderLineGroup(container, p, to);
+    const marker = container.querySelector(`[data-segment-index="${to}"] .line-number`);
+    marker?.focus({ preventScroll: true });
+    marker?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
+  const select = container.querySelector('.line-nav select');
+  if (select) select.onchange = () => jump(Number(select.value));
+  container.querySelectorAll('[data-group-step]').forEach(button => {
+    button.onclick = () => jump(start + LINES_PER_GROUP * Number(button.dataset.groupStep));
+  });
+  container.querySelectorAll('[data-group-target]').forEach(button => {
+    button.onclick = () => jump(Number(button.dataset.groupTarget));
+  });
+  const top = container.querySelector('[data-group-top]');
+  if (top) top.onclick = () => {
+    select.focus({ preventScroll: true });
+    select.scrollIntoView({ block: 'center', behavior: 'instant' });
+  };
+  container.querySelectorAll('.js-creator-profile').forEach(button => {
+    button.onclick = () => openCommunityCreator(button.dataset.creatorId);
+  });
+  container.querySelectorAll('.js-comment-line').forEach((button) => {
+    button.onclick = () => openComments(pid, button.dataset.lineId, `第 ${button.dataset.seq} 段`);
+  });
+  container.querySelectorAll('.js-revise-line, .js-revision-history').forEach((button) => {
+    button.onclick = () => openRevision(pid, button.dataset.lineId, button.classList.contains('js-revise-line'));
+  });
+  container.querySelectorAll('.js-del-line').forEach(button => {
+    button.onclick = async () => {
+      const i = Number(button.closest('.line').dataset.segmentIndex);
+      const line = lines[i];
+      if (!line || button.disabled || line.id !== button.dataset.lineId) return;
+      const preview = String(line.content || '').trim().replace(/\s+/g, ' ').slice(0, 56);
+      if (!confirm(`确认删除《${p.name}》第 ${i + 1} 段？\n\n${preview}\n\n该段正文、评论和版本历史都会删除，无法撤销。`)) return;
+      button.disabled = true;
+      try {
+        await api('/continuations/' + encodeURIComponent(line.id), { method: 'DELETE' });
+        toast('正文段落已删除');
+        await refreshProjectsAndWorkspace();
+      } catch (error) {
+        button.disabled = false;
+        toast(userErrorMessage(error), true);
+      }
+    };
+  });
+}
+
 function renderSelectedProjectDetail() {
   const box = el('projectDetail');
   const selected = projectById(state.selectedProjectId);
@@ -935,7 +1028,8 @@ function renderSelectedProjectDetail() {
     return;
   }
   box.innerHTML = renderProjectDetail(selected);
-  mountParagraphTrees(box, selected.continuations);
+  const start = detailGroup?.id === selected.id ? detailGroup.start : 0;
+  renderLineGroup(box.querySelector('.project-lines'), selected, start);
   bindProjectActions(selected.id);
 }
 
@@ -953,7 +1047,7 @@ function bindProjectActions(pid) {
   if (!card) return;
   const writingDialog = card.querySelector('.continuation-dialog');
 
-    card.querySelectorAll('.js-creator-profile').forEach((button) => {
+    card.querySelectorAll('.project-byline .js-creator-profile').forEach((button) => {
       button.onclick = () => openCommunityCreator(button.dataset.creatorId);
     });
 
@@ -1027,13 +1121,6 @@ function bindProjectActions(pid) {
         text.scrollTop = 0;
       };
     }
-
-    card.querySelectorAll('.js-comment-line').forEach((button) => {
-      button.onclick = () => openComments(pid, button.dataset.lineId, `第 ${button.dataset.seq} 段`);
-    });
-    card.querySelectorAll('.js-revise-line, .js-revision-history').forEach((button) => {
-      button.onclick = () => openRevision(pid, button.dataset.lineId, button.classList.contains('js-revise-line'));
-    });
 
     const claimBtn = card.querySelector('.js-claim');
     if (claimBtn) claimBtn.onclick = async () => {
@@ -1459,6 +1546,7 @@ function bindProjectActions(pid) {
         } else {
           toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
         }
+        if (!releaseOnly) detailGroup = { id: pid, start: Number.MAX_SAFE_INTEGER };
         refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
       } catch (e) {
         draftSubmitted = false;
@@ -1511,17 +1599,6 @@ function bindProjectActions(pid) {
 
     const readerBtn = card.querySelector('.js-reader');
     if (readerBtn) readerBtn.onclick = () => openReader(pid);
-
-    card.querySelectorAll('.js-del-line').forEach((btn) => {
-      btn.onclick = async () => {
-        const id = btn.dataset.lineId;
-        try {
-          await api('/continuations/' + id, { method: 'DELETE' });
-          toast('续写已删除');
-          await refreshProjectsAndWorkspace();
-        } catch (e) { toast(userErrorMessage(e), true); }
-      };
-    });
 }
 
 function continuationPath(projectId, continuationId) {
@@ -1548,6 +1625,7 @@ function mountParagraphTrees(container, lines) {
   for (const panel of container.querySelectorAll('[data-thread-line]')) {
     const line = byId.get(panel.dataset.threadLine);
     const roots = line.commentPreview || [];
+    if (!roots.length && !line.commentCount) continue;
     const tree = indexComments(roots.flatMap(root => [root, ...(root.replyPreview || [])]), true);
     tree.rootCount = line.rootCommentCount ?? roots.length;
     renderCommentTree(panel.querySelector('[data-thread-tree]'), tree);
@@ -2895,6 +2973,14 @@ function focusRelayTarget(projectId, continuationId) {
   );
   if (!card) return;
   const nodes = [];
+  const project = projectById(projectId);
+  if (project?.continuations?.length > LINES_PER_GROUP) {
+    const lines = project.continuations;
+    const target = continuationId ? lines.findIndex(line => line.id === continuationId) : lines.length - 1;
+    if (target >= 0 && !card.querySelector(`[data-segment-index="${target}"]`)) {
+      renderLineGroup(card.querySelector('.project-lines'), project, target);
+    }
+  }
   if (continuationId) {
     const marker = card.querySelector(
       '.js-comment-line[data-line-id="' + CSS.escape(String(continuationId)) + '"]'
@@ -2910,7 +2996,8 @@ function focusRelayTarget(projectId, continuationId) {
   if (!nodes.length) return;
   const scrollTarget = nodes[0];
   setTimeout(() => {
-    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!scrollTarget.isConnected) return;
+    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
     nodes.forEach((node) => node.classList.add('relay-focus'));
     setTimeout(() => {
       nodes.forEach((node) => node.classList.remove('relay-focus'));
