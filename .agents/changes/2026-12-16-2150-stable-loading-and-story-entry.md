@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 21:50:36 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "cc387b8"
 summary: "稳定清单和归档首次加载布局，手机直链优先进入正文，书架迟到保持阅读位置"
 files_changed:
@@ -39,7 +39,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 额外隔离 Chrome 注入 100–580ms 的不同延迟，13 个视图对比。360×740 登录后页面无近期输入的布局位移分数加总，清单从 0.268 到 0.003、归档从 0.330 到 0.011、书架从 0.477 到 0.022（各事件取千分位后相加，非线上用户指标）。320、667、768px 直链启用或禁用滚动锚定，慢列表到达前后正文顶距均为 10px。主动滚动 540px 后位置保留，搜索、非法作品、失败重试、冷暖访问、双主题、归档及清单登录回跳、80 本书和增量续读及离线重连均通过。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `dcb1396` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.KrCk1fdt`。仅更新静态文件，未重启 API。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 正式站 Chrome 真实登录，核对开篇为空后新建 16 字专用短篇。360×740 从首页直达，详情顶距约 7.24px 保持稳定，焦点在「项目详情」，整页宽 360px。返回列表重新打开，发布专用评论、删除并回读为空，删除短篇刷新检索零匹配。登录清单的目标入口和页脚正常，归档已显示本人书架，浏览器连接一度超时，不据此断言归档条目数量。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
