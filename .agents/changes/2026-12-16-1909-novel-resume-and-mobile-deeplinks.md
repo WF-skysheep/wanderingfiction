@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 19:09:21 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "0f7e7c4"
 summary: "修复手机作品直链定位，项目大厅一键续读最近作品，读至末尾后可直接从第一段新续写开始"
 files_changed:
@@ -36,7 +36,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 80 部作品实测首屏仍 4 个请求，手机长篇距顶部 10px，续读第 4 段、旧书追加第 7 段和删除后回退通过。320–1280px 无水平溢出，320/1280 双主题 axe 扫描无报告。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `79663b7` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.Hr0VqAom`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 线上真实登录，专属临时作品 45 行 171 字，30% 位置返回首页后从大厅恢复 30%。测试评论发布、删除、重开为空，删除本轮作品后刷新搜索为零，入口消失，累计恢复 2,751 字。无其他作品写操作。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
