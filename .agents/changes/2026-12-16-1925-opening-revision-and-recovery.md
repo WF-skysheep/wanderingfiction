@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 19:25:43 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "aaacad7"
 summary: "保护开篇断网稿与多设备编辑，按版本检查保存和发布，冲突可对照全文，空白方式切换不再清稿"
 files_changed:
@@ -38,7 +38,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 隔离数据库和 Chrome 实测断线后异端编辑、暂不选择、两种版本选择、已发布或清空、保存中连续输入、写回执丢失、读取失败后重试、只切空白 AI 模式。两端分叉不自动覆盖。320–1280px 无横向溢出，320 与 1280 双主题 axe 通过。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `ee31418` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.hbXPjmfk`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 真实登录双标签页验收，同一初稿的两种改写触发暂停。关闭并刷新仍有两版，选择本机稿后成功同步并仅发布所选的 12 字。专属评论发布及删除回读通过，删除临时作品后查无结果，累计恢复 2,751 字，再打开开篇题与正文均为空。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
