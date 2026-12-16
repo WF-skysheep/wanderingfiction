@@ -12,7 +12,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=26">
+  <link rel="stylesheet" href="./wf.css?v=27">
   <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
   <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
@@ -180,6 +180,14 @@
         <div class="lobby-heading">
           <h2>项目大厅</h2>
           <button id="openComposerBtn" class="composer-invite" type="button"><span aria-hidden="true">＋ </span>写新开篇</button>
+        </div>
+        <div id="recentRead" hidden>
+          <button id="resumeRead" type="button" aria-haspopup="dialog">
+            <svg width="18" height="22" viewBox="0 0 18 22" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 2h12v17l-6-4-6 4z" stroke-linejoin="round"/></svg>
+            <span id="resumeLabel"></span>
+            <strong id="resumeTitle"></strong>
+          </button>
+          <button id="clearRecentRead" type="button" aria-label="移除继续阅读入口，保留书中进度" title="移除入口，保留进度">×</button>
         </div>
         <form id="projectSearchForm" role="search" aria-label="查找作品">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -491,6 +499,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=27"></script>
+  <script defer src="./wf.js?v=28"></script>
 </body>
 </html>

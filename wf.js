@@ -152,14 +152,28 @@ async function bootstrap() {
 
   const params = new URLSearchParams(location.search);
   const requestedProjectId = params.get('project') || '';
-  if (requestedProjectId) state.selectedProjectId = requestedProjectId;
+  const resumeId = requestedProjectId ? null : lastReadId();
+  state.selectedProjectId = requestedProjectId || resumeId;
+  el('recentRead').hidden = true;
 
   el('adminPanel').classList.add('hidden');
   el('btnAdmin').setAttribute('aria-expanded', 'false');
   await Promise.all([
-    refreshProjects(),
+    refreshProjects(resumeId),
     refreshCreatorWorkspace(),
   ]);
+  // An explicit story link should land on the story in a stacked layout.
+  // Don't steal a later scroll, keyboard focus or navigation.
+  if (requestedProjectId && state.selectedProjectId === requestedProjectId &&
+      !location.hash && window.scrollY < 4 && document.activeElement === document.body) {
+    focusProjectPanel();
+  }
+}
+
+function focusProjectPanel() {
+  if (window.matchMedia('(min-width: 980px)').matches) return;
+  el('projectDetailTitle').focus({ preventScroll: true });
+  el('projectDetailPanel').scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 
 async function selectProjectById(projectId) {
@@ -183,6 +197,7 @@ function updateProjectUrl(projectId) {
 }
 
 function forgetProject(projectId) {
+  clearRecentRead(projectId);
   try { localStorage.removeItem(readerKey({ id: projectId })); } catch { /* Storage is optional. */ }
   if (state.selectedProjectId !== projectId) return;
   state.selectedProjectId = state.detail = null;
@@ -508,9 +523,9 @@ async function refreshLobby() {
   ]);
 }
 
-async function refreshProjects() {
+async function refreshProjects(resumeId = null) {
   const selected = state.selectedProjectId;
-  await Promise.all([refreshLobby(), selected && loadProjectDetail(selected)]);
+  await Promise.all([refreshLobby(), selected && loadProjectDetail(selected, { resuming: selected === resumeId })]);
 }
 
 function searchLobby(scope, delay = 0) {
@@ -594,7 +609,7 @@ async function refreshProjectsAndWorkspace() {
 }
 
 let loadingDetail = null;
-async function loadProjectDetail(projectId) {
+async function loadProjectDetail(projectId, { resuming = false } = {}) {
   if (!projectId) return;
   const requestId = ++state.projectDetailRequest;
   const detail = el('projectDetail');
@@ -610,6 +625,20 @@ async function loadProjectDetail(projectId) {
     if (!current()) return;
     state.detail = null;
     const missing = error.status === 404;
+    if (missing) {
+      clearRecentRead(projectId);
+      if (resuming) {
+        forgetProject(projectId);
+        // If the lobby is still pending it will choose its first project itself.
+        const first = !lobbyLoading && state.projects.find(p => p.id !== projectId);
+        if (first) {
+          state.selectedProjectId = first.id;
+          return loadProjectDetail(first.id);
+        }
+        if (!lobbyLoading && !lobbyFailed) detail.innerHTML = '<p class="muted">暂无作品可查看。</p>';
+        return;
+      }
+    }
     detail.innerHTML = missing
       ? '<p class="muted">这部作品已不存在，请从大厅选择其他作品。</p>'
       : '<p class="muted">故事内容加载失败。</p><button type="button" class="ghost">重新加载正文</button>';
@@ -625,6 +654,7 @@ async function loadProjectDetail(projectId) {
     if (updated) Object.assign(line, updated);
   }
   state.detail = data.project;
+  renderRecentRead(state.detail);
   const index = state.projects.findIndex(project => project.id === projectId);
   if (index >= 0) state.projects[index] = data.project;
   renderProjectBriefList();
@@ -667,10 +697,7 @@ function renderProjectBriefList() {
     if (btn.dataset.projectBriefId === focusedId) btn.focus({ preventScroll: true });
     btn.onclick = () => {
       const projectId = btn.dataset.projectBriefId;
-      if (!window.matchMedia('(min-width: 980px)').matches) {
-        el('projectDetailTitle').focus({ preventScroll: true });
-        el('projectDetailPanel').scrollIntoView({ block: 'start', behavior: 'instant' });
-      }
+      focusProjectPanel();
       if (state.selectedProjectId === projectId && state.detail?.id === projectId && !loadingDetail) {
         const summary = state.projects.find(p => p.id === projectId);
         if (!summary || ['updatedAt', 'status', 'currentWriterId', 'isSubscribed'].every(key => summary[key] === state.detail[key])) {
@@ -3126,18 +3153,76 @@ function readerKey(p) {
   return 'wf_reader_position:' + state.user.id + ':' + p.id;
 }
 
+function lastReadKey() {
+  return 'wf_reader_last:' + state.user.id;
+}
+
+function lastReadId() {
+  try {
+    const id = localStorage.getItem(lastReadKey());
+    if (id && /^[a-zA-Z0-9_-]{1,128}$/.test(id) && localStorage.getItem(readerKey({ id }))) return id;
+  } catch { /* Storage is optional. */ }
+  return null;
+}
+
+function clearRecentRead(id) {
+  const recent = el('recentRead');
+  if (recent.dataset.project === id) {
+    recent.hidden = true;
+    delete recent.dataset.project;
+    el('resumeTitle').textContent = '';
+  }
+  try {
+    if (localStorage.getItem(lastReadKey()) === id) localStorage.removeItem(lastReadKey());
+  } catch { /* Storage is optional. */ }
+}
+
+function renderRecentRead(p) {
+  if (lastReadId() !== p.id) return;
+  const mark = savedPosition(p);
+  if (!mark) return clearRecentRead(p.id);
+  const recent = el('recentRead');
+  el('resumeTitle').textContent = p.name;
+  el('resumeLabel').textContent = mark.unread ? '有新续写 · ' + readerLabel(p, mark) : readerLabel(p, mark);
+  recent.dataset.project = p.id;
+  recent.hidden = false;
+}
+
+el('clearRecentRead').onclick = () => {
+  clearRecentRead(el('recentRead').dataset.project);
+  projectSearch.focus({ preventScroll: true });
+};
+el('resumeRead').onclick = async event => {
+  const id = el('recentRead').dataset.project;
+  if (!id || id !== lastReadId()) return clearRecentRead(id);
+  if (state.selectedProjectId === id && state.detail?.id === id && !loadingDetail) return openReader(id);
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    if (await selectProjectById(id)) openReader(id);
+  } finally {
+    button.disabled = false;
+  }
+};
+
 function savedPosition(p) {
   try {
     const mark = JSON.parse(localStorage.getItem(readerKey(p)));
     if (mark && Number.isInteger(mark.paragraph) && mark.paragraph >= 0 &&
         Number.isFinite(mark.offset) && mark.offset >= 0 && mark.offset <= 1 &&
-        p.continuations?.some(line => line.id === mark.id)) return mark;
+        p.continuations?.some(line => line.id === mark.id)) {
+      // Reading to the end is distinct from pausing partway through the last screen.
+      const end = mark.endId ? p.continuations.findIndex(line => line.id === mark.endId) : -1;
+      if (end >= 0 && end + 1 < p.continuations.length) {
+        return { id: p.continuations[end + 1].id, paragraph: 0, offset: 0, unread: true };
+      }
+      return mark;
+    }
   } catch { /* Reading remains available with blocked or corrupt storage. */ }
   return null;
 }
 
-function readerLabel(p) {
-  const mark = savedPosition(p);
+function readerLabel(p, mark = savedPosition(p)) {
   if (!mark) return '沉浸阅读';
   const atEnd = mark.endId && mark.endId === p.continuations.at(-1).id;
   const index = atEnd ? p.continuations.length - 1 : p.continuations.findIndex(line => line.id === mark.id);
@@ -3222,8 +3307,13 @@ function saveReaderPosition() {
   const mark = readerPosition();
   try {
     const key = readerKey(readerProject);
-    if (mark) localStorage.setItem(key, JSON.stringify(mark));
-    else localStorage.removeItem(key);
+    if (mark) {
+      localStorage.setItem(key, JSON.stringify(mark));
+      localStorage.setItem(lastReadKey(), readerProject.id);
+    } else {
+      localStorage.removeItem(key);
+      clearRecentRead(readerProject.id);
+    }
   } catch { /* Storage is optional. */ }
 }
 
@@ -3269,6 +3359,7 @@ function openReader(pid) {
 
 function closeReader() {
   saveReaderPosition();
+  if (readerProject) renderRecentRead(readerProject);
   if (readerProgressFrame) cancelAnimationFrame(readerProgressFrame);
   readerProgressFrame = 0;
   const button = el('projectDetail').querySelector('.js-reader');

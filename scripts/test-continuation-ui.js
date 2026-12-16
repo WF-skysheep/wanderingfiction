@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=26','wf.js?v=27']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=27','wf.js?v=28']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -150,9 +150,12 @@ async function browserTest() {
   closeReader();
   const saved = localStorage.getItem(readerKey(book));
   ok(saved && !saved.includes('山色'), 'local bookmark excludes prose');
+  eq(lastReadId(),book.id,'remember only the latest work id for this account');
+  ok(!el('recentRead').hidden && el('resumeLabel').textContent.includes('第 5 段'), 'lobby shows progress');
   book.continuations.push({...book.continuations[0],id:'new-ending'});
   state.user = {...user,id:'other',role:'user'};
   openReader(book.id);
+  eq(lastReadId(),null,'latest work is isolated per account');
   eq(shell.scrollTop,0,'account isolation');
   ok(!el('readerExport').getClientRects().length && !el('readerCopy').getClientRects().length,'admin tools remain hidden');
   closeReader();
@@ -161,8 +164,16 @@ async function browserTest() {
   ok(Math.abs(top()-expected)<2,'reopen after new segment preserves previous paragraph and offset');
   toc(); el('readerLatest').click();
   eq(readerPosition().id,'new-ending','jump to newest segment');
+  shell.scrollTop = shell.scrollHeight;
+  closeReader();
+  el('clearRecentRead').click();
+  ok(!lastReadId() && el('recentRead').hidden && savedPosition(book).endId === 'new-ending', 'dismiss keeps story position');
+  book.continuations.push({...book.continuations[0],id:'first-unread'}, {...book.continuations[0],id:'second-unread'});
+  openReader(book.id);
+  eq(readerPosition().id,'first-unread','start at first new segment after finishing previous version');
   toc(); el('readerStart').click(); closeReader();
   eq(localStorage.getItem(readerKey(book)),null,'from start clears bookmark');
+  eq(lastReadId(),null,'from start removes shortcut');
   for (const invalid of ['invalid', saved]) {
     book.continuations = book.continuations.filter(line=>line.id!=='segment-4');
     localStorage.setItem(readerKey(book),invalid);

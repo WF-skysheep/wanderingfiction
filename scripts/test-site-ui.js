@@ -92,6 +92,21 @@ async function exercise(today, admin) {
   check(doc().activeElement === q('#daySummary'), '点进度直达三环');
   q('.day-progress-back').click();
   check(doc().activeElement === q('#dayProgressLink'), '从明细返回');
+  const novel = await post('projects', { name: '来自链接的书', openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
+  await load('wf.html?project=' + novel.projectId, '.js-reader');
+  await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链聚焦作品');
+  check(q('#projectDetailPanel').getBoundingClientRect().top < 32, '长篇直链跳过项目列表');
+  q('.js-reader').click();
+  q('#readerShell').scrollTop = 360;
+  q('#readerClose').click();
+  await post('projects', { name: '另一本书', openingMode: 'manual', openingText: '这是另一本书。' });
+  await load('wf.html', '#resumeRead');
+  check(q('#resumeTitle').textContent === '来自链接的书' && q('#projectDetail h3').textContent.includes('来自链接的书'), '大厅记得上次阅读');
+  q('#resumeRead').click();
+  check(q('#readerMask').open && Math.abs(q('#readerShell').scrollTop - 360) <= 2, '从大厅直接续读');
+  q('#readerClose').click();
+  check(calls('projects/' + novel.projectId) === 1, '直接续读无需再次请求正文');
+  q('#clearRecentRead').click();
   frame.width = 1280;
   await load('wf.html', '.js-reader');
   check(!visible('.js-del-project'), '管理操作默认收起');
@@ -125,7 +140,7 @@ async function exercise(today, admin) {
   await until(() => countRows() === 12, '管理员项目分页');
   check(!calls('admin/users') && q('#adminPrev').disabled && !q('#adminNext').disabled, '项目页按需加载');
   q('#adminNext').click();
-  await until(() => countRows() === 2 && q('#adminNext').disabled, '最后一页');
+  await until(() => countRows() === 4 && q('#adminNext').disabled, '最后一页');
   const search = value => {
     q('#adminSearch').value = value;
     q('#adminSearch').dispatchEvent(new Event('input', { bubbles: true }));
