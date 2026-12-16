@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 22:33:54 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "796c392"
 summary: "接力提交断网后核对发表结果，避免已发段落变冲突草稿，接笔冲突同步执笔状态"
 files_changed:
@@ -37,7 +37,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 新版本上先跑两用户创作和阅读等 12 组场景。新发现的问题在本地隔离两账号、手机触控和横屏键盘重现。立即交稿与同步后提交分别丢失回执，改后均一次写入、一个追更提醒、重新接笔无冲突。额外验证 POST 和核对 GET 同时失败后重试、首次根本未送达、下一轮已有账号稿、另一标签页晚到的本机改动、跨账号查询、不同正文重用标识、Esc、清空后仅移交。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `a79a30d` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.5eskZ11n`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 发布后 HTTPS 回读确认网页与 API 资源已切换，健康检查正常。查询真实登录 Chrome 的会话仍超时，线上接笔和投稿登录流程未验收，本轮无生产测试内容。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
