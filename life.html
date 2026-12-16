@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
   <link rel="stylesheet" href="./life.css?v=16">
   <script src="./site-config.js?v=4"></script>
-  <script defer src="./site-notices.js?v=entry6"></script>
+  <script defer src="./site-notices.js?v=entry7"></script>
 </head>
 <body data-wf-page="life" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -85,6 +85,10 @@
 
     <section id="lifeApp" class="hidden">
       <nav id="tabBar" class="tabs" role="tablist" aria-label="人生进度条分区"></nav>
+
+      <div id="lifeSyncNote" class="future-note hidden" role="status">
+        同步失败，部分进度可能已过期。<button type="button" class="small ghost" data-action="retry-sync">重新同步</button>
+      </div>
 
       <section id="panel-day" class="tab-panel" role="tabpanel">
         <section class="day-panel">
@@ -327,7 +331,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./life.js?v=20"></script>
+  <script defer src="./life.js?v=21"></script>
   <script src="./site-assistant.js?v=account1" defer></script>
 </body>
 </html>

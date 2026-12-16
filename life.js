@@ -57,7 +57,24 @@
     : fallbackApiBases();
 
   let lifeRevision = 0;
+  const lifeChangeKey = 'wf_life_change_v1';
+  let saving = 0;
   async function api(path, options = {}) {
+    if (!path.startsWith('/life/') || !options.method || options.method === 'GET') return request(path, options);
+    saving++;
+    try {
+      const data = await request(path, options);
+      lifeRevision++;
+      // Notify other tabs after confirmed writes. Share no titles, IDs or balances.
+      try { localStorage.setItem(lifeChangeKey, String(Date.now()) + Math.random()); } catch { /* Storage optional. */ }
+      return data;
+    } finally {
+      saving--;
+      if (syncNeeded && !saving) queueSync();
+    }
+  }
+
+  async function request(path, options) {
     const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method);
     let lastError = null;
     for (const base of API_BASES) {
@@ -77,7 +94,6 @@
           error.status = response.status;
           throw error;
         }
-        if (path.startsWith('/life/') && options.method && options.method !== 'GET') lifeRevision += 1;
         return data;
       } catch (error) {
         if (error.accountMismatch) throw error;
@@ -423,7 +439,7 @@
   }
 
   let dayRequest = 0;
-  async function loadDay() {
+  async function loadDay(keepCurrent = false) {
     const date = state.date;
     const request = ++dayRequest;
     try {
@@ -434,13 +450,14 @@
       state.dayError = '';
     } catch (error) {
       if (request !== dayRequest) return false;
+      if (keepCurrent && state.day?.date === date) throw error;
       state.day = null;
       state.dayError = userErrorMessage(error);
     }
     return true;
   }
 
-  async function selectDate(date) {
+  function beginDate(date) {
     const input = el('dateInput');
     if (!date || date < input.min || date > input.max) {
       input.value = state.date;
@@ -449,9 +466,12 @@
     if (date !== state.date) {
       hideToast();
       state.dayDoneOpen = false;
-      if (state.dailyQuick.title || state.dailyQuick.busy) quickDrafts.set(state.date, state.dailyQuick);
-      else quickDrafts.delete(state.date);
-      state.dailyQuick = quickDrafts.get(date) || { ...state.dailyQuick, title: '', busy: false };
+      if (state.dailyQuick.title || state.dailyQuick.busy) {
+        const field = document.querySelector('.daily-quick-title');
+        if (field) state.dailyQuick.selection = [field.selectionStart, field.selectionEnd, field.selectionDirection];
+        quickDrafts.set(state.date, state.dailyQuick);
+      } else quickDrafts.delete(state.date);
+      state.dailyQuick = quickDrafts.get(date) || { ...state.dailyQuick, title: '', busy: false, selection: null };
       quickDrafts.delete(date);
       closeModal('pickerModal');
       closeModal('rescheduleModal');
@@ -461,7 +481,11 @@
     state.day = null;
     state.dayError = '';
     renderAll();
-    if (await loadDay()) renderAll();
+    return true;
+  }
+
+  async function selectDate(date) {
+    if (beginDate(date) && await loadDay()) renderAll();
   }
 
   async function writeDay(date, path, method, body) {
@@ -557,25 +581,101 @@
     renderAll();
   }
 
+  // A calendar change must not silently move a draft or a pending action to another day.
+  let displayedToday = state.date;
+  let hiddenAt = 0;
+  let midnightTimer;
+  let syncTimer;
+  let syncNeeded = false;
+  let composing = false;
+
+  function observeCalendar() {
+    clearTimeout(midnightTimer);
+    if (document.hidden || !document.body.classList.contains('life-ready') ||
+        document.documentElement.hasAttribute('data-account-check')) return;
+    const today = shanghaiDate();
+    const next = Date.parse(addDays(today, 1) + 'T00:00:00+08:00');
+    midnightTimer = setTimeout(observeCalendar, Math.max(100, next - Date.now() + 100));
+    if (today !== displayedToday) {
+      const follow = state.date === displayedToday && !state.dailyQuick.title && !composing &&
+        !saving && !activeModal() && !document.activeElement?.closest('form');
+      displayedToday = today;
+      if (follow) beginDate(today);
+      else {
+        if (state.day) state.day.isFuture = state.date > today;
+        renderDateTools();
+        renderTabs();
+        if (state.rescheduleModal) {
+          const { date, item } = state.rescheduleModal;
+          renderReschedulePresets(buildReschedulePresets(item.planDate || item.carriedFrom || date));
+          el('rescheduleDateInput').min = today;
+        }
+      }
+      syncNeeded = true;
+    }
+    if (hiddenAt && Date.now() - hiddenAt > 60000) syncNeeded = true;
+    hiddenAt = 0;
+    if (syncNeeded) queueSync();
+  }
+
+  function queueSync() {
+    syncNeeded = true;
+    state.reviewLoadedRev = -1;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncLife, 100);
+  }
+
+  let syncId = 0;
+  async function syncLife() {
+    if (document.hidden || saving || composing || activeModal() ||
+        !document.body.classList.contains('life-ready') || document.documentElement.hasAttribute('data-account-check')) return;
+    syncNeeded = false;
+    const id = ++syncId;
+    const jobs = [loadTree(), loadDay(true)];
+    if (state.tab === 'review') jobs.push(loadReview(true));
+    if (state.tab === 'shop') jobs.push(loadShop());
+    const results = await Promise.allSettled(jobs);
+    if (id !== syncId) return;
+    el('lifeSyncNote').classList.toggle('hidden', !results.some(result => result.status === 'rejected'));
+    if (document.hidden || saving || composing || activeModal() || document.documentElement.hasAttribute('data-account-check')) {
+      syncNeeded = true;
+      return;
+    }
+    renderAll();
+  }
+
+  document.addEventListener('compositionstart', () => { composing = true; });
+  document.addEventListener('compositionend', () => {
+    composing = false;
+    if (syncNeeded) queueSync();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    observeCalendar();
+  });
+  window.addEventListener('storage', event => { if (event.key === lifeChangeKey) queueSync(); });
+  window.addEventListener('wf-session-resumed', observeCalendar);
+  window.addEventListener('online', () => {
+    if (state.dayError || !el('lifeSyncNote').classList.contains('hidden')) queueSync();
+  });
+
   // ---------- 渲染总入口 ----------
   function renderAll() {
     const active = document.activeElement;
-    const keepSelector = active?.classList?.contains('daily-quick-title')
-      ? '.daily-quick-title'
-      : active?.classList?.contains('goal-quick-title')
-        ? '.goal-quick-title'
-        : active?.classList?.contains('subgoal-title-input')
-          ? '.subgoal-title-input'
-          : '';
+    const keep = ['daily-quick-title', 'daily-quick-points', 'daily-quick-repeat',
+      'goal-quick-title', 'goal-quick-points', 'subgoal-title-input'].find(name => active?.classList.contains(name));
+    const range = keep && active.selectionStart != null
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
     renderWallet();
     renderTabs();
     renderDay();
     renderGoals();
     if (state.tab === 'review') renderReview();
     renderShop();
-    if (keepSelector) {
-      const target = document.querySelector(keepSelector);
-      if (target) target.focus();
+    if (keep) {
+      const target = document.querySelector('.' + keep);
+      target?.focus({ preventScroll: true });
+      if (range && target && target.value === active.value) target.setSelectionRange(...range);
     }
   }
 
@@ -819,7 +919,7 @@
     if (!day.items.length) {
       el('dayGroups').innerHTML = `
         <div class="empty" role="status">
-          <span>这一天还是空的，可以从目标里挑选今天要做的事，或直接在上方记一条日常。</span>
+          <span>这一天还是空的，可以从目标里挑选要做的事，或直接在上方记一条日常。</span>
           <button class="soft small" type="button" data-action="open-picker">从目标挑选</button>
         </div>`;
       return;
@@ -857,7 +957,7 @@
     el('dayGroups').innerHTML = parts.join('');
   }
 
-  function renderDay() {
+  function renderDateTools() {
     const day = state.day;
     const today = shanghaiDate();
     const input = el('dateInput');
@@ -871,8 +971,16 @@
     el('dateTitle').textContent = relative ? relative + ' ' + fullLabel.slice(-2) : fullLabel;
     el('goTodayBtn').classList.toggle('hidden', state.date === today);
     el('dayFutureNote').classList.toggle('hidden', !(day && day.isFuture));
+  }
 
+  function renderDay() {
+    const day = state.day;
+    renderDateTools();
     el('quickAdd').innerHTML = day ? renderDailyQuickForm() : '';
+    if (day && state.dailyQuick.selection) {
+      el('quickAdd').querySelector('.daily-quick-title').setSelectionRange(...state.dailyQuick.selection);
+      state.dailyQuick.selection = null;
+    }
     if (!day) {
       el('dayProgressLink').hidden = true;
       el('dayCredits').replaceChildren();
@@ -1932,6 +2040,7 @@
     const origin = modalOrigins.get(id);
     modalOrigins.delete(id);
     modal.classList.add('hidden');
+    if (syncNeeded) queueSync();
     if (id === 'rescheduleModal') state.rescheduleModal = null;
     syncModalState();
     if (!wasActive) return;
@@ -2351,6 +2460,14 @@
     return presets;
   }
 
+  function renderReschedulePresets(presets) {
+    el('reschedulePresets').innerHTML = presets.map((preset) => `
+      <button class="reschedule-preset" type="button" data-action="reschedule-preset" data-target="${preset.date}">
+        <strong>${preset.label}</strong>
+        <small>${escapeHtml(formatDateLabel(preset.date))}</small>
+      </button>`).join('');
+  }
+
   function openRescheduleModal(item) {
     if (!state.day || !item) return;
     const today = shanghaiDate();
@@ -2360,11 +2477,7 @@
     state.rescheduleModal = { date: state.day.date, item, busy: false };
     el('rescheduleTitle').textContent = '改期';
     setModalContext('rescheduleContext', `「${item.title}」 · 原计划 ${shortDate(currentPlanDate)}`);
-    el('reschedulePresets').innerHTML = presets.map((preset) => `
-      <button class="reschedule-preset" type="button" data-action="reschedule-preset" data-target="${preset.date}">
-        <strong>${preset.label}</strong>
-        <small>${escapeHtml(formatDateLabel(preset.date))}</small>
-      </button>`).join('');
+    renderReschedulePresets(presets);
     const dateInput = el('rescheduleDateInput');
     dateInput.min = today;
     dateInput.max = maxDate;
@@ -2852,6 +2965,8 @@
         return selectDate(addDays(state.date, Number(button.dataset.days)));
       case 'go-today':
         return selectDate(shanghaiDate());
+      case 'retry-sync':
+        return queueSync();
       case 'retry-day':
         return selectDate(state.date);
       case 'retry-shop':
@@ -3243,6 +3358,7 @@
       el('lifeApp').classList.remove('hidden');
       el('walletBar').classList.remove('hidden');
       document.body.classList.add('life-ready');
+      observeCalendar();
     } catch {
       el('authGate').classList.add('hidden');
       el('lifeApp').classList.add('hidden');

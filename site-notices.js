@@ -124,6 +124,7 @@
     guard.close();
     if (savedFocus?.isConnected) savedFocus.focus({ preventScroll: true });
     savedFocus = null;
+    window.dispatchEvent(new Event('wf-session-resumed'));
   }
   function verifyAccount(me) {
     const site = window.WF_SITE_CONFIG;
@@ -211,8 +212,14 @@
     finally { read.disabled = false; }
   };
   let resumeOverview = false;
+  let overviewTimer;
   if (isHome) {
     check();
+    window.addEventListener('storage', event => {
+      if (event.key !== 'wf_life_change_v1' || document.hidden) return;
+      clearTimeout(overviewTimer);
+      overviewTimer = setTimeout(() => check(null, true), 180);
+    });
     window.addEventListener('online', () => {
       if (overviewFailed && !document.hidden) {
         overviewFailed = false;
@@ -222,6 +229,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         clearTimeout(midnight);
+        clearTimeout(overviewTimer);
         resumeOverview = true;
       } else if (resumeOverview) {
         resumeOverview = false;
@@ -239,6 +247,7 @@
     }
   });
   window.addEventListener('pagehide', event => {
+    clearTimeout(overviewTimer);
     frozen = event.persisted;
     if (frozen && (!isHome || document.querySelector('.wfai-open'))) hold();
     resumeOverview = false;

@@ -140,6 +140,57 @@ async function runBrowser(width, today) {
     fits();
   });
 
+  function nextMorning() {
+    const win = frame.contentWindow;
+    const Clock = win.Date;
+    const morning = Clock.parse(today + 'T00:00:00+08:00') + 86400000;
+    win.Date = class extends Clock {
+      constructor(...args) { super(...(args.length ? args : [morning])); }
+      static now() { return morning; }
+    };
+    frame.contentDocument.dispatchEvent(new Event('visibilitychange'));
+    return new Clock(morning + 28800000).toISOString().slice(0, 10);
+  }
+  await test('按北京时间换日，空闲清单自动进入新一天', async () => {
+    const tomorrow = nextMorning();
+    await until(() => q('#dateInput').value === tomorrow && q('.daily-quick-form'), '未自动换日');
+    check(network().requests.filter(key => key === `GET ${dayPath(tomorrow)}`).length === 1, '跨天只应读一次目标清单');
+    check(!network().requests.some(key => key.startsWith('POST ')), '跨天不应提交任何事项');
+  });
+
+  await test('换日保留在编的原日事项、选区和日期入口', async () => {
+    input('.daily-quick-title', '未完成的输入');
+    q('.daily-quick-title').focus();
+    q('.daily-quick-title').setSelectionRange(1, 3);
+    const gate = network().hold(`GET ${dayPath(today)}`);
+    nextMorning();
+    await release(gate);
+    check(q('#dateInput').value === today && text('#dateTitle').includes('昨天'), '不应悄悄改变排期');
+    click('#goTodayBtn');
+    await until(() => q('.daily-quick-title')?.value === '', '新一天不得带上昨天的文字');
+    date(today);
+    await until(() => q('.daily-quick-title')?.value === '未完成的输入', '原日期未保留日常输入');
+    check(q('.daily-quick-title').selectionStart === 1 && q('.daily-quick-title').selectionEnd === 3, '日常选区未恢复');
+    fits();
+  });
+
+  await test('跨标签变化合并读取，后台故障保留已载入清单', async () => {
+    const field = '.daily-quick-title';
+    input(field, '清单同步测试');
+    const gate = network().hold(`GET ${dayPath(today)}`);
+    const count = () => network().requests.filter(key => key === `GET ${dayPath(today)}`).length;
+    const before = count();
+    for (let i = 0; i < 3; i++) {
+      frame.contentWindow.dispatchEvent(new StorageEvent('storage', { key: 'wf_life_change_v1' }));
+    }
+    await release(gate, 'fail');
+    await until(() => !q('#lifeSyncNote').classList.contains('hidden'), '需要提示可重试');
+    check(count() === before + 1 && q(field).value === '清单同步测试' && hasItem('今日清单样本'), '重查需合并且保留原清单');
+    click('[data-action="retry-sync"]');
+    await until(() => q('#lifeSyncNote').classList.contains('hidden'), '重试成功未清除提示');
+    check(count() === before + 2 && q(field).value === '清单同步测试', '重试后保留输入');
+  });
+
   await test('切日读取期间无法勾选旧项或从目标排期', async () => {
     const gate = network().hold(`GET ${dayPath(first)}`);
     date(first);

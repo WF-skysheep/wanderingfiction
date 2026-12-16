@@ -64,3 +64,11 @@ test('网页配色、管理作品与清单进度', async () => {
   assert.match(await ask('怎样删除小说？'), /创建者和管理员.*管理作品.*核对书名/);
   assert.match(await ask('手机如何查看清单进度？'), /完成比例.*回到清单/);
 });
+
+test('清单换日、排期与阶段目标计分', async () => {
+  for (const text of [CORE_GUIDE, await ask('为什么过了零点仍然是昨天的清单？')]) {
+    assert.match(text, /北京时间换日.*保留原日期/);
+  }
+  assert.match(await ask('主线的事情怎么进清单？'), /保存在目标.*从目标挑选/);
+  assert.match(await ask('长期目标如何领取积分？'), /阶段目标.*领分.*长期目标持续累计/);
+});

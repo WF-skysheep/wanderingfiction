@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 20:02 | `fullstack` | `committed-local` | 清单按北京时间换日，保留在编日期和输入，合并跨标签页同步，刷新失败保留现有进度，校正排期计分帮助 | [2026-12-16-2002-life-midnight-and-tab-refresh.md](./2026-12-16-2002-life-midnight-and-tab-refresh.md) |
 | 2026-12-16 19:53 | `fullstack` | `deployed-aliyun` | 跨标签页切换账号时拦截旧页写入，返回页面先核对账号并保护未提交输入，助手新对话按账号分开 | [2026-12-16-1953-cross-tab-account-guard.md](./2026-12-16-1953-cross-tab-account-guard.md) |
 | 2026-12-16 19:44 | `fullstack` | `deployed-aliyun` | 横屏和矮屏首页保留两个入口与小图，限时读取和重连恢复登录，历史归档明确失败与重试状态 | [2026-12-16-1944-home-rotation-reconnect-and-archive.md](./2026-12-16-1944-home-rotation-reconnect-and-archive.md) |
 | 2026-12-16 19:34 | `fullstack` | `deployed-aliyun` | 续写恢复选区和视口，实时更新工作台预览，交稿和移交核对草稿版本与执笔轮次 | [2026-12-16-1934-relay-conflicts-and-cursor.md](./2026-12-16-1934-relay-conflicts-and-cursor.md) |
