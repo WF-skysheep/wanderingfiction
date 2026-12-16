@@ -135,15 +135,6 @@ public final class NovelScreen implements AppScreen {
         primaryActions.addView(create, new LinearLayout.LayoutParams(
             0, Ui.dp(activity, 44), 1
         ));
-        Button awardsBtn = Ui.button(activity, "写作勋章", false);
-        awardsBtn.setOnClickListener(view -> activity.navigate(
-            new WritingAwardsScreen(activity)
-        ));
-        LinearLayout.LayoutParams awardsParams = new LinearLayout.LayoutParams(
-            0, Ui.dp(activity, 44), 1
-        );
-        awardsParams.leftMargin = Ui.dp(activity, 8);
-        primaryActions.addView(awardsBtn, awardsParams);
         actions.addView(primaryActions);
 
         LinearLayout accountActions = Ui.row(activity);
@@ -152,7 +143,7 @@ public final class NovelScreen implements AppScreen {
         );
         accountActionsParams.topMargin = Ui.dp(activity, 8);
         actions.addView(accountActions, accountActionsParams);
-        Button community = Ui.button(activity, "创作者社区", false);
+        Button community = Ui.button(activity, "接力广场", false);
         community.setOnClickListener(view -> activity.navigate(
             new CreatorCommunityScreen(activity)
         ));
@@ -177,7 +168,7 @@ public final class NovelScreen implements AppScreen {
 
         if (awardsSummary != null) {
             page.addView(Ui.space(activity, 12));
-            page.addView(WritingAwardsScreen.buildStrip(activity, awardsSummary));
+            page.addView(WritingAwards.buildStrip(activity, awardsSummary));
         }
 
         EditText search = Ui.input(activity, "搜索项目名、世界观或创建者", false);
@@ -384,7 +375,7 @@ public final class NovelScreen implements AppScreen {
                     public void onSuccess(JSONObject data) {
                         draftSession.clearLocal();
                         dialog.dismiss();
-                        WritingAwardsScreen.announceUnlocked(activity, data, "小说已创建");
+                        WritingAwards.announceUnlocked(activity, data, "小说已创建");
                         loadProjects();
                         String id = data.optString("projectId");
                         if (!id.isEmpty()) activity.navigate(new NovelDetailScreen(activity, id));
@@ -944,6 +935,8 @@ public final class NovelScreen implements AppScreen {
         private JSONObject project;
         private boolean writerOpened;
         private boolean legacyNoteOpen;
+        private String focusContinuationId = "";
+        private boolean focusLastContinuation;
 
         NovelDetailScreen(MainActivity activity, String projectId) {
             this(activity, projectId, false);
@@ -957,6 +950,24 @@ public final class NovelScreen implements AppScreen {
             this.activity = activity;
             this.projectId = projectId;
             this.openWriterOnLoad = openWriterOnLoad;
+        }
+
+        /** 接力广场「去接力」：打开作品详情并定位到最后一段，绝不自动调用 /claim 锁笔。 */
+        static NovelDetailScreen focusLast(MainActivity activity, String projectId) {
+            NovelDetailScreen screen = new NovelDetailScreen(activity, projectId);
+            screen.focusLastContinuation = true;
+            return screen;
+        }
+
+        /** 接力广场「读这一段」：打开作品详情并定位高亮指定段落。 */
+        static NovelDetailScreen focusContinuation(
+            MainActivity activity,
+            String projectId,
+            String continuationId
+        ) {
+            NovelDetailScreen screen = new NovelDetailScreen(activity, projectId);
+            screen.focusContinuationId = continuationId == null ? "" : continuationId;
+            return screen;
         }
 
         @Override
@@ -1098,6 +1109,8 @@ public final class NovelScreen implements AppScreen {
             page.addView(Ui.sectionTitle(activity, "正文"));
             JSONArray lines = ScreenTools.array(project, "continuations");
             String userId = activity.user() == null ? "" : activity.user().optString("id");
+            View focusTarget = null;
+            View lastParagraph = null;
             for (int i = 0; i < lines.length(); i++) {
                 JSONObject line = lines.optJSONObject(i);
                 if (line == null) continue;
@@ -1123,7 +1136,7 @@ public final class NovelScreen implements AppScreen {
                 authorGroup.addView(author);
                 JSONObject authorAward = line.optJSONObject("authorAward");
                 if (authorAward != null && !authorAward.optString("title").isEmpty()) {
-                    TextView pill = WritingAwardsScreen.awardBadge(activity, authorAward);
+                    TextView pill = WritingAwards.awardBadge(activity, authorAward);
                     LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                     );
@@ -1201,8 +1214,31 @@ public final class NovelScreen implements AppScreen {
                 paragraph.addView(lineActions, lineActionsParams);
                 page.addView(paragraph);
                 page.addView(Ui.space(activity, 10));
+                lastParagraph = paragraph;
+                if (
+                    !focusContinuationId.isEmpty() &&
+                    focusContinuationId.equals(line.optString("id"))
+                ) {
+                    focusTarget = paragraph;
+                }
             }
-            host.addView(Ui.scroll(activity, page));
+            ScrollView scroll = Ui.scroll(activity, page);
+            host.addView(scroll);
+            View focusView = focusTarget != null
+                ? focusTarget
+                : (focusLastContinuation ? lastParagraph : null);
+            if (focusView != null) {
+                final View focus = focusView;
+                scroll.post(() -> {
+                    scroll.smoothScrollTo(0, Math.max(0, focus.getTop() - Ui.dp(activity, 24)));
+                    android.graphics.drawable.Drawable original = focus.getBackground();
+                    focus.setBackground(Ui.background(Ui.SOFT_GOLD, Ui.GOLD_LINE, 4, activity));
+                    focus.postDelayed(() -> focus.setBackground(original), 2600L);
+                });
+            }
+            // 只定位一次：评论 / 续写后刷新详情不再重复跳回并闪烁旧段落。
+            focusContinuationId = "";
+            focusLastContinuation = false;
             String currentWriterId = ScreenTools.string(project, "currentWriterId");
             String activeUserId = activity.user() == null ? "" : activity.user().optString("id");
             if (
@@ -1437,7 +1473,7 @@ public final class NovelScreen implements AppScreen {
                             public void onSuccess(JSONObject data) {
                                 draftSession.clearLocal();
                                 dialog.dismiss();
-                                WritingAwardsScreen.announceUnlocked(activity, data, "续写已提交");
+                                WritingAwards.announceUnlocked(activity, data, "续写已提交");
                                 load();
                             }
 
@@ -1781,7 +1817,7 @@ public final class NovelScreen implements AppScreen {
                             @Override
                             public void onSuccess(JSONObject data) {
                                 dialog.dismiss();
-                                WritingAwardsScreen.announceUnlocked(activity, data, "修订已保存");
+                                WritingAwards.announceUnlocked(activity, data, "修订已保存");
                                 load();
                             }
 

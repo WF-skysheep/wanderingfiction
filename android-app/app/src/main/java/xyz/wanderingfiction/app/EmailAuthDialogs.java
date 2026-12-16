@@ -3,6 +3,7 @@ package xyz.wanderingfiction.app;
 import android.app.AlertDialog;
 import android.graphics.Color;
 import android.text.InputType;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.widget.Button;
@@ -262,10 +263,12 @@ public final class EmailAuthDialogs {
                 @Override
                 public void onSuccess(JSONObject data) {
                     JSONObject loggedIn = data.optJSONObject("user");
+                    // 存量未绑定邮箱的老账号：登录成功后立刻切入不可绕过的强制绑定门禁。
+                    boolean bindRequired = data.optBoolean("emailBindRequired", false);
                     dialog.dismiss();
-                    activity.applyLoginSession(loggedIn);
+                    activity.applyLoginSession(loggedIn, bindRequired);
                     Ui.toast(activity, "已登录");
-                    if (afterLogin != null) afterLogin.run();
+                    if (!bindRequired && afterLogin != null) afterLogin.run();
                 }
 
                 @Override
@@ -461,14 +464,38 @@ public final class EmailAuthDialogs {
         dialog.show();
     }
 
-    public static void showBindEmail(MainActivity activity, Runnable onBound) {
-        LinearLayout form = Ui.column(activity);
-        int pad = Ui.dp(activity, 20);
-        form.setPadding(pad, Ui.dp(activity, 4), pad, Ui.dp(activity, 4));
+    /**
+     * 不可绕过的强制绑定邮箱界面：内嵌主内容区的全屏卡片，没有「暂不 / 稍后 / 关闭」，
+     * 也无法用返回键或点击外部取消；只能完成绑定，或点底部次要按钮退出登录 / 切换账号。
+     */
+    public static View buildMandatoryBindView(MainActivity activity) {
+        LinearLayout page = Ui.page(activity, 18, 28);
 
-        TextView intro = Ui.text(activity, "绑定主流邮箱后可用于找回用户名与密码，也可直接用邮箱登录。绑定后不可更换或解绑。", 12, Ui.MUTED);
-        intro.setPadding(0, 0, 0, Ui.dp(activity, 4));
-        form.addView(intro);
+        LinearLayout introCard = Ui.panel(activity);
+        introCard.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
+        introCard.addView(Ui.eyebrow(activity, "ACCOUNT SECURITY"));
+        TextView heading = Ui.heading(activity, "绑定主流邮箱以继续使用", 21);
+        heading.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        introCard.addView(heading);
+        TextView intro = Ui.text(
+            activity,
+            "所有账号都必须先绑定唯一主流邮箱，才能继续使用流浪小说与人生进度条。"
+                + "支持 QQ / 163 / 126 / Gmail / Outlook / iCloud 等主流邮箱；"
+                + "绑定后永久锁定、不可更换或解绑，并可用于登录与找回账号密码。",
+            13,
+            Ui.MUTED
+        );
+        intro.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        introCard.addView(intro);
+        page.addView(introCard);
+
+        LinearLayout form = Ui.panel(activity);
+        LinearLayout.LayoutParams formParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        formParams.topMargin = Ui.dp(activity, 12);
+        form.setLayoutParams(formParams);
+
         EditText email = Ui.input(activity, "主流邮箱（QQ / 163 / 126 / Gmail / Outlook / iCloud 等）", false);
         email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         CaptchaBox captcha = new CaptchaBox(activity);
@@ -483,49 +510,57 @@ public final class EmailAuthDialogs {
         addFormRow(activity, form, "邮件验证码", fieldRow(activity, emailCode, sendCode));
         form.addView(statusText);
 
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-            .setTitle("绑定唯一邮箱")
-            .setView(Ui.scroll(activity, form))
-            .setNegativeButton("取消", null)
-            .setPositiveButton("绑定邮箱", null)
-            .create();
-
-        dialog.setOnShowListener(ignored -> {
-            captcha.load(activity);
-            Button action = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            action.setOnClickListener(view -> {
-                String mail = email.getText().toString().trim();
-                String code = emailCode.getText().toString().trim();
-                if (mail.isEmpty() || !mail.contains("@")) {
-                    statusText.setText("请填写有效的主流邮箱");
-                    return;
-                }
-                if (code.length() < 4) {
-                    statusText.setText("请填写 6 位邮件验证码");
-                    return;
-                }
-                Ui.setBusy(action, true, "绑定邮箱");
-                activity.api().post(
-                    "/auth/email/bind",
-                    ScreenTools.json("email", mail, "emailCode", code),
-                    new ApiClient.JsonCallback() {
-                        @Override
-                        public void onSuccess(JSONObject data) {
-                            dialog.dismiss();
-                            Ui.toast(activity, "邮箱绑定成功");
-                            activity.refreshSession(onBound);
-                        }
-
-                        @Override
-                        public void onError(String message, int statusCode) {
-                            Ui.setBusy(action, false, "绑定邮箱");
-                            statusText.setText(message);
-                            Ui.toast(activity, message);
-                        }
+        final String submitLabel = "绑定邮箱并继续";
+        Button submit = Ui.button(activity, submitLabel, true);
+        LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)
+        );
+        submitParams.topMargin = Ui.dp(activity, 14);
+        form.addView(submit, submitParams);
+        submit.setOnClickListener(view -> {
+            String mail = email.getText().toString().trim();
+            String code = emailCode.getText().toString().trim();
+            if (mail.isEmpty() || !mail.contains("@")) {
+                statusText.setText("请填写有效的主流邮箱");
+                return;
+            }
+            if (code.length() < 4) {
+                statusText.setText("请填写 6 位邮件验证码");
+                return;
+            }
+            Ui.setBusy(submit, true, submitLabel);
+            activity.api().post(
+                "/auth/email/bind",
+                ScreenTools.json("email", mail, "emailCode", code),
+                new ApiClient.JsonCallback() {
+                    @Override
+                    public void onSuccess(JSONObject data) {
+                        Ui.toast(activity, "邮箱绑定成功");
+                        // 刷新会话：emailBindRequired 归零后，主内容区自动恢复原目标页面与底部导航。
+                        activity.refreshSession(null);
                     }
-                );
-            });
+
+                    @Override
+                    public void onError(String message, int statusCode) {
+                        Ui.setBusy(submit, false, submitLabel);
+                        statusText.setText(message);
+                        captcha.answer.setText("");
+                        captcha.load(activity);
+                    }
+                }
+            );
         });
-        dialog.show();
+        page.addView(form);
+
+        Button logout = Ui.softButton(activity, "退出登录 / 切换账号");
+        LinearLayout.LayoutParams logoutParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+        );
+        logoutParams.topMargin = Ui.dp(activity, 14);
+        page.addView(logout, logoutParams);
+        logout.setOnClickListener(view -> activity.logout());
+
+        captcha.load(activity);
+        return Ui.scroll(activity, page);
     }
 }

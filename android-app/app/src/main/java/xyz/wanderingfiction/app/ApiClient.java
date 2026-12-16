@@ -38,6 +38,22 @@ public final class ApiClient {
         void onError(String message, int status);
     }
 
+    /** 全员强制绑定邮箱门禁：业务接口返回 403 + EMAIL_BIND_REQUIRED 时在主线程回调。 */
+    public interface OnEmailBindRequiredListener {
+        void onEmailBindRequired();
+    }
+
+    private static volatile OnEmailBindRequiredListener emailBindRequiredListener;
+
+    public static void setEmailBindRequiredListener(OnEmailBindRequiredListener listener) {
+        emailBindRequiredListener = listener;
+    }
+
+    private static void notifyEmailBindRequired() {
+        OnEmailBindRequiredListener listener = emailBindRequiredListener;
+        if (listener != null) listener.onEmailBindRequired();
+    }
+
     private final SharedPreferences preferences;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -97,6 +113,12 @@ public final class ApiClient {
                     deliver(() -> callback.onSuccess(data));
                 } else {
                     String message = data.optString("error", "请求失败，请稍后重试");
+                    String code = data.optString("code", "");
+                    // 未绑定邮箱的账号访问业务接口一律 403 + EMAIL_BIND_REQUIRED：
+                    // 先通知全局门禁，再把文案回传原回调，避免调用方卡在 loading 状态。
+                    if (status == 403 && "EMAIL_BIND_REQUIRED".equals(code)) {
+                        deliver(ApiClient::notifyEmailBindRequired);
+                    }
                     deliver(() -> callback.onError(message, status));
                 }
             } catch (Exception error) {

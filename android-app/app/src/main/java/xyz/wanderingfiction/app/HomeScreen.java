@@ -119,10 +119,6 @@ public final class HomeScreen implements AppScreen {
         hero.addView(heroActions);
         page.addView(hero);
 
-        if (activity.isLoggedIn() && !activity.user().optBoolean("emailBound", false)) {
-            page.addView(buildBindEmailNotice());
-        }
-
         if (activity.isLoggedIn()) {
             page.addView(Ui.sectionTitle(activity, "创作工作台"));
             page.addView(buildCreatorWorkspace());
@@ -135,31 +131,6 @@ public final class HomeScreen implements AppScreen {
         page.addView(FeaturesScreen.moduleGrid(activity, true));
 
         return Ui.scroll(activity, page);
-    }
-
-    private View buildBindEmailNotice() {
-        LinearLayout panel = Ui.panel(activity);
-        panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
-        panel.addView(Ui.heading(activity, "绑定邮箱，保护账号归属", 15));
-        TextView detail = Ui.text(
-            activity,
-            "当前账号尚未绑定主流邮箱。绑定后可用邮箱登录并找回用户名或密码，绑定后不可更换或解绑。",
-            12,
-            Ui.MUTED
-        );
-        detail.setPadding(0, Ui.dp(activity, 5), 0, Ui.dp(activity, 10));
-        panel.addView(detail);
-        Button bind = Ui.softButton(activity, "绑定邮箱");
-        bind.setOnClickListener(view -> EmailAuthDialogs.showBindEmail(activity, null));
-        panel.addView(bind, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 40)
-        ));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        params.topMargin = Ui.dp(activity, 12);
-        panel.setLayoutParams(params);
-        return panel;
     }
 
     private View buildCreatorWorkspace() {
@@ -247,9 +218,13 @@ public final class HomeScreen implements AppScreen {
                 panel,
                 titleText,
                 detailText,
-                "勋章",
+                "勋章墙",
                 false,
-                () -> activity.navigate(new WritingAwardsScreen(activity))
+                () -> activity.navigate(new CreatorCommunityScreen(
+                    activity,
+                    CreatorCommunityScreen.TAB_PROFILE,
+                    true
+                ))
             );
         }
 
@@ -303,14 +278,11 @@ public final class HomeScreen implements AppScreen {
 
         addWorkspaceRow(
             panel,
-            "追更与动态",
-            "查看已追更作品与关注创作者的最新段落",
-            "社区",
+            "接力广场",
+            "空笔待续等你接力，全站最新段落与追更动态",
+            "打开",
             false,
-            () -> activity.navigate(new CreatorCommunityScreen(
-                activity,
-                CreatorCommunityScreen.TAB_ACTIVITY
-            ))
+            () -> activity.navigate(new CreatorCommunityScreen(activity))
         );
 
         TextView lifeMeta = addWorkspaceRowWithMeta(

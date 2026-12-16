@@ -56,6 +56,8 @@ public final class MainActivity extends Activity {
     private LinearLayout bottomBar;
     private AppScreen currentScreen;
     private AppUpdateManager updateManager;
+    private boolean emailBindRequired;
+    private boolean bindGateShown;
 
     private static final class NavItem {
         final String section;
@@ -75,6 +77,7 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         api = new ApiClient(this);
+        api.setEmailBindRequiredListener(this::onEmailBindRequired);
         updateManager = new AppUpdateManager(this);
         setContentView(buildShell());
         configureSystemBars();
@@ -101,6 +104,16 @@ public final class MainActivity extends Activity {
 
     public boolean isAdmin() {
         return user != null && "admin".equals(user.optString("role"));
+    }
+
+    /** 当前登录账号是否必须先绑定主流邮箱才能继续使用业务功能。 */
+    public boolean isEmailBindRequired() {
+        return isLoggedIn() && emailBindRequired;
+    }
+
+    /** 供页面内「返回」按钮调用，等价于系统返回键。 */
+    public void navigateBack() {
+        handleBackNavigation();
     }
 
     public int unreadCount() {
@@ -153,7 +166,12 @@ public final class MainActivity extends Activity {
                 CreatorCommunityScreen.TAB_ACTIVITY
             ));
         } else if ("awards".equals(action)) {
-            navigate(new WritingAwardsScreen(this));
+            // 通知里的「查看勋章」直达接力广场「我的」标签并定位到写作勋章墙。
+            navigate(new CreatorCommunityScreen(
+                this,
+                CreatorCommunityScreen.TAB_PROFILE,
+                true
+            ));
         // 世界书已下线：历史 worldbook 通知直接回到关联作品详情（若存在），否则回到“我的”
         } else if ("worldbook".equals(action) || "worldbook_proposal".equals(action)) {
             if (!projectId.isEmpty()) {
@@ -221,9 +239,27 @@ public final class MainActivity extends Activity {
 
     /** 登录成功后由认证弹窗回填会话用户，并刷新当前页面。 */
     public void applyLoginSession(JSONObject userData) {
+        applyLoginSession(userData, false);
+    }
+
+    /** 登录响应带 emailBindRequired 时，登录后立刻切入强制绑定门禁。 */
+    public void applyLoginSession(JSONObject userData, boolean bindRequired) {
         user = userData;
         unreadCount = 0;
+        emailBindRequired = user != null && bindRequired;
         refreshCurrent();
+    }
+
+    /** 业务接口返回 403 + EMAIL_BIND_REQUIRED：立刻把主内容区换成不可绕过的绑定界面。 */
+    private void onEmailBindRequired() {
+        if (!isLoggedIn()) return;
+        emailBindRequired = true;
+        if (bindGateShown) return;
+        if (currentScreen == null) {
+            showRoot(new HomeScreen(this));
+        } else {
+            display(currentScreen);
+        }
     }
 
     public void logout() {
@@ -244,6 +280,8 @@ public final class MainActivity extends Activity {
         api.clearSession();
         user = null;
         unreadCount = 0;
+        emailBindRequired = false;
+        bindGateShown = false;
         Ui.toast(this, "已退出登录");
         showRoot(new HomeScreen(this));
     }
@@ -255,6 +293,7 @@ public final class MainActivity extends Activity {
                 boolean refreshVisibleScreen = currentScreen != null;
                 user = data.optBoolean("loggedIn") ? data.optJSONObject("user") : null;
                 unreadCount = data.optInt("unreadCount", 0);
+                emailBindRequired = user != null && data.optBoolean("emailBindRequired", false);
                 if (user == null && api.hasSession()) api.clearSession();
                 if (finished != null) finished.run();
                 if (refreshVisibleScreen && currentScreen != null) refreshCurrent();
@@ -266,6 +305,7 @@ public final class MainActivity extends Activity {
                 if (status == 401) {
                     user = null;
                     unreadCount = 0;
+                    emailBindRequired = false;
                     api.clearSession();
                 }
                 if (finished != null) finished.run();
@@ -499,6 +539,12 @@ public final class MainActivity extends Activity {
 
     private void display(AppScreen screen) {
         currentScreen = screen;
+        if (isEmailBindRequired()) {
+            showMandatoryBindGate();
+            return;
+        }
+        bindGateShown = false;
+        if (bottomBar != null) bottomBar.setVisibility(View.VISIBLE);
         title.setText(screen.title());
         boolean isRoot = history.isEmpty();
         backButton.setVisibility(isRoot ? View.GONE : View.VISIBLE);
@@ -516,6 +562,29 @@ public final class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
         screen.onVisible();
+    }
+
+    /**
+     * 全员强制绑定邮箱门禁：主内容区只展示不可绕过的绑定卡片，隐藏底部导航与返回键，
+     * 并且不创建任何业务页面视图，从源头阻止未绑定邮箱的账号发出业务 API 请求。
+     */
+    private void showMandatoryBindGate() {
+        bindGateShown = true;
+        title.setText("绑定邮箱");
+        backButton.setVisibility(View.GONE);
+        if (brandMark != null) brandMark.setVisibility(View.VISIBLE);
+        if (bottomBar != null) bottomBar.setVisibility(View.GONE);
+        content.removeAllViews();
+        View view;
+        try {
+            view = EmailAuthDialogs.buildMandatoryBindView(this);
+        } catch (Exception error) {
+            view = Ui.empty(this, "页面暂时无法显示", "请稍后重试");
+        }
+        content.addView(view, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
     }
 
     private void configureSystemBars() {
@@ -573,6 +642,8 @@ public final class MainActivity extends Activity {
     }
 
     private void handleBackNavigation() {
+        // 门禁期间禁止用返回键绕过强制绑定，只能在绑定界面里退出登录或切换账号。
+        if (isEmailBindRequired()) return;
         if (currentScreen != null && currentScreen.handleBack()) return;
         if (!history.isEmpty()) {
             AppScreen previous = history.remove(history.size() - 1);
@@ -605,7 +676,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (updateManager != null) updateManager.destroy();
-        if (api != null) api.close();
+        if (api != null) {
+            api.setEmailBindRequiredListener(null);
+            api.close();
+        }
         super.onDestroy();
     }
 }

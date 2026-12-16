@@ -1,60 +1,71 @@
 package xyz.wanderingfiction.app;
 
-import android.app.AlertDialog;
-import android.graphics.Color;
+import android.text.Editable;
 import android.text.InputFilter;
-import android.view.Gravity;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
-
+/**
+ * 接力广场：暗夜活字风三标签（接力广场 / 追更与动态 / 我的）。
+ * 标签 1 对接 GET /wf/api/community/plaza，标签 3 合并极简资料、完整写作勋章墙与我的作品。
+ * 「去接力」「读这一段」只打开作品详情并定位段落，绝不自动调用 /claim 锁笔。
+ */
 public final class CreatorCommunityScreen implements AppScreen {
-    static final int TAB_DISCOVER = 0;
+    static final int TAB_PLAZA = 0;
     static final int TAB_ACTIVITY = 1;
     static final int TAB_PROFILE = 2;
-    static final int TAB_RECRUITMENTS = TAB_DISCOVER;
+    // 兼容既有引用：旧「发现创作者 / 招募 / 协作中心」入口已收敛到现有三标签。
+    static final int TAB_DISCOVER = TAB_PLAZA;
+    static final int TAB_RECRUITMENTS = TAB_PLAZA;
     static final int TAB_FEED = TAB_ACTIVITY;
     static final int TAB_SUBSCRIPTIONS = TAB_ACTIVITY;
     static final int TAB_COLLABORATION = TAB_ACTIVITY;
 
-    private static final String[] STATUS_VALUES = {"open", "selective", "unavailable"};
-    private static final String[] STATUS_LABELS = {"欢迎合作", "看项目而定", "暂不合作"};
+    private static final int MAX_DISPLAY_NAME_LENGTH = 40;
+    private static final int MAX_BIO_LENGTH = 60;
+    private static final String[] TAB_LABELS = {"接力广场", "追更与动态", "我的"};
 
     private final MainActivity activity;
     private FrameLayout host;
     private int activeTab;
-    private String query = "";
-    private String recruitmentQuery = "";
-    private JSONArray creators = new JSONArray();
-    private JSONArray recruitments = new JSONArray();
-    private JSONArray activities = new JSONArray();
+    private boolean awardsFocusPending;
+    private View awardsAnchor;
+    private JSONArray openRelayProjects = new JSONArray();
+    private JSONArray recentRelays = new JSONArray();
     private JSONArray subscriptions = new JSONArray();
+    private JSONArray activities = new JSONArray();
     private JSONObject profile;
-    private JSONObject collaborationCenter;
+    private JSONArray profileProjects = new JSONArray();
+    private JSONObject awardsPayload;
 
     public CreatorCommunityScreen(MainActivity activity) {
-        this(activity, 0);
+        this(activity, TAB_PLAZA, false);
     }
 
     CreatorCommunityScreen(MainActivity activity, int activeTab) {
+        this(activity, activeTab, false);
+    }
+
+    /** focusAwards=true 时打开「我的」标签并自动滚动定位到写作勋章墙。 */
+    CreatorCommunityScreen(MainActivity activity, int activeTab, boolean focusAwards) {
         this.activity = activity;
-        this.activeTab = Math.max(TAB_DISCOVER, Math.min(TAB_PROFILE, activeTab));
+        this.activeTab = Math.max(TAB_PLAZA, Math.min(TAB_PROFILE, activeTab));
+        this.awardsFocusPending = focusAwards;
     }
 
     @Override
     public String title() {
-        return "创作者社区";
+        return "接力广场";
     }
 
     @Override
@@ -70,6 +81,10 @@ public final class CreatorCommunityScreen implements AppScreen {
     @Override
     public View createView() {
         host = new FrameLayout(activity);
+        if (!activity.isLoggedIn()) {
+            showLoginRequired();
+            return host;
+        }
         loadActiveTab();
         return host;
     }
@@ -77,78 +92,113 @@ public final class CreatorCommunityScreen implements AppScreen {
     private void loadActiveTab() {
         showLoading();
         if (activeTab == TAB_ACTIVITY) {
-            final boolean[] done = {false, false};
-            final String[] firstError = {null};
-            Runnable checkDone = () -> {
-                if (!done[0] || !done[1]) return;
-                if (firstError[0] != null && subscriptions.length() == 0 && activities.length() == 0) {
-                    showFailure(firstError[0]);
-                } else {
-                    render();
-                }
-            };
-            activity.api().get("/community/subscriptions", new ApiClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    subscriptions = ScreenTools.array(data, "subscriptions");
-                    done[0] = true;
-                    checkDone.run();
-                }
-
-                @Override
-                public void onError(String message, int status) {
-                    if (firstError[0] == null) firstError[0] = message;
-                    done[0] = true;
-                    checkDone.run();
-                }
-            });
-            activity.api().get("/community/feed", new ApiClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    activities = ScreenTools.array(data, "activities");
-                    done[1] = true;
-                    checkDone.run();
-                }
-
-                @Override
-                public void onError(String message, int status) {
-                    if (firstError[0] == null) firstError[0] = message;
-                    done[1] = true;
-                    checkDone.run();
-                }
-            });
+            loadActivityTab();
             return;
         }
         if (activeTab == TAB_PROFILE) {
-            activity.api().get("/community/profile", new ApiClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    profile = data.optJSONObject("profile");
-                    render();
-                }
-
-                @Override
-                public void onError(String message, int status) {
-                    showFailure(message);
-                }
-            });
+            loadProfileTab();
             return;
         }
-        activity.api().get(
-            "/community/creators?query=" + ScreenTools.encode(query),
-            new ApiClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject data) {
-                    creators = ScreenTools.array(data, "creators");
-                    render();
-                }
-
-                @Override
-                public void onError(String message, int status) {
-                    showFailure(message);
-                }
+        activity.api().get("/community/plaza", new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                openRelayProjects = ScreenTools.array(data, "openRelayProjects");
+                recentRelays = ScreenTools.array(data, "recentRelays");
+                render();
             }
-        );
+
+            @Override
+            public void onError(String message, int status) {
+                showFailure(message);
+            }
+        });
+    }
+
+    private void loadActivityTab() {
+        final boolean[] done = {false, false};
+        final String[] firstError = {null};
+        Runnable checkDone = () -> {
+            if (!done[0] || !done[1]) return;
+            if (firstError[0] != null && subscriptions.length() == 0 && activities.length() == 0) {
+                showFailure(firstError[0]);
+            } else {
+                render();
+            }
+        };
+        activity.api().get("/community/subscriptions", new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                subscriptions = ScreenTools.array(data, "subscriptions");
+                done[0] = true;
+                checkDone.run();
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                if (firstError[0] == null) firstError[0] = message;
+                done[0] = true;
+                checkDone.run();
+            }
+        });
+        activity.api().get("/community/feed", new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                activities = ScreenTools.array(data, "activities");
+                done[1] = true;
+                checkDone.run();
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                if (firstError[0] == null) firstError[0] = message;
+                done[1] = true;
+                checkDone.run();
+            }
+        });
+    }
+
+    private void loadProfileTab() {
+        final boolean[] done = {false, false};
+        final String[] firstError = {null};
+        Runnable checkDone = () -> {
+            if (!done[0] || !done[1]) return;
+            if (profile == null && firstError[0] != null) {
+                showFailure(firstError[0]);
+                return;
+            }
+            render();
+        };
+        activity.api().get("/community/profile", new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                profile = data.optJSONObject("profile");
+                profileProjects = ScreenTools.array(data, "projects");
+                done[0] = true;
+                checkDone.run();
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                if (firstError[0] == null) firstError[0] = message;
+                done[0] = true;
+                checkDone.run();
+            }
+        });
+        activity.api().get("/writing-awards/me", new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                awardsPayload = data;
+                done[1] = true;
+                checkDone.run();
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                if (firstError[0] == null) firstError[0] = message;
+                done[1] = true;
+                checkDone.run();
+            }
+        });
     }
 
     private void showLoading() {
@@ -160,28 +210,47 @@ public final class CreatorCommunityScreen implements AppScreen {
     private void showFailure(String message) {
         if (host == null) return;
         host.removeAllViews();
-        host.addView(Ui.empty(activity, "创作者社区读取失败", message));
+        host.addView(Ui.empty(activity, "接力广场读取失败", message));
+    }
+
+    private void showLoginRequired() {
+        host.removeAllViews();
+        LinearLayout page = Ui.page(activity, 18, 28);
+        LinearLayout panel = Ui.panel(activity);
+        panel.addView(Ui.heading(activity, "登录后查看接力广场", 21));
+        TextView detail = Ui.text(activity, "接力广场、追更与动态、写作勋章墙都需要登录账号。", 14, Ui.MUTED);
+        detail.setPadding(0, Ui.dp(activity, 9), 0, Ui.dp(activity, 18));
+        panel.addView(detail);
+        Button login = Ui.button(activity, "登录或注册", true);
+        login.setOnClickListener(view -> activity.showAuthDialog(null));
+        panel.addView(login, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)
+        ));
+        page.addView(panel);
+        host.addView(Ui.scroll(activity, page));
     }
 
     private void selectTab(int tab) {
         if (activeTab == tab) return;
         activeTab = tab;
+        awardsFocusPending = false;
         loadActiveTab();
     }
 
     private void render() {
         if (host == null) return;
         host.removeAllViews();
+        awardsAnchor = null;
         LinearLayout page = Ui.page(activity, 16, 30);
 
-        page.addView(Ui.heading(activity, "一起写出更好的故事", 23));
+        page.addView(Ui.heading(activity, "接力广场", 23));
         TextView detail = Ui.text(
             activity,
-            activeTab == TAB_DISCOVER
-                ? "寻找志同道合的创作者与作品。"
+            activeTab == TAB_PLAZA
+                ? "空笔待续的作品等你接力，全站最新发布的段落一眼看到。"
                 : activeTab == TAB_ACTIVITY
-                    ? "集中查看追更作品及已关注创作者的近期动态。"
-                    : "编辑你在流浪地的公开创作者名片。",
+                    ? "集中查看追更作品与已关注创作者的近期动态。"
+                    : "极简资料、写作勋章墙与我的作品。",
             13,
             Ui.MUTED
         );
@@ -190,26 +259,31 @@ public final class CreatorCommunityScreen implements AppScreen {
         page.addView(buildTabs());
         page.addView(Ui.space(activity, 14));
 
-        if (activeTab == TAB_DISCOVER) renderDiscover(page);
-        else if (activeTab == TAB_ACTIVITY) renderActivity(page);
-        else renderProfile(page);
-        host.addView(Ui.scroll(activity, page));
-    }
+        if (activeTab == TAB_PLAZA) {
+            renderPlaza(page);
+        } else if (activeTab == TAB_ACTIVITY) {
+            renderActivity(page);
+        } else {
+            renderProfile(page);
+        }
 
-    private void renderActivity(LinearLayout page) {
-        page.addView(Ui.sectionTitle(activity, "正在追更"));
-        renderSubscriptions(page);
-        page.addView(Ui.space(activity, 16));
-        page.addView(Ui.sectionTitle(activity, "关注动态"));
-        renderFeed(page);
+        ScrollView scroll = Ui.scroll(activity, page);
+        host.addView(scroll);
+        if (activeTab == TAB_PROFILE && awardsFocusPending && awardsAnchor != null) {
+            awardsFocusPending = false;
+            final View anchor = awardsAnchor;
+            scroll.post(() -> scroll.smoothScrollTo(
+                0,
+                Math.max(0, anchor.getTop() - Ui.dp(activity, 12))
+            ));
+        }
     }
 
     private View buildTabs() {
         LinearLayout tabs = Ui.row(activity);
-        String[] labels = {"发现创作者", "追更与动态", "我的主页"};
-        for (int i = 0; i < labels.length; i++) {
+        for (int i = 0; i < TAB_LABELS.length; i++) {
             int tab = i;
-            Button button = Ui.button(activity, labels[i], activeTab == i);
+            Button button = Ui.button(activity, TAB_LABELS[i], activeTab == i);
             button.setOnClickListener(view -> selectTab(tab));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 0, Ui.dp(activity, 44), 1
@@ -220,300 +294,218 @@ public final class CreatorCommunityScreen implements AppScreen {
         return tabs;
     }
 
-    private void renderDiscover(LinearLayout page) {
-        LinearLayout searchRow = Ui.row(activity);
-        EditText search = Ui.input(activity, "搜索创作者、简介或擅长方向", false);
-        search.setText(query);
-        searchRow.addView(search, new LinearLayout.LayoutParams(
-            0, Ui.dp(activity, 48), 1
-        ));
-        Button submit = Ui.button(activity, "搜索", true);
-        LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 48)
-        );
-        submitParams.leftMargin = Ui.dp(activity, 8);
-        searchRow.addView(submit, submitParams);
-        page.addView(searchRow);
-        Runnable runSearch = () -> {
-            query = search.getText().toString().trim();
-            loadActiveTab();
-        };
-        submit.setOnClickListener(view -> runSearch.run());
-        search.setOnEditorActionListener((view, actionId, event) -> {
-            runSearch.run();
-            return true;
-        });
+    // ---------- 标签 1：接力广场 ----------
 
-        if (creators.length() == 0) {
-            page.addView(Ui.empty(activity, "没有找到创作者", "换个关键词再试"));
-            return;
-        }
-        for (int i = 0; i < creators.length(); i++) {
-            JSONObject creator = creators.optJSONObject(i);
-            if (creator == null) continue;
-            page.addView(Ui.space(activity, 10));
-            page.addView(creatorCard(creator));
-        }
-    }
-
-    private void renderRecruitments(LinearLayout page) {
-        LinearLayout searchRow = Ui.row(activity);
-        EditText search = Ui.input(activity, "搜索小说、创作者、招募说明或角色", false);
-        search.setText(recruitmentQuery);
-        searchRow.addView(search, new LinearLayout.LayoutParams(
-            0, Ui.dp(activity, 48), 1
-        ));
-        Button submit = Ui.button(activity, "搜索", true);
-        LinearLayout.LayoutParams submitParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 48)
-        );
-        submitParams.leftMargin = Ui.dp(activity, 8);
-        searchRow.addView(submit, submitParams);
-        page.addView(searchRow);
-        Runnable runSearch = () -> {
-            recruitmentQuery = search.getText().toString().trim();
-            loadActiveTab();
-        };
-        submit.setOnClickListener(view -> runSearch.run());
-        search.setOnEditorActionListener((view, actionId, event) -> {
-            runSearch.run();
-            return true;
-        });
-
-        if (recruitments.length() == 0) {
+    private void renderPlaza(LinearLayout page) {
+        page.addView(Ui.sectionTitle(activity, "等你接力（空笔待续）"));
+        if (openRelayProjects.length() == 0) {
             page.addView(Ui.empty(
                 activity,
-                "当前没有匹配的共创招募",
-                "项目发起人开放招募后会显示在这里"
+                "暂时没有空笔待续的作品，去写个新开篇吧",
+                "有人释放续写权后，空笔待续的作品会出现在这里"
             ));
+            Button start = Ui.button(activity, "写新开篇", true);
+            start.setOnClickListener(view -> activity.navigate(new NovelScreen(activity, true)));
+            page.addView(start, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)
+            ));
+        } else {
+            for (int i = 0; i < openRelayProjects.length(); i++) {
+                JSONObject item = openRelayProjects.optJSONObject(i);
+                if (item == null) continue;
+                if (i > 0) page.addView(Ui.space(activity, 10));
+                page.addView(openRelayCard(item));
+            }
+        }
+
+        page.addView(Ui.sectionTitle(activity, "全站新鲜接力流"));
+        if (recentRelays.length() == 0) {
+            page.addView(Ui.empty(activity, "还没有人发布新段落", "去写第一段吧"));
             return;
         }
-        for (int i = 0; i < recruitments.length(); i++) {
-            JSONObject recruitment = recruitments.optJSONObject(i);
-            if (recruitment == null) continue;
-            page.addView(Ui.space(activity, 10));
-            page.addView(recruitmentCard(recruitment));
+        for (int i = 0; i < recentRelays.length(); i++) {
+            JSONObject item = recentRelays.optJSONObject(i);
+            if (item == null) continue;
+            if (i > 0) page.addView(Ui.space(activity, 10));
+            page.addView(recentRelayCard(item));
         }
     }
 
-    private View recruitmentCard(JSONObject recruitment) {
+    private View openRelayCard(JSONObject item) {
         LinearLayout panel = Ui.panel(activity);
         LinearLayout top = Ui.row(activity);
-        TextView title = Ui.heading(
-            activity,
-            "《" + recruitment.optString("projectName") + "》",
-            17
-        );
+        TextView title = Ui.heading(activity, "《" + item.optString("name") + "》", 17);
         title.setMaxLines(2);
-        top.addView(title, new LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
-        ));
-        top.addView(Ui.badge(activity, "招募中", Ui.PRIMARY_DARK, Ui.SOFT_GREEN));
+        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        top.addView(Ui.badge(activity, "空笔待续", Ui.PRIMARY_DARK, Ui.SOFT_GREEN));
         panel.addView(top);
 
-        TextView creator = Ui.text(
-            activity,
-            "发起人：" + recruitment.optString("creatorName") +
-                " · " + ScreenTools.shortDate(recruitment.optString("updatedAt")),
-            12,
-            Ui.PRIMARY
-        );
-        creator.setPadding(0, Ui.dp(activity, 6), 0, 0);
-        creator.setClickable(true);
-        creator.setFocusable(true);
-        creator.setOnClickListener(view -> activity.navigate(
-            new CreatorDetailScreen(activity, recruitment.optString("creatorId"))
-        ));
-        panel.addView(creator);
-
-        String pitch = recruitment.optString("pitch").trim();
-        TextView pitchText = Ui.text(
-            activity,
-            pitch.isEmpty() ? "项目正在寻找新的共创伙伴。" : pitch,
-            14,
-            pitch.isEmpty() ? Ui.MUTED : Ui.TEXT
-        );
-        pitchText.setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 8));
-        panel.addView(pitchText);
-
-        JSONArray roleItems = ScreenTools.array(recruitment, "roles");
-        String roles = joinJson(roleItems, " · ");
-        panel.addView(Ui.text(
-            activity,
-            roles.isEmpty() ? "需要：协作者" : "需要：" + roles,
-            12,
-            Ui.PRIMARY_DARK
-        ));
-        String state = "";
-        if (recruitment.optBoolean("canManage")) {
-            state = recruitment.optBoolean("isOwner")
-                ? " · 我发起的招募"
-                : " · 可管理招募";
-        }
-        else if (recruitment.optBoolean("isTeamMember")) state = " · 你已在团队";
-        else if (recruitment.optBoolean("hasPendingApplication")) state = " · 申请待处理";
         TextView stats = Ui.text(
             activity,
-            recruitment.optInt("teamCount") + " / " +
-                recruitment.optInt("teamCapacity", 20) + " 位团队成员 · " +
-                recruitment.optInt("continuationCount") + " 段正文" + state,
+            item.optInt("continuationCount") + " 段 · " +
+                Ui.formatNumber(item.optInt("totalWords")) + " 字",
             12,
             Ui.MUTED
         );
-        stats.setPadding(0, Ui.dp(activity, 9), 0, Ui.dp(activity, 12));
+        stats.setPadding(0, Ui.dp(activity, 6), 0, 0);
         panel.addView(stats);
 
-        LinearLayout actions = Ui.row(activity);
-        Button project = Ui.button(activity, "查看小说", false);
-        project.setOnClickListener(view -> activity.navigate(
-            new NovelScreen.NovelDetailScreen(activity, recruitment.optString("projectId"))
+        LinearLayout byline = Ui.row(activity);
+        byline.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        TextView label = Ui.text(activity, "上一棒：", 12, Ui.MUTED);
+        byline.addView(label);
+        byline.addView(authorLink(
+            activity,
+            ScreenTools.string(item, "lastAuthorId"),
+            item.optString("lastAuthorName", "已删除用户")
         ));
-        actions.addView(project, new LinearLayout.LayoutParams(
-            0, Ui.dp(activity, 44), 1
-        ));
-
-        Button action;
-        if (recruitment.optBoolean("canApply")) {
-            action = Ui.button(activity, "申请加入", true);
-            action.setOnClickListener(view -> showApplicationDialog(recruitment));
-        } else {
-            action = Ui.button(activity, "打开协作室", false);
-            action.setOnClickListener(view -> activity.navigate(
-                new NovelScreen.CollaborationScreen(
-                    activity,
-                    recruitment.optString("projectId"),
-                    recruitment.optString("projectName"),
-                    NovelScreen.CollaborationScreen.TAB_TEAM
-                )
-            ));
-        }
-        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-            0, Ui.dp(activity, 44), 1
-        );
-        actionParams.leftMargin = Ui.dp(activity, 8);
-        actions.addView(action, actionParams);
-        panel.addView(actions);
-        return panel;
-    }
-
-    private void showApplicationDialog(JSONObject recruitment) {
-        JSONArray roleItems = ScreenTools.array(recruitment, "roles");
-        List<String> roles = new ArrayList<>();
-        for (int i = 0; i < roleItems.length(); i++) {
-            String role = roleItems.optString(i).trim();
-            if (!role.isEmpty()) roles.add(role);
-        }
-        if (roles.isEmpty()) roles.add("协作者");
-
-        LinearLayout form = Ui.column(activity);
-        form.setPadding(Ui.dp(activity, 20), 0, Ui.dp(activity, 20), Ui.dp(activity, 8));
-        form.addView(Ui.label(activity, "希望承担的角色"));
-        Spinner role = WorldbookScreen.spinner(activity, roles);
-        form.addView(role, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            Ui.dp(activity, 48)
-        ));
-        form.addView(Ui.label(activity, "申请说明"));
-        EditText message = Ui.input(activity, "介绍你能怎样参与这次创作", true);
-        message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(800)});
-        form.addView(message);
-
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-            .setTitle("申请加入《" + recruitment.optString("projectName") + "》")
-            .setView(Ui.scroll(activity, form))
-            .setNegativeButton("取消", null)
-            .setPositiveButton("提交申请", null)
-            .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(
-            AlertDialog.BUTTON_POSITIVE
-        ).setOnClickListener(view -> {
-            Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-            Ui.setBusy(send, true, "提交申请");
-            activity.api().post(
-                "/projects/" + recruitment.optString("projectId") +
-                    "/collaboration/applications",
-                ScreenTools.json(
-                    "role", roles.get(Math.max(
-                        0,
-                        Math.min(roles.size() - 1, role.getSelectedItemPosition())
-                    )),
-                    "message", message.getText().toString().trim()
-                ),
-                new ApiClient.JsonCallback() {
-                    @Override
-                    public void onSuccess(JSONObject data) {
-                        dialog.dismiss();
-                        Ui.toast(activity, "加入申请已提交，项目方会收到创作通知");
-                        loadActiveTab();
-                    }
-
-                    @Override
-                    public void onError(String error, int status) {
-                        Ui.setBusy(send, false, "提交申请");
-                        Ui.toast(activity, error);
-                    }
-                }
+        JSONObject award = item.optJSONObject("lastAuthorAward");
+        if (award != null && !award.optString("title").isEmpty()) {
+            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             );
-        }));
-        dialog.show();
-    }
-
-    private View creatorCard(JSONObject creator) {
-        LinearLayout panel = creatorSummaryPanel(activity, creator);
-        LinearLayout actions = Ui.row(activity);
-        actions.setPadding(0, Ui.dp(activity, 12), 0, 0);
-
-        Button viewProfile = Ui.button(activity, "查看主页", false);
-        viewProfile.setOnClickListener(view -> activity.navigate(
-            new CreatorDetailScreen(activity, creator.optString("id"))
-        ));
-        actions.addView(viewProfile, new LinearLayout.LayoutParams(
-            0, Ui.dp(activity, 42), 1
-        ));
-
-        Button secondary;
-        if (creator.optBoolean("isSelf")) {
-            secondary = Ui.button(activity, "编辑名片", true);
-            secondary.setOnClickListener(view -> selectTab(TAB_PROFILE));
-        } else {
-            boolean following = creator.optBoolean("isFollowing");
-            secondary = Ui.button(activity, following ? "已关注" : "关注", !following);
-            secondary.setOnClickListener(view -> toggleFollow(
-                creator.optString("id"),
-                following,
-                secondary
-            ));
+            pillParams.leftMargin = Ui.dp(activity, 8);
+            byline.addView(WritingAwards.awardBadge(activity, award), pillParams);
         }
-        LinearLayout.LayoutParams secondaryParams = new LinearLayout.LayoutParams(
-            0, Ui.dp(activity, 42), 1
+        panel.addView(byline);
+
+        TextView time = Ui.text(
+            activity,
+            "更新于 " + ScreenTools.shortDate(item.optString("lastUpdatedAt")),
+            12,
+            Ui.MUTED
         );
-        secondaryParams.leftMargin = Ui.dp(activity, 8);
-        actions.addView(secondary, secondaryParams);
+        time.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        panel.addView(time);
+
+        panel.addView(quoteBlock(item.optString("endingSnippet"), "这部作品还没有正文。"));
+
+        LinearLayout actions = Ui.row(activity);
+        Button go = Ui.button(activity, "去接力", true);
+        // 只打开作品详情并定位最后一段，绝不自动调用 /claim 锁笔。
+        go.setOnClickListener(view -> activity.navigate(
+            NovelScreen.NovelDetailScreen.focusLast(activity, item.optString("id"))
+        ));
+        actions.addView(go, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1));
+        boolean subscribed = item.optBoolean("isSubscribed");
+        TextView flag = Ui.badge(
+            activity,
+            subscribed ? "已追更" : "未追更",
+            subscribed ? Ui.GOLD : Ui.MUTED,
+            subscribed ? Ui.SOFT_GOLD : Ui.SURFACE_2
+        );
+        LinearLayout.LayoutParams flagParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        flagParams.leftMargin = Ui.dp(activity, 10);
+        actions.addView(flag, flagParams);
         panel.addView(actions);
         return panel;
     }
 
-    private void toggleFollow(String creatorId, boolean following, Button button) {
-        Ui.setBusy(button, true, following ? "已关注" : "关注");
-        ApiClient.JsonCallback callback = new ApiClient.JsonCallback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                Ui.toast(activity, following ? "已取消关注" : "已关注");
-                loadActiveTab();
-            }
+    private View recentRelayCard(JSONObject item) {
+        LinearLayout panel = Ui.panel(activity);
+        LinearLayout head = Ui.row(activity);
+        LinearLayout identity = Ui.column(activity);
+        LinearLayout authorRow = Ui.row(activity);
+        authorRow.addView(authorLink(
+            activity,
+            ScreenTools.string(item, "authorId"),
+            item.optString("authorName", "已删除用户")
+        ));
+        JSONObject award = item.optJSONObject("authorAward");
+        if (award != null && !award.optString("title").isEmpty()) {
+            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            pillParams.leftMargin = Ui.dp(activity, 8);
+            authorRow.addView(WritingAwards.awardBadge(activity, award), pillParams);
+        }
+        identity.addView(authorRow);
+        identity.addView(Ui.text(
+            activity,
+            ScreenTools.shortDate(item.optString("createdAt")),
+            12,
+            Ui.MUTED
+        ));
+        head.addView(identity, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (item.optBoolean("isOpenForRelay")) {
+            head.addView(Ui.badge(activity, "空笔待续", Ui.PRIMARY_DARK, Ui.SOFT_GREEN));
+        }
+        panel.addView(head);
 
-            @Override
-            public void onError(String message, int status) {
-                Ui.setBusy(button, false, following ? "已关注" : "关注");
-                Ui.toast(activity, message);
-            }
-        };
-        String path = "/community/creators/" + creatorId + "/follow";
-        if (following) activity.api().delete(path, callback);
-        else activity.api().post(path, new JSONObject(), callback);
+        TextView meta = Ui.text(
+            activity,
+            "《" + item.optString("projectName") + "》第 " + Math.max(1, item.optInt("seq")) +
+                " 段 · " + Ui.formatNumber(item.optInt("wordCount")) + " 字",
+            12,
+            Ui.MUTED
+        );
+        meta.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        panel.addView(meta);
+
+        panel.addView(quoteBlock(item.optString("excerpt"), ""));
+
+        Button read = Ui.button(activity, "读这一段", false);
+        read.setOnClickListener(view -> activity.navigate(
+            NovelScreen.NovelDetailScreen.focusContinuation(
+                activity,
+                item.optString("projectId"),
+                item.optString("id")
+            )
+        ));
+        LinearLayout.LayoutParams readParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+        );
+        readParams.topMargin = Ui.dp(activity, 12);
+        panel.addView(read, readParams);
+        return panel;
     }
 
-    private void renderFeed(LinearLayout page) {
+    private View quoteBlock(String rawQuote, String emptyText) {
+        String quote = rawQuote == null ? "" : rawQuote.trim();
+        LinearLayout box = Ui.column(activity);
+        box.setPadding(
+            Ui.dp(activity, 12),
+            Ui.dp(activity, 10),
+            Ui.dp(activity, 12),
+            Ui.dp(activity, 10)
+        );
+        box.setBackground(Ui.leftAccentCard(Ui.SURFACE_2, Ui.BORDER, Ui.GOLD, activity));
+        TextView text = Ui.text(
+            activity,
+            quote.isEmpty() ? emptyText : quote,
+            14,
+            quote.isEmpty() ? Ui.MUTED : Ui.TEXT
+        );
+        text.setMaxLines(5);
+        text.setLineSpacing(Ui.dp(activity, 5), 1f);
+        box.addView(text);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        params.topMargin = Ui.dp(activity, 12);
+        params.bottomMargin = Ui.dp(activity, 12);
+        box.setLayoutParams(params);
+        return box;
+    }
+
+    // ---------- 标签 2：追更与动态 ----------
+
+    private void renderActivity(LinearLayout page) {
+        page.addView(Ui.sectionTitle(activity, "正在追更"));
+        if (subscriptions.length() == 0) {
+            page.addView(Ui.empty(activity, "还没有追更作品", "打开感兴趣的流浪小说即可开始追更"));
+        } else {
+            for (int i = 0; i < subscriptions.length(); i++) {
+                JSONObject item = subscriptions.optJSONObject(i);
+                if (item == null) continue;
+                if (i > 0) page.addView(Ui.space(activity, 10));
+                page.addView(subscriptionCard(item));
+            }
+        }
+
+        page.addView(Ui.sectionTitle(activity, "关注与追更动态"));
         if (activities.length() == 0) {
             page.addView(Ui.empty(
                 activity,
@@ -526,41 +518,16 @@ public final class CreatorCommunityScreen implements AppScreen {
             JSONObject item = activities.optJSONObject(i);
             if (item == null) continue;
             if (i > 0) page.addView(Ui.space(activity, 10));
-            addActivityCard(activity, page, item, true);
-        }
-    }
-
-    private void renderSubscriptions(LinearLayout page) {
-        if (subscriptions.length() == 0) {
-            page.addView(Ui.empty(
-                activity,
-                "还没有追更作品",
-                "打开感兴趣的流浪小说即可开始追更"
-            ));
-            return;
-        }
-        for (int i = 0; i < subscriptions.length(); i++) {
-            JSONObject item = subscriptions.optJSONObject(i);
-            if (item == null) continue;
-            if (i > 0) page.addView(Ui.space(activity, 10));
-            page.addView(subscriptionCard(item));
+            page.addView(activityCard(activity, item));
         }
     }
 
     private View subscriptionCard(JSONObject item) {
         LinearLayout panel = Ui.panel(activity);
         LinearLayout top = Ui.row(activity);
-        TextView title = Ui.heading(
-            activity,
-            "《" + item.optString("projectName") + "》",
-            17
-        );
+        TextView title = Ui.heading(activity, "《" + item.optString("projectName") + "》", 17);
         title.setMaxLines(2);
-        top.addView(title, new LinearLayout.LayoutParams(
-            0,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            1
-        ));
+        top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         boolean complete = "completed".equals(item.optString("status"));
         top.addView(Ui.badge(
             activity,
@@ -570,15 +537,20 @@ public final class CreatorCommunityScreen implements AppScreen {
         ));
         panel.addView(top);
 
-        TextView creator = Ui.text(
+        LinearLayout byline = Ui.row(activity);
+        byline.setPadding(0, Ui.dp(activity, 6), 0, 0);
+        byline.addView(authorLink(
             activity,
-            item.optString("creatorName") + " · " +
-                ScreenTools.shortDate(item.optString("updatedAt")),
+            ScreenTools.string(item, "creatorId"),
+            item.optString("creatorName", "已删除用户")
+        ));
+        byline.addView(Ui.text(
+            activity,
+            " · " + ScreenTools.shortDate(item.optString("updatedAt")),
             12,
             Ui.MUTED
-        );
-        creator.setPadding(0, Ui.dp(activity, 6), 0, 0);
-        panel.addView(creator);
+        ));
+        panel.addView(byline);
 
         String preview = item.optString("latestPreview").trim();
         TextView previewText = Ui.text(
@@ -606,16 +578,10 @@ public final class CreatorCommunityScreen implements AppScreen {
         open.setOnClickListener(view -> activity.navigate(
             new NovelScreen.NovelDetailScreen(activity, item.optString("projectId"))
         ));
-        actions.addView(open, new LinearLayout.LayoutParams(
-            0,
-            Ui.dp(activity, 44),
-            1
-        ));
+        actions.addView(open, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1));
         Button unsubscribe = Ui.button(activity, "取消追更", false);
         LinearLayout.LayoutParams unsubscribeParams = new LinearLayout.LayoutParams(
-            0,
-            Ui.dp(activity, 44),
-            1
+            0, Ui.dp(activity, 44), 1
         );
         unsubscribeParams.leftMargin = Ui.dp(activity, 8);
         actions.addView(unsubscribe, unsubscribeParams);
@@ -627,6 +593,9 @@ public final class CreatorCommunityScreen implements AppScreen {
                     @Override
                     public void onSuccess(JSONObject data) {
                         Ui.toast(activity, "已取消追更");
+                        // 取消追更后同步失效广场数据，回到广场标签会重新拉取。
+                        openRelayProjects = new JSONArray();
+                        recentRelays = new JSONArray();
                         loadActiveTab();
                     }
 
@@ -642,97 +611,89 @@ public final class CreatorCommunityScreen implements AppScreen {
         return panel;
     }
 
+    // ---------- 标签 3：我的 ----------
+
     private void renderProfile(LinearLayout page) {
         if (profile == null) {
-            page.addView(Ui.empty(activity, "名片暂不可用", "请稍后重试"));
+            page.addView(Ui.empty(activity, "资料暂不可用", "请稍后重试"));
             return;
         }
-        JSONObject pStats = profile.optJSONObject("stats");
-        if (pStats == null) pStats = new JSONObject();
-        JSONArray myAwards = ScreenTools.array(profile, "awards");
-        JSONObject myEquipped = profile.optJSONObject("equippedAward");
-        LinearLayout awardsCard = Ui.panel(activity);
-        awardsCard.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
-        LinearLayout awardsTop = Ui.row(activity);
-        LinearLayout awardsCopy = Ui.column(activity);
-        awardsCopy.addView(Ui.heading(activity, "写作里程碑与称号", 16));
-        TextView awardsMeta = Ui.text(
-            activity,
-            "累计 " + Ui.formatNumber(pStats.optInt("words")) + " 有效字 · 连更 " +
-                pStats.optInt("currentStreak") + " 天 · 已解锁 " + myAwards.length() + " 枚",
-            12,
-            Ui.MUTED
-        );
-        awardsMeta.setPadding(0, Ui.dp(activity, 4), 0, 0);
-        awardsCopy.addView(awardsMeta);
-        if (myEquipped != null && !myEquipped.optString("title").isEmpty()) {
-            TextView pill = WritingAwardsScreen.awardBadge(activity, myEquipped);
-            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            );
-            pillParams.topMargin = Ui.dp(activity, 6);
-            awardsCopy.addView(pill, pillParams);
-        }
-        awardsTop.addView(awardsCopy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button manageAwards = Ui.button(activity, "管理勋章", false);
-        manageAwards.setOnClickListener(view -> activity.navigate(new WritingAwardsScreen(activity)));
-        awardsTop.addView(manageAwards);
-        awardsCard.addView(awardsTop);
-        page.addView(awardsCard);
-        page.addView(Ui.space(activity, 12));
+        renderProfileForm(page);
+        renderAwardsWall(page);
+        renderMyProjects(page);
+        renderArchiveEntry(page);
+    }
 
+    private void renderProfileForm(LinearLayout page) {
+        page.addView(Ui.sectionTitle(activity, "我的资料"));
         LinearLayout form = Ui.panel(activity);
-        EditText displayName = addInput(form, "显示名", "未填写时使用登录用户名", false, 40);
-        EditText bio = addInput(form, "个人简介", "介绍你的创作兴趣与合作方式", true, 500);
-        EditText specialties = addInput(
-            form,
-            "擅长方向",
-            "用逗号分隔，最多 8 项",
-            false,
-            175
-        );
-        displayName.setText(
-            profile.optString("displayName").equals(profile.optString("username"))
-                ? ""
-                : profile.optString("displayName")
-        );
+
+        form.addView(Ui.label(activity, "笔名（显示名，最多 " + MAX_DISPLAY_NAME_LENGTH + " 字）"));
+        EditText displayName = Ui.input(activity, "留空时使用登录用户名", false);
+        String currentName = profile.optString("displayName");
+        displayName.setText(currentName.equals(profile.optString("username")) ? "" : currentName);
+        // 先回显历史值再挂长度过滤，避免历史内容被截断。
+        displayName.setFilters(new InputFilter[]{new InputFilter.LengthFilter(MAX_DISPLAY_NAME_LENGTH)});
+        form.addView(displayName);
+
+        form.addView(Ui.label(activity, "一句话签名（最多 " + MAX_BIO_LENGTH + " 字）"));
+        EditText bio = Ui.input(activity, "一句话介绍你在写什么", true);
         bio.setText(profile.optString("bio"));
-        specialties.setText(joinJson(ScreenTools.array(profile, "specialties"), "，"));
+        TextView bioHint = Ui.text(activity, "", 12, Ui.MUTED);
+        bioHint.setPadding(0, Ui.dp(activity, 6), 0, 0);
+        form.addView(bioHint);
+        Runnable refreshHint = () -> {
+            int length = bio.getText() == null ? 0 : bio.getText().length();
+            if (length > MAX_BIO_LENGTH) {
+                bioHint.setTextColor(Ui.GOLD);
+                bioHint.setText("当前签名共 " + length + " 字，超过 " + MAX_BIO_LENGTH + " 字；可自行精简后保存。");
+            } else {
+                bioHint.setTextColor(Ui.MUTED);
+                bioHint.setText(length + " / " + MAX_BIO_LENGTH + " 字");
+            }
+        };
+        refreshHint.run();
+        bio.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
 
-        form.addView(Ui.label(activity, "合作状态"));
-        List<String> labels = new ArrayList<>();
-        for (String label : STATUS_LABELS) labels.add(label);
-        Spinner status = WorldbookScreen.spinner(activity, labels);
-        status.setSelection(statusIndex(profile.optString("collaborationStatus")));
-        form.addView(status, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48)
-        ));
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
 
-        Button save = Ui.button(activity, "保存名片", true);
+            @Override
+            public void afterTextChanged(Editable s) {
+                refreshHint.run();
+            }
+        });
+
+        final String saveLabel = "保存资料";
+        Button save = Ui.button(activity, saveLabel, true);
         LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)
         );
         saveParams.topMargin = Ui.dp(activity, 14);
         form.addView(save, saveParams);
         save.setOnClickListener(view -> {
-            Ui.setBusy(save, true, "保存名片");
+            Ui.setBusy(save, true, saveLabel);
+            // 只提交笔名与签名；擅长方向与合作状态由后端保留既有值。
             JSONObject body = ScreenTools.json(
                 "displayName", displayName.getText().toString().trim(),
-                "bio", bio.getText().toString().trim(),
-                "specialties", specialties.getText().toString().trim(),
-                "collaborationStatus", STATUS_VALUES[status.getSelectedItemPosition()]
+                "bio", bio.getText().toString().trim()
             );
             activity.api().post("/community/profile", body, new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
                     profile = data.optJSONObject("profile");
-                    Ui.toast(activity, "创作者名片已保存");
+                    profileProjects = ScreenTools.array(data, "projects");
+                    Ui.toast(activity, "资料已保存");
                     render();
                 }
 
                 @Override
-                public void onError(String message, int statusCode) {
-                    Ui.setBusy(save, false, "保存名片");
+                public void onError(String message, int status) {
+                    Ui.setBusy(save, false, saveLabel);
                     Ui.toast(activity, message);
                 }
             });
@@ -740,289 +701,279 @@ public final class CreatorCommunityScreen implements AppScreen {
         page.addView(form);
     }
 
-    private void renderCollaborationCenter(LinearLayout page) {
-        if (collaborationCenter == null) {
-            page.addView(Ui.empty(activity, "协作中心暂不可用", "请稍后重试"));
-            return;
-        }
-        JSONArray assignedTasks = ScreenTools.array(collaborationCenter, "assignedTasks");
-        page.addView(Ui.sectionTitle(activity, "我的创作任务 " + assignedTasks.length()));
-        if (assignedTasks.length() == 0) {
-            page.addView(Ui.empty(activity, "当前没有待办任务", "团队分配给你的创作任务会显示在这里"));
-        } else {
-            for (int i = 0; i < assignedTasks.length(); i++) {
-                JSONObject task = assignedTasks.optJSONObject(i);
-                if (task == null) continue;
-                if (i > 0) page.addView(Ui.space(activity, 8));
-                LinearLayout panel = Ui.panel(activity);
-                LinearLayout top = Ui.row(activity);
-                top.addView(Ui.heading(activity, task.optString("title"), 15),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                top.addView(Ui.badge(
-                    activity,
-                    task.optString("statusLabel"),
-                    "in_progress".equals(task.optString("status")) ? Ui.BLUE : Ui.GOLD,
-                    "in_progress".equals(task.optString("status")) ? Ui.SOFT_BLUE : Ui.SOFT_GOLD
-                ));
-                panel.addView(top);
-                String dueDate = task.optString("dueDate").trim();
-                TextView meta = Ui.text(
-                    activity,
-                    "《" + task.optString("projectName") + "》" +
-                        (dueDate.isEmpty() ? "" : " · 截止 " + dueDate),
-                    12,
-                    Ui.MUTED
-                );
-                meta.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 10));
-                panel.addView(meta);
-                Button openTask = Ui.button(activity, "打开任务", false);
-                openTask.setOnClickListener(view -> activity.navigate(
-                    new NovelScreen.CollaborationScreen(
-                        activity,
-                        task.optString("projectId"),
-                        task.optString("projectName"),
-                        NovelScreen.CollaborationScreen.TAB_TASKS
-                    )
-                ));
-                panel.addView(openTask, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    Ui.dp(activity, 42)
-                ));
-                page.addView(panel);
-            }
-        }
+    private void renderAwardsWall(LinearLayout page) {
+        JSONObject payload = awardsPayload == null ? new JSONObject() : awardsPayload;
+        JSONObject summary = payload.optJSONObject("summary");
+        if (summary == null) summary = new JSONObject();
+        JSONArray awards = ScreenTools.array(payload, "awards");
 
-        JSONArray memberships = ScreenTools.array(collaborationCenter, "memberships");
-        page.addView(Ui.sectionTitle(activity, "我的创作团队"));
-        if (memberships.length() == 0) {
-            page.addView(Ui.empty(activity, "还没有加入团队", "接受邀请或申请通过后会显示在这里"));
-        } else {
-            for (int i = 0; i < memberships.length(); i++) {
-                JSONObject membership = memberships.optJSONObject(i);
-                if (membership == null) continue;
-                if (i > 0) page.addView(Ui.space(activity, 8));
-                LinearLayout panel = Ui.panel(activity);
-                panel.addView(Ui.heading(
-                    activity,
-                    "《" + membership.optString("projectName") + "》",
-                    16
-                ));
-                TextView meta = Ui.text(
-                    activity,
-                    membership.optString("role", "协作者") + " · " +
-                        ("completed".equals(membership.optString("projectStatus")) ? "已完成" : "连载中"),
-                    12,
-                    Ui.MUTED
-                );
-                meta.setPadding(0, Ui.dp(activity, 5), 0, Ui.dp(activity, 10));
-                panel.addView(meta);
-                Button open = Ui.button(activity, "打开项目", false);
-                open.setOnClickListener(view -> activity.navigate(
-                    new NovelScreen.NovelDetailScreen(
-                        activity,
-                        membership.optString("projectId")
-                    )
-                ));
-                panel.addView(open, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    Ui.dp(activity, 42)
-                ));
-                page.addView(panel);
-            }
-        }
+        TextView anchor = Ui.sectionTitle(activity, "写作勋章与称号");
+        page.addView(anchor);
+        awardsAnchor = anchor;
 
-        addRequestGroup(
-            page,
-            "待我处理",
-            ScreenTools.array(collaborationCenter, "incomingRequests"),
-            false,
-            "当前没有待处理的邀请或申请"
-        );
-        addRequestGroup(
-            page,
-            "我发出的",
-            ScreenTools.array(collaborationCenter, "outgoingRequests"),
-            true,
-            "当前没有待处理的合作请求"
-        );
-        addRequestGroup(
-            page,
-            "处理记录",
-            ScreenTools.array(collaborationCenter, "history"),
-            false,
-            "合作请求处理后会保留在这里"
-        );
-    }
-
-    private void addRequestGroup(
-        LinearLayout page,
-        String title,
-        JSONArray requests,
-        boolean pendingOnly,
-        String emptyDetail
-    ) {
-        page.addView(Ui.sectionTitle(activity, title));
-        int rendered = 0;
-        for (int i = 0; i < requests.length(); i++) {
-            JSONObject request = requests.optJSONObject(i);
-            if (request == null) continue;
-            if (pendingOnly && !"pending".equals(request.optString("status"))) continue;
-            if (rendered > 0) page.addView(Ui.space(activity, 8));
-            CollaborationUi.addRequest(activity, page, request, this::loadActiveTab);
-            rendered += 1;
-        }
-        if (rendered == 0) {
-            page.addView(Ui.empty(activity, title + "为空", emptyDetail));
-        }
-    }
-
-    private EditText addInput(
-        LinearLayout form,
-        String label,
-        String hint,
-        boolean multiline,
-        int maxLength
-    ) {
-        form.addView(Ui.label(activity, label));
-        EditText input = Ui.input(activity, hint, multiline);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxLength)});
-        form.addView(input);
-        return input;
-    }
-
-    private int statusIndex(String value) {
-        for (int i = 0; i < STATUS_VALUES.length; i++) {
-            if (STATUS_VALUES[i].equals(value)) return i;
-        }
-        return 0;
-    }
-
-    static LinearLayout creatorSummaryPanel(MainActivity activity, JSONObject creator) {
-        LinearLayout panel = Ui.panel(activity);
-        LinearLayout top = Ui.row(activity);
-
-        TextView avatar = Ui.heading(activity, initial(creator), 18);
-        avatar.setGravity(Gravity.CENTER);
-        avatar.setTextColor(Ui.ON_PRIMARY);
-        avatar.setBackground(Ui.background(Ui.PRIMARY, Ui.GOLD_LINE, 4, activity));
-        top.addView(avatar, new LinearLayout.LayoutParams(
-            Ui.dp(activity, 44), Ui.dp(activity, 44)
-        ));
-
-        LinearLayout identity = Ui.column(activity);
-        TextView name = Ui.heading(
+        TextView hint = Ui.text(
             activity,
-            creator.optString("displayName", creator.optString("username")),
-            17
-        );
-        name.setMaxLines(2);
-        identity.addView(name);
-        JSONObject equipped = creator.optJSONObject("equippedAward");
-        if (equipped != null && !equipped.optString("title").isEmpty()) {
-            TextView pill = WritingAwardsScreen.awardBadge(activity, equipped);
-            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            );
-            pillParams.topMargin = Ui.dp(activity, 4);
-            identity.addView(pill, pillParams);
-        }
-        identity.addView(Ui.text(activity, "@" + creator.optString("username"), 12, Ui.MUTED));
-        LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(
-            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
-        );
-        identityParams.leftMargin = Ui.dp(activity, 10);
-        top.addView(identity, identityParams);
-
-        top.addView(statusBadge(activity, creator));
-        panel.addView(top);
-
-        String bio = creator.optString("bio").trim();
-        TextView bioText = Ui.text(
-            activity,
-            bio.isEmpty() ? "还没有填写个人简介。" : bio,
-            14,
-            bio.isEmpty() ? Ui.MUTED : Ui.TEXT
-        );
-        bioText.setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 8));
-        panel.addView(bioText);
-
-        String specialties = joinJson(ScreenTools.array(creator, "specialties"), " · ");
-        panel.addView(Ui.text(
-            activity,
-            specialties.isEmpty() ? "尚未填写擅长方向" : "擅长：" + specialties,
-            12,
-            specialties.isEmpty() ? Ui.MUTED : Ui.PRIMARY_DARK
-        ));
-        JSONObject stats = creator.optJSONObject("stats");
-        if (stats == null) stats = new JSONObject();
-        int streak = stats.optInt("currentStreak");
-        TextView statsText = Ui.text(
-            activity,
-            Ui.formatNumber(stats.optInt("words")) + " 字  ·  " +
-                stats.optInt("projects") + " 作品  ·  " +
-                stats.optInt("contributions") + " 段落" +
-                (streak > 0 ? "  ·  " + streak + " 天连更" : "") +
-                "  ·  " + stats.optInt("followers") + " 关注者",
+            "按已发布小说正文的不含空白有效字数（最高 50 万字）与连续创作天数（最高 365 天）解锁，"
+                + "历史正文自动追溯，每档永久解锁一次。点击已解锁勋章即可佩戴或卸下称号。",
             12,
             Ui.MUTED
         );
-        statsText.setPadding(0, Ui.dp(activity, 10), 0, 0);
-        panel.addView(statsText);
+        hint.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 14));
+        page.addView(hint);
+
+        LinearLayout row1 = Ui.row(activity);
+        row1.addView(
+            WritingAwards.statTile(activity, "累计有效字数", Ui.formatNumber(summary.optInt("totalWords")) + " 字"),
+            halfParams(false)
+        );
+        row1.addView(
+            WritingAwards.statTile(activity, "今日有效字数", Ui.formatNumber(summary.optInt("todayWords")) + " 字"),
+            halfParams(true)
+        );
+        page.addView(row1);
+        page.addView(Ui.space(activity, 8));
+        LinearLayout row2 = Ui.row(activity);
+        row2.addView(
+            WritingAwards.statTile(activity, "当前连续创作", summary.optInt("currentStreak") + " 天"),
+            halfParams(false)
+        );
+        row2.addView(
+            WritingAwards.statTile(activity, "历史最长连更", summary.optInt("longestStreak") + " 天"),
+            halfParams(true)
+        );
+        page.addView(row2);
+
+        page.addView(Ui.space(activity, 12));
+        LinearLayout equippedPanel = Ui.panel(activity);
+        LinearLayout equippedRow = Ui.row(activity);
+        LinearLayout equippedInfo = Ui.column(activity);
+        equippedInfo.addView(Ui.text(activity, "当前佩戴称号", 12, Ui.MUTED));
+        JSONObject equipped = summary.optJSONObject("equippedAward");
+        if (equipped != null && !equipped.optString("title").isEmpty()) {
+            TextView pill = WritingAwards.awardBadge(activity, equipped);
+            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            pillParams.topMargin = Ui.dp(activity, 6);
+            equippedInfo.addView(pill, pillParams);
+        } else {
+            TextView none = Ui.text(activity, "暂未佩戴（从下方已解锁勋章中选择）", 13, Ui.TEXT);
+            none.setPadding(0, Ui.dp(activity, 6), 0, 0);
+            equippedInfo.addView(none);
+        }
+        equippedRow.addView(equippedInfo, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+        ));
+        if (equipped != null && !equipped.optString("key").isEmpty()) {
+            Button unequip = Ui.button(activity, "卸下", false);
+            unequip.setOnClickListener(view -> equip("", unequip));
+            equippedRow.addView(unequip);
+        }
+        equippedPanel.addView(equippedRow);
+        page.addView(equippedPanel);
+
+        addTrackSection(page, awards, "words", "字数里程碑（500 字 → 50 万字）");
+        addTrackSection(page, awards, "streak", "连续创作里程碑（3 天 → 365 天）");
+    }
+
+    private void addTrackSection(
+        LinearLayout page,
+        JSONArray awards,
+        String track,
+        String sectionHeading
+    ) {
+        int unlocked = 0;
+        int total = 0;
+        for (int i = 0; i < awards.length(); i++) {
+            JSONObject item = awards.optJSONObject(i);
+            if (item == null || !track.equals(item.optString("track"))) continue;
+            total++;
+            if (item.optBoolean("unlocked")) unlocked++;
+        }
+        page.addView(Ui.sectionTitle(activity, sectionHeading + "  " + unlocked + "/" + total));
+        if (total == 0) {
+            page.addView(Ui.empty(activity, "勋章数据暂不可用", "请稍后重试"));
+            return;
+        }
+        boolean first = true;
+        for (int i = 0; i < awards.length(); i++) {
+            JSONObject item = awards.optJSONObject(i);
+            if (item == null || !track.equals(item.optString("track"))) continue;
+            if (!first) page.addView(Ui.space(activity, 10));
+            first = false;
+            page.addView(awardCard(item));
+        }
+    }
+
+    private View awardCard(JSONObject item) {
+        boolean unlocked = item.optBoolean("unlocked");
+        boolean equipped = item.optBoolean("equipped");
+        LinearLayout panel = Ui.panel(activity);
+        if (equipped) {
+            panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD, Ui.GOLD, activity));
+        } else if (!unlocked) {
+            panel.setAlpha(0.68f);
+        }
+
+        LinearLayout top = Ui.row(activity);
+        top.addView(WritingAwards.awardBadge(activity, item));
+        View spacer = new View(activity);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+        String thresholdText = Ui.formatNumber(item.optInt("threshold")) + " " + item.optString("unit");
+        top.addView(Ui.text(activity, thresholdText, 12, Ui.GOLD));
+        panel.addView(top);
+
+        TextView desc = Ui.text(activity, item.optString("description"), 13, Ui.TEXT);
+        desc.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 10));
+        panel.addView(desc);
+
+        int pct = unlocked ? 100 : item.optInt("progressPct", 0);
+        panel.addView(Ui.progressTrack(activity, pct, unlocked ? Ui.GOLD : Ui.PRIMARY));
+
+        LinearLayout foot = Ui.row(activity);
+        foot.setPadding(0, Ui.dp(activity, 10), 0, 0);
+        String statusText;
+        if (unlocked) {
+            String at = ScreenTools.shortDate(item.optString("unlockedAt"));
+            statusText = at.isEmpty() ? "已解锁" : "已解锁 · " + at;
+        } else {
+            statusText = Ui.formatNumber(item.optInt("currentValue")) + " / " + thresholdText;
+        }
+        foot.addView(Ui.text(activity, statusText, 12, Ui.MUTED), new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+        ));
+        if (unlocked) {
+            Button action = Ui.button(activity, equipped ? "卸下称号" : "佩戴称号", !equipped);
+            action.setOnClickListener(view -> equip(equipped ? "" : item.optString("key"), action));
+            foot.addView(action);
+        } else {
+            foot.addView(Ui.text(activity, "未解锁", 12, Ui.MUTED));
+        }
+        panel.addView(foot);
         return panel;
     }
 
-    private static TextView statusBadge(MainActivity activity, JSONObject creator) {
-        String status = creator.optString("collaborationStatus", "open");
-        if ("selective".equals(status)) {
-            return Ui.badge(activity, "看项目而定", Ui.GOLD, Ui.SOFT_GOLD);
-        }
-        if ("unavailable".equals(status)) {
-            return Ui.badge(activity, "暂不合作", Ui.MUTED, Ui.SURFACE_2);
-        }
-        return Ui.badge(activity, "欢迎合作", Ui.PRIMARY_DARK, Ui.SOFT_GREEN);
+    private void equip(String awardKey, Button button) {
+        String label = awardKey.isEmpty() ? "卸下称号" : "佩戴称号";
+        Ui.setBusy(button, true, label);
+        activity.api().post(
+            "/writing-awards/equip",
+            ScreenTools.json("awardKey", awardKey),
+            new ApiClient.JsonCallback() {
+                @Override
+                public void onSuccess(JSONObject data) {
+                    awardsPayload = data;
+                    JSONObject equipped = data.optJSONObject("equippedAward");
+                    Ui.toast(
+                        activity,
+                        equipped != null && !equipped.optString("title").isEmpty()
+                            ? "已佩戴写作称号「" + equipped.optString("title") + "」"
+                            : "已卸下写作称号"
+                    );
+                    render();
+                }
+
+                @Override
+                public void onError(String message, int status) {
+                    Ui.setBusy(button, false, label);
+                    Ui.toast(activity, message);
+                }
+            }
+        );
     }
 
-    private static String initial(JSONObject creator) {
-        String name = creator.optString("displayName", creator.optString("username", "创")).trim();
-        if (name.isEmpty()) return "创";
-        return name.substring(0, name.offsetByCodePoints(0, 1));
-    }
-
-    private static String joinJson(JSONArray values, String separator) {
-        StringBuilder result = new StringBuilder();
-        for (int i = 0; i < values.length(); i++) {
-            String value = values.optString(i).trim();
-            if (value.isEmpty()) continue;
-            if (result.length() > 0) result.append(separator);
-            result.append(value);
-        }
-        return result.toString();
-    }
-
-    static void addActivityCard(
-        MainActivity activity,
-        LinearLayout page,
-        JSONObject item,
-        boolean includeActor
-    ) {
-        LinearLayout panel = Ui.panel(activity);
-        if (includeActor) {
-            TextView actor = Ui.heading(activity, item.optString("actorName"), 14);
-            actor.setTextColor(Ui.PRIMARY);
-            actor.setClickable(true);
-            actor.setFocusable(true);
-            actor.setOnClickListener(view -> activity.navigate(
-                new CreatorDetailScreen(activity, item.optString("actorId"))
+    private void renderMyProjects(LinearLayout page) {
+        page.addView(Ui.sectionTitle(activity, "我的作品"));
+        if (profileProjects.length() == 0) {
+            page.addView(Ui.empty(
+                activity,
+                "你还没有发起或参与任何作品",
+                "创建开篇或参与续写后会显示在这里"
             ));
-            panel.addView(actor);
+            return;
         }
+        for (int i = 0; i < profileProjects.length(); i++) {
+            JSONObject project = profileProjects.optJSONObject(i);
+            if (project == null) continue;
+            if (i > 0) page.addView(Ui.space(activity, 8));
+            LinearLayout panel = Ui.panel(activity);
+            panel.setClickable(true);
+            panel.setFocusable(true);
+            panel.setOnClickListener(view -> activity.navigate(
+                new NovelScreen.NovelDetailScreen(activity, project.optString("id"))
+            ));
+            TextView name = Ui.heading(activity, "《" + project.optString("name") + "》", 16);
+            name.setMaxLines(2);
+            panel.addView(name);
+            String meta = ("completed".equals(project.optString("status")) ? "已完结" : "连载中")
+                + " · " + project.optInt("continuationCount") + " 段"
+                + (project.optBoolean("isCreator")
+                    ? " · 我发起"
+                    : " · 我写 " + project.optInt("myCount") + " 段");
+            TextView metaText = Ui.text(activity, meta, 12, Ui.MUTED);
+            metaText.setPadding(0, Ui.dp(activity, 5), 0, 0);
+            panel.addView(metaText);
+            page.addView(panel);
+        }
+    }
+
+    private void renderArchiveEntry(LinearLayout page) {
+        int count = profile.optInt("archivedWorldbookCount", 0);
+        if (count <= 0) return;
+        page.addView(Ui.sectionTitle(activity, "历史归档"));
+        LinearLayout panel = Ui.panel(activity);
+        LinearLayout row = Ui.row(activity);
+        LinearLayout copy = Ui.column(activity);
+        copy.addView(Ui.heading(activity, "历史世界书归档（" + count + " 本）", 15));
+        TextView detail = Ui.text(activity, "仅本人可见的只读归档，可浏览、复制全文与导出", 12, Ui.MUTED);
+        detail.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        copy.addView(detail);
+        row.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button open = Ui.button(activity, "查看", false);
+        open.setOnClickListener(view -> activity.navigate(new WorldbookScreen(activity)));
+        row.addView(open);
+        panel.addView(row);
+        page.addView(panel);
+    }
+
+    private LinearLayout.LayoutParams halfParams(boolean right) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+        );
+        if (right) params.leftMargin = Ui.dp(activity, 8);
+        return params;
+    }
+
+    // ---------- 共用展示件 ----------
+
+    /** 作者名：可点击打开极简作者卡。 */
+    static TextView authorLink(MainActivity activity, String creatorId, String name) {
+        String label = name == null || name.isEmpty() ? "已删除用户" : name;
+        TextView link = Ui.heading(activity, label, 14);
+        if (creatorId == null || creatorId.isEmpty()) return link;
+        link.setTextColor(Ui.PRIMARY);
+        link.setClickable(true);
+        link.setFocusable(true);
+        link.setOnClickListener(view -> activity.navigate(
+            new CreatorDetailScreen(activity, creatorId)
+        ));
+        return link;
+    }
+
+    static View activityCard(MainActivity activity, JSONObject item) {
+        LinearLayout panel = Ui.panel(activity);
+        panel.addView(authorLink(
+            activity,
+            ScreenTools.string(item, "actorId"),
+            item.optString("actorName", "已删除用户")
+        ));
         TextView time = Ui.text(
             activity,
             ScreenTools.shortDate(item.optString("createdAt")),
             12,
             Ui.MUTED
         );
-        time.setPadding(0, includeActor ? Ui.dp(activity, 3) : 0, 0, Ui.dp(activity, 8));
+        time.setPadding(0, Ui.dp(activity, 3), 0, Ui.dp(activity, 8));
         panel.addView(time);
         panel.addView(Ui.heading(activity, item.optString("verb"), 15));
         String summary = item.optString("summary").trim();
@@ -1042,10 +993,9 @@ public final class CreatorCommunityScreen implements AppScreen {
         );
         project.setMaxLines(2);
         LinearLayout.LayoutParams projectParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
         );
         projectParams.topMargin = Ui.dp(activity, 10);
-        projectParams.height = Ui.dp(activity, 44);
         panel.addView(project, projectParams);
         project.setOnClickListener(view -> {
             if (recruitment) {
@@ -1061,8 +1011,16 @@ public final class CreatorCommunityScreen implements AppScreen {
                 );
             }
         });
-        page.addView(panel);
+        return panel;
     }
+
+    static String initial(JSONObject creator) {
+        String name = creator.optString("displayName", creator.optString("username", "创")).trim();
+        if (name.isEmpty()) return "创";
+        return name.substring(0, name.offsetByCodePoints(0, 1));
+    }
+
+    // ---------- 极简作者卡 ----------
 
     static final class CreatorDetailScreen implements AppScreen {
         private final MainActivity activity;
@@ -1079,7 +1037,7 @@ public final class CreatorCommunityScreen implements AppScreen {
         public String title() {
             JSONObject creator = data == null ? null : data.optJSONObject("profile");
             return creator == null
-                ? "创作者主页"
+                ? "创作者名片"
                 : creator.optString("displayName", creator.optString("username"));
         }
 
@@ -1115,7 +1073,7 @@ public final class CreatorCommunityScreen implements AppScreen {
                     @Override
                     public void onError(String message, int status) {
                         host.removeAllViews();
-                        host.addView(Ui.empty(activity, "创作者主页读取失败", message));
+                        host.addView(Ui.empty(activity, "创作者名片读取失败", message));
                     }
                 }
             );
@@ -1126,201 +1084,177 @@ public final class CreatorCommunityScreen implements AppScreen {
             if (creator == null || host == null) return;
             host.removeAllViews();
             LinearLayout page = Ui.page(activity, 16, 30);
-            LinearLayout summary = creatorSummaryPanel(activity, creator);
-            Button action;
-            if (creator.optBoolean("isSelf")) {
-                action = Ui.button(activity, "编辑我的名片", true);
-                action.setOnClickListener(view -> activity.navigate(
-                    new CreatorCommunityScreen(activity, TAB_PROFILE)
-                ));
-            } else {
-                boolean following = creator.optBoolean("isFollowing");
-                action = Ui.button(activity, following ? "取消关注" : "关注", !following);
-                action.setOnClickListener(view -> toggleFollow(creator, action));
-            }
-            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
-            );
-            actionParams.topMargin = Ui.dp(activity, 12);
-            summary.addView(action, actionParams);
-            if (
-                !creator.optBoolean("isSelf") &&
-                !"unavailable".equals(creator.optString("collaborationStatus"))
-            ) {
-                Button invite = Ui.button(activity, "邀请加入创作团队", false);
-                LinearLayout.LayoutParams inviteParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    Ui.dp(activity, 44)
-                );
-                inviteParams.topMargin = Ui.dp(activity, 8);
-                summary.addView(invite, inviteParams);
-                invite.setOnClickListener(view -> loadProjectsForInvite(creator, invite));
-            }
-            page.addView(summary);
 
-            JSONArray awards = ScreenTools.array(creator, "awards");
-            page.addView(Ui.sectionTitle(activity, "写作勋章墙（" + awards.length() + "）"));
-            if (awards.length() == 0) {
-                page.addView(Ui.empty(activity, "还没有解锁写作勋章", "发布小说正文即可累积有效字数与连更记录"));
-            } else {
-                LinearLayout wallPanel = Ui.panel(activity);
-                for (int i = 0; i < awards.length(); i++) {
-                    JSONObject award = awards.optJSONObject(i);
-                    if (award == null) continue;
-                    if (i > 0) wallPanel.addView(Ui.divider(activity));
-                    LinearLayout row = Ui.row(activity);
-                    row.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8));
-                    row.addView(WritingAwardsScreen.awardBadge(activity, award));
-                    String detail = "  " + Ui.formatNumber(award.optInt("threshold")) + " " + award.optString("unit");
-                    String unlockedAt = ScreenTools.shortDate(award.optString("unlockedAt"));
-                    if (!unlockedAt.isEmpty()) detail += " · " + unlockedAt;
-                    row.addView(Ui.text(activity, detail, 12, Ui.MUTED), new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+            Button back = Ui.button(activity, "← 返回", false);
+            back.setOnClickListener(view -> activity.navigateBack());
+            page.addView(back, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 40)
+            ));
+
+            page.addView(Ui.space(activity, 10));
+            page.addView(summaryPanel(creator));
+
+            JSONArray coWritten = ScreenTools.array(data, "coWrittenProjects");
+            if (coWritten.length() > 0) {
+                page.addView(Ui.sectionTitle(activity, "同舟笔友 · 合写过 " + coWritten.length() + " 部作品"));
+                for (int i = 0; i < coWritten.length(); i++) {
+                    JSONObject item = coWritten.optJSONObject(i);
+                    if (item == null) continue;
+                    if (i > 0) page.addView(Ui.space(activity, 8));
+                    page.addView(projectLink(
+                        item.optString("id"),
+                        item.optString("name"),
+                        "我 " + item.optInt("myCount") + " 段 · TA " + item.optInt("theirCount") + " 段"
                     ));
-                    wallPanel.addView(row);
                 }
-                page.addView(wallPanel);
             }
 
-            page.addView(Ui.sectionTitle(activity, "最近作品"));
+            page.addView(Ui.sectionTitle(activity, "TA 参与的作品"));
             JSONArray projects = ScreenTools.array(data, "projects");
             if (projects.length() == 0) {
-                page.addView(Ui.empty(activity, "还没有创建小说", "之后的作品会显示在这里"));
+                page.addView(Ui.empty(activity, "还没有参与任何作品", "之后的作品会显示在这里"));
             } else {
                 for (int i = 0; i < projects.length(); i++) {
                     JSONObject project = projects.optJSONObject(i);
                     if (project == null) continue;
                     if (i > 0) page.addView(Ui.space(activity, 8));
-                    Button projectButton = Ui.button(
-                        activity,
-                        "《" + project.optString("name") + "》  ·  " +
-                            project.optInt("continuationCount") + " 段",
-                        false
-                    );
-                    projectButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-                    projectButton.setMaxLines(2);
-                    projectButton.setOnClickListener(view -> activity.navigate(
-                        new NovelScreen.NovelDetailScreen(activity, project.optString("id"))
-                    ));
-                    page.addView(projectButton, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48)
+                    page.addView(projectLink(
+                        project.optString("id"),
+                        project.optString("name"),
+                        ("completed".equals(project.optString("status")) ? "已完结" : "连载中")
+                            + " · " + project.optInt("continuationCount") + " 段"
                     ));
                 }
             }
 
-            page.addView(Ui.sectionTitle(activity, "创作动态"));
+            page.addView(Ui.sectionTitle(activity, "近期创作动态"));
             JSONArray creatorActivities = ScreenTools.array(data, "activities");
             if (creatorActivities.length() == 0) {
-                page.addView(Ui.empty(activity, "还没有创作动态", "新小说、续写和讨论会自动汇总"));
+                page.addView(Ui.empty(activity, "还没有创作动态", "新小说、续写和修订会自动汇总"));
             } else {
                 for (int i = 0; i < creatorActivities.length(); i++) {
                     JSONObject item = creatorActivities.optJSONObject(i);
                     if (item == null) continue;
                     if (i > 0) page.addView(Ui.space(activity, 10));
-                    addActivityCard(activity, page, item, false);
+                    page.addView(activityCard(activity, item));
                 }
             }
             host.addView(Ui.scroll(activity, page));
         }
 
-        private void loadProjectsForInvite(JSONObject creator, Button trigger) {
-            Ui.setBusy(trigger, true, "邀请加入创作团队");
-            activity.api().get("/community/collaboration", new ApiClient.JsonCallback() {
-                @Override
-                public void onSuccess(JSONObject center) {
-                    Ui.setBusy(trigger, false, "邀请加入创作团队");
-                    showInviteDialog(creator, center);
-                }
+        private View summaryPanel(JSONObject creator) {
+            LinearLayout panel = Ui.panel(activity);
+            LinearLayout top = Ui.row(activity);
 
-                @Override
-                public void onError(String message, int status) {
-                    Ui.setBusy(trigger, false, "邀请加入创作团队");
-                    Ui.toast(activity, message);
+            TextView avatar = Ui.heading(activity, initial(creator), 18);
+            avatar.setGravity(android.view.Gravity.CENTER);
+            avatar.setTextColor(Ui.ON_PRIMARY);
+            avatar.setBackground(Ui.background(Ui.PRIMARY, Ui.GOLD_LINE, 4, activity));
+            top.addView(avatar, new LinearLayout.LayoutParams(
+                Ui.dp(activity, 44), Ui.dp(activity, 44)
+            ));
+
+            LinearLayout identity = Ui.column(activity);
+            TextView name = Ui.heading(
+                activity,
+                creator.optString("displayName", creator.optString("username")),
+                17
+            );
+            name.setMaxLines(2);
+            identity.addView(name);
+            JSONObject equipped = creator.optJSONObject("equippedAward");
+            if (equipped != null && !equipped.optString("title").isEmpty()) {
+                TextView pill = WritingAwards.awardBadge(activity, equipped);
+                LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                pillParams.topMargin = Ui.dp(activity, 4);
+                identity.addView(pill, pillParams);
+            }
+            identity.addView(Ui.text(activity, "@" + creator.optString("username"), 12, Ui.MUTED));
+            LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+            );
+            identityParams.leftMargin = Ui.dp(activity, 10);
+            top.addView(identity, identityParams);
+            panel.addView(top);
+
+            String bio = creator.optString("bio").trim();
+            TextView bioText = Ui.text(
+                activity,
+                bio.isEmpty() ? "这位作者还没有写签名。" : bio,
+                14,
+                bio.isEmpty() ? Ui.MUTED : Ui.TEXT
+            );
+            bioText.setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 10));
+            panel.addView(bioText);
+
+            JSONObject stats = creator.optJSONObject("stats");
+            if (stats == null) stats = new JSONObject();
+            LinearLayout statRow = Ui.row(activity);
+            addStat(statRow, Ui.formatNumber(stats.optInt("words")), "累计有效字数");
+            addStat(statRow, String.valueOf(stats.optInt("contributions")), "段落");
+            addStat(statRow, String.valueOf(stats.optInt("currentStreak")), "天连更");
+            addStat(statRow, String.valueOf(stats.optInt("followers")), "关注者");
+            panel.addView(statRow);
+
+            JSONArray awards = ScreenTools.array(creator, "awards");
+            if (awards.length() > 0) {
+                LinearLayout wall = Ui.column(activity);
+                wall.setPadding(0, Ui.dp(activity, 12), 0, 0);
+                for (int i = 0; i < awards.length(); i++) {
+                    JSONObject award = awards.optJSONObject(i);
+                    if (award == null || award.optString("title").isEmpty()) continue;
+                    TextView pill = WritingAwards.awardBadge(activity, award);
+                    LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    );
+                    pillParams.topMargin = Ui.dp(activity, 6);
+                    wall.addView(pill, pillParams);
                 }
-            });
+                panel.addView(wall);
+            }
+
+            if (!creator.optBoolean("isSelf")) {
+                boolean following = creator.optBoolean("isFollowing");
+                Button follow = Ui.button(activity, following ? "已关注" : "关注", !following);
+                LinearLayout.LayoutParams followParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                );
+                followParams.topMargin = Ui.dp(activity, 14);
+                panel.addView(follow, followParams);
+                follow.setOnClickListener(view -> toggleFollow(creator, follow));
+            }
+            return panel;
         }
 
-        private void showInviteDialog(JSONObject creator, JSONObject center) {
-            JSONArray owned = ScreenTools.array(center, "ownedProjects");
-            List<JSONObject> projects = new ArrayList<>();
-            List<String> projectLabels = new ArrayList<>();
-            for (int i = 0; i < owned.length(); i++) {
-                JSONObject project = owned.optJSONObject(i);
-                if (project == null || !"in_progress".equals(project.optString("status"))) continue;
-                projects.add(project);
-                projectLabels.add("《" + project.optString("name") + "》");
-            }
-            if (projects.isEmpty()) {
-                Ui.toast(activity, "请先创建一部连载中的流浪小说");
-                return;
-            }
+        private void addStat(LinearLayout row, String value, String label) {
+            LinearLayout cell = Ui.column(activity);
+            TextView valueText = Ui.heading(activity, value, 16);
+            cell.addView(valueText);
+            cell.addView(Ui.text(activity, label, 11, Ui.MUTED));
+            row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        }
 
-            LinearLayout form = Ui.column(activity);
-            form.setPadding(Ui.dp(activity, 20), 0, Ui.dp(activity, 20), Ui.dp(activity, 8));
-            form.addView(Ui.label(activity, "项目"));
-            Spinner project = WorldbookScreen.spinner(activity, projectLabels);
-            form.addView(project, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Ui.dp(activity, 48)
+        private View projectLink(String projectId, String projectName, String meta) {
+            LinearLayout panel = Ui.panel(activity);
+            panel.setClickable(true);
+            panel.setFocusable(true);
+            panel.setOnClickListener(view -> activity.navigate(
+                new NovelScreen.NovelDetailScreen(activity, projectId)
             ));
-            form.addView(Ui.label(activity, "合作角色"));
-            EditText role = Ui.input(activity, "例如：续写伙伴、世界观顾问", false);
-            role.setFilters(new InputFilter[]{new InputFilter.LengthFilter(30)});
-            form.addView(role);
-            form.addView(Ui.label(activity, "邀请说明"));
-            EditText message = Ui.input(activity, "说明你希望怎样一起创作", true);
-            message.setFilters(new InputFilter[]{new InputFilter.LengthFilter(800)});
-            form.addView(message);
-
-            AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("邀请 " + creator.optString("displayName", creator.optString("username")))
-                .setView(Ui.scroll(activity, form))
-                .setNegativeButton("取消", null)
-                .setPositiveButton("发送邀请", null)
-                .create();
-            dialog.setOnShowListener(ignored -> dialog.getButton(
-                AlertDialog.BUTTON_POSITIVE
-            ).setOnClickListener(view -> {
-                String roleText = role.getText().toString().trim();
-                if (roleText.isEmpty()) {
-                    Ui.toast(activity, "请填写合作角色");
-                    return;
-                }
-                int position = Math.max(0, Math.min(
-                    projects.size() - 1,
-                    project.getSelectedItemPosition()
-                ));
-                JSONObject selected = projects.get(position);
-                Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                Ui.setBusy(send, true, "发送邀请");
-                activity.api().post(
-                    "/projects/" + selected.optString("id") + "/collaboration/invitations",
-                    ScreenTools.json(
-                        "targetUserId", creatorId,
-                        "role", roleText,
-                        "message", message.getText().toString().trim()
-                    ),
-                    new ApiClient.JsonCallback() {
-                        @Override
-                        public void onSuccess(JSONObject data) {
-                            dialog.dismiss();
-                            Ui.toast(activity, "合作邀请已发送");
-                        }
-
-                        @Override
-                        public void onError(String error, int status) {
-                            Ui.setBusy(send, false, "发送邀请");
-                            Ui.toast(activity, error);
-                        }
-                    }
-                );
-            }));
-            dialog.show();
+            TextView name = Ui.heading(activity, "《" + projectName + "》", 16);
+            name.setMaxLines(2);
+            panel.addView(name);
+            TextView metaText = Ui.text(activity, meta, 12, Ui.MUTED);
+            metaText.setPadding(0, Ui.dp(activity, 5), 0, 0);
+            panel.addView(metaText);
+            return panel;
         }
 
         private void toggleFollow(JSONObject creator, Button button) {
             boolean following = creator.optBoolean("isFollowing");
-            Ui.setBusy(button, true, following ? "取消关注" : "关注");
+            Ui.setBusy(button, true, following ? "已关注" : "关注");
             ApiClient.JsonCallback callback = new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject response) {
@@ -1330,7 +1264,7 @@ public final class CreatorCommunityScreen implements AppScreen {
 
                 @Override
                 public void onError(String message, int status) {
-                    Ui.setBusy(button, false, following ? "取消关注" : "关注");
+                    Ui.setBusy(button, false, following ? "已关注" : "关注");
                     Ui.toast(activity, message);
                 }
             };

@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 12:34 | `android` | `deployed-aliyun` | 同步全员强制绑定邮箱门禁与接力广场重构至 Android v1.1.28（versionCode 30），修复 smoke-test 同秒排序偶发波动并构建发布正式签名 APK | [2026-12-16-1234-android-v1-1-28-mandatory-email-bind-and-relay-plaza.md](./2026-12-16-1234-android-v1-1-28-mandatory-email-bind-and-relay-plaza.md) |
 | 2026-12-16 01:02 | `fullstack` | `deployed-aliyun` | 将创作者社区重构为接力广场：顶栏合并写作勋章入口，上线等你接力空笔待续与全站新鲜接力流、极简笔名签名与勋章墙收拢、极简作者卡与同舟合写记录，保持安卓 v1.1.26 接口兼容 | [2026-12-16-0102-relay-plaza-refactor.md](./2026-12-16-0102-relay-plaza-refactor.md) |
 | 2026-12-16 00:28 | `fullstack` | `deployed-aliyun` | 升级为全员强制绑定邮箱门禁：所有存量账号（含管理员）未绑定主流邮箱前拦截全部业务 API（403 EMAIL_BIND_REQUIRED）与页面，提供不可跳过绑定卡片与跨页回跳 | [2026-12-16-0028-mandatory-email-binding-gate.md](./2026-12-16-0028-mandatory-email-binding-gate.md) |
 | 2026-12-15 23:04 | `android` | `deployed-aliyun` | 同步网站最新能力至 Android v1.1.27（versionCode 29）：四标签人生进度条与复盘驾驶舱、长期目标/按次计分/改期撤销、邮箱唯一认证与账号找回、世界书下线与本人只读归档 | [2026-12-15-2304-android-v1-1-27-life-cockpit-email-auth-worldbook-archive.md](./2026-12-15-2304-android-v1-1-27-life-cockpit-email-auth-worldbook-archive.md) |

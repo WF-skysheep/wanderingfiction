@@ -73,9 +73,9 @@ public final class ProfileScreen implements AppScreen {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
-        boolean emailBound = activity.user().optBoolean("emailBound", false);
+        // 全员强制绑定邮箱：未绑定账号会被全局门禁拦在绑定界面，这里只展示已绑定的脱敏邮箱。
         String emailMasked = activity.user().optString("emailMasked", "");
-        if (emailBound) {
+        if (activity.user().optBoolean("emailBound", false)) {
             TextView emailText = Ui.text(
                 activity,
                 emailMasked.isEmpty() ? "已绑定邮箱" : "已绑定邮箱：" + emailMasked,
@@ -84,29 +84,6 @@ public final class ProfileScreen implements AppScreen {
             );
             emailText.setPadding(0, Ui.dp(activity, 8), 0, 0);
             account.addView(emailText);
-        } else {
-            View divider = Ui.divider(activity);
-            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 1)
-            );
-            dividerParams.topMargin = Ui.dp(activity, 12);
-            dividerParams.bottomMargin = Ui.dp(activity, 10);
-            account.addView(divider, dividerParams);
-            TextView hint = Ui.text(
-                activity,
-                "账号尚未绑定邮箱：绑定主流邮箱后可用邮箱登录并找回用户名或密码，绑定后不可更换或解绑。",
-                12,
-                Ui.GOLD
-            );
-            hint.setLineSpacing(Ui.dp(activity, 2), 1f);
-            account.addView(hint);
-            Button bind = Ui.softButton(activity, "绑定邮箱");
-            LinearLayout.LayoutParams bindParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 42)
-            );
-            bindParams.topMargin = Ui.dp(activity, 10);
-            account.addView(bind, bindParams);
-            bind.setOnClickListener(view -> EmailAuthDialogs.showBindEmail(activity, null));
         }
         page.addView(account);
 
@@ -127,7 +104,12 @@ public final class ProfileScreen implements AppScreen {
 
         page.addView(Ui.sectionTitle(activity, "快捷入口"));
         LinearLayout shortcuts = Ui.panel(activity);
-        addShortcut(shortcuts, "写作勋章与称号", "查看有效字数里程碑、连更记录并佩戴称号", () -> activity.navigate(new WritingAwardsScreen(activity)));
+        addShortcut(
+            shortcuts,
+            "接力广场",
+            "等你接力、新鲜接力流、追更动态与写作勋章墙",
+            () -> activity.navigate(new CreatorCommunityScreen(activity))
+        );
         shortcuts.addView(Ui.divider(activity));
         addShortcut(shortcuts, "全局 AI 助手", "询问网站功能和操作", () -> AssistantDialog.show(activity));
         page.addView(shortcuts);

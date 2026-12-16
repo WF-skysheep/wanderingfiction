@@ -1638,7 +1638,11 @@ async function main() {
     });
     assert.equal(result.response.status, 200);
     assert.equal(result.data.profile.displayName, '夜航员');
-    assert.equal(result.data.projects[0].id, readerProjectId);
+    // 创作者主页的作品列表同时包含「我发起」与「我参与续写」的作品，并按 updated_at 倒序；
+    // 冒烟测试里两部作品的 updated_at 常落在同一秒（秒级精度），次序由 id 兜底，因此只断言包含关系。
+    const readerOwnProject = result.data.projects.find((project) => project.id === readerProjectId);
+    assert.ok(readerOwnProject, '创作者主页应包含我发起的作品');
+    assert.equal(readerOwnProject.isCreator, true);
     assert.ok(result.data.activities.some(
       (activity) => activity.type === 'project' && activity.projectId === readerProjectId
     ));
