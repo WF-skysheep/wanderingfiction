@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 20:44:43 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "8d26685"
 summary: "快速换书、搜索和切日取消已过时读取，日常与目标等新增支持原样重试，日常响应不再附带无关目标树"
 files_changed:
@@ -41,7 +41,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 360 宽浏览器模拟慢网，同样五次换书从 5 次完成到发出 3 次、取消 2 次、仅 1 次完成。连续换 4 次日期仅最后完成，搜索取消两个过时读取。日常回执中断原样重试由 2 条变 1 条，主动再加同名项能成功。20 个目标节点同一次添加的隔离 API JSON 11792 → 2196 字节，day 完全一致。公网原有 gzip 继续保留。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `c2232ef` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.0vO9mzLg`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 线上真实账号独立零分、非重复日常，快速添加后切到次日、返回、刷新仍只有 1 项。确认名称后删除，刷新无残留，待办从 5 到 6 后回 5，日常积分与今日入账未改变。专属临时 8 字作品从无结果换成精确检索命中 1 项，阅读与评论发布回读通过。弹窗内删除评论重开为空，作品删除后刷新搜索无匹配，2751 字和首页 2/7 均复原。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
