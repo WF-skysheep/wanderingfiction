@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 21:04:15 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "216bcd9"
 summary: "助手仅记录成功问答，跨页同步清空，保留长答与失败输入，可停止等待，修复首页窄屏和清单点击范围"
 files_changed:
@@ -37,7 +37,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 隔离 Chrome 112 组登录后布局检查，360、1280 下 32 个状态的 axe 均无报告。复盘仅年度热力图有独立横滚，7 个宽度下 Home 和 End 均能到达并选中日期。复测 503、断网、失败重发、手动停止、真实等待约 40 秒超时、切换账号、拒绝存储、跨标签页清空并打断迟到的回复、跨页面还原超 1200 字符长答。重试的历史消息 1→0，最终只落一问一答。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `9512959` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.4qcVMXNS`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 线上真实 Chrome 登录后，首页 320×568、360×740 和 667×375 的助手输入、清空、关闭、发送四控件全部在面板内。320 宽时发送右边界为 299，Esc 后焦点回到助手。1200 宽清单“详细”36×30，正常打开和取消新建日常。只在原为空的助手框输入本轮专用测试文字，关闭重开一致后移除，未发送、未清空线上历史或使用既有作品。故障注入及双账号切换只在隔离环境。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
