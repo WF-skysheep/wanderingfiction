@@ -32,7 +32,7 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=33', 'wf.js?v=37']) {
+  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=34', 'wf.js?v=38']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
   for (const tab of ['plaza', 'activity', 'profile']) {
@@ -392,6 +392,34 @@ async function main() {
     assert.ok(Array.isArray(res.data.activities));
     res = await request(baseUrl, '/wf/api/community/collaboration', { headers: { Cookie: A.cookie } });
     assert.equal(res.response.status, 200);
+
+    // 旧通知可定位到百条之外的申请，仍然只能查看原本有权读取的本项目请求。
+    const addRequest = db.prepare(`INSERT INTO project_collaboration_requests
+      (id,project_id,requester_id,recipient_id,request_type,role,status,created_at,updated_at)
+      VALUES (?,?,?,?,'application','校对','declined',?,?)`);
+    db.transaction(() => {
+      for (let i = 0; i < 101; i++) {
+        const stamp = new Date(Date.UTC(2000, 0, i + 1)).toISOString();
+        addRequest.run('request_' + i, p1, B.id, A.id, stamp, stamp);
+      }
+    })();
+    const requestsFor = async (project, viewer, target = '') => {
+      const query = target ? '?requestId=' + encodeURIComponent(target) : '';
+      const result = await request(baseUrl, `/wf/api/projects/${project}/collaboration${query}`,
+        { headers: { Cookie: viewer.cookie } });
+      assert.equal(result.response.status, 200);
+      return result.data.collaboration.requests.map(row => row.id);
+    };
+    const latest = await requestsFor(p1, A);
+    assert.equal(latest.length, 100);
+    assert.ok(!latest.includes('request_0'));
+    for (const viewer of [A, B]) {
+      const selected = await requestsFor(p1, viewer, 'request_0');
+      assert.equal(selected.length, 100);
+      assert.equal(selected[0], 'request_0');
+    }
+    assert.deepEqual(await requestsFor(p1, C, 'request_0'), []);
+    assert.deepEqual(await requestsFor(p2, A, 'request_0'), []);
 
     // 管理台按用户名、书名与当前执笔人检索，再翻页。旧客户端不带查询参数时保持原格式。
     const adminGet = (kind, cookie, params = {}) => request(baseUrl,

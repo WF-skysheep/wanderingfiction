@@ -489,7 +489,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
   );
 
   app.get('/wf/api/projects/:id/collaboration', requireAuth, (req, res) => {
-    const collaboration = getProjectCollaboration(req.params.id, req.user);
+    const requestId = typeof req.query.requestId === 'string' && req.query.requestId.length <= 128
+      ? req.query.requestId : '';
+    const collaboration = getProjectCollaboration(req.params.id, req.user, requestId);
     if (!collaboration) return fail(res, 404, '项目不存在');
     return res.json({ collaboration });
   });

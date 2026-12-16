@@ -2355,6 +2355,10 @@ async function openNotificationTarget(message) {
   closeMessageModal();
   state.canCloseMessageModal = true;
   if (action === 'community') {
+    if (message.kind === 'collaboration' && projectId) {
+      openCollaboration(projectId, message.targetId || '');
+      return;
+    }
     communityLoaded.delete('activity');
     openCommunity('activity');
     return;
@@ -2668,7 +2672,7 @@ function collaborationRequestHtml(request) {
     );
   }
   return `
-    <article class="collaboration-request">
+    <article class="collaboration-request" data-team-request="${escapeHtml(request.id)}" tabindex="-1">
       <div class="collaboration-request-head">
         <div class="collaboration-request-main">
           <strong>《${escapeHtml(request.projectName)}》 · ${escapeHtml(request.requestTypeLabel)} · ${escapeHtml(request.role)}</strong>
@@ -3414,6 +3418,7 @@ el('saveCommunityProfile').onclick = async () => {
 // ===== 项目协作室（聚焦创作团队） =====
 const COLLABORATION_TABS = new Set(['team']);
 let collaborationProjectId = null;
+let collaborationTarget = '';
 let collaborationData = null;
 let collaborationTab = 'team';
 let collaborationRequestId = 0;
@@ -3434,6 +3439,10 @@ function renderCollaborationTeam() {
   const root = el('collaborationTeam');
   const data = collaborationData;
   if (!data) return;
+  // A response from a dismissed team must not replace a different team's open form.
+  const refreshTeam = () => {
+    if (collaborationData === data) return loadCollaboration(collaborationProjectId);
+  };
   const recruitment = data.recruitment || {};
   const roles = Array.isArray(recruitment.roles) ? recruitment.roles : [];
   const team = Array.isArray(data.team) ? data.team : [];
@@ -3542,16 +3551,14 @@ function renderCollaborationTeam() {
         );
         invalidateCommunityCollaboration();
         toast('团队成员已移除');
-        await loadCollaboration(collaborationProjectId);
+        await refreshTeam();
       } catch (error) {
         setButtonBusy(button, false);
         toast(userErrorMessage(error), true);
       }
     };
   });
-  bindCollaborationRequestActions(root, async () => {
-    await loadCollaboration(collaborationProjectId);
-  });
+  bindCollaborationRequestActions(root, refreshTeam);
 
   const saveRecruitment = el('saveCollaborationRecruitment');
   if (saveRecruitment) {
@@ -3575,7 +3582,7 @@ function renderCollaborationTeam() {
         );
         invalidateCommunityCollaboration();
         toast('招募设置已保存');
-        await loadCollaboration(collaborationProjectId);
+        await refreshTeam();
       } catch (error) {
         setButtonBusy(saveRecruitment, false);
         toast(userErrorMessage(error), true);
@@ -3600,7 +3607,7 @@ function renderCollaborationTeam() {
         );
         invalidateCommunityCollaboration();
         toast('加入申请已提交');
-        await loadCollaboration(collaborationProjectId);
+        await refreshTeam();
       } catch (error) {
         setButtonBusy(submitApplication, false);
         toast(userErrorMessage(error), true);
@@ -3620,13 +3627,25 @@ function renderCollaboration() {
 
   renderCollaborationTeam();
   setCollaborationTab('team');
+  if (collaborationTarget) {
+    const target = [...el('collaborationTeam').querySelectorAll('[data-team-request]')]
+      .find(row => row.dataset.teamRequest === collaborationTarget);
+    if (target) {
+      target.classList.add('requested');
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'center' });
+    } else {
+      el('collaborationMeta').textContent = '这条合作请求已不可查看，以下为当前团队信息。';
+    }
+  }
 }
 
 async function loadCollaboration(projectId) {
   const requestId = ++collaborationRequestId;
   let data;
   try {
-    data = await api('/projects/' + encodeURIComponent(projectId) + '/collaboration');
+    const query = collaborationTarget ? '?requestId=' + encodeURIComponent(collaborationTarget) : '';
+    data = await api('/projects/' + encodeURIComponent(projectId) + '/collaboration' + query);
     if (!data?.collaboration) throw new Error('团队信息暂时无法显示');
   } catch (error) {
     if (requestId !== collaborationRequestId || collaborationProjectId !== projectId) return;
@@ -3637,8 +3656,9 @@ async function loadCollaboration(projectId) {
   renderCollaboration();
 }
 
-function openCollaboration(projectId) {
+function openCollaboration(projectId, targetId = '') {
   collaborationProjectId = projectId;
+  collaborationTarget = targetId;
   collaborationData = null;
   collaborationTab = 'team';
   el('collaborationLoading').classList.remove('hidden');
@@ -3659,11 +3679,12 @@ function openCollaboration(projectId) {
 function closeCollaboration() {
   collaborationRequestId++;
   collaborationProjectId = null;
+  collaborationTarget = '';
   collaborationData = null;
   closeOverlay('collaborationModal');
 }
 
-el('collaborationRetry').onclick = () => openCollaboration(collaborationProjectId);
+el('collaborationRetry').onclick = () => openCollaboration(collaborationProjectId, collaborationTarget);
 document.querySelectorAll('[data-collaboration-tab]').forEach((button) => {
   button.onclick = () => setCollaborationTab(button.dataset.collaborationTab);
 });

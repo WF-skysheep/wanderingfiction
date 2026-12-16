@@ -21,10 +21,21 @@
   const dialog = document.createElement('dialog');
   dialog.className = 'entry-notices';
   dialog.setAttribute('aria-labelledby', 'entry-notices-title');
-  dialog.innerHTML = '<h2 id="entry-notices-title">新消息</h2><div class="entry-notices-list"></div><p role="status"></p><div class="entry-notices-actions"><button type="button" data-later>稍后再看</button><button type="button" data-read>全部标为已读</button></div>';
+  dialog.innerHTML = `
+    <h2 id="entry-notices-title">新消息</h2>
+    <div class="entry-notices-list" tabindex="0" role="region" aria-label="未读消息"></div>
+    <div class="entry-notices-progress">
+      <span role="status"></span>
+      <button type="button" data-more hidden>加载更多</button>
+    </div>
+    <div class="entry-notices-actions">
+      <button type="button" data-later>稍后再看</button>
+      <button type="button" data-read>全部标为已读</button>
+    </div>`;
   document.body.append(dialog);
   const list = dialog.querySelector('.entry-notices-list');
   const read = dialog.querySelector('[data-read]');
+  const more = dialog.querySelector('[data-more]');
   const status = dialog.querySelector('[role=status]');
   let generation = 0;
 
@@ -158,6 +169,69 @@
     if (guard.open && !changed && !retry.parentElement.hidden) recheck();
   });
 
+  let noticeVersion = 0;
+  let noticeTotal = 0;
+  function showUnread(initialCount) {
+    const version = ++noticeVersion;
+    const heading = dialog.querySelector('h2');
+    const seen = new Set();
+    let offset = 0;
+    noticeTotal = initialCount;
+    heading.textContent = `你有 ${noticeTotal} 条未读消息`;
+    list.replaceChildren();
+    list.scrollTop = 0;
+    more.hidden = true;
+    read.disabled = true;
+    if (!dialog.open) dialog.showModal();
+
+    // Filter on the server before applying the page limit. The oldest unread
+    // message may be hundreds of rows behind the most recent read messages.
+    async function loadPage() {
+      more.disabled = read.disabled = true;
+      status.textContent = '正在读取消息…';
+      try {
+        const data = await api(`messages?unread=1&limit=20&offset=${offset}`);
+        if (version !== noticeVersion || !dialog.open) return;
+        if (!Array.isArray(data.messages)) throw new Error('消息读取失败');
+        noticeTotal = data.unreadCount ?? noticeTotal;
+        const append = offset > 0;
+        let firstNew;
+        for (const message of data.messages) {
+          if (message.isRead || seen.has(message.id)) continue;
+          seen.add(message.id);
+          const title = document.createElement('strong');
+          title.textContent = message.title || '站内消息';
+          const body = document.createElement('p');
+          body.textContent = message.content;
+          list.append(title, body);
+          firstNew ||= title;
+        }
+        if (!seen.size || !noticeTotal) return dialog.close();
+        offset += data.messages.length;
+        heading.textContent = `你有 ${noticeTotal} 条未读消息`;
+        more.hidden = !data.messages.length || offset >= noticeTotal;
+        more.textContent = '加载更多';
+        status.textContent = more.hidden ? '' : `已显示 ${seen.size} 条`;
+        if (append && firstNew) {
+          list.focus({ preventScroll: true });
+          firstNew.scrollIntoView({ block: 'start' });
+        }
+      } catch {
+        if (version !== noticeVersion || !dialog.open) return;
+        status.textContent = '消息暂时无法加载';
+        more.textContent = '重试';
+        more.hidden = false;
+      } finally {
+        if (version === noticeVersion) {
+          more.disabled = false;
+          read.disabled = !seen.size;
+        }
+      }
+    }
+    more.onclick = loadPage;
+    loadPage();
+  }
+
   async function check(session, quiet = false) {
     const id = ++generation;
     let me = session;
@@ -169,24 +243,8 @@
       if (isHome) renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
       // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
       if (!me.loggedIn || me.emailBindRequired || !me.unreadCount) { dialog.close(); return; }
-      if (quiet && !dialog.open) return;
-      dialog.querySelector('h2').textContent = `你有 ${me.unreadCount} 条未读消息`;
-      list.replaceChildren();
-      read.disabled = true;
-      status.textContent = '正在读取消息…';
-      if (!dialog.open) dialog.showModal();
-      const { messages } = await api('messages');
-      if (id !== generation) return;
-      for (const message of messages.filter(item => !item.isRead)) {
-        const title = document.createElement('strong');
-        title.textContent = message.title || '站内消息';
-        const body = document.createElement('p');
-        body.textContent = message.content;
-        list.append(title, body);
-      }
-      read.disabled = false;
-      if (!list.childElementCount) dialog.close();
-      status.textContent = '';
+      // Refreshing the home summary should preserve an open list's page and scroll position.
+      if (!quiet || (dialog.open && me.unreadCount !== noticeTotal)) showUnread(me.unreadCount);
     } catch {
       if (id !== generation) return;
       if (!me && guard.open) {
@@ -201,15 +259,25 @@
     }
   }
 
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    ++noticeVersion;
+    more.onclick = null;
+    list.replaceChildren();
+  });
   dialog.querySelector('[data-later]').onclick = () => dialog.close();
   read.onclick = async () => {
-    read.disabled = true;
+    const version = noticeVersion;
+    more.disabled = read.disabled = true;
     try {
       await api('messages/mark-all-read', 'POST');
-      dialog.close();
+      if (version === noticeVersion) dialog.close();
       window.dispatchEvent(new Event('wf-notices-read'));
-    } catch { status.textContent = '未能标记为已读，请重试。'; }
-    finally { read.disabled = false; }
+    } catch {
+      if (version === noticeVersion) status.textContent = '未能标记为已读，请重试。';
+    } finally {
+      if (version === noticeVersion) more.disabled = read.disabled = false;
+    }
   };
   let resumeOverview = false;
   let overviewTimer;

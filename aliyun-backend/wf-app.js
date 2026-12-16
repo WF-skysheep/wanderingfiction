@@ -1006,7 +1006,7 @@ function createApp({
     };
   }
 
-  function collaborationRequestSelect(whereClause) {
+  function collaborationRequestSelect(whereClause, prioritizeTarget = false) {
     return `
       SELECT r.*, p.name AS project_name, p.creator_id AS project_creator_id,
              ru.username AS requester_username,
@@ -1020,8 +1020,9 @@ function createApp({
       LEFT JOIN creator_profiles rcp ON rcp.user_id = ru.id
       LEFT JOIN creator_profiles tcp ON tcp.user_id = tu.id
       WHERE ${whereClause}
-      ORDER BY CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,
-               r.updated_at DESC, r.created_at DESC
+      ORDER BY ${prioritizeTarget ? '(r.id = ?) DESC,' : ''}
+               CASE r.status WHEN 'pending' THEN 0 ELSE 1 END,
+               r.updated_at DESC, r.created_at DESC, r.id DESC
     `;
   }
 
@@ -1078,7 +1079,7 @@ function createApp({
     return members;
   }
 
-  function getProjectCollaborationRequests(project, user) {
+  function getProjectCollaborationRequests(project, user, requestId) {
     const canManage = user.role === 'admin' || project.creator_id === user.id;
     const where = canManage
       ? 'r.project_id = ?'
@@ -1086,8 +1087,11 @@ function createApp({
     const params = canManage
       ? [project.id]
       : [project.id, user.id, user.id];
+    // A notification can refer to a request outside the first 100. Prioritize it only
+    // within the same project and the viewer's usual visibility constraints.
+    if (requestId) params.push(requestId);
     return db
-      .prepare(`${collaborationRequestSelect(where)} LIMIT 100`)
+      .prepare(`${collaborationRequestSelect(where, Boolean(requestId))} LIMIT 100`)
       .all(...params)
       .map((row) => mapCollaborationRequest(row, user));
   }
@@ -1909,7 +1913,7 @@ function createApp({
     };
   });
 
-  function getProjectCollaboration(projectId, user) {
+  function getProjectCollaboration(projectId, user, requestId = '') {
     const project = db
       .prepare(
         `SELECT p.id, p.name, p.status, p.creator_id, p.worldbook_id,
@@ -1927,7 +1931,7 @@ function createApp({
 
     const recruitment = getProjectRecruitment(project.id);
     const team = getProjectTeam(project);
-    const requests = getProjectCollaborationRequests(project, user);
+    const requests = getProjectCollaborationRequests(project, user, requestId);
     const isTeamMember = team.some((member) => member.userId === user.id);
     const pendingApplication = requests.find(
       (request) =>

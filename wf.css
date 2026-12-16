@@ -1848,7 +1848,13 @@ button.ghost.root-disclosure:hover {
 .collaboration-request,
 .collaboration-membership { padding: 11px 0; border-bottom: 1px solid var(--wf-border); }
 .team-member-main,
-.collaboration-request-main { min-width: 0; }
+.collaboration-request-main { min-width: 0; overflow-wrap: anywhere; }
+.collaboration-request.requested {
+  padding-inline: 12px;
+  background: var(--wf-gold-soft);
+  box-shadow: inset 3px 0 var(--wf-gold);
+  outline-offset: -2px;
+}
 .team-member-main p,
 .collaboration-request p { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.55; }
 .collaboration-request-status { flex: 0 0 auto; color: var(--wf-gold); font-size: 12px; font-weight: 700; }

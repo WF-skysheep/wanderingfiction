@@ -292,9 +292,23 @@ async function exercise(today, admin) {
   check(theme() === 'paper', '归档也继承纸色');
 
   // 仅在隔离的 SQLite 中使用本次生成的账号，测试收件人选择和管理台翻页。
+  const teamUrl = 'projects/' + novel.projectId + '/collaboration/';
+  await post(teamUrl + 'recruitment', { isOpen: true, roles: ['校对'], pitch: '共同创作' });
   await post('auth/logout', {});
   await post('auth/login', admin);
+  frame.width = 667;
+  frame.height = 375;
+  await load('index.html', '.entry-notices-list strong');
+  const noticeRows = () => doc().querySelectorAll('.entry-notices-list strong').length;
+  check(noticeRows() === 20 && visible('.entry-notices [data-more]'), '先筛选未读，再展示前二十条');
+  check(q('.entry-notices [data-read]').getBoundingClientRect().bottom <= 375, '横屏也能看到全部已读按钮');
+  q('.entry-notices [data-more]').click();
+  await until(() => noticeRows() === 21 && !visible('.entry-notices [data-more]'), '加载最早未读消息');
+  check(q('.entry-notices-list p:last-child').textContent === '旧消息0', '最近两百条以外的未读消息仍然可见');
+  q('.entry-notices [data-read]').click();
+  await until(() => !q('.entry-notices').open, '隔离账号全部已读');
   frame.width = 320;
+  frame.height = 740;
   await load('worldbook.html', '#archiveEntrySearch');
   const archiveSearch = q('#archiveEntrySearch');
   archiveSearch.focus();
@@ -338,6 +352,7 @@ async function exercise(today, admin) {
   q('#adminMessageForm').requestSubmit();
   q('#adminMessageForm').requestSubmit();
   await until(() => !q('#adminMessageDialog').open, '本地消息发送成功');
+  const applied = await post(teamUrl + 'applications', { role: '校对', message: '申请校对这部作品' });
   check(calls('admin/messages') === 1, '重复提交只发送一次');
   q('#closeAdminPanel').click();
   check(!visible('#adminPanel') && doc().activeElement === q('#btnAdmin'), '收起管理台并恢复焦点');
@@ -347,6 +362,13 @@ async function exercise(today, admin) {
   check(q('.entry-notices-list').textContent.includes('隔离测试消息') && calls('messages') === 1, '目标账号仅拉取一次新消息');
   q('.entry-notices [data-read]').click();
   await until(() => !q('.entry-notices').open && !q('#msgDot.show'), '标记已读后消息角标同步消失');
+  q('#btnMessages').click();
+  const teamAction = '#msgList [data-kind="collaboration"] [data-message-action]';
+  await until(() => visible(teamAction), '收到团队申请通知');
+  q(teamAction).click();
+  await until(() => visible('#collaborationTeam .requested [data-decision="accept"]'), '通知直达对应的入队申请');
+  check(q('#collaborationTeam .requested').dataset.teamRequest === applied.id, '高亮通知所指申请');
+  q('#closeCollaboration').click();
 
   q('#openComposerBtn').click();
   await until(() => visible('#openingText:enabled'), '返回测试的开篇输入框');
@@ -394,6 +416,12 @@ async function main() {
       const date = new Date(2000, 0, i).toISOString();
       insert.run('fixture_' + i, '早期作品' + i, date, date);
     }
+    const message = db.prepare("INSERT INTO messages(id,user_id,content,created_at,is_read) VALUES(?,'admin_ui',?,?,?)");
+    db.transaction(() => {
+      for (let i = 0; i < 225; i++) {
+        message.run('notice_' + i, '旧消息' + i, new Date(Date.UTC(2000, 0, i + 1)).toISOString(), Number(i >= 21));
+      }
+    })();
     const app = express();
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
     for (const name of ['index', 'reports']) {
