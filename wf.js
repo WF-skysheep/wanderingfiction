@@ -8,6 +8,7 @@ let state = {
   projectsHasMore: false,
   projectsLoadingMore: false,
   selectedProjectId: null,
+  detail: null,
   users: [],
   adminProjects: [],
   canCloseMessageModal: false,
@@ -157,27 +158,42 @@ async function bootstrap() {
   const requestedProjectId = params.get('project') || '';
   if (requestedProjectId) state.selectedProjectId = requestedProjectId;
 
-  const admin = state.user.role === 'admin';
-  el('btnAdmin').classList.toggle('hidden', !admin);
-  el('adminPanel').classList.toggle('hidden', !admin);
+  el('adminPanel').classList.add('hidden');
+  el('btnAdmin').setAttribute('aria-expanded', 'false');
   await Promise.all([
-    refreshProjects().catch(() => {
-      el('projectBriefList').textContent = '作品列表暂时无法加载，请刷新重试。';
-    }),
+    refreshProjects(),
     refreshUnreadDot().catch(() => {}),
     refreshCreatorWorkspace(),
-    admin && refreshAdminData().catch((error) => toast(userErrorMessage(error), true)),
   ]);
-  if (requestedProjectId && state.selectedProjectId !== requestedProjectId) {
-    await selectProjectById(requestedProjectId).catch(() => {});
-  }
 }
 
 async function selectProjectById(projectId) {
   if (!projectId) return;
   state.selectedProjectId = projectId;
+  if (state.focusWriteAfterRender !== projectId) state.focusWriteAfterRender = null;
   renderProjectBriefList();
-  await loadProjectDetail(projectId);
+  if (!await loadProjectDetail(projectId)) return false;
+  updateProjectUrl(projectId);
+  return true;
+}
+
+function updateProjectUrl(projectId) {
+  if (!/^https?:$/.test(location.protocol)) return;
+  const url = new URL(location.href);
+  if (projectId) url.searchParams.set('project', projectId);
+  else url.searchParams.delete('project');
+  if (url.href !== location.href) {
+    try { history.replaceState(history.state, '', url); } catch { /* Navigation still works in restricted frames. */ }
+  }
+}
+
+function forgetProject(projectId) {
+  try { localStorage.removeItem(readerKey({ id: projectId })); } catch { /* Storage is optional. */ }
+  if (state.selectedProjectId !== projectId) return;
+  state.selectedProjectId = state.detail = null;
+  state.projectDetailRequest++;
+  el('projectDetail').replaceChildren();
+  updateProjectUrl(null);
 }
 
 window.addEventListener('wf-notices-read', () => {
@@ -399,14 +415,8 @@ function bindCreatorWorkspaceActions(root) {
   root.querySelectorAll('[data-workspace-writing]').forEach((button) => {
     button.onclick = async () => {
       const projectId = button.dataset.workspaceWriting;
-      state.selectedProjectId = projectId;
       state.focusWriteAfterRender = projectId;
-      renderProjectBriefList();
-      try {
-        await loadProjectDetail(projectId);
-      } catch (error) {
-        toast(userErrorMessage(error), true);
-      }
+      await selectProjectById(projectId);
     };
   });
   root.querySelectorAll('[data-workspace-opening]').forEach((button) => {
@@ -420,60 +430,146 @@ const LOBBY_PREVIEW_SIZE = 7;
 let lobbyExpanded = false;
 let lobbyGeneration = 0;
 let lobbyRetry = false;
+let lobbyLoading = false;
+let lobbyFailed = false;
+let lobbyQuery = '';
+let lobbyScope = 'all';
+let lobbyTimer;
+
+// The open story (including comments and the writer's editor) survives a new list query.
+function projectById(id) {
+  return state.detail?.id === id ? state.detail : state.projects.find(p => p.id === id);
+}
+
+function lobbyPath(page) {
+  const params = new URLSearchParams({ summary: '1', page, limit: PROJECT_SUMMARY_PAGE_SIZE });
+  if (lobbyQuery) params.set('q', lobbyQuery);
+  if (lobbyScope !== 'all') params.set('scope', lobbyScope);
+  return '/projects?' + params;
+}
 
 function syncLoadMoreProjectsButton() {
   const btn = el('loadMoreProjectsBtn');
-  if (!btn) return;
-  btn.hidden = !state.projectsHasMore && state.projects.length <= LOBBY_PREVIEW_SIZE;
+  btn.hidden = lobbyLoading || lobbyFailed || (!state.projectsHasMore && state.projects.length <= LOBBY_PREVIEW_SIZE);
   btn.setAttribute('aria-expanded', String(lobbyExpanded));
   btn.disabled = state.projectsLoadingMore;
   btn.textContent = state.projectsLoadingMore ? '正在展开全部项目…' : lobbyRetry ? '重试加载其余项目' : lobbyExpanded ? '收起项目' : '展开全部项目';
 }
 
-async function refreshProjects() {
+function syncLobbyStatus() {
+  const count = state.projects.length;
+  const filtered = lobbyQuery || lobbyScope !== 'all';
+  const status = el('lobbyStatus');
+  const reset = el('resetLobby');
+  const list = el('projectBriefList');
+  list.setAttribute('aria-busy', String(lobbyLoading || state.projectsLoadingMore));
+  list.inert = lobbyLoading;
+  reset.hidden = !lobbyFailed && (!filtered || lobbyLoading || count > 0);
+  reset.textContent = lobbyFailed ? '重新加载' : '查看全部作品';
+  syncLoadMoreProjectsButton();
+  if (lobbyLoading) status.textContent = list.childElementCount ? '' : '正在查找作品…';
+  else if (lobbyFailed) status.textContent = '暂时无法加载作品，请重试。';
+  else if (!count) {
+    const empty = {
+      all: '还没有作品，写个开篇吧。',
+      open: '暂无空笔作品，稍后再来看看吧。',
+      subscribed: '还没有追更作品。可在作品详情中点「追更作品」。',
+      mine: '这里会显示你发起或续写过的作品。',
+    };
+    status.textContent = lobbyQuery ? '没有匹配的作品，试试其他书名或创建者。' : empty[lobbyScope];
+  } else {
+    status.textContent = filtered ? (state.projectsHasMore ? `已找到至少 ${count} 部作品` : `找到 ${count} 部作品`) : '';
+  }
+}
+
+async function refreshLobby() {
+  clearTimeout(lobbyTimer);
   const generation = ++lobbyGeneration;
-  const data = await api(`/projects?summary=1&page=1&limit=${PROJECT_SUMMARY_PAGE_SIZE}`);
+  lobbyLoading = true;
+  lobbyFailed = lobbyRetry = state.projectsLoadingMore = false;
+  syncLobbyStatus();
+  let data;
+  try {
+    data = await api(lobbyPath(1));
+  } catch {
+    if (generation !== lobbyGeneration) return;
+    lobbyLoading = false;
+    lobbyFailed = true;
+    renderProjectBriefList();
+    return;
+  }
   if (generation !== lobbyGeneration) return;
-  state.projectsLoadingMore = false;
-  lobbyRetry = false;
+  lobbyLoading = false;
   state.projects = data.projects || [];
   state.projectsPage = 1;
   state.projectsHasMore = Boolean(data.hasMore);
-  syncLoadMoreProjectsButton();
-  const list = el('projectBriefList');
-  const detail = el('projectDetail');
-  el('returnProjectList').hidden = !state.projects.length;
-  if (!state.projects.length) {
-    list.innerHTML = '<p class="muted">暂无项目，创建一个开始接力吧。</p>';
-    detail.innerHTML = '<p class="muted">暂无项目可查看详情。</p>';
-    state.selectedProjectId = null;
-    return;
-  }
-
-  if (lobbyExpanded && state.projectsHasMore) await loadRemainingProjects();
-  if (generation !== lobbyGeneration) return;
-  if (!state.selectedProjectId || !state.projects.some((p) => p.id === state.selectedProjectId)) {
-    state.selectedProjectId = state.projects[0].id;
-  }
+  const first = !state.selectedProjectId && state.projects[0];
+  if (first) state.selectedProjectId = first.id;
+  if (!state.selectedProjectId) el('projectDetail').innerHTML = '<p class="muted">暂无作品可查看。</p>';
   renderProjectBriefList();
-  try {
-    await loadProjectDetail(state.selectedProjectId);
-  } catch (error) {
-    detail.innerHTML = '<p class="muted">故事内容加载失败，请稍后重试。</p>';
-    toast(userErrorMessage(error), true);
-  }
+  await Promise.all([
+    first && loadProjectDetail(first.id),
+    lobbyExpanded && state.projectsHasMore && loadRemainingProjects(),
+  ]);
 }
+
+async function refreshProjects() {
+  const selected = state.selectedProjectId;
+  await Promise.all([refreshLobby(), selected && loadProjectDetail(selected)]);
+}
+
+function searchLobby(scope, delay = 0) {
+  const field = el('projectSearch');
+  clearTimeout(lobbyTimer);
+  ++lobbyGeneration; // Invalidate even during debounce, including old page-two responses.
+  lobbyQuery = field.value.trim();
+  lobbyScope = scope;
+  lobbyExpanded = false;
+  lobbyLoading = true;
+  lobbyFailed = false;
+  el('clearProjectSearch').hidden = !field.value;
+  document.querySelectorAll('[data-lobby-scope]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.lobbyScope === scope));
+  });
+  renderProjectBriefList();
+  if (delay) lobbyTimer = setTimeout(refreshLobby, delay);
+  else refreshLobby();
+}
+
+const projectSearch = el('projectSearch');
+projectSearch.addEventListener('input', event => {
+  if (!event.isComposing) searchLobby(lobbyScope, projectSearch.value.trim() ? 220 : 0);
+});
+projectSearch.addEventListener('compositionend', () => searchLobby(lobbyScope, 220));
+el('projectSearchForm').onsubmit = event => {
+  event.preventDefault();
+  searchLobby(lobbyScope);
+  projectSearch.blur();
+};
+el('clearProjectSearch').onclick = () => {
+  projectSearch.value = '';
+  searchLobby(lobbyScope);
+  projectSearch.focus();
+};
+document.querySelectorAll('[data-lobby-scope]').forEach(button => {
+  button.onclick = () => searchLobby(button.dataset.lobbyScope);
+});
+el('resetLobby').onclick = () => {
+  if (!lobbyFailed) projectSearch.value = '';
+  searchLobby(lobbyFailed ? lobbyScope : 'all');
+  projectSearch.focus({ preventScroll: true });
+};
 
 async function loadRemainingProjects() {
   const generation = lobbyGeneration;
   state.projectsLoadingMore = true;
   lobbyRetry = false;
-  syncLoadMoreProjectsButton();
+  syncLobbyStatus();
   try {
     const ids = new Set(state.projects.map(p => p.id));
     while (state.projectsHasMore && lobbyExpanded) {
       const page = state.projectsPage + 1;
-      const data = await api(`/projects?summary=1&page=${page}&limit=${PROJECT_SUMMARY_PAGE_SIZE}`);
+      const data = await api(lobbyPath(page));
       if (generation !== lobbyGeneration) return;
       for (const project of data.projects || []) {
         if (!ids.has(project.id)) { state.projects.push(project); ids.add(project.id); }
@@ -489,7 +585,7 @@ async function loadRemainingProjects() {
 }
 
 function toggleLobby() {
-  if (state.projectsLoadingMore) return;
+  if (lobbyLoading || lobbyFailed || state.projectsLoadingMore) return;
   lobbyExpanded = lobbyRetry || !lobbyExpanded;
   renderProjectBriefList();
   if (lobbyExpanded && state.projectsHasMore) loadRemainingProjects();
@@ -506,78 +602,97 @@ let loadingDetail = null;
 async function loadProjectDetail(projectId) {
   if (!projectId) return;
   const requestId = ++state.projectDetailRequest;
-  el('projectDetail').innerHTML = '<p class="muted">正在加载故事内容...</p>';
+  const detail = el('projectDetail');
+  detail.innerHTML = '<p class="muted">正在加载故事内容...</p>';
   // The comment dialog can still mutate a thread while the detail view is reloading.
   const request = loadingDetail = {projectId, summaries: new Map()};
+  const current = () => requestId === state.projectDetailRequest && state.selectedProjectId === projectId;
   let data;
-  try { data = await api('/projects/' + encodeURIComponent(projectId)); }
-  finally { if (loadingDetail === request) loadingDetail = null; }
-  if (requestId !== state.projectDetailRequest || state.selectedProjectId !== projectId) return;
-  const index = state.projects.findIndex((project) => project.id === projectId);
-  if (!data.project) return;
+  try {
+    data = await api('/projects/' + encodeURIComponent(projectId));
+    if (!data.project) throw Error('未找到作品');
+  } catch (error) {
+    if (!current()) return;
+    state.detail = null;
+    const missing = error.status === 404;
+    detail.innerHTML = missing
+      ? '<p class="muted">这部作品已不存在，请从大厅选择其他作品。</p>'
+      : '<p class="muted">故事内容加载失败。</p><button type="button" class="ghost">重新加载正文</button>';
+    if (!missing) detail.querySelector('button').onclick = () => selectProjectById(projectId);
+    toast(missing ? '作品已不存在' : '无法加载正文，请重试', true);
+    return;
+  } finally {
+    if (loadingDetail === request) loadingDetail = null;
+  }
+  if (!current()) return;
   for (const line of data.project.continuations || []) {
     const updated = request.summaries.get(line.id);
     if (updated) Object.assign(line, updated);
   }
+  state.detail = data.project;
+  const index = state.projects.findIndex(project => project.id === projectId);
   if (index >= 0) state.projects[index] = data.project;
-  else state.projects.push(data.project);
   renderProjectBriefList();
   renderSelectedProjectDetail();
+  return true;
 }
 
 function renderProjectBriefList() {
   const list = el('projectBriefList');
   const focusedId = document.activeElement?.dataset.projectBriefId;
-  syncLoadMoreProjectsButton();
+  syncLobbyStatus();
+  el('returnProjectList').hidden = !state.selectedProjectId && !state.projects.length;
+  if (lobbyLoading) return;
+  if (lobbyFailed) {
+    list.replaceChildren();
+    return;
+  }
   const visible = lobbyExpanded ? state.projects : state.projects.slice(0, LOBBY_PREVIEW_SIZE);
-  const selected = state.projects.find(p => p.id === state.selectedProjectId);
-  if (!lobbyExpanded && selected && !visible.includes(selected)) visible[visible.length - 1] = selected;
-  list.innerHTML = visible.map((p) => {
+  if (!lobbyExpanded && visible.length && !visible.some(p => p.id === state.selectedProjectId)) {
+    const offPage = !lobbyQuery && lobbyScope === 'all' && state.projectsHasMore;
+    const selected = offPage ? projectById(state.selectedProjectId) : state.projects.find(p => p.id === state.selectedProjectId);
+    if (selected) visible[visible.length - 1] = selected;
+  }
+  list.innerHTML = visible.map(p => {
     const active = p.id === state.selectedProjectId;
     const st = projectStats(p);
-    const parts = [`${st.segs} 段约 ${st.chars} 字`];
-    if (p.status === 'completed') {
-      parts.unshift('✅ 已完结');
-    } else {
-      parts.unshift('连载中');
-      parts.push(p.currentWriterName ? '✍️ ' + p.currentWriterName : '虚位以待');
-    }
+    const open = p.status === 'in_progress' && !p.currentWriterId;
+    const status = p.status === 'completed' ? '已完结' : open ? '可接力' :
+      p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
     return `
-      <button class="project-brief ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-project-brief-id="${p.id}">
-        <p class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</p>
-        <p class="project-brief-meta">${escapeHtml(parts.join(' · '))}</p>
+      <button class="project-brief ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-project-brief-id="${escapeHtml(p.id)}">
+        <span class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
+        ${lobbyQuery ? `<span class="project-brief-byline">创建者 · ${escapeHtml(p.creatorName)}</span>` : ''}
+        <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
       </button>
     `;
   }).join('');
 
-  list.querySelectorAll('[data-project-brief-id]').forEach((btn) => {
+  list.querySelectorAll('[data-project-brief-id]').forEach(btn => {
     if (btn.dataset.projectBriefId === focusedId) btn.focus({ preventScroll: true });
     btn.onclick = () => {
-      const projectId = btn.getAttribute('data-project-brief-id');
-      if (!projectId) return;
+      const projectId = btn.dataset.projectBriefId;
       if (!window.matchMedia('(min-width: 980px)').matches) {
         el('projectDetailTitle').focus({ preventScroll: true });
         el('projectDetailPanel').scrollIntoView({ block: 'start', behavior: 'instant' });
       }
-      if (projectId === state.selectedProjectId) {
-        const selected = state.projects.find((project) => project.id === projectId);
-        if (Array.isArray(selected?.continuations)) return;
+      if (state.selectedProjectId === projectId && state.detail?.id === projectId && !loadingDetail) {
+        const summary = state.projects.find(p => p.id === projectId);
+        if (!summary || ['updatedAt', 'status', 'currentWriterId', 'isSubscribed'].every(key => summary[key] === state.detail[key])) {
+          updateProjectUrl(projectId);
+          return;
+        }
       }
-      state.selectedProjectId = projectId;
-      renderProjectBriefList();
-      loadProjectDetail(projectId).catch((error) => {
-        if (state.selectedProjectId !== projectId) return;
-        el('projectDetail').innerHTML = '<p class="muted">故事内容加载失败，请稍后重试。</p>';
-        toast(userErrorMessage(error), true);
-      });
+      selectProjectById(projectId);
     };
   });
 }
 
 el('returnProjectList').onclick = () => {
   const selected = el('projectBriefList').querySelector('[aria-pressed="true"]');
-  selected?.focus({ preventScroll: true });
-  selected?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const target = selected || document.querySelector('[data-lobby-scope][aria-pressed="true"]');
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center', behavior: 'instant' });
 };
 
 function countEffectiveChars(text) {
@@ -678,7 +793,7 @@ function renderProjectDetail(p) {
     <div class="row project-reading-actions">
       ${canWrite ? '<button class="js-focus-write" type="button">继续写作</button>' : ''}
       ${canClaim ? '<button class="js-claim" type="button">接力续写</button>' : ''}
-      <button class="ghost js-reader" type="button">沉浸阅读</button>
+      <button class="ghost js-reader" type="button" title="沉浸阅读">${readerLabel(p)}</button>
       <section class="writing-menu">
         <div class="row">
           <button class="ghost js-collaboration" type="button">创作团队</button>
@@ -759,7 +874,7 @@ function renderProjectDetail(p) {
 
 function renderSelectedProjectDetail() {
   const box = el('projectDetail');
-  const selected = state.projects.find((p) => p.id === state.selectedProjectId);
+  const selected = projectById(state.selectedProjectId);
   if (!selected) {
     box.innerHTML = '<p class="muted">请先从左侧选择一个项目。</p>';
     return;
@@ -791,12 +906,12 @@ function bindProjectActions(pid) {
       collaborationBtn.onclick = () => openCollaboration(pid);
     }
 
-    const currentProject = state.projects.find((item) => item.id === pid);
+    const currentProject = projectById(pid);
 
     const subscriptionBtn = card.querySelector('.js-project-subscription');
     if (subscriptionBtn) {
       subscriptionBtn.onclick = async () => {
-        const project = state.projects.find((item) => item.id === pid);
+        const project = projectById(pid);
         const subscribed = Boolean(project?.isSubscribed);
         setButtonBusy(
           subscriptionBtn,
@@ -813,8 +928,9 @@ function bindProjectActions(pid) {
             project.subscriberCount = Number(data.subscriberCount || 0);
           }
           communityLoaded.delete('activity');
-          renderProjectBriefList();
-          renderSelectedProjectDetail();
+          if (lobbyScope === 'subscribed') refreshLobby();
+          else renderProjectBriefList();
+          if (state.selectedProjectId === pid && !loadingDetail) renderSelectedProjectDetail();
           toast(subscribed ? '已取消追更' : '已追更，更新会进入动态和创作通知');
         } catch (error) {
           setButtonBusy(subscriptionBtn, false);
@@ -1194,7 +1310,7 @@ function bindProjectActions(pid) {
       try {
         await api('/projects/' + pid, { method: 'DELETE' });
         toast('项目已删除');
-        if (state.selectedProjectId === pid) state.selectedProjectId = null;
+        forgetProject(pid);
         await refreshProjectsAndWorkspace();
         if (state.user.role === 'admin') await refreshAdminData();
       } catch (e) { toast(userErrorMessage(e), true); }
@@ -1497,7 +1613,7 @@ function refreshThread(pid, cid, afterWrite = false) {
     if (loadingDetail?.projectId === pid && (afterWrite || loadingDetail.summaries.has(cid))) {
       loadingDetail.summaries.set(cid, summary);
     }
-    const line = state.projects.find(item => item.id === pid)?.continuations?.find(item => item.id === cid);
+    const line = projectById(pid)?.continuations?.find(item => item.id === cid);
     if (line) Object.assign(line, summary);
     for (const panel of panels()) {
       panel.querySelector('[data-thread-count]').textContent = summary.commentCount ? `${summary.commentCount} 条评论` : '';
@@ -1763,12 +1879,7 @@ async function openNotificationTarget(message) {
   }
   if (action === 'worldbook') {
     if (projectId) {
-      if (!state.projects.some((project) => project.id === projectId)) {
-        await refreshProjects();
-      }
-      state.selectedProjectId = projectId;
-      renderProjectBriefList();
-      await loadProjectDetail(projectId);
+      if (!await selectProjectById(projectId)) return;
       el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
@@ -1791,12 +1902,7 @@ async function openNotificationTarget(message) {
     openRevision(projectId, message.targetId);
     return;
   }
-  if (!state.projects.some((project) => project.id === projectId)) {
-    await refreshProjects();
-  }
-  state.selectedProjectId = projectId;
-  renderProjectBriefList();
-  await loadProjectDetail(projectId);
+  if (!await selectProjectById(projectId)) return;
   el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1869,8 +1975,8 @@ async function openMessageCenter(forceOpen) {
 }
 
 async function refreshAdminData() {
-  const usersResp = await api('/admin/users');
-  const projectsResp = await api('/admin/projects');
+  if (el('adminPanel').classList.contains('hidden')) return;
+  const [usersResp, projectsResp] = await Promise.all([api('/admin/users'), api('/admin/projects')]);
   state.users = usersResp.users || [];
   state.adminProjects = projectsResp.projects || [];
 
@@ -1925,6 +2031,7 @@ async function refreshAdminData() {
       if (!confirm('确认强制删除该项目？')) return;
       try {
         await api('/admin/projects/' + btn.dataset.id, { method: 'DELETE' });
+        forgetProject(btn.dataset.id);
         toast('项目已强制删除');
         await refreshAdminData();
         await refreshProjectsAndWorkspace();
@@ -2324,10 +2431,9 @@ function renderCommunitySubscriptions() {
           '/projects/' + encodeURIComponent(button.dataset.projectId) + '/subscription',
           { method: 'DELETE' }
         );
-        const project = state.projects.find(
-          (item) => item.id === button.dataset.projectId
-        );
+        const project = projectById(button.dataset.projectId);
         if (project) project.isSubscribed = false;
+        if (lobbyScope === 'subscribed') refreshLobby();
         communityLoaded.delete('activity');
         communityLoaded.delete('plaza');
         toast('已取消追更');
@@ -2581,12 +2687,7 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
 async function openCommunityProject(projectId) {
   if (!projectId) return;
   closeCommunity();
-  if (!state.projects.some((project) => project.id === projectId)) {
-    await refreshProjectsAndWorkspace();
-  }
-  state.selectedProjectId = projectId;
-  renderProjectBriefList();
-  await loadProjectDetail(projectId);
+  if (!await selectProjectById(projectId)) return;
   el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -2624,12 +2725,7 @@ function focusRelayTarget(projectId, continuationId) {
 async function openRelayProject(projectId, continuationId) {
   if (!projectId) return;
   closeCommunity();
-  if (!state.projects.some((project) => project.id === projectId)) {
-    await refreshProjectsAndWorkspace();
-  }
-  state.selectedProjectId = projectId;
-  renderProjectBriefList();
-  await loadProjectDetail(projectId);
+  if (!await selectProjectById(projectId)) return;
   focusRelayTarget(projectId, continuationId);
 }
 
@@ -2993,14 +3089,42 @@ const READER_AUTHOR_KEY = 'wf_reader_authors';
 const READER_FONTS = [16, 18, 20, 22];
 let readerProject = null;
 let readerProgressFrame = 0;
+let readerSaveTimer;
+let readerParagraphs = [];
+let readerAnchor = null;
+let readerWidth = 0;
+let readerFont = 1;
+let showAuthors = false;
+const readerShell = el('readerShell');
+const readerBar = readerShell.querySelector('.reader-bar');
+const readerToc = el('readerToc');
 
-function readerFontIndex() {
-  const n = parseInt(localStorage.getItem(READER_FONT_KEY) || '1', 10);
-  return Math.min(READER_FONTS.length - 1, Math.max(0, isNaN(n) ? 1 : n));
+function readerKey(p) {
+  return 'wf_reader_position:' + state.user.id + ':' + p.id;
+}
+
+function savedPosition(p) {
+  try {
+    const mark = JSON.parse(localStorage.getItem(readerKey(p)));
+    if (mark && Number.isInteger(mark.paragraph) && mark.paragraph >= 0 &&
+        Number.isFinite(mark.offset) && mark.offset >= 0 && mark.offset <= 1 &&
+        p.continuations?.some(line => line.id === mark.id)) return mark;
+  } catch { /* Reading remains available with blocked or corrupt storage. */ }
+  return null;
+}
+
+function readerLabel(p) {
+  const mark = savedPosition(p);
+  if (!mark) return '沉浸阅读';
+  const atEnd = mark.endId && mark.endId === p.continuations.at(-1).id;
+  const index = atEnd ? p.continuations.length - 1 : p.continuations.findIndex(line => line.id === mark.id);
+  return `继续阅读 · 第 ${index + 1} 段`;
 }
 
 function applyReaderFont() {
-  el('readerBody').style.fontSize = READER_FONTS[readerFontIndex()] + 'px';
+  el('readerBody').style.fontSize = READER_FONTS[readerFont] + 'px';
+  el('readerFontDown').disabled = readerFont === 0;
+  el('readerFontUp').disabled = readerFont === READER_FONTS.length - 1;
 }
 
 function storyText(p) {
@@ -3015,42 +3139,91 @@ function storyText(p) {
 
 function renderReaderBody() {
   const p = readerProject;
-  if (!p) return;
-  const showAuthors = localStorage.getItem(READER_AUTHOR_KEY) === '1';
   el('readerAuthorToggle').classList.toggle('on', showAuthors);
-  const html = (p.continuations || []).map(line => {
-    const paras = String(line.content || '')
-      .split(/\n+/)
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .map((t) => `<p>${escapeHtml(t)}</p>`)
-      .join('');
-    const mark = showAuthors
-      ? `<span class="reader-author-mark">${escapeHtml(line.authorName)}</span>`
-      : '';
+  el('readerAuthorToggle').setAttribute('aria-pressed', String(showAuthors));
+  const html = p.continuations.map((line, index) => {
+    const paras = String(line.content || '').split(/\n+/).map(t => t.trim()).filter(Boolean)
+      .map((t, n) => `<p data-segment="${index}" data-paragraph="${n}">${escapeHtml(t)}</p>`).join('');
+    const mark = showAuthors ? `<span class="reader-author-mark">${escapeHtml(line.authorName)}</span>` : '';
     return paras + mark;
   }).join('');
   el('readerBody').innerHTML = html || '<p>（这个故事还没有内容）</p>';
+  readerParagraphs = el('readerBody').querySelectorAll('p[data-segment]');
   el('readerEnd').textContent = p.status === 'completed' ? '—— 全文完 ——' : '—— 未完待续，等你来写 ——';
 }
 
-function updateReaderProgress() {
-  readerProgressFrame = 0;
-  const shell = el('readerShell');
-  const max = shell.scrollHeight - shell.clientHeight;
-  const ratio = max > 0 ? shell.scrollTop / max : 1;
-  el('readerProgress').style.width = (ratio * 100).toFixed(1) + '%';
+// Anchor to a published continuation and its paragraph, never the height of the whole story.
+// A binary search keeps long manuscripts cheap to track. The sticky bar hides the top edge.
+function readerPosition() {
+  if (!readerParagraphs.length || readerShell.scrollTop <= 1) return null;
+  const edge = readerBar.getBoundingClientRect().bottom + 12;
+  let low = 0, high = readerParagraphs.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (readerParagraphs[mid].getBoundingClientRect().bottom < edge) low = mid + 1;
+    else high = mid;
+  }
+  const node = readerParagraphs[Math.min(low, readerParagraphs.length - 1)];
+  const rect = node.getBoundingClientRect();
+  const atEnd = readerShell.scrollHeight - readerShell.clientHeight - readerShell.scrollTop <= 1;
+  return {
+    id: readerProject.continuations[node.dataset.segment].id,
+    segment: Number(node.dataset.segment),
+    paragraph: Number(node.dataset.paragraph),
+    offset: Math.max(0, Math.min(1, (edge - rect.top) / rect.height)),
+    endId: atEnd ? readerProject.continuations.at(-1).id : null,
+  };
 }
 
-function scheduleReaderProgress() {
-  if (readerProgressFrame) return;
-  readerProgressFrame = requestAnimationFrame(updateReaderProgress);
+function restorePosition(mark) {
+  const lines = readerProject.continuations;
+  const index = mark ? lines.findIndex(line => line.id === mark.id) : -1;
+  if (index < 0) {
+    readerShell.scrollTop = 0;
+  } else if (mark.endId && mark.endId === lines.at(-1).id) {
+    readerShell.scrollTop = readerShell.scrollHeight;
+  } else {
+    const nodes = el('readerBody').querySelectorAll(`p[data-segment="${index}"]`);
+    const node = nodes[Math.min(mark.paragraph, nodes.length - 1)];
+    if (node) {
+      const rect = node.getBoundingClientRect();
+      readerShell.scrollTop += rect.top - readerBar.getBoundingClientRect().bottom - 12 + rect.height * mark.offset;
+    } else readerShell.scrollTop = 0;
+  }
+  updateReaderProgress();
+}
+
+function saveReaderPosition() {
+  clearTimeout(readerSaveTimer);
+  if (!readerProject) return;
+  const mark = readerPosition();
+  try {
+    const key = readerKey(readerProject);
+    if (mark) localStorage.setItem(key, JSON.stringify(mark));
+    else localStorage.removeItem(key);
+  } catch { /* Storage is optional. */ }
+}
+
+function updateReaderProgress() {
+  if (!readerProject) return;
+  const max = readerShell.scrollHeight - readerShell.clientHeight;
+  const ratio = max > 0 ? Math.max(0, Math.min(1, readerShell.scrollTop / max)) : 1;
+  el('readerProgress').style.width = (ratio * 100).toFixed(1) + '%';
+  const mark = readerPosition();
+  const lines = readerProject.continuations;
+  readerAnchor = mark;
+  readerWidth = readerShell.clientWidth;
+  const current = mark?.endId ? lines.length : (mark?.segment ?? 0) + 1;
+  const location = lines.length ? `第 ${current} / ${lines.length} 段 · ${Math.round(ratio * 100)}%` : '';
+  if (el('readerLocation').textContent !== location) el('readerLocation').textContent = location;
+  return current - 1;
 }
 
 function openReader(pid) {
-  const p = state.projects.find((x) => x.id === pid);
-  if (!p) return;
+  const p = projectById(pid);
+  if (!p?.continuations) return;
   readerProject = p;
+  updateProjectUrl(pid);
   const st = projectStats(p);
   el('readerTitle').textContent = p.name;
   el('readerBookTitle').textContent = p.name;
@@ -3059,44 +3232,108 @@ function openReader(pid) {
   const canExport = state.user && state.user.role === 'admin';
   el('readerCopy').style.display = canExport ? '' : 'none';
   el('readerExport').style.display = canExport ? '' : 'none';
+  el('readerTocButton').disabled = !st.segs;
+  try {
+    const n = Number(localStorage.getItem(READER_FONT_KEY) ?? 1);
+    readerFont = READER_FONTS[n] ? n : 1;
+    showAuthors = localStorage.getItem(READER_AUTHOR_KEY) === '1';
+  } catch { /* Keep in-memory preferences. */ }
   applyReaderFont();
   renderReaderBody();
   el('readerMask').showModal();
-  el('readerShell').scrollTop = 0;
-  updateReaderProgress();
+  restorePosition(savedPosition(p));
 }
 
 function closeReader() {
+  saveReaderPosition();
   if (readerProgressFrame) cancelAnimationFrame(readerProgressFrame);
   readerProgressFrame = 0;
+  const button = el('projectDetail').querySelector('.js-reader');
+  if (button && state.selectedProjectId === readerProject?.id) button.textContent = readerLabel(readerProject);
   readerProject = null;
+  readerParagraphs = [];
+  readerAnchor = null;
+  readerToc.close();
   el('readerMask').close();
+  el('readerBody').replaceChildren();
+  el('readerTocList').replaceChildren();
 }
 
+function changeReaderStyle(step) {
+  const mark = readerPosition();
+  if (step) {
+    readerFont = Math.max(0, Math.min(READER_FONTS.length - 1, readerFont + step));
+    applyReaderFont();
+  } else {
+    showAuthors = !showAuthors;
+    renderReaderBody();
+  }
+  restorePosition(mark);
+  try {
+    if (step) localStorage.setItem(READER_FONT_KEY, String(readerFont));
+    else localStorage.setItem(READER_AUTHOR_KEY, showAuthors ? '1' : '0');
+  } catch { /* Keep in-memory preferences. */ }
+}
+
+el('readerTocButton').onclick = () => {
+  const current = updateReaderProgress();
+  const list = el('readerTocList');
+  list.innerHTML = readerProject.continuations.map((line, index) => {
+    const preview = String(line.content || '').trim().slice(0, 90).replace(/\s+/g, ' ');
+    return `<button type="button" data-jump="${index}" ${index === current ? 'aria-current="location"' : ''}>
+      <strong>第 ${index + 1} 段</strong><span>${escapeHtml(preview)}</span>
+    </button>`;
+  }).join('');
+  readerToc.showModal();
+  list.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+};
+
+function jumpInReader(index) {
+  readerToc.close();
+  const line = readerProject.continuations[index];
+  restorePosition(line ? {id: line.id, paragraph: 0, offset: 0} : null);
+  saveReaderPosition();
+}
+
+el('readerTocList').onclick = event => {
+  const target = event.target.closest('[data-jump]');
+  if (target) jumpInReader(Number(target.dataset.jump));
+};
+el('readerStart').onclick = () => jumpInReader(-1);
+el('readerLatest').onclick = () => jumpInReader(readerProject.continuations.length - 1);
+el('readerFontUp').onclick = () => changeReaderStyle(1);
+el('readerFontDown').onclick = () => changeReaderStyle(-1);
+el('readerAuthorToggle').onclick = () => changeReaderStyle(0);
 el('readerClose').onclick = closeReader;
 el('readerMask').addEventListener('cancel', (event) => {
   event.preventDefault();
   closeReader();
 });
-el('readerShell').addEventListener('scroll', scheduleReaderProgress, { passive: true });
+readerShell.addEventListener('scroll', () => {
+  if (!readerProject) return;
+  if (!readerProgressFrame) readerProgressFrame = requestAnimationFrame(() => {
+    readerProgressFrame = 0;
+    updateReaderProgress();
+  });
+  clearTimeout(readerSaveTimer);
+  readerSaveTimer = setTimeout(saveReaderPosition, 350);
+}, { passive: true });
+window.addEventListener('pagehide', saveReaderPosition);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) saveReaderPosition();
+});
+window.addEventListener('resize', () => {
+  if (!readerProject) return;
+  // Reflow changes the text at a fixed scrollTop. Restore the last pre-resize anchor.
+  if (readerShell.clientWidth !== readerWidth) restorePosition(readerAnchor);
+  else updateReaderProgress();
+});
 window.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape' || revisionDialog.open || commentsDialog.open) return;
   if (el('msgModal').classList.contains('show') && state.canCloseMessageModal) closeMessageModal();
   else if (el('communityModal').classList.contains('show')) closeCommunity();
   else if (el('collaborationModal').classList.contains('show')) closeCollaboration();
 });
-el('readerFontUp').onclick = () => {
-  localStorage.setItem(READER_FONT_KEY, String(Math.min(READER_FONTS.length - 1, readerFontIndex() + 1)));
-  applyReaderFont();
-};
-el('readerFontDown').onclick = () => {
-  localStorage.setItem(READER_FONT_KEY, String(Math.max(0, readerFontIndex() - 1)));
-  applyReaderFont();
-};
-el('readerAuthorToggle').onclick = () => {
-  localStorage.setItem(READER_AUTHOR_KEY, localStorage.getItem(READER_AUTHOR_KEY) === '1' ? '0' : '1');
-  renderReaderBody();
-};
 el('readerCopy').onclick = async () => {
   if (!readerProject) return;
   try {
@@ -3832,6 +4069,7 @@ el('createProject').onclick = async () => {
       body,
     });
     state.selectedProjectId = result.projectId;
+    updateProjectUrl(result.projectId);
     clearCreateFields();
     closeComposer();
     if (Array.isArray(result?.newlyUnlockedAwards) && result.newlyUnlockedAwards.length) {
@@ -3861,8 +4099,26 @@ el('createProject').onclick = async () => {
 syncCreateMode();
 
 
-el('btnAdmin').onclick = () => {
-  document.getElementById('adminPanel').scrollIntoView({ behavior: 'smooth' });
+function closeAdminPanel() {
+  el('adminPanel').classList.add('hidden');
+  el('btnAdmin').setAttribute('aria-expanded', 'false');
+  el('btnAdmin').focus();
+}
+el('closeAdminPanel').onclick = closeAdminPanel;
+el('btnAdmin').onclick = async () => {
+  if (state.user?.role !== 'admin' || state.emailBindRequired) return;
+  const panel = el('adminPanel');
+  if (!panel.classList.contains('hidden')) return closeAdminPanel();
+  panel.classList.remove('hidden');
+  el('btnAdmin').setAttribute('aria-expanded', 'true');
+  el('closeAdminPanel').focus({preventScroll:true});
+  panel.scrollIntoView({block:'start'});
+  try {
+    await refreshAdminData();
+  } catch (error) {
+    closeAdminPanel();
+    toast(userErrorMessage(error), true);
+  }
 };
 
 el('btnMessages').onclick = async () => {

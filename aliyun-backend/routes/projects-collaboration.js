@@ -134,6 +134,21 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     const query = String(req.query.q || '').trim().slice(0, MAX_PROJECT_NAME_LENGTH);
 
     if (isSummary) {
+      // Apply the scope before pagination. Only fixed SQL fragments can enter the query.
+      const scope = req.query.scope ?? 'all';
+      let scopeSql = '';
+      const scopeParams = [];
+      if (scope === 'open') {
+        scopeSql = "AND p.status = 'in_progress' AND p.current_writer_id IS NULL";
+      } else if (scope === 'subscribed') {
+        scopeSql = 'AND p.id IN (SELECT project_id FROM project_subscriptions WHERE subscriber_id = ?)';
+        scopeParams.push(req.user.id);
+      } else if (scope === 'mine') {
+        scopeSql = 'AND (p.creator_id = ? OR p.id IN (SELECT project_id FROM continuations WHERE author_id = ?))';
+        scopeParams.push(req.user.id, req.user.id);
+      } else if (scope !== 'all') {
+        return fail(res, 400, '作品筛选条件无效');
+      }
       const rows = db
         .prepare(
           `WITH paged AS (
@@ -144,7 +159,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
              LEFT JOIN users cu ON cu.id = p.creator_id
              LEFT JOIN users wu ON wu.id = p.current_writer_id
              LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
-             WHERE ? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0
+             WHERE (? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0)
+             ${scopeSql}
              ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC
              LIMIT ? OFFSET ?
            )
@@ -169,7 +185,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
            GROUP BY p.id
            ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC`
         )
-        .all(query, query, query, limit + 1, offset, req.user.id);
+        .all(query, query, query, ...scopeParams, limit + 1, offset, req.user.id);
       const hasMore = rows.length > limit;
       const summaries = rows.slice(0, limit).map((project) => mapProjectPayload(project));
       return res.json({ projects: summaries, page, limit, hasMore });

@@ -12,7 +12,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=23">
+  <link rel="stylesheet" href="./wf.css?v=24">
   <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
   <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
   <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
@@ -47,7 +47,7 @@
           <div class="btn-row">
             <button class="soft" id="btnCommunity" type="button">接力广场</button>
             <button class="soft" id="btnMessages" type="button">消息中心<span id="msgDot" class="dot" aria-hidden="true"></span></button>
-            <button class="soft hidden" id="btnAdmin" type="button">管理员台</button>
+            <button class="soft hidden" id="btnAdmin" type="button" aria-controls="adminPanel" aria-expanded="false">管理员台</button>
             <button class="ghost" id="btnLogout" type="button">退出登录</button>
           </div>
         </section>
@@ -138,15 +138,33 @@
       </section>
 
       <div class="card" id="projectsPanel">
-        <h2>项目大厅</h2>
-        <button id="openComposerBtn" class="composer-invite" type="button">写新开篇</button>
+        <div class="lobby-heading">
+          <h2>项目大厅</h2>
+          <button id="openComposerBtn" class="composer-invite" type="button">写新开篇</button>
+        </div>
+        <form id="projectSearchForm" role="search" aria-label="查找作品">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input type="search" id="projectSearch" placeholder="搜索书名或创建者" aria-label="搜索书名或创建者用户名" maxlength="80" autocomplete="off" enterkeyhint="search" aria-controls="projectBriefList">
+          <button id="clearProjectSearch" type="button" hidden aria-label="清空搜索">×</button>
+        </form>
+        <div class="lobby-filters" role="group" aria-label="筛选作品">
+          <button type="button" data-lobby-scope="all" aria-pressed="true">全部</button>
+          <button type="button" data-lobby-scope="open" aria-pressed="false">可接力</button>
+          <button type="button" data-lobby-scope="subscribed" aria-pressed="false">追更中</button>
+          <button type="button" data-lobby-scope="mine" aria-pressed="false">我写过</button>
+        </div>
+        <p id="lobbyStatus" class="muted" role="status"></p>
         <div id="projectBriefList" class="project-brief-list"></div>
-        <button id="loadMoreProjectsBtn" class="ghost" type="button" style="width:100%; margin-top:8px;" aria-controls="projectBriefList" aria-expanded="false" hidden>展开全部项目</button>
+        <button id="resetLobby" class="ghost" type="button" hidden>查看全部作品</button>
+        <button id="loadMoreProjectsBtn" class="ghost" type="button" aria-controls="projectBriefList" aria-expanded="false" hidden>展开全部项目</button>
       </div>
 
       <div>
         <div class="card hidden" id="adminPanel" style="margin-bottom:12px;">
-          <h2>管理员台</h2>
+          <div class="project-detail-heading">
+            <h2>管理员台</h2>
+            <button id="closeAdminPanel" type="button" class="ghost">收起管理台</button>
+          </div>
           <p class="muted">可管理用户、项目、发消息并审计关键操作。</p>
 
           <div class="sub-card">
@@ -386,13 +404,15 @@
     <div class="reader-shell" id="readerShell">
       <div class="reader-bar">
         <p class="reader-bar-title" id="readerTitle">--</p>
+        <span id="readerLocation"></span>
         <div class="reader-tools">
-          <button id="readerFontDown" type="button" title="缩小字号">A-</button>
-          <button id="readerFontUp" type="button" title="放大字号">A+</button>
-          <button id="readerAuthorToggle" type="button" title="显示每段作者">作者标记</button>
+          <button id="readerTocButton" type="button" aria-haspopup="dialog" aria-controls="readerToc">目录</button>
+          <button id="readerFontDown" type="button" aria-label="缩小字号" title="缩小字号">A−</button>
+          <button id="readerFontUp" type="button" aria-label="放大字号" title="放大字号">A+</button>
+          <button id="readerAuthorToggle" type="button" title="显示每段作者" aria-pressed="false">作者标记</button>
           <button id="readerCopy" type="button">复制全文</button>
           <button id="readerExport" type="button">导出 TXT</button>
-          <button id="readerClose" type="button">关闭 ✕</button>
+          <button id="readerClose" type="button" aria-label="关闭沉浸阅读">关闭</button>
         </div>
       </div>
       <div class="reader-paper">
@@ -402,11 +422,22 @@
         <p class="reader-end" id="readerEnd">—— 未完待续 ——</p>
       </div>
     </div>
+    <dialog id="readerToc" aria-labelledby="readerTocTitle">
+      <div class="reader-toc-head">
+        <h2 id="readerTocTitle">段落目录</h2>
+        <form method="dialog"><button type="submit" class="ghost" autofocus>关闭</button></form>
+      </div>
+      <div class="reader-toc-jumps">
+        <button type="button" class="soft" id="readerStart">从头读</button>
+        <button type="button" class="soft" id="readerLatest">最新一段</button>
+      </div>
+      <div id="readerTocList"></div>
+    </dialog>
     <div class="toast" role="status"></div>
   </dialog>
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="./wf.js?v=24"></script>
+  <script src="./wf.js?v=25"></script>
 </body>
 </html>

@@ -6,6 +6,17 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const provider = createAIProvider({ WF_AI_PROVIDER: 'mock' });
 const ask = (question) => provider.answerSiteAssistant({ question });
 
+test('网页大厅筛选与本机阅读进度', async () => {
+  for (const text of [CORE_GUIDE, await ask('在哪里找我写过的小说？')]) {
+    assert.match(text, /书名或创建者用户名/);
+    assert.match(text, /可接力.*追更中.*我写过/);
+  }
+  for (const text of [CORE_GUIDE, await ask('如何恢复阅读进度？')]) {
+    assert.match(text, /目录.*从头读.*最新一段/);
+    assert.match(text, /当前浏览器.*不跨设备/);
+  }
+});
+
 test('段落评论允许回复，修订历史单独查阅', async () => {
   assert.match(CORE_GUIDE, /每段[^\n]*评论[^\n]*回复/);
   assert.match(CORE_GUIDE, /版本记录[^\n]*修订前后/);

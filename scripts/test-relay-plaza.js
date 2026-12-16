@@ -32,7 +32,7 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=23', 'wf.js?v=24']) {
+  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=24', 'wf.js?v=25']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
   for (const tab of ['plaza', 'activity', 'profile']) {
@@ -79,6 +79,14 @@ async function main() {
     const A = await register('plaza_author');
     const B = await register('plaza_relay');
     const C = await register('plaza_reader');
+    const summaries = async (account, params) => {
+      const path = '/wf/api/projects?' + new URLSearchParams({summary: 1, ...params});
+      const result = await request(baseUrl, path, {headers: { Cookie: account.cookie }});
+      assert.equal(result.response.status, 200);
+      return result.data;
+    };
+    const matchingIds = async (account, scope, q = '') =>
+      (await summaries(account, {scope, q})).projects.map(item => item.id);
 
     // 未登录一律 401
     let res = await request(baseUrl, '/wf/api/community/plaza');
@@ -136,6 +144,9 @@ async function main() {
     res = await request(baseUrl, '/wf/api/community/plaza', { headers: { Cookie: C.cookie } });
     assert.ok(!res.data.openRelayProjects.some((item) => item.id === p1), '已被领取续写权的作品不应出现在等你接力');
     assert.ok(res.data.openRelayProjects.some((item) => item.id === p2));
+    assert.deepEqual(await matchingIds(C, 'open'), [p2]);
+    assert.deepEqual(await matchingIds(B, 'mine'), [], '只领取续写权不等于已发表');
+    assert.deepEqual(await matchingIds(A, 'open', '雾港'), [], '搜索不能绕过领笔条件');
 
     // B 提交续写（提交后执笔权自动释放），并佩戴称号
     const relayB = `${'潮'.repeat(600)}灯塔熄灭。`;
@@ -229,6 +240,24 @@ async function main() {
     const completedRelay = res.data.recentRelays.find((item) => item.projectId === p2);
     assert.equal(completedRelay.projectStatus, 'completed');
     assert.equal(completedRelay.isOpenForRelay, false);
+
+    // 大厅在分页前按登录者筛选。书名、创建者与四个视图可组合，摘要绝不返回正文。
+    assert.deepEqual(await matchingIds(C, 'open', 'PLAZA_AUTHOR'), [p1]);
+    assert.deepEqual(await matchingIds(C, 'subscribed'), [p1]);
+    assert.deepEqual(await matchingIds(B, 'subscribed'), []);
+    assert.deepEqual(await matchingIds(B, 'mine', '雾港'), [p1]);
+    assert.deepEqual(await matchingIds(C, 'mine'), []);
+    assert.deepEqual(await matchingIds(A, 'all', '灯塔'), [p2]);
+    assert.deepEqual(await matchingIds(A, 'mine', '%_'), []);
+    const mine = {scope: 'mine', limit: 1, q: 'plaza_author'};
+    const firstPage = await summaries(A, mine);
+    const secondPage = await summaries(A, {...mine, page: 2});
+    assert.equal(firstPage.hasMore, true);
+    assert.equal(secondPage.hasMore, false);
+    assert.equal('continuations' in firstPage.projects[0], false);
+    assert.deepEqual(new Set([firstPage.projects[0].id, secondPage.projects[0].id]), new Set([p1, p2]));
+    const invalid = await request(baseUrl, '/wf/api/projects?summary=1&scope=unknown', {headers: { Cookie: A.cookie }});
+    assert.equal(invalid.response.status, 400);
 
     // 合写记录
     res = await request(baseUrl, `/wf/api/community/creators/${A.id}`, { headers: { Cookie: B.cookie } });

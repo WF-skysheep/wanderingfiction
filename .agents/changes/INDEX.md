@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 14:16 | `fullstack` | `committed-local` | 网页项目大厅支持书名和创建者搜索、可接力与个人筛选，沉浸阅读新增段落目录和本机进度，收紧登录后首屏 | [2026-12-16-1416-novel-lobby-search-and-reading-position.md](./2026-12-16-1416-novel-lobby-search-and-reading-position.md) |
 | 2026-12-16 12:34 | `android` | `deployed-aliyun` | 同步全员强制绑定邮箱门禁与接力广场重构至 Android v1.1.28（versionCode 30），修复 smoke-test 同秒排序偶发波动并构建发布正式签名 APK | [2026-12-16-1234-android-v1-1-28-mandatory-email-bind-and-relay-plaza.md](./2026-12-16-1234-android-v1-1-28-mandatory-email-bind-and-relay-plaza.md) |
 | 2026-12-16 01:02 | `fullstack` | `deployed-aliyun` | 将创作者社区重构为接力广场：顶栏合并写作勋章入口，上线等你接力空笔待续与全站新鲜接力流、极简笔名签名与勋章墙收拢、极简作者卡与同舟合写记录，保持安卓 v1.1.26 接口兼容 | [2026-12-16-0102-relay-plaza-refactor.md](./2026-12-16-0102-relay-plaza-refactor.md) |
 | 2026-12-16 00:28 | `fullstack` | `deployed-aliyun` | 升级为全员强制绑定邮箱门禁：所有存量账号（含管理员）未绑定主流邮箱前拦截全部业务 API（403 EMAIL_BIND_REQUIRED）与页面，提供不可跳过绑定卡片与跨页回跳 | [2026-12-16-0028-mandatory-email-binding-gate.md](./2026-12-16-0028-mandatory-email-binding-gate.md) |

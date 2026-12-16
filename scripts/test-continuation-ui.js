@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=23','wf.js?v=24']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=24','wf.js?v=25']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -117,6 +117,56 @@ async function browserTest() {
   pureReader(false); el('readerAuthorToggle').click(); pureReader(true);
   el('readerFontUp').click(); el('readerFontDown').click(); el('readerShell').dispatchEvent(new Event('scroll'));
   el('readerAuthorToggle').click(); pureReader(false); closeReader(); await tick();
+  const book = {...p, id:'reader-test', continuations:Array.from({length:10}, (_,i) => ({
+    id:'segment-'+i, authorName:'甲', content:'<b>明月</b>\n' + '山色有无中。'.repeat(110) + '\n收尾',
+  }))};
+  const shell = el('readerShell');
+  state.projects.push(book);
+  const toc = () => el('readerTocButton').click();
+  const paragraph = () => reader.querySelector('[data-segment="4"][data-paragraph="1"]');
+  const top = () => paragraph().getBoundingClientRect().top - shell.querySelector('.reader-bar').getBoundingClientRect().bottom;
+  openReader(book.id);
+  toc();
+  eq(el('readerTocList').children.length,10,'one entry per continuation, not per line break');
+  ok(!el('readerTocList').querySelector('b') && !reader.querySelector('b'), 'render excerpts as plain text');
+  el('readerTocList').children[4].click();
+  ok(!el('readerToc').open && el('readerLocation').textContent.includes('第 5 / 10 段'),'jump to chosen continuation');
+  shell.scrollTop += top() + 100;
+  const before = readerPosition();
+  eq([before.id,before.paragraph],['segment-4',1],'long paragraph position');
+  el('readerFontUp').click(); el('readerAuthorToggle').click();
+  const after = readerPosition();
+  ok(after.id === before.id && after.paragraph === 1 && Math.abs(after.offset-before.offset)<0.005,'font and author changes keep the text anchor');
+  for (const width of ['300px', '']) {
+    shell.style.width = width;
+    window.dispatchEvent(new Event('resize'));
+    const rotated = readerPosition();
+    ok(rotated.id === before.id && rotated.paragraph === 1 && Math.abs(rotated.offset-before.offset)<0.01, 'resize keeps reading position');
+  }
+  const expected = top();
+  closeReader();
+  const saved = localStorage.getItem(readerKey(book));
+  ok(saved && !saved.includes('山色'), 'local bookmark excludes prose');
+  book.continuations.push({...book.continuations[0],id:'new-ending'});
+  state.user = {...user,id:'other',role:'user'};
+  openReader(book.id);
+  eq(shell.scrollTop,0,'account isolation');
+  ok(!el('readerExport').getClientRects().length && !el('readerCopy').getClientRects().length,'admin tools remain hidden');
+  closeReader();
+  state.user = user;
+  openReader(book.id);
+  ok(Math.abs(top()-expected)<2,'reopen after new segment preserves previous paragraph and offset');
+  toc(); el('readerLatest').click();
+  eq(readerPosition().id,'new-ending','jump to newest segment');
+  toc(); el('readerStart').click(); closeReader();
+  eq(localStorage.getItem(readerKey(book)),null,'from start clears bookmark');
+  for (const invalid of ['invalid', saved]) {
+    book.continuations = book.continuations.filter(line=>line.id!=='segment-4');
+    localStorage.setItem(readerKey(book),invalid);
+    openReader(book.id);
+    eq(shell.scrollTop,0,'corrupt or deleted anchor resets safely');
+    closeReader();
+  }
   eq(readerRequests, [], 'reading, changing font, scrolling and toggling authors issue no requests'); api = readApi;
   eq(reads, [], '3×3 first paint issues no comments request');
   const rootsButton = () => fresh.tree.querySelector('[data-thread-toggle]');
