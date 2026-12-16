@@ -1,4 +1,4 @@
-const { v4: uuidv4 } = require('uuid');
+const { v4: uuidv4, v5: uuidv5 } = require('uuid');
 const {
   MAX_PROJECT_NAME_LENGTH,
   MAX_CONTINUATION_LENGTH,
@@ -94,6 +94,13 @@ function registerWorldbookRoutes(app, ctx) {
 
   const retiredWorldbookWrite = (_req, res) => fail(res, 410, WORLDBOOK_RETIRED_MESSAGE);
 
+  // A receipt is just the existing project. No second copy of the draft is kept.
+  const validReceipt = key => typeof key === 'string' && /^[a-f0-9]{32}$/.test(key);
+  const receiptId = (userId, key) => uuidv5(JSON.stringify(['wf-opening', userId, key]), uuidv5.URL);
+  const priorOpening = db.prepare(`SELECT p.name, c.content FROM projects p
+    LEFT JOIN continuations c ON c.project_id = p.id AND c.seq = 1
+    WHERE p.id = ? AND p.creator_id = ?`);
+
   app.post('/wf/api/projects', requireAuth, asyncHandler(async (req, res) => {
     let name = String(req.body?.name || '').trim();
     const openingMode = String(req.body?.openingMode || '').trim();
@@ -111,6 +118,11 @@ function registerWorldbookRoutes(app, ctx) {
     if (name && checkMaxLength(res, name, MAX_PROJECT_NAME_LENGTH, '项目名')) return;
     if (openingText && checkMaxEffectiveLength(res, openingText, MAX_CONTINUATION_LENGTH, '开头内容')) return;
 
+    const requestId = req.body?.requestId;
+    if (requestId != null && !validReceipt(requestId)) return fail(res, 400, '创建请求编号不正确');
+    if (requestId && openingMode === 'ai' && (!name || !openingText)) {
+      return fail(res, 400, '请先确认生成的标题和开篇正文');
+    }
     let firstParagraph = openingText;
     if (openingMode === 'ai') {
       if (aiRequirement) {
@@ -135,10 +147,18 @@ function registerWorldbookRoutes(app, ctx) {
     if (!trimmedOpening) return fail(res, 400, '开头内容不能为空');
     if (checkMaxEffectiveLength(res, trimmedOpening, MAX_CONTINUATION_LENGTH, '开头内容')) return;
 
-    const projectId = uuidv4();
+    const projectId = requestId ? receiptId(req.user.id, requestId) : uuidv4();
     const t = nowIso();
 
     const tx = db.transaction(() => {
+      // Check before the draft version. The original publish consumed the old
+      // draft and a different device may already have started the next one.
+      const prior = requestId && priorOpening.get(projectId, req.user.id);
+      if (prior) {
+        return prior.name === name && prior.content === trimmedOpening
+          ? { replay: true }
+          : { error: '这次提交已创建作品，请先核对作品内容' };
+      }
       const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion);
       if (conflict) return conflict;
       db.prepare(
@@ -153,16 +173,16 @@ function registerWorldbookRoutes(app, ctx) {
       deleteWritingDraft(req.user.id, 'opening');
     });
 
-    const conflict = tx.immediate();
-    if (conflict) return res.status(409).json(conflict);
+    const result = tx.immediate();
+    if (result?.error) return res.status(409).json(result);
 
-    const awardSync = syncUserWritingAwards(req.user.id, { notify: true });
+    const awardSync = result?.replay ? null : syncUserWritingAwards(req.user.id, { notify: true });
     res.json({
       ok: true,
       projectId,
       worldbookId: '',
       opening: trimmedOpening,
-      newlyUnlockedAwards: awardSync.newlyUnlocked,
+      newlyUnlockedAwards: awardSync?.newlyUnlocked || [],
     });
   }));
 
@@ -185,7 +205,15 @@ function registerWorldbookRoutes(app, ctx) {
   }));
 
   app.get('/wf/api/writing-drafts/opening', requireAuth, (req, res) => {
-    return res.set('Cache-Control', 'no-store').json(writingDraftSnapshot(req.user.id));
+    const snapshot = writingDraftSnapshot(req.user.id);
+    const { requestId } = req.query;
+    if (requestId != null) {
+      if (!validReceipt(requestId)) return fail(res, 400, '创建请求编号不正确');
+      const id = receiptId(req.user.id, requestId);
+      snapshot.publishedProjectId = db.prepare('SELECT id FROM projects WHERE id = ? AND creator_id = ?')
+        .get(id, req.user.id)?.id || null;
+    }
+    return res.set('Cache-Control', 'no-store').json(snapshot);
   });
 
   app.post('/wf/api/writing-drafts/opening', requireAuth, writingWriteLimiter, (req, res) => {

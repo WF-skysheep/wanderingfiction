@@ -32,7 +32,7 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=35', 'wf.js?v=39']) {
+  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=35', 'wf.js?v=40']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
   for (const tab of ['plaza', 'activity', 'profile']) {

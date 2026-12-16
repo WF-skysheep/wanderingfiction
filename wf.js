@@ -39,6 +39,10 @@ const userErrorMessage = (error) => {
   return raw || '操作失败，请稍后重试';
 };
 
+function newRequestId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+}
+
 async function api(path, options = {}) {
   const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method, options.readGroup);
   let lastError = null;
@@ -2129,7 +2133,7 @@ el('continuationCommentForm').onsubmit = async (event) => {
   if (!content) { input.focus(); el('continuationCommentsStatus').textContent = '请先填写评论内容。'; return; }
   const button = el('postContinuationComment');
   const hint = el('commentDraftHint');
-  view.requestId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+  view.requestId ||= newRequestId();
   keepCommentDraft(view);
   const requestId = view.requestId;
   view.saving = input.disabled = el('cancelCommentReply').disabled = true;
@@ -4285,6 +4289,9 @@ function scheduleOpeningDraft() {
 
 function syncOpeningDraft() {
   clearTimeout(openingCloudTimer);
+  // Until a missing publish receipt is resolved, never upload the submitted
+  // text as a new draft. A further edit creates a normal pending draft.
+  if (pendingOpeningDraft?.publishId) return;
   if (openingConflict || openingCloudPromise || !pendingOpeningDraft || openingDraftSubmitted || openingAccountReadFailed || !state.user) return openingCloudPromise;
   const ownerId = state.user.id;
   openingCloudPromise = (async () => {
@@ -4358,6 +4365,11 @@ function openComposer() {
   restoreOpeningDraft();
 }
 
+function fetchOpeningDraft(publishId, signal) {
+  const query = publishId ? '?requestId=' + encodeURIComponent(publishId) : '';
+  return api('/writing-drafts/opening' + query, { signal });
+}
+
 async function restoreOpeningDraft() {
   const token = ++openingLoadToken;
   el('openingFields').disabled = true;
@@ -4376,7 +4388,7 @@ async function restoreOpeningDraft() {
   openingRestoreController = controller;
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const snapshot = await api('/writing-drafts/opening', { signal: controller.signal });
+    const snapshot = await fetchOpeningDraft(localDraft?.publishId, controller.signal);
     if (token !== openingLoadToken) return;
     openingAccountReadFailed = false;
     openingBaseVersion = snapshot.version;
@@ -4384,7 +4396,13 @@ async function restoreOpeningDraft() {
     const changedElsewhere = localDraft && (localDraft.baseVersion === undefined
       ? Boolean(cloudDraft) : localDraft.baseVersion !== snapshot.version);
     // Never resolve divergent, unsent edits by comparing the two devices' clocks.
-    if (localDraft && sameOpening(localDraft, cloudDraft)) {
+    if (localDraft?.publishId && snapshot.publishedProjectId) {
+      showCreatedOpening({ projectId: snapshot.publishedProjectId }, localDraft.publishId);
+      return;
+    } else if (localDraft?.publishId && (!changedElsewhere || sameOpening(localDraft, cloudDraft))) {
+      pendingOpeningDraft = localDraft;
+      setOpeningDraftTip('上次创建未确认，可再次提交');
+    } else if (localDraft && sameOpening(localDraft, cloudDraft)) {
       pendingOpeningDraft = null;
       if (localDraft.needsSync !== false || changedElsewhere) {
         writeOpeningRecord(openingDraftHasContent(localDraft)
@@ -4486,7 +4504,7 @@ async function generateProjectDraft() {
   }
 }
 
-function clearCreateFields() {
+function clearCreateFields(publishId) {
   clearTimeout(openingCloudTimer);
   pendingOpeningDraft = null;
   el('newProjectName').value = '';
@@ -4495,7 +4513,8 @@ function clearCreateFields() {
   el('aiProjectName').value = '';
   el('aiOpeningText').value = '';
   try {
-    localStorage.removeItem(openingDraftKey());
+    // A neighbouring tab may have started a new draft during the request.
+    if (readOpeningDraft(false)?.publishId === publishId) localStorage.removeItem(openingDraftKey());
     localStorage.removeItem(LEGACY_OPENING_DRAFT_KEY);
   } catch { /* 忽略 */ }
   setOpeningDraftTip('账号草稿会自动同步');
@@ -4916,6 +4935,60 @@ el('generateDraft').onclick = async () => {
   finally { el('createProject').disabled = false; }
 };
 
+function showCreatedOpening(result, publishId) {
+  openingDraftSubmitted = true;
+  state.selectedProjectId = result.projectId;
+  updateProjectUrl(result.projectId);
+  clearCreateFields(publishId);
+  closeComposer();
+  if (Array.isArray(result.newlyUnlockedAwards) && result.newlyUnlockedAwards.length) {
+    announceUnlockedAwards(result.newlyUnlockedAwards);
+  } else {
+    toast('故事创建成功，等人来接力吧');
+  }
+  refreshProjectsAndWorkspace()
+    .then(() => state.user?.role === 'admin' && refreshAdminData())
+    .catch(() => toast('故事已创建，作品列表暂时未能刷新', true));
+}
+
+async function publishOpening(body) {
+  const draft = currentOpeningDraft();
+  const retry = pendingOpeningDraft?.publishId && sameOpening(pendingOpeningDraft, draft);
+  const publishId = retry ? pendingOpeningDraft.publishId : newRequestId();
+  const record = { ...draft, baseVersion: openingBaseVersion, needsSync: true, publishId };
+  const existing = readOpeningDraft(false);
+  const preserveOtherEdit = existing?.needsSync && !sameOpening(existing, draft) &&
+    (!pendingOpeningDraft || !sameOpening(existing, pendingOpeningDraft));
+  pendingOpeningDraft = record;
+  const stored = !preserveOtherEdit && writeOpeningRecord(record);
+  el('retryOpeningDraft').hidden = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  let result;
+  try {
+    result = await api('/projects', {
+      method: 'POST', signal: controller.signal,
+      body: { ...body, ifVersion: openingBaseVersion, requestId: publishId },
+    });
+    if (!result?.projectId) throw new Error('创建结果未确认');
+  } catch (error) {
+    if (error.accountMismatch || (error.status && error.status < 500)) throw error;
+    // Do not send another write on a timeout. A read can confirm the first
+    // write, even after a navigation or a lost server response.
+    setOpeningDraftTip('正在核对创建结果…');
+    const snapshot = await fetchOpeningDraft(publishId).catch(() => null);
+    if (!snapshot?.publishedProjectId) {
+      openingDraftSubmitted = false;
+      setOpeningDraftTip(stored ? '创建未确认，原稿已保留，可重试' : '创建未确认，请保留此页并重试');
+      return;
+    }
+    result = { projectId: snapshot.publishedProjectId };
+  } finally {
+    clearTimeout(timeout);
+  }
+  showCreatedOpening(result, publishId);
+}
+
 el('createProject').onclick = async () => {
   const btn = el('createProject');
   const mode = el('openingMode').value;
@@ -4957,19 +5030,7 @@ el('createProject').onclick = async () => {
       openingDraftSubmitted = false;
       return;
     }
-    const result = await api('/projects', {
-      method: 'POST',
-      body: { ...body, ifVersion: openingBaseVersion },
-    });
-    state.selectedProjectId = result.projectId;
-    updateProjectUrl(result.projectId);
-    clearCreateFields();
-    closeComposer();
-    if (Array.isArray(result?.newlyUnlockedAwards) && result.newlyUnlockedAwards.length) {
-      announceUnlockedAwards(result.newlyUnlockedAwards);
-    } else {
-      toast('故事创建成功，等人来接力吧');
-    }
+    await publishOpening(body);
   } catch (e) {
     openingDraftSubmitted = false;
     if (e.snapshot) {
@@ -4984,12 +5045,6 @@ el('createProject').onclick = async () => {
     el('composerClose').disabled = false;
     setButtonBusy(btn, false);
     syncCreateMode();
-  }
-  try {
-    await refreshProjectsAndWorkspace();
-    if (state.user.role === 'admin') await refreshAdminData();
-  } catch {
-    toast('故事已创建，作品列表暂时未能刷新', true);
   }
 };
 

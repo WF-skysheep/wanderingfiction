@@ -300,7 +300,14 @@ async function exercise(today, admin) {
   await until(() => visible('#openingConflict'), '过期页面发布前应先确认');
   q('#useOpeningCloud').click();
   check(!q('#openingFields').disabled && q('#openingText').value === '发布前最后一次改动', '确认使用账号稿后可继续写');
-  q('#composerClose').click();
+  const publishedTitle = '回执中断测试';
+  q('#newProjectName').value = publishedTitle;
+  q('#newProjectName').dispatchEvent(new Event('input', { bubbles: true }));
+  await fetch('/drop-opening-response', { method: 'POST' });
+  q('#createProject').click();
+  await until(() => !q('#composerMask').open && q('#projectDetail h3')?.textContent.includes(publishedTitle), '创建回执中断后找回原项目');
+  const listed = await (await fetch('/wf/api/projects?summary=1')).json();
+  check(listed.projects.filter(p => p.name === publishedTitle).length === 1 && !(await remoteDraft()), '发布只创建一个项目且不复活开篇草稿');
   await fetch('/fail-once/worldbooks', { method: 'POST' });
   await load('worldbook.html', '#archiveRetry');
   check(!visible('#emptyState') && !visible('#detailView'), '读取失败不假报空归档');
@@ -347,7 +354,7 @@ async function exercise(today, admin) {
   await until(() => countRows() === 12, '管理员项目分页');
   check(!calls('admin/users') && q('#adminPrev').disabled && !q('#adminNext').disabled, '项目页按需加载');
   q('#adminNext').click();
-  await until(() => countRows() === 4 && q('#adminNext').disabled, '最后一页');
+  await until(() => countRows() === 5 && q('#adminNext').disabled, '最后一页应有 5 条，含单次回执中断的项目');
   const search = value => {
     q('#adminSearch').value = value;
     q('#adminSearch').dispatchEvent(new Event('input', { bubbles: true }));
@@ -479,6 +486,23 @@ async function main() {
     });
     app.use(async (req, _res, next) => {
       if (held?.path === req.path && req.method === 'GET') await held.ready;
+      next();
+    });
+    let dropOpening = false;
+    app.post('/drop-opening-response', (_, res) => {
+      dropOpening = true;
+      res.sendStatus(204);
+    });
+    app.post('/wf/api/projects', (_, res, next) => {
+      if (dropOpening) {
+        dropOpening = false;
+        const json = res.json.bind(res);
+        res.json = data => {
+          if (!data?.projectId) return json(data);
+          res.status(503);
+          return json({ error: '模拟发布回执中断' });
+        };
+      }
       next();
     });
     const unavailable = new Set();

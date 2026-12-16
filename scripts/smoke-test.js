@@ -704,20 +704,30 @@ async function main() {
     assert.equal(result.response.status, 200);
     assert.equal(result.data.draft.content, '　跨设备 保存的\n故事开头。 ');
 
-    result = await request(baseUrl, '/wf/api/projects', {
-      method: 'POST',
-      headers: { Cookie: cookie },
-      body: { name: '冒烟测试', openingMode: 'manual', openingText: '　第一 段。\n ' },
+    const requestId = 'a123bcde'.repeat(4);
+    const createOpening = (overrides = {}) => request(baseUrl, '/wf/api/projects', {
+      method: 'POST', headers: { Cookie: cookie },
+      body: { name: '冒烟测试', openingMode: 'manual', openingText: '　第一 段。\n ', requestId, ...overrides },
     });
-    assert.equal(result.response.status, 200);
-    assert.ok(result.data.projectId);
-    const projectId = result.data.projectId;
-
-    result = await request(baseUrl, '/wf/api/writing-drafts/opening', {
-      headers: { Cookie: cookie },
+    const checkReceipt = () => request(baseUrl, openingEndpoint + '?requestId=' + requestId, { headers: { Cookie: cookie } });
+    assert.equal((await createOpening({ requestId: 'bad' })).response.status, 400);
+    assert.equal((await checkReceipt()).data.publishedProjectId, null);
+    const [first, second] = await Promise.all([createOpening(), createOpening()]);
+    const projectId = first.data.projectId;
+    assert.ok(projectId);
+    assert.equal(second.data.projectId, projectId);
+    const receipt = await checkReceipt();
+    assert.equal(receipt.data.publishedProjectId, projectId);
+    assert.equal(receipt.data.draft, null);
+    assert.equal(receipt.response.headers.get('cache-control'), 'no-store');
+    await request(baseUrl, openingEndpoint, {
+      method: 'POST', headers: { Cookie: cookie }, body: { content: '下一本的草稿' },
     });
-    assert.equal(result.response.status, 200);
-    assert.equal(result.data.draft, null);
+    const replay = await createOpening({ ifVersion: 'none' });
+    assert.equal(replay.data.projectId, projectId);
+    assert.deepEqual(replay.data.newlyUnlockedAwards, []);
+    assert.equal((await createOpening({ openingText: '不同内容。' })).response.status, 409);
+    assert.equal((await checkReceipt()).data.draft.content, '下一本的草稿');
 
     result = await request(baseUrl, '/wf/api/ai/project-draft', {
       method: 'POST',

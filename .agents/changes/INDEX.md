@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 22:06 | `fullstack` | `committed-local` | 开篇创建回执丢失后找回原作，原样重试不重复发布，保留另一端新稿 | [2026-12-16-2206-confirm-publish-on-lost-response.md](./2026-12-16-2206-confirm-publish-on-lost-response.md) |
 | 2026-12-16 21:50 | `frontend` | `deployed-aliyun` | 稳定清单和归档首次加载布局，手机直链优先进入正文，书架迟到保持阅读位置 | [2026-12-16-2150-stable-loading-and-story-entry.md](./2026-12-16-2150-stable-loading-and-story-entry.md) |
 | 2026-12-16 21:38 | `fullstack` | `deployed-aliyun` | 商店旧确认不按新分值扣分，编辑合并库存与提示冲突，长名改期和撤销可见 | [2026-12-16-2138-life-reward-snapshot-and-long-actions.md](./2026-12-16-2138-life-reward-snapshot-and-long-actions.md) |
 | 2026-12-16 21:27 | `fullstack` | `deployed-aliyun` | 合作通知定位对应团队请求，入口按未读分页，保留翻页和重试位置，横屏可操作 | [2026-12-16-2127-team-inbox-unread-followup.md](./2026-12-16-2127-team-inbox-unread-followup.md) |
