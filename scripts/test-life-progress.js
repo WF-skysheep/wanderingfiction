@@ -65,7 +65,16 @@ async function run() {
     call(`/wf/api/life/day/${date}/items/${itemId}/done`, { method: 'POST', cookie, body: { done } });
   const itemFor = (day, nodeId) => day.items.find((item) => item.nodeId === nodeId);
 
+  const homeOverview = async cookie => {
+    const result = await call('/wf/api/auth/me?overview=1', { cookie });
+    assert.equal(result.response.status, 200);
+    assert.match(result.response.headers.get('cache-control'), /no-store/);
+    return result.data.overview;
+  };
+  const counts = day => ({ total: day.items.length, done: day.items.filter(item => item.doneAt).length });
+
   try {
+    assert.equal(await homeOverview(), undefined);
     // 未登录一律拒绝
     for (const urlPath of ['/wf/api/life/tree', `/wf/api/life/day/${today}`, '/wf/api/life/shop']) {
       const anonymous = await call(urlPath);
@@ -354,6 +363,10 @@ async function run() {
     assert.equal((await call(`/wf/api/life/day/${today}/items/${hiddenItem.id}`, { method: 'DELETE', cookie: alice })).response.status, 200);
     assert.equal((await setDone(alice, today, hiddenItem.id, true)).response.status, 404, '旧清单不能再勾选已跳过的事情');
 
+    const afterSkip = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
+    assert.deepEqual((await homeOverview(alice)).day, counts(afterSkip), '首页排除跳过的重复项，保留零分完成项');
+    assert.deepEqual(await homeOverview(bob), { date: today, todayWords: 0, day: { total: 0, done: 0 } });
+
     // 11. 生命商店：三种积分与三种奖励互不通用
     const reward = async (body) => {
       const result = await call('/wf/api/life/rewards', { method: 'POST', cookie: alice, body });
@@ -610,6 +623,14 @@ async function run() {
     // 没做完顺延：把「B下的事情」的记录挪到昨天，今天继续出现
     db.prepare('UPDATE life_day_items SET plan_date = ? WHERE owner_id = ? AND node_id = ?').run(yesterday, carolId, cTask);
     cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    // 首页要覆盖未落库的每日项、顺延项，且不能像打开清单那样写入今日记录。
+    db.prepare('DELETE FROM life_day_items WHERE owner_id = ? AND node_id = ? AND plan_date = ?').run(carolId, cRoutine, today);
+    const itemCount = () => db.prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ?').get(carolId).n;
+    const beforeOverview = itemCount();
+    assert.deepEqual((await homeOverview(carol)).day, counts(cDay));
+    assert.equal(itemCount(), beforeOverview);
+    cDay = (await call(`/wf/api/life/day/${today}`, { cookie: carol })).data.day;
+    assert.equal(itemCount(), beforeOverview + 1);
     const carried = itemFor(cDay, cTask);
     assert.ok(carried, '昨天没做完的事情顺延到今天');
     assert.equal(carried.carriedFrom, yesterday);
@@ -629,6 +650,7 @@ async function run() {
     assert.equal(doneCarried.response.status, 200);
     assert.deepEqual(doneCarried.data.awarded, { track: 'main', points: 5 });
     assert.ok(itemFor(doneCarried.data.day, cTask).doneAt);
+    assert.deepEqual((await homeOverview(carol)).day, counts(doneCarried.data.day));
     assert.equal(itemFor(doneCarried.data.day, cTask).carriedFrom, null);
     assert.equal(nodeById(doneCarried.data.tree, cTask).status, 'completed');
     assert.equal(itemFor((await call(`/wf/api/life/day/${yesterday}`, { cookie: carol })).data.day, cTask), undefined, '原来的记录已挪到今天');

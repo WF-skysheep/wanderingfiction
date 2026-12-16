@@ -15,7 +15,7 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const { beijingDateKey } = require('../aliyun-backend/wf-shared');
 
 function observeNetwork() {
-  window.WF_SITE_CONFIG = { getApiBases: () => [location.origin] };
+  window.WF_API_BASE = location.origin;
   const originalFetch = window.fetch.bind(window);
   const pending = new Map();
   const requests = [];
@@ -393,8 +393,36 @@ async function runBrowser(width, today) {
     // 点击今日热力图格子展开当日摘要并回看完成项
     const todayCell = q(`.heatmap-cell[data-date="${today}"]`);
     check(Boolean(todayCell) && Number(todayCell.dataset.level) >= 1, '今日热力图格子未点亮');
+    const box = todayCell.getBoundingClientRect();
+    check(Math.min(box.width, box.height) >= (width <= 720 ? 28 : 24), '热力图日期点击区域过小');
+    const color = node => frame.contentWindow.getComputedStyle(node).backgroundColor;
+    check(color(todayCell) !== color(q('.heatmap-cell[data-level="0"]')), '完成与空白日期色阶相同');
+    check(color(todayCell) === color(q(`.heatmap-legend [data-level="${todayCell.dataset.level}"]`)), '热力图色阶与图例不一致');
+    const cursor = () => q('.heatmap-cell[tabindex="0"]');
+    const move = key => frame.contentDocument.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    check(qa('.heatmap-cell[tabindex="0"]').length === 1 && cursor() === todayCell, '应只保留今天作为初始键盘入口');
+    todayCell.focus();
+    move('Home');
+    check(cursor() === q('.heatmap-cell'), 'Home 未移动到第一天');
+    move('End');
+    move('ArrowLeft');
+    const lastWeek = cursor();
+    check(lastWeek === qa('.heatmap-cell').at(-8) && frame.contentDocument.activeElement === lastWeek, '左键未移动到上周同日');
+    const stale = network().hold(`GET ${dayPath(lastWeek.dataset.date)}`);
+    lastWeek.click();
+    await stale.ready;
+    move('ArrowRight');
+    check(cursor() === todayCell && !q('.heatmap-day-preview').textContent.includes(today), '移动光标不应改变选中日期');
+    const scrollLeft = q('.heatmap-scroll').scrollLeft;
     todayCell.click();
     await until(() => Boolean(q('.heatmap-day-preview')) && text('.heatmap-day-preview').includes('五公里夜跑'), '点击热力图未展示当日摘要明细');
+    await release(stale);
+    check(text('.heatmap-day-preview').includes('五公里夜跑') && todayCell.matches('.selected[aria-pressed="true"]'), '迟到结果覆盖了当日明细');
+    check(frame.contentDocument.activeElement === todayCell && q('.heatmap-scroll').scrollLeft === scrollLeft, '展开摘要丢失日期焦点或滚动位置');
+    click('[data-action="review-close-day"]');
+    check(!q('.heatmap-day-preview') && frame.contentDocument.activeElement === todayCell, '收起后焦点未回到原日期');
+    todayCell.click();
+    await until(() => text('.heatmap-day-preview').includes('五公里夜跑'), '收起后不能再次查看摘要');
     fits();
 
     // 点击目标精力分布行直达目标详情

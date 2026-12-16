@@ -39,7 +39,7 @@ body[data-wf-page]:not([data-wf-page="trade"]) {
   left: 10px;
   z-index: 100;
   padding: 10px 14px;
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
   color: #0d0f14;
   background: #f2ece1;
   font-size: 14px;
@@ -67,7 +67,7 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn, input, selec
 
 body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
   min-height: 36px;
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
   padding: 8px 13px;
   font-size: 13px;
   line-height: 1.2;
@@ -80,7 +80,7 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
 }
 
 body[data-wf-page]:not([data-wf-page="trade"]) :where(input, select, textarea) {
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
   border-color: var(--wf-ui-border-strong);
 }
 
@@ -105,9 +105,9 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
   .auth-gate,
   .modal
 ) {
-  border-radius: 4px;
+  border-radius: var(--wf-radius-md);
   background-color: var(--wf-ui-panel);
-  box-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.05), var(--wf-ui-shadow);
+  box-shadow: var(--wf-shadow-sm);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -157,17 +157,7 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(.icon-button, .wf-icon-but
 }
 
 body[data-wf-page]:not([data-wf-page="trade"]) .tile .btn {
-  border-radius: 3px;
-}
-
-body[data-wf-page]:not([data-wf-page="trade"]) .wfai-launcher {
-  width: 54px;
-  min-width: 54px;
-  height: 54px;
-  min-height: 54px;
-  padding: 0;
-  border-radius: 3px;
-  font-size: 14px;
+  border-radius: var(--wf-radius-sm);
 }
 
 body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
@@ -176,13 +166,13 @@ body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
   height: 34px;
   min-height: 34px;
   padding: 0;
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
   font-size: 20px;
 }
 
 body[data-wf-page]:not([data-wf-page="trade"]) .wfai-input,
 body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
 }
 
 body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
@@ -217,13 +207,6 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
     height: 44px;
   }
 
-  body[data-wf-page]:not([data-wf-page="trade"]) .wfai-launcher {
-    width: 52px;
-    min-width: 52px;
-    height: 52px;
-    min-height: 52px;
-  }
-
   /* AI 助手面板内控件：移动端触控目标统一到 44px */
   body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
     width: 44px;
@@ -250,4 +233,13 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
     animation: none !important;
     transition: none !important;
   }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
 }

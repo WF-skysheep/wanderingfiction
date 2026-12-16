@@ -167,6 +167,17 @@ async function main() {
     const liveProjId = res.data.projectId;
     assert.deepEqual(res.data.newlyUnlockedAwards, []);
 
+    const home = async () => (await request(baseUrl, '/wf/api/auth/me?overview=1', { headers: { Cookie: cookie } })).data.overview;
+    assert.equal((await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: cookie } })).data.overview, undefined);
+    assert.deepEqual(await home(), { date: today, todayWords: 450, day: { total: 0, done: 0 } });
+    const originalTime = db.prepare('SELECT created_at FROM continuations WHERE project_id = ?').get(liveProjId).created_at;
+    const changeTime = db.prepare('UPDATE continuations SET created_at = ? WHERE project_id = ?');
+    changeTime.run(shiftDateKey(today, -1) + 'T16:00:00Z', liveProjId);
+    assert.equal((await home()).todayWords, 450, '北京零点');
+    changeTime.run(today + 'T16:00:00Z', liveProjId);
+    assert.equal((await home()).todayWords, 0, '北京时间明日');
+    changeTime.run(originalTime, liveProjId);
+
     // Claim & continue with 1,600 effective chars -> crosses BOTH words_500 and words_2000 (total 2,050)!
     res = await request(baseUrl, `/wf/api/projects/${liveProjId}/claim`, {
       method: 'POST',

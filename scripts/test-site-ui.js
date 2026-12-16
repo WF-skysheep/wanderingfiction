@@ -1,0 +1,210 @@
+'use strict';
+
+// node scripts/test-site-ui.js — same-origin pages and API with a disposable browser profile and SQLite database.
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const express = require('express');
+const { openDatabase, runMigrations } = require('../aliyun-backend/db');
+const { createApp } = require('../aliyun-backend/wf-app');
+const { beijingDateKey } = require('../aliyun-backend/wf-shared');
+
+async function exercise(today, admin) {
+  const check = (value, label) => { if (!value) throw Error(label); };
+  const tick = () => new Promise(resolve => setTimeout(resolve, 25));
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  frame.width = 360;
+  frame.height = 740;
+  const doc = () => frame.contentDocument;
+  const q = selector => doc().querySelector(selector);
+  const visible = selector => Boolean(q(selector)?.getClientRects().length);
+  const theme = () => doc().documentElement.dataset.appearance;
+  async function until(test, label) {
+    const end = performance.now() + 6000;
+    while (!test()) {
+      if (performance.now() > end) throw Error(label);
+      await tick();
+    }
+  }
+  const calls = name => frame.contentWindow.performance.getEntriesByType('resource')
+    .filter(entry => new URL(entry.name).pathname === '/wf/api/' + name).length;
+  async function load(url, ready) {
+    await new Promise(resolve => { frame.onload = resolve; frame.src = '/' + url; });
+    await until(() => visible(ready), url + ' 未就绪');
+    await tick();
+    check(doc().documentElement.scrollWidth <= Number(frame.width), url + ' 横向溢出');
+    check(calls('auth/me') === 1, url + ' 登录状态应只查一次');
+  }
+  async function post(route, data) {
+    const response = await fetch('/wf/api/' + route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+    });
+    check(response.ok, route + ' 请求失败');
+    return response.json();
+  }
+
+  await load('wf.html', '#loginForm');
+  check(!visible('#registerForm') && !calls('auth/config') && !calls('auth/captcha'), '普通登录不预取注册资源');
+  q('#appearanceToggle').click();
+  check(theme() === 'paper', '切换纸色');
+  const account = { username: 'site_ui', password: crypto.randomUUID() };
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginForm .password-toggle').click();
+  check(q('#loginPass').type === 'text', '可主动显示密码');
+  q('#showRegister').click();
+  await until(() => !visible('#regEmailSection'), '测试服关闭邮箱注册时应按配置隐藏');
+  q('#showLogin').click();
+  check(q('#loginPass').type === 'password' && q('#loginPass').value === account.password, '切换表单重遮密码并保留输入');
+  q('#btnShowReset').click();
+  await until(() => calls('auth/captcha') === 1, '打开找回表单才请求验证码');
+  q('#btnBackToLogin').click();
+  check(doc().activeElement === q('#loginUser'), '返回登录恢复焦点');
+  await post('auth/register', account);
+  q('#loginForm').requestSubmit();
+  await until(() => visible('#projectsPanel'), '真实本地表单登录');
+  check(calls('auth/me') === 2 && !calls('messages/unread-count'), '登录后消息与正文复用状态');
+  await post('messages/mark-all-read', {});
+  await post('projects', { name: '试阅', openingMode: 'manual', openingText: '旅人 回家' });
+  const { day } = await post('life/day/' + today + '/daily', { title: '校对全文', points: 4 });
+
+  await load('index.html', '#homeWriting');
+  await until(() => q('#homeWriting').textContent.includes('4 字'), '首页展示当前账号有效字数');
+  check(q('#homeTasks').textContent.includes('0 / 1') && !q('main').textContent.includes('校对全文'), '仅展示清单计数');
+  const win = frame.contentWindow;
+  win.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+  check(!q('#homeWriting').textContent.includes('4 字'), '离开首页清除进度，避免从前进后退缓存恢复旧账号数字');
+  await post('life/day/' + today + '/items/' + day.items[0].id + '/done', {});
+  win.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  await until(() => q('#homeTasks').textContent.includes('1 / 1'), '返回首页时重查当日清单进度');
+  check(calls('auth/me') === 2, '前进后退恢复只需再请求一次');
+  check(theme() === 'paper' && q('.home-tools #assistantToggle'), '配色随导航保留，助手停靠在顶栏');
+  q('#assistantToggle').click();
+  await until(() => doc().activeElement === q('.wfai-input'), '助手打开后聚焦输入框');
+  doc().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  check(doc().activeElement === q('#assistantToggle'), '关闭助手焦点回到入口');
+
+  await load('life.html', '#dayProgressLink');
+  check(!calls('messages/unread-count'), '清单无需额外拉取未读数');
+  q('#dayProgressLink').click();
+  check(doc().activeElement === q('#daySummary'), '点进度直达三环');
+  q('.day-progress-back').click();
+  check(doc().activeElement === q('#dayProgressLink'), '从明细返回');
+  frame.width = 1280;
+  await load('wf.html', '.js-reader');
+  check(!visible('.js-del-project'), '管理操作默认收起');
+  q('.js-manage-project').click();
+  check(visible('.js-del-project') && visible('.js-complete'), '创建者可管理作品');
+  q('.js-reader').click();
+  q('#readerMask .mode-control').click();
+  check(theme() === 'night' && q('#readerMask').open, '阅读中原地切换');
+  q('#readerClose').click();
+  q('#openComposerBtn').click();
+  await until(() => !q('#openingFields').disabled, '草稿读取完毕');
+  const draft = q('#openingText');
+  draft.value = '不会丢掉的草稿';
+  draft.dispatchEvent(new Event('input', { bubbles: true }));
+  draft.setSelectionRange(1, 4);
+  q('#composerMask .mode-control').click();
+  check(q('#openingText') === draft && draft.value === '不会丢掉的草稿' && draft.selectionStart === 1 && draft.selectionEnd === 4, '配色切换保留输入和选择');
+  q('#composerClose').click();
+  await until(() => !q('#composerMask').open, '正常关闭编辑器');
+  await load('worldbook.html', '#appShell');
+  check(theme() === 'paper', '归档也继承纸色');
+
+  // 仅在隔离的 SQLite 中使用本次生成的账号，测试收件人选择和管理台翻页。
+  await post('auth/logout', {});
+  await post('auth/login', admin);
+  frame.width = 320;
+  await load('wf.html', '#btnAdmin');
+  check(!calls('admin/users') && !calls('admin/projects'), '管理台未打开时不加载列表');
+  q('#btnAdmin').click();
+  const countRows = () => doc().querySelectorAll('.admin-record').length;
+  await until(() => countRows() === 12, '管理员项目分页');
+  check(!calls('admin/users') && q('#adminPrev').disabled && !q('#adminNext').disabled, '项目页按需加载');
+  q('#adminNext').click();
+  await until(() => countRows() === 2 && q('#adminNext').disabled, '最后一页');
+  const search = value => {
+    q('#adminSearch').value = value;
+    q('#adminSearch').dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  search('试阅');
+  await until(() => countRows() === 1 && q('#adminPrev').disabled, '按书名搜索应重置页码');
+  q('.admin-record summary').click();
+  check(visible('[data-admin-command=pin]') && !q('[data-admin-command=unpin]'), '只展示可用置顶操作');
+  q('[data-admin-command=pin]').click();
+  await until(() => Boolean(q('[data-admin-command=unpin]')), '置顶后保留筛选并刷新状态');
+  q('[data-admin-view=users]').click();
+  search('site_ui');
+  await until(() => countRows() === 1 && Boolean(q('[data-admin-command=message]')), '按用户名定位收件人');
+  q('.admin-record summary').click();
+  q('[data-admin-command=message]').click();
+  check(q('#adminMessageDialog').open && q('#msgTarget').textContent === account.username, '消息明确显示收件人');
+  check(doc().documentElement.scrollWidth <= 320, '窄屏管理台不溢出');
+  q('#msgContent').value = '隔离测试消息';
+  q('#adminMessageForm').requestSubmit();
+  q('#adminMessageForm').requestSubmit();
+  await until(() => !q('#adminMessageDialog').open, '本地消息发送成功');
+  check(calls('admin/messages') === 1, '重复提交只发送一次');
+  q('#closeAdminPanel').click();
+  check(!visible('#adminPanel') && doc().activeElement === q('#btnAdmin'), '收起管理台并恢复焦点');
+  await post('auth/logout', {});
+  await post('auth/login', account);
+  await load('wf.html', '.entry-notices[open] .entry-notices-list strong');
+  check(q('.entry-notices-list').textContent.includes('隔离测试消息') && calls('messages') === 1, '目标账号仅拉取一次新消息');
+  q('.entry-notices [data-read]').click();
+  await until(() => !q('.entry-notices').open && !q('#msgDot.show'), '标记已读后消息角标同步消失');
+}
+
+async function main() {
+  const root = path.resolve(__dirname, '..');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-site-ui-'));
+  const db = openDatabase(path.join(dir, 'test.db'));
+  let server, chrome, exited, timer;
+  try {
+    runMigrations(db);
+    const admin = { username: 'site_admin', password: crypto.randomUUID() };
+    db.prepare("INSERT INTO users (id,username,password_hash,role,created_at) VALUES ('admin_ui',?,?,'admin',?)")
+      .run(admin.username, require('bcryptjs').hashSync(admin.password, 4), new Date().toISOString());
+    const insert = db.prepare("INSERT INTO projects (id,name,creator_id,created_at,updated_at) VALUES (?,?,'admin_ui',?,?)");
+    for (let i = 1; i <= 13; i++) {
+      const date = new Date(2000, 0, i).toISOString();
+      insert.run('fixture_' + i, '早期作品' + i, date, date);
+    }
+    const app = express();
+    app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
+    for (const name of ['index', 'wf', 'life', 'worldbook']) {
+      const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
+      app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
+    }
+    app.get(/^\/(?:site-[a-z-]+|wf|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-bg(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
+    let finish;
+    const done = new Promise(resolve => { finish = resolve; });
+    app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });
+    app.get('/test', (_, res) => res.type('html').send(`<!doctype html><meta charset="utf-8"><body><script>
+      (${exercise})(${JSON.stringify(beijingDateKey())}, ${JSON.stringify(admin)}).then(() => ({ ok: true }), e => ({ error: e.stack }))
+        .then(result => fetch('/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }));
+    </script>`));
+    app.use(createApp({ db, siteRoot: root, aiProvider: { name: 'test' }, requireRegisterEmail: false, requireEmailBinding: false }));
+    server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const bin = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
+    chrome = spawn(bin, ['--headless', '--disable-background-networking', '--no-first-run', '--window-size=1440,1000',
+      `--user-data-dir=${dir}/profile`, `http://127.0.0.1:${server.address().port}/test`], { stdio: 'ignore' });
+    exited = once(chrome, 'exit');
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Chrome 测试超时')), 45000); });
+    const result = await Promise.race([done, timeout, exited.then(() => { throw Error('Chrome 提前退出'); })]);
+    if (!result.ok) throw Error(result.error);
+    console.log('site UI browser test passed (320px + 360px + 1280px)');
+  } finally {
+    clearTimeout(timer);
+    if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }
+    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

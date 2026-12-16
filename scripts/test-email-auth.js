@@ -531,6 +531,9 @@ async function runHttpFlows() {
     assert.equal(legacyMe.data.unreadCount, 0, '未绑定期间不得暴露业务未读数');
     assert.equal(legacyMe.data.user.email, undefined, 'me 接口不应直出完整邮箱');
 
+    const gatedHome = await request(baseUrl, '/wf/api/auth/me?overview=1', { headers: { Cookie: legacyCookie } });
+    assert.deepEqual(gatedHome.data, legacyMe.data, '未绑定账号不得读取首页进度');
+
     // 业务接口一律 403；管理员接口先过邮箱门禁再判角色
     await assertBlockedByEmailGate(legacyCookie, IP_BIND, [...BUSINESS_ROUTES, '/wf/api/admin/users'], '存量普通用户');
     await assertAndroidBlocked(legacyCookie, '/wf/api/projects', '存量普通用户');

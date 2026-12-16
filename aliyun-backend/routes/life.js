@@ -29,6 +29,39 @@ const TRACK_SORT = { main: 0, side: 1, daily: 2 };
 const DEFAULT_POINTS = 10;
 const MAX_LIFE_SORT_ORDER = 100000;
 
+// 首页只读统计和清单共用重复、顺延的判定，避免在浏览首页时生成清单记录。
+const ROUTINE_WHERE = `WHERE owner_id = @userId
+  AND kind = 'task' AND repeat_mode = 'daily'
+  AND (is_routine = 1 OR track = 'daily')
+  AND status = 'active'
+  AND COALESCE(routine_from, substr(created_at, 1, 10)) <= @date`;
+const CARRIED_WHERE = `WHERE i.owner_id = @userId AND i.plan_date < @date AND i.is_skipped = 0 AND i.done_at IS NULL
+  AND i.source = 'manual' AND n.track <> 'daily' AND n.status = 'active'
+  AND NOT EXISTS (
+    SELECT 1 FROM life_day_items x
+    WHERE x.owner_id = i.owner_id AND x.node_id = i.node_id AND x.plan_date = @date
+  )`;
+
+function getTodayCounts(db, userId, date) {
+  // 当天已有记录（包括已跳过的）优先。UNION 按 node_id 合并多日顺延与待生成的重复项。
+  return db.prepare(
+    `SELECT COUNT(*) AS total, COUNT(done_at) AS done FROM (
+       SELECT node_id, done_at FROM life_day_items
+        WHERE owner_id = @userId AND plan_date = @date AND is_skipped = 0
+       UNION
+       SELECT n.id, NULL FROM life_nodes n
+        ${ROUTINE_WHERE}
+          AND NOT EXISTS (
+            SELECT 1 FROM life_day_items x
+             WHERE x.owner_id = n.owner_id AND x.node_id = n.id AND x.plan_date = @date
+          )
+       UNION
+       SELECT i.node_id, NULL FROM life_day_items i JOIN life_nodes n ON n.id = i.node_id
+        ${CARRIED_WHERE}
+     )`
+  ).get({ userId, date });
+}
+
 function isValidLifeDate(value) {
   return isValidDateKey(value) && value >= LIFE_MIN_DATE_KEY && value <= LIFE_MAX_DATE_KEY;
 }
@@ -782,14 +815,10 @@ function registerLifeRoutes(app, ctx) {
     db.prepare(
       `INSERT OR IGNORE INTO life_day_items
          (id, owner_id, node_id, plan_date, source, is_skipped, sort_order, done_at, created_at, updated_at)
-       SELECT lower(hex(randomblob(16))), owner_id, id, ?, 'routine', 0, sort_order, NULL, ?, ?
+       SELECT lower(hex(randomblob(16))), owner_id, id, @date, 'routine', 0, sort_order, NULL, @t, @t
        FROM life_nodes
-       WHERE owner_id = ?
-         AND kind = 'task' AND repeat_mode = 'daily'
-         AND (is_routine = 1 OR track = 'daily')
-         AND status = 'active'
-         AND COALESCE(routine_from, substr(created_at, 1, 10)) <= ?`
-    ).run(date, t, t, userId, date);
+       ${ROUTINE_WHERE}`
+    ).run({ date, t, userId });
   }
 
   function buildDay(userId, date) {
@@ -815,15 +844,10 @@ function registerLifeRoutes(app, ctx) {
                     n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status
              FROM life_day_items i
              JOIN life_nodes n ON n.id = i.node_id
-             WHERE i.owner_id = ? AND i.plan_date < ? AND i.is_skipped = 0 AND i.done_at IS NULL
-               AND i.source = 'manual' AND n.track <> 'daily' AND n.status = 'active'
-               AND NOT EXISTS (
-                 SELECT 1 FROM life_day_items x
-                 WHERE x.owner_id = i.owner_id AND x.node_id = i.node_id AND x.plan_date = ?
-               )
+             ${CARRIED_WHERE}
              ORDER BY i.plan_date ASC, i.sort_order ASC, i.created_at ASC, i.id ASC`
           )
-          .all(userId, date, date)
+          .all({ userId, date })
       : [];
     const carriedSeen = new Set();
     const allRows = rows.slice();
@@ -2364,4 +2388,4 @@ function registerLifeRoutes(app, ctx) {
   });
 }
 
-module.exports = { registerLifeRoutes };
+module.exports = { registerLifeRoutes, getTodayCounts };

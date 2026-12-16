@@ -44,7 +44,7 @@ const { registerAuthAssistantRoutes } = require('./routes/auth-assistant');
 const { registerCommunityRoutes } = require('./routes/community');
 const { registerWorldbookRoutes } = require('./routes/worldbooks');
 const { registerPacaRoutes } = require('./routes/paca');
-const { registerLifeRoutes } = require('./routes/life');
+const { registerLifeRoutes, getTodayCounts } = require('./routes/life');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 
@@ -2264,6 +2264,21 @@ function createApp({
     return releaseExpiredWriterLocksTx.immediate(projectId);
   }
 
+  function getHomeOverview(userId) {
+    const date = beijingDateKey();
+    // 仅扫描作者在相邻日期内的记录。旧时间戳可能带时区，与勋章统计一样按北京时间归日。
+    const recent = db.prepare(
+      `SELECT created_at, COALESCE(effective_chars, effective_char_count(content)) AS words
+         FROM continuations
+        WHERE author_id = ? AND created_at >= date(?, '-1 day') AND created_at < date(?, '+2 days')`
+    );
+    let todayWords = 0;
+    for (const row of recent.iterate(userId, date, date)) {
+      if (beijingDateKeyFromTimestamp(row.created_at) === date) todayWords += Number(row.words || 0);
+    }
+    return { date, todayWords, day: getTodayCounts(db, userId, date) };
+  }
+
   function getCreatorWorkspace(user) {
     releaseExpiredWriterLocks();
     const date = beijingDateKey();
@@ -2687,6 +2702,7 @@ function createApp({
     getPacaTasksBatch,
     buildPacaDayPayload,
     getCreatorWorkspace,
+    getHomeOverview,
     syncUserWritingAwards,
     getUserWritingAwardsPayload,
     getFlowSummary,

@@ -106,6 +106,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     requireSession,
     requireAuth,
     getCreatorWorkspace,
+    getHomeOverview,
     getFlowSummary,
     writerLockTimeoutHours,
   } = ctx;
@@ -646,7 +647,9 @@ function registerAuthAssistantRoutes(app, ctx) {
     }
     cleanMessageData(db);
     const unread = db.prepare('SELECT COUNT(*) AS c FROM messages WHERE user_id = ? AND is_read = 0').get(req.user.id).c;
-    return res.json({ loggedIn: true, user: req.user, unreadCount: unread, emailBindRequired: false });
+    const payload = { loggedIn: true, user: req.user, unreadCount: unread, emailBindRequired: false };
+    if (req.query.overview === '1') payload.overview = getHomeOverview(req.user.id);
+    return res.json(payload);
   });
 
   app.get('/wf/api/creator/workspace', requireAuth, (req, res) => {

@@ -108,3 +108,75 @@
   --wf-market-fall:      #29c78f;
   --wf-market-fall-soft: rgba(41, 199, 143, 0.15);
 }
+
+/* 主站的两套阅读配色。账盘和其它未声明阅读配色的页面继续沿用默认值。 */
+:root[data-appearance] {
+  --wf-bg: #101216;
+  --wf-bg-elevated: #14171b;
+  --wf-panel: #191c21;
+  --wf-surface: #20242a;
+  --wf-surface-2: #2a2f35;
+  --wf-field: #13161a;
+  --wf-text: #f6f0e5;
+  --wf-muted: #c0b9ad;
+  --wf-faint: #a8a398;
+  --wf-border: rgb(236 220 198 / 15%);
+  --wf-border-strong: rgb(236 220 198 / 28%);
+  --wf-primary: #b74228;
+  --wf-primary-hover: #a53620;
+  --wf-primary-ink: #ff9b78;
+  --wf-primary-soft: rgb(229 92 49 / 13%);
+  --wf-primary-line: rgb(243 133 91 / 45%);
+  --wf-on-primary: #fffbf5;
+  --wf-gold: #e3bd79;
+  --wf-gold-soft: rgb(226 184 112 / 11%);
+  --wf-gold-line: rgb(226 184 112 / 36%);
+  --wf-ok: #69d4a7;
+  --wf-danger: #ff9c9c;
+  --wf-bronze: #edc099;
+  --wf-silver: #dce4f0;
+  --wf-rim: #edcb8e;
+  --wf-focus: rgb(241 116 75 / 28%);
+  --wf-radius-sm: 7px;
+  --wf-radius-md: 12px;
+  --wf-shadow-sm: 0 3px 12px rgb(0 0 0 / 9%);
+  --wf-shadow-md: 0 12px 32px rgb(0 0 0 / 20%);
+  --wf-shadow-lg: 0 24px 80px rgb(0 0 0 / 45%);
+  --wf-backdrop: rgb(5 6 9 / 72%);
+}
+:root[data-appearance="paper"] {
+  color-scheme: light;
+  --wf-bg: #f5f1e8;
+  --wf-bg-elevated: #fbf8f1;
+  --wf-panel: #fffdf8;
+  --wf-surface: #f6f2e9;
+  --wf-surface-2: #ede7db;
+  --wf-nav: #fcf8f0;
+  --wf-field: #fffcf6;
+  --wf-text: #29241f;
+  --wf-muted: #62594f;
+  --wf-faint: #706559;
+  --wf-border: rgb(85 65 44 / 17%);
+  --wf-border-strong: rgb(85 65 44 / 32%);
+  --wf-primary: #ab3a22;
+  --wf-primary-hover: #932f1b;
+  --wf-primary-ink: #9c331c;
+  --wf-primary-soft: rgb(184 61 30 / 8%);
+  --wf-primary-line: rgb(171 58 34 / 38%);
+  --wf-gold: #805619;
+  --wf-gold-soft: rgb(157 107 30 / 9%);
+  --wf-gold-line: rgb(138 94 25 / 33%);
+  --wf-ok: #156746;
+  --wf-danger: #a62e2c;
+  --wf-danger-soft: rgb(174 44 39 / 9%);
+  --wf-bronze: #85491d;
+  --wf-silver: #47536a;
+  --wf-rim: #8d682f;
+  --wf-paca-action: #245b9a;
+  --wf-paca-action-soft: rgb(51 107 169 / 10%);
+  --wf-focus: rgb(171 58 34 / 18%);
+  --wf-shadow-sm: 0 3px 12px rgb(72 51 30 / 4%);
+  --wf-shadow-md: 0 12px 32px rgb(72 51 30 / 8%);
+  --wf-shadow-lg: 0 24px 80px rgb(58 41 22 / 25%);
+  --wf-backdrop: rgb(43 34 22 / 38%);
+}

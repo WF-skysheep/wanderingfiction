@@ -14,47 +14,6 @@
   pointer-events: none;
 }
 
-.wfai-launcher {
-  position: relative;
-  display: grid;
-  width: 54px;
-  height: 54px;
-  margin-left: auto;
-  padding: 0;
-  place-items: center;
-  border: 1px solid rgba(255, 226, 200, 0.34);
-  border-radius: 3px;
-  color: #fff8f0;
-  background: linear-gradient(145deg, #d84f30, #b3381d);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 245, 230, 0.25),
-    0 14px 34px rgba(0, 0, 0, 0.52),
-    0 0 0 1px rgba(201, 70, 40, 0.25);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  cursor: pointer;
-  pointer-events: auto;
-  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), background-color 160ms ease, box-shadow 180ms ease;
-}
-
-body[data-wf-page] .wfai-root .wfai-launcher {
-  width: auto;
-  padding: 0 18px;
-  border-radius: 3px;
-  white-space: nowrap;
-}
-
-.wfai-launcher:hover {
-  background: linear-gradient(145deg, #e55b3c, #c44123);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 245, 230, 0.3),
-    0 18px 40px rgba(0, 0, 0, 0.6),
-    0 0 22px rgba(217, 83, 52, 0.32);
-  transform: translateY(-2px);
-}
-
 .wfai-launcher:focus-visible,
 .wfai-icon-button:focus-visible,
 .wfai-send:focus-visible,
@@ -66,24 +25,24 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 .wfai-panel {
   position: absolute;
   right: 0;
-  bottom: 68px;
+  bottom: 0;
   display: grid;
   width: min(384px, calc(100vw - 32px));
-  height: min(590px, calc(100vh - 108px));
+  height: min(590px, calc(100dvh - 48px));
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
   border: 1px solid rgba(207, 169, 104, 0.32);
   border-top: 2px solid var(--home-accent, #c94628);
-  border-radius: 4px;
+  border-radius: var(--wf-radius-md);
   background: var(--home-paper, #111318);
-  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72);
+  box-shadow: var(--wf-shadow-lg);
   opacity: 0;
   pointer-events: none;
   transform: translateY(10px) scale(0.985);
   transform-origin: bottom right;
   visibility: hidden;
-  transition: opacity 170ms ease, transform 170ms cubic-bezier(0.2, 0, 0, 1), visibility 170ms ease;
+  transition: opacity 170ms ease, transform 170ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .wfai-root.wfai-open .wfai-panel {
@@ -91,12 +50,6 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   pointer-events: auto;
   transform: translateY(0) scale(1);
   visibility: visible;
-}
-
-.wfai-root.wfai-open .wfai-launcher {
-  background: #171a21;
-  border-color: var(--home-gold-line, rgba(207, 169, 104, 0.42));
-  color: var(--home-gold, #cfa968);
 }
 
 .wfai-header {
@@ -132,7 +85,6 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
-  opacity: 0.85;
 }
 
 .wfai-header-actions {
@@ -148,7 +100,7 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   padding: 0;
   place-items: center;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
   color: var(--home-muted, #9e9688);
   background: transparent;
   font: inherit;
@@ -172,7 +124,7 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   scroll-behavior: smooth;
   scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
   scrollbar-width: thin;
-  background: #0d0f14;
+  background: var(--wf-field);
 }
 
 .wfai-message {
@@ -188,7 +140,7 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 .wfai-bubble {
   max-width: 86%;
   padding: 10px 13px;
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
   font-size: 14px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -203,15 +155,15 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 }
 
 .wfai-message-user .wfai-bubble {
-  color: #fff8f2;
+  color: var(--wf-on-primary);
   background: var(--home-accent, #c94628);
   border: 1px solid rgba(255, 224, 198, 0.18);
 }
 
 .wfai-message-error .wfai-bubble {
   border-color: rgba(244, 123, 123, 0.35);
-  border-left-color: #f47b7b;
-  color: #ffc2c2;
+  border-left-color: var(--wf-danger);
+  color: var(--wf-danger);
   background: rgba(184, 50, 50, 0.18);
 }
 
@@ -256,9 +208,9 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   padding: 10px 11px;
   overflow-y: auto;
   border: 1px solid var(--home-border-strong, rgba(240, 232, 218, 0.21));
-  border-radius: 3px;
+  border-radius: var(--wf-radius-sm);
   color: var(--home-text, #f2ece1);
-  background: #0d0f14;
+  background: var(--wf-field);
   font: inherit;
   font-size: 14px;
   line-height: 1.45;
@@ -266,13 +218,13 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 }
 
 .wfai-input::placeholder {
-  color: #7e776b;
+  color: var(--wf-faint);
 }
 
 .wfai-input:focus {
   outline: none;
   border-color: var(--home-accent-ink, #f08060);
-  background: #0b0d12;
+  background: var(--wf-field);
 }
 
 .wfai-send {
@@ -283,8 +235,8 @@ body[data-wf-page] .wfai-root .wfai-launcher {
   padding: 0;
   place-items: center;
   border: 1px solid var(--home-accent, #c94628);
-  border-radius: 3px;
-  color: #fff8f2;
+  border-radius: var(--wf-radius-sm);
+  color: var(--wf-on-primary);
   background: var(--home-accent, #c94628);
   font: inherit;
   font-size: 20px;
@@ -325,14 +277,8 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 
   .wfai-panel {
     width: calc(100vw - 20px);
-    height: min(72vh, 610px);
+    height: min(78dvh, 610px);
     min-height: 0;
-    bottom: 64px;
-  }
-
-  .wfai-launcher {
-    width: 52px;
-    height: 52px;
   }
 
   .wfai-header {
@@ -351,9 +297,7 @@ body[data-wf-page] .wfai-root .wfai-launcher {
 
 @media (max-height: 560px) {
   .wfai-panel {
-    height: calc(100vh - 84px);
-    min-height: 300px;
-    bottom: 62px;
+    height: calc(100dvh - 36px);
   }
 }
 

@@ -51,15 +51,44 @@
     throw lastError || new Error('请求失败');
   }
 
-  async function check() {
+  const isHome = document.body.dataset.wfPage === 'home';
+  const writing = document.getElementById('homeWriting');
+  const tasks = document.getElementById('homeTasks');
+  const writingDefault = writing?.textContent;
+  const tasksDefault = tasks?.textContent;
+  let midnight;
+
+  function renderOverview(overview) {
+    clearTimeout(midnight);
+    if (!writing || !tasks) return;
+    const { todayWords, day } = overview || {};
+    if (!Number.isFinite(todayWords) || !day) {
+      writing.textContent = writingDefault;
+      tasks.textContent = tasksDefault;
+      return;
+    }
+    writing.textContent = todayWords ? '今日已写 ' + todayWords.toLocaleString('zh-CN') + ' 字' : '写下今天的第一段';
+    tasks.textContent = day.total ? '今日已完成 ' + day.done + ' / ' + day.total + ' 项' : '安排今天的第一件事';
+    // 首页一直开着时也按北京时间换日。后台标签页等用户回来再查。
+    if (!document.hidden) {
+      const untilTomorrow = 86400000 - (Date.now() + 8 * 3600000) % 86400000;
+      midnight = setTimeout(() => check(null, true), untilTomorrow + 1000);
+    }
+  }
+
+  async function check(session, quiet = false) {
     const id = ++generation;
+    let me = session;
     try {
-      const me = await api('auth/me');
+      if (!me) me = await api(isHome ? 'auth/me?overview=1' : 'auth/me');
       if (id !== generation) return;
+      if (isHome) renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
       // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
       if (!me.loggedIn || me.emailBindRequired || !me.unreadCount) { dialog.close(); return; }
+      if (quiet && !dialog.open) return;
       dialog.querySelector('h2').textContent = `你有 ${me.unreadCount} 条未读消息`;
       list.replaceChildren();
+      read.disabled = true;
       status.textContent = '正在读取消息…';
       if (!dialog.open) dialog.showModal();
       const { messages } = await api('messages');
@@ -71,8 +100,14 @@
         body.textContent = message.content;
         list.append(title, body);
       }
+      read.disabled = false;
+      if (!list.childElementCount) dialog.close();
       status.textContent = '';
-    } catch { if (id === generation && dialog.open) status.textContent = '消息暂时无法加载，请稍后再看。'; }
+    } catch {
+      if (id !== generation) return;
+      if (isHome && !me) renderOverview(null);
+      if (dialog.open) status.textContent = '消息暂时无法加载，请稍后再看。';
+    }
   }
 
   dialog.querySelector('[data-later]').onclick = () => dialog.close();
@@ -85,7 +120,32 @@
     } catch { status.textContent = '未能标记为已读，请重试。'; }
     finally { read.disabled = false; }
   };
-  window.addEventListener('pageshow', check);
-  window.addEventListener('pagehide', () => { generation++; dialog.close(); list.replaceChildren(); });
-  window.addEventListener('wf-signed-in', check);
+  let resumeOverview = false;
+  if (isHome) {
+    check();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        clearTimeout(midnight);
+        resumeOverview = true;
+      } else if (resumeOverview) {
+        resumeOverview = false;
+        check(null, true);
+      }
+    });
+  } else {
+    window.addEventListener('wf-session', event => check(event.detail));
+  }
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) {
+      resumeOverview = false;
+      check();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    resumeOverview = false;
+    generation++;
+    dialog.close();
+    list.replaceChildren();
+    if (isHome) renderOverview(null);
+  });
 })();

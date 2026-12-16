@@ -9,10 +9,7 @@ let state = {
   projectsLoadingMore: false,
   selectedProjectId: null,
   detail: null,
-  users: [],
-  adminProjects: [],
   canCloseMessageModal: false,
-  selectedTargetUserId: null,
   activeApiBase: API_CANDIDATES[0] || '',
   projectDetailRequest: 0,
   focusWriteAfterRender: null,
@@ -25,9 +22,10 @@ const el = (id) => document.getElementById(id);
 const toast = (text, isErr = false) => {
   const node = document.querySelector('dialog[open] :is(.js-writing-toast, .toast)') || el('toast');
   node.textContent = text;
-  node.style.background = isErr ? '#7f1d1d' : '#1f2937';
+  node.classList.toggle('err', isErr);
   node.classList.add('show');
-  setTimeout(() => node.classList.remove('show'), 1800);
+  clearTimeout(node.dismissTimer);
+  node.dismissTimer = setTimeout(() => node.classList.remove('show'), isErr ? 4000 : 2000);
 };
 
 // 将浏览器/网络原始报错转换为用户可读的中文提示；原始信息仍可在控制台排查
@@ -106,7 +104,7 @@ function applyMandatoryBindGate(required) {
       if (node) node.classList.add('hidden');
     }
     const who = el('whoami');
-    if (who) who.textContent = `当前用户：${state.user?.username || ''}（待绑定邮箱）`;
+    if (who) who.textContent = `当前用户：${state.user?.username || ''}`;
     loadCaptcha('bind').catch(() => {});
     return;
   }
@@ -132,11 +130,12 @@ async function bootstrap() {
   let me;
   try {
     me = await api('/auth/me');
-  } catch (err) {
+    window.WF_SITE_CONFIG?.announceSession?.(me);
+  } catch {
     applyMandatoryBindGate(false);
     authVisible(false);
-    el('whoami').textContent = '暂时无法确认登录状态，请刷新重试';
-    toast(userErrorMessage(err), true);
+    el('authArea').classList.add('hidden');
+    window.WF_SITE_CONFIG.sessionUnavailable(bootstrap);
     return;
   }
   state.user = me.user || null;
@@ -148,11 +147,8 @@ async function bootstrap() {
   applyMandatoryBindGate(false);
   authVisible(me.loggedIn);
   renderWhoami();
-  if (!me.loggedIn) {
-    // 注册面板按需读取是否强制邮箱验证；接口不可用或字段缺失时保持邮箱区可见
-    loadAuthConfig().catch(() => {});
-    return;
-  }
+  if (!me.loggedIn) return;
+  el('msgDot').classList.toggle('show', me.unreadCount > 0);
 
   const params = new URLSearchParams(location.search);
   const requestedProjectId = params.get('project') || '';
@@ -162,7 +158,6 @@ async function bootstrap() {
   el('btnAdmin').setAttribute('aria-expanded', 'false');
   await Promise.all([
     refreshProjects(),
-    refreshUnreadDot().catch(() => {}),
     refreshCreatorWorkspace(),
   ]);
 }
@@ -722,7 +717,7 @@ function relayReference(lines) {
         ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
           `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(line.authorName || '已删除用户')}</option>`
         ).join('')}</select></label>` : ''}
-        <p class="relay-reference-text">${last < 0 ? '暂无上文。' : escapeHtml(lines[last].content)}</p>
+        <div class="relay-reference-text" role="region" aria-label="上文正文" tabindex="0">${last < 0 ? '暂无上文。' : escapeHtml(lines[last].content)}</div>
       </div>
     </div>
   </aside>`;
@@ -782,11 +777,10 @@ function renderProjectDetail(p) {
       <h3 class="project-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</h3>
       <span class="badge">${p.status === 'completed' ? '已完成' : '进行中'}</span>
     </div>
-    <p class="meta">创建者：${creatorLabel} · ${fmtTime(p.createdAt)}</p>
-    <p class="stats-line">
-      共 ${st.segs} 段 · 约 ${st.chars} 字 · ${st.authors} 位作者参与 ·
-      ${Number(p.subscriberCount || 0)} 人追更
-    </p>
+    <div class="project-byline">
+      <p class="meta">${creatorLabel} 创建于 ${fmtTime(p.createdAt).slice(0, 10)}</p>
+      <p class="stats-line">共 ${st.segs} 段 · 约 ${st.chars.toLocaleString('zh-CN')} 字 · ${st.authors} 位作者参与 · ${Number(p.subscriberCount || 0)} 人追更</p>
+    </div>
     ${renderLegacyWorldbookNote(p)}
     ${penBanner}
 
@@ -794,16 +788,15 @@ function renderProjectDetail(p) {
       ${canWrite ? '<button class="js-focus-write" type="button">继续写作</button>' : ''}
       ${canClaim ? '<button class="js-claim" type="button">接力续写</button>' : ''}
       <button class="ghost js-reader" type="button" title="沉浸阅读">${readerLabel(p)}</button>
-      <section class="writing-menu">
-        <div class="row">
-          <button class="ghost js-collaboration" type="button">创作团队</button>
-          ${!isCreator ? `<button class="ghost js-project-subscription" type="button">${p.isSubscribed ? '取消追更' : '追更作品'}</button>` : ''}
-          ${canComplete ? '<button class="ghost js-complete" type="button">完成项目</button>' : ''}
-          ${canDeleteProject ? '<button class="danger js-del-project" type="button">删除项目</button>' : ''}
-          ${isAdmin && p.status === 'completed' ? '<button class="soft js-reopen" type="button">重新开放</button>' : ''}
-        </div>
-      </section>
+      ${!isCreator ? `<button class="ghost js-project-subscription" type="button">${p.isSubscribed ? '取消追更' : '追更作品'}</button>` : ''}
+      <button class="ghost js-collaboration" type="button">创作团队</button>
+      ${canDeleteProject ? '<button class="ghost js-manage-project" type="button" aria-expanded="false" aria-controls="projectManagement">管理作品</button>' : ''}
     </div>
+    ${canDeleteProject ? `<div class="project-management" id="projectManagement" role="group" aria-label="管理作品" hidden>
+      ${canComplete ? '<button class="ghost js-complete" type="button">完成项目</button>' : ''}
+      ${isAdmin && p.status === 'completed' ? '<button class="soft js-reopen" type="button">重新开放</button>' : ''}
+      <button class="danger js-del-project" type="button">删除项目</button>
+    </div>` : ''}
 
     <div>
       ${(p.continuations || []).map((line, i, arr) => {
@@ -813,6 +806,7 @@ function renderProjectDetail(p) {
         return `
           <div class="line">
             <div class="line-head">
+              <span class="line-number">第 ${i + 1} 段</span>
               ${line.authorId
                 ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(line.authorId)}">${escapeHtml(line.authorName)}</button>`
                 : escapeHtml(line.authorName)}
@@ -834,7 +828,7 @@ function renderProjectDetail(p) {
               <button class="ghost js-revision-history" type="button" data-line-id="${escapeHtml(line.id)}">版本历史</button>
 
               ${canDeleteLine
-                ? `<button class="ghost js-del-line" type="button" data-line-id="${escapeHtml(line.id)}">删除这条续写</button>`
+                ? `<button class="ghost js-del-line" type="button" data-line-id="${escapeHtml(line.id)}">删除本段</button>`
                 : ''}
               </div>
             </section>
@@ -849,6 +843,7 @@ function renderProjectDetail(p) {
       <div class="focus-editor">
         <header class="focus-editor-head">
           <h2 id="continuationTitle">${escapeHtml(p.name)}</h2>
+          <button type="button" class="ghost mode-control" data-appearance-toggle><span class="visually-hidden">切换到</span><span class="to-paper">纸色</span><span class="to-night">夜间</span></button>
           <button class="ghost js-close-write" type="button">返回作品</button>
         </header>
         <div class="relay-layout">
@@ -900,6 +895,22 @@ function bindProjectActions(pid) {
     card.querySelectorAll('.js-creator-profile').forEach((button) => {
       button.onclick = () => openCommunityCreator(button.dataset.creatorId);
     });
+
+    const manage = card.querySelector('.js-manage-project');
+    if (manage) {
+      const panel = card.querySelector('#projectManagement');
+      manage.onclick = () => {
+        panel.hidden = !panel.hidden;
+        manage.setAttribute('aria-expanded', String(!panel.hidden));
+      };
+      panel.onkeydown = event => {
+        if (event.key === 'Escape') {
+          panel.hidden = true;
+          manage.setAttribute('aria-expanded', 'false');
+          manage.focus();
+        }
+      };
+    }
 
     const collaborationBtn = card.querySelector('.js-collaboration');
     if (collaborationBtn) {
@@ -1306,7 +1317,7 @@ function bindProjectActions(pid) {
 
     const delBtn = card.querySelector('.js-del-project');
     if (delBtn) delBtn.onclick = async () => {
-      if (!confirm('确认删除该项目？')) return;
+      if (!confirm(`确认删除《${currentProject?.name || '当前作品'}》及其所有段落？此操作无法撤销。`)) return;
       try {
         await api('/projects/' + pid, { method: 'DELETE' });
         toast('项目已删除');
@@ -1974,126 +1985,139 @@ async function openMessageCenter(forceOpen) {
   }
 }
 
-async function refreshAdminData() {
-  if (el('adminPanel').classList.contains('hidden')) return;
-  const [usersResp, projectsResp] = await Promise.all([api('/admin/users'), api('/admin/projects')]);
-  state.users = usersResp.users || [];
-  state.adminProjects = projectsResp.projects || [];
+// 管理台按需获取当前分类的一页。多查一行来判断是否还有下一页，保留旧客户端的接口格式。
+const ADMIN_PAGE_SIZE = 12;
+const adminList = { view: 'projects', page: 0, rows: [], request: 0, timer: null, busy: false };
+const adminCommands = {
+  'del-user': { label: '删除账号', result: '账号已删除', remove: true },
+  'del-project': { label: '强制删除', result: '项目已强制删除', remove: true },
+  complete: { label: '强制完成', result: '项目已强制完成' },
+  reopen: { label: '重新开放', result: '项目已重新开放' },
+  'release-writer': { label: '释放续写权', result: '已释放续写权，并通知对应用户' },
+  pin: { label: '置顶', result: '项目已置顶' },
+  unpin: { label: '取消置顶', result: '项目已取消置顶' },
+};
 
-  const currentSelected = state.selectedTargetUserId;
-  const target = el('msgTarget');
-  target.innerHTML = state.users
-    .filter((u) => u.role !== 'admin')
-    .map((u) => `<option value="${u.id}">${escapeHtml(u.username)}（项目 ${u.project_count}）</option>`)
-    .join('');
-
-  if (currentSelected && state.users.some((u) => u.id === currentSelected && u.role !== 'admin')) {
-    target.value = currentSelected;
-  }
-  state.selectedTargetUserId = target.value || null;
-
-  el('adminUsers').innerHTML = state.users.map((u) => `
-    <div class="project">
-      <p class="line-content"><strong>${escapeHtml(u.username)}</strong> · ${escapeHtml(u.role)} · 项目数：${u.project_count}</p>
-      <p class="meta">创建于 ${fmtTime(u.created_at)}</p>
-      ${u.role === 'admin' ? '' : `<button class="danger js-admin-del-user" data-id="${u.id}">删除账号</button>`}
-    </div>
-  `).join('') || '<p class="muted">暂无用户</p>';
-
-  el('adminProjects').innerHTML = state.adminProjects.map((p) => `
-    <div class="project">
-      <p class="line-content"><strong>${p.is_pinned ? '★ ' : ''}${escapeHtml(p.name)}</strong> · ${p.status === 'completed' ? '已完成' : '进行中'} ${p.is_pinned ? '· 已置顶' : ''}</p>
-      <p class="meta">创建者：${escapeHtml(p.creator_name || '已删除用户')} · 当前续写权：${escapeHtml(p.writer_name || '无人持有')} · ${fmtTime(p.created_at)}</p>
-      <div class="row">
-        <button class="danger js-admin-del-project" data-id="${p.id}">强制删除</button>
-        <button class="soft js-admin-complete" data-id="${p.id}">强制完成</button>
-        <button class="soft js-admin-reopen" data-id="${p.id}">重新开放</button>
-        <button class="soft js-admin-release-writer" data-id="${p.id}" ${p.current_writer_id ? '' : 'disabled'}>释放续写权</button>
-        <button class="soft js-admin-pin" data-id="${p.id}" ${p.is_pinned ? 'disabled' : ''}>置顶</button>
-        <button class="soft js-admin-unpin" data-id="${p.id}" ${p.is_pinned ? '' : 'disabled'}>取消置顶</button>
-      </div>
-    </div>
-  `).join('') || '<p class="muted">暂无项目</p>';
-
-  document.querySelectorAll('.js-admin-del-user').forEach((btn) => {
-    btn.onclick = async () => {
-      if (!confirm('确认删除该账号？')) return;
-      try {
-        await api('/admin/users/' + btn.dataset.id, { method: 'DELETE' });
-        toast('账号已删除');
-        await refreshAdminData();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-  });
-
-  document.querySelectorAll('.js-admin-del-project').forEach((btn) => {
-    btn.onclick = async () => {
-      if (!confirm('确认强制删除该项目？')) return;
-      try {
-        await api('/admin/projects/' + btn.dataset.id, { method: 'DELETE' });
-        forgetProject(btn.dataset.id);
-        toast('项目已强制删除');
-        await refreshAdminData();
-        await refreshProjectsAndWorkspace();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-  });
-
-  document.querySelectorAll('.js-admin-complete').forEach((btn) => {
-    btn.onclick = async () => {
-      try {
-        await api('/admin/projects/' + btn.dataset.id + '/complete', { method: 'POST' });
-        toast('项目已强制完成');
-        await refreshAdminData();
-        await refreshProjectsAndWorkspace();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-  });
-
-  document.querySelectorAll('.js-admin-reopen').forEach((btn) => {
-    btn.onclick = async () => {
-      try {
-        await api('/admin/projects/' + btn.dataset.id + '/reopen', { method: 'POST' });
-        toast('项目已重新开放');
-        await refreshAdminData();
-        await refreshProjectsAndWorkspace();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-  });
-
-  document.querySelectorAll('.js-admin-release-writer').forEach((btn) => {
-    btn.onclick = async () => {
-      try {
-        await api('/admin/projects/' + btn.dataset.id + '/release-writer', { method: 'POST' });
-        toast('已强制释放续写权，并已通知对应用户');
-        await refreshAdminData();
-        await refreshProjectsAndWorkspace();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-  });
-
-  document.querySelectorAll('.js-admin-pin').forEach((btn) => {
-    btn.onclick = async () => {
-      try {
-        await api('/admin/projects/' + btn.dataset.id + '/pin', { method: 'POST' });
-        toast('项目已置顶');
-        await refreshAdminData();
-        await refreshProjectsAndWorkspace();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-  });
-
-  document.querySelectorAll('.js-admin-unpin').forEach((btn) => {
-    btn.onclick = async () => {
-      try {
-        await api('/admin/projects/' + btn.dataset.id + '/unpin', { method: 'POST' });
-        toast('项目已取消置顶');
-        await refreshAdminData();
-        await refreshProjectsAndWorkspace();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-  });
+function adminRow(row, index) {
+  const users = adminList.view === 'users';
+  const title = users ? row.username : row.name;
+  const tag = users ? (row.role === 'admin' ? '管理员' : '用户')
+    : (row.is_pinned ? '已置顶 · ' : '') + (row.status === 'completed' ? '已完成' : '进行中');
+  const date = fmtTime(row.created_at).slice(0, 10);
+  const note = users ? `项目数 ${row.project_count} · 注册于 ${date}`
+    : `${row.creator_name || '已删除用户'} 创建于 ${date}${row.writer_name ? ' · 执笔中 ' + row.writer_name : ''}`;
+  const commands = users ? (row.role === 'admin' ? [] : ['message', 'del-user']) : [
+    row.is_pinned ? 'unpin' : 'pin', row.status === 'completed' ? 'reopen' : 'complete',
+    ...(row.current_writer_id ? ['release-writer'] : []), 'del-project',
+  ];
+  const heading = `<span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(note)}</small></span><span class="meta">${tag}</span>`;
+  if (!commands.length) return `<div class="admin-record"><div>${heading}</div></div>`;
+  return `<details class="admin-record" data-index="${index}">
+    <summary>${heading}</summary>
+    <div class="row">${commands.map(key => `<button type="button" data-admin-command="${key}"
+      class="${adminCommands[key]?.remove ? 'danger' : 'ghost'}">${adminCommands[key]?.label || '发站内消息'}</button>`).join('')}</div>
+  </details>`;
 }
+
+function resetAdminResults() {
+  clearTimeout(adminList.timer);
+  adminList.request++;
+  adminList.rows = [];
+  el('adminResults').replaceChildren();
+  el('adminRetry').hidden = true;
+  el('adminPrev').disabled = el('adminNext').disabled = true;
+  el('adminStatus').textContent = '正在读取…';
+}
+
+async function refreshAdminData() {
+  if (el('adminPanel').classList.contains('hidden') || state.user?.role !== 'admin' || state.emailBindRequired) return;
+  resetAdminResults();
+  const { request, view, page } = adminList;
+  const q = el('adminSearch').value.trim();
+  const params = new URLSearchParams({ q, limit: ADMIN_PAGE_SIZE + 1, offset: page * ADMIN_PAGE_SIZE });
+  try {
+    const result = await api(`/admin/${view}?${params}`);
+    if (request !== adminList.request) return;
+    const rows = result[view];
+    if (!rows.length && page) {
+      adminList.page--;
+      return refreshAdminData();
+    }
+    adminList.rows = rows.slice(0, ADMIN_PAGE_SIZE);
+    el('adminPrev').disabled = !page;
+    el('adminNext').disabled = rows.length <= ADMIN_PAGE_SIZE;
+    el('adminStatus').textContent = rows.length ? `第 ${page + 1} 页 · ${adminList.rows.length} 条`
+      : q ? '无匹配结果' : '暂无记录';
+    el('adminResults').innerHTML = adminList.rows.map(adminRow).join('');
+  } catch (error) {
+    if (request !== adminList.request) return;
+    el('adminStatus').textContent = userErrorMessage(error);
+    el('adminRetry').hidden = false;
+  }
+}
+
+function searchAdmin(event) {
+  resetAdminResults();
+  adminList.page = 0;
+  if (!event.isComposing) adminList.timer = setTimeout(refreshAdminData, el('adminSearch').value.trim() ? 220 : 0);
+}
+el('adminSearch').addEventListener('input', searchAdmin);
+el('adminSearch').addEventListener('compositionend', searchAdmin);
+el('adminRetry').onclick = refreshAdminData;
+el('adminPrev').onclick = () => { adminList.page--; refreshAdminData(); };
+el('adminNext').onclick = () => { adminList.page++; refreshAdminData(); };
+const adminViews = document.querySelectorAll('[data-admin-view]');
+adminViews.forEach(button => {
+  button.onclick = () => {
+    if (button.dataset.adminView === adminList.view) return;
+    adminList.view = button.dataset.adminView;
+    adminList.page = 0;
+    adminViews.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    const search = el('adminSearch');
+    search.value = '';
+    search.placeholder = adminList.view === 'users' ? '搜索用户名' : '搜索书名、创建者或执笔人';
+    search.setAttribute('aria-label', search.placeholder);
+    refreshAdminData();
+  };
+});
+
+const messageDialog = el('adminMessageDialog');
+let adminRecipient = null;
+el('adminResults').onclick = async event => {
+  const button = event.target.closest('[data-admin-command]');
+  if (!button || adminList.busy || state.user?.role !== 'admin' || state.emailBindRequired) return;
+  const row = adminList.rows[button.closest('.admin-record').dataset.index];
+  if (!row) return;
+  const key = button.dataset.adminCommand;
+  const view = adminList.view;
+  if (key === 'message') {
+    adminRecipient = row.id;
+    el('msgTarget').textContent = row.username;
+    el('msgContent').value = '';
+    el('adminMessageStatus').textContent = '';
+    messageDialog.showModal();
+    return;
+  }
+  const command = adminCommands[key];
+  const target = view === 'users' ? `账号“${row.username}”` : `《${row.name}》`;
+  if (command.remove && !confirm(`确认删除${target}？此操作无法撤销。`)) return;
+  if (key === 'release-writer' && !confirm(`确认释放${target}的续写权？系统会通知当前执笔人。`)) return;
+  adminList.busy = true;
+  setButtonBusy(button, true, '处理中…');
+  try {
+    const url = `/admin/${view}/${encodeURIComponent(row.id)}`;
+    if (command.remove) await api(url, { method: 'DELETE' });
+    else await api(url + '/' + key, { method: 'POST' });
+    if (key === 'del-project') forgetProject(row.id);
+    toast(command.result);
+    await Promise.all([refreshAdminData(), refreshProjectsAndWorkspace()]);
+  } catch (error) {
+    toast(userErrorMessage(error), true);
+  } finally {
+    adminList.busy = false;
+    setButtonBusy(button, false);
+  }
+};
 
 function escapeHtml(s) {
   return String(s || '')
@@ -3675,6 +3699,7 @@ function clearCreateFields() {
 async function submitAuth(event) {
   event.preventDefault();
   if (el('doLogin').disabled || el('doRegister').disabled) return;
+  maskPasswords();
   const registering = event.currentTarget === el('registerForm');
   const username = el(registering ? 'regUser' : 'loginUser').value.trim();
   const password = el(registering ? 'regPass' : 'loginPass').value;
@@ -3685,6 +3710,7 @@ async function submitAuth(event) {
   el('registerStatus').textContent = '';
   setButtonBusy(submitButton, true, registering ? '注册中…' : '登录中…');
   otherButton.disabled = true;
+  for (const id of ['showLogin', 'showRegister', 'btnShowReset']) el(id).disabled = true;
   try {
     if (registering) {
       const body = { username, password };
@@ -3710,9 +3736,9 @@ async function submitAuth(event) {
       return;
     }
     await bootstrap();
-    window.dispatchEvent(new Event('wf-signed-in'));
   } catch (error) {
     if (accountCreated) {
+      showAuthPanel(false);
       el('loginStatus').textContent = '账号已创建，请登录。' + userErrorMessage(error);
       el('loginPass').focus();
     } else {
@@ -3721,6 +3747,7 @@ async function submitAuth(event) {
   } finally {
     setButtonBusy(submitButton, false);
     otherButton.disabled = false;
+    for (const id of ['showLogin', 'showRegister', 'btnShowReset']) el(id).disabled = false;
   }
 }
 
@@ -3730,7 +3757,8 @@ el('loginForm').addEventListener('submit', submitAuth);
 // ── 邮箱唯一认证：注册验证码、忘记账号密码、存量老账号绑定邮箱 ──
 const emailAuth = {
   config: null,
-  configLoaded: false,
+  configRequest: null,
+  captchaRequests: {},
   captchas: { reg: null, reset: null, bind: null },
   cooldownTimers: { reg: null, reset: null, bind: null },
 };
@@ -3793,25 +3821,35 @@ function applyAuthConfig() {
 const CAPTCHA_PLACEHOLDER_SRC = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=';
 
 async function loadAuthConfig() {
-  if (emailAuth.configLoaded) return emailAuth.config;
-  try {
-    const data = await api('/auth/config');
-    emailAuth.config = data && typeof data === 'object' ? data : null;
-  } catch {
-    emailAuth.config = null;
+  if (emailAuth.config) return emailAuth.config;
+  if (!emailAuth.configRequest) {
+    emailAuth.configRequest = api('/auth/config')
+      .then(data => { emailAuth.config = data?.ok ? data : null; })
+      .catch(() => { emailAuth.config = null; })
+      .finally(() => {
+        applyAuthConfig();
+        emailAuth.configRequest = null;
+      });
   }
-  emailAuth.configLoaded = true;
-  applyAuthConfig();
-  if (emailAuth.config?.ok === true && emailAuth.config.requireRegisterEmail !== false && !emailAuth.captchas.reg) {
-    loadCaptcha('reg').catch(() => {});
-  }
+  await emailAuth.configRequest;
   return emailAuth.config;
 }
 
-async function loadCaptcha(kind) {
+function loadCaptcha(kind) {
+  if (!emailAuth.captchaRequests[kind]) {
+    emailAuth.captchaRequests[kind] = fetchCaptcha(kind)
+      .finally(() => { delete emailAuth.captchaRequests[kind]; });
+  }
+  return emailAuth.captchaRequests[kind];
+}
+
+async function fetchCaptcha(kind) {
   const panel = EMAIL_PANELS[kind];
   if (!panel) return false;
   const img = el(panel.captchaImg);
+  el(panel.captchaAnswer).value = '';
+  emailAuth.captchas[kind] = null;
+  if (img) img.src = CAPTCHA_PLACEHOLDER_SRC;
   try {
     const data = await api('/auth/captcha');
     if (data && data.captchaId && data.svgDataUrl) {
@@ -3822,7 +3860,8 @@ async function loadCaptcha(kind) {
     }
   } catch { /* 忽略：用户可点“换一张”重试 */ }
   emailAuth.captchas[kind] = null;
-  if (img) img.src = CAPTCHA_PLACEHOLDER_SRC;
+  const status = el(panel.status);
+  if (!status.textContent) status.textContent = '图形验证码加载失败，请点击“换一张”重试';
   return false;
 }
 
@@ -3900,6 +3939,8 @@ async function sendEmailCode(kind) {
 function showResetPanel(show) {
   const panel = el('resetPasswordPanel');
   if (!panel) return;
+  maskPasswords();
+  el('authChoices').classList.toggle('hidden', show);
   panel.classList.toggle('hidden', !show);
   el('loginForm').classList.toggle('hidden', show);
   el('btnShowReset').classList.toggle('hidden', show);
@@ -3920,19 +3961,48 @@ for (const [kind, panel] of Object.entries(EMAIL_PANELS)) {
   if (send) send.onclick = () => { sendEmailCode(kind).catch(() => {}); };
 }
 
-for (const id of ['regEmail', 'regCaptchaAnswer', 'regEmailCode', 'btnSendRegCode']) {
-  const node = el(id);
-  if (node) node.addEventListener('focus', () => {
-    loadAuthConfig().catch(() => {});
-    if (!emailAuth.captchas.reg) loadCaptcha('reg').catch(() => {});
-  });
+function setPasswordVisibility(button, visible) {
+  const field = el(button.getAttribute('aria-controls'));
+  field.type = visible ? 'text' : 'password';
+  button.title = visible ? '隐藏密码' : '显示密码';
+  button.setAttribute('aria-label', button.title);
 }
+function maskPasswords() {
+  for (const button of document.querySelectorAll('.password-toggle')) setPasswordVisibility(button, false);
+}
+for (const button of document.querySelectorAll('.password-toggle')) {
+  button.onclick = () => setPasswordVisibility(button, el(button.getAttribute('aria-controls')).type === 'password');
+}
+window.addEventListener('pagehide', maskPasswords);
 
+async function showAuthPanel(registering) {
+  maskPasswords();
+  el('loginPanel').classList.toggle('hidden', registering);
+  el('registerPanel').classList.toggle('hidden', !registering);
+  el('showLogin').setAttribute('aria-pressed', String(!registering));
+  el('showRegister').setAttribute('aria-pressed', String(registering));
+  if (!registering) return;
+  const config = await loadAuthConfig();
+  if (!el('registerPanel').classList.contains('hidden') && config?.requireRegisterEmail !== false && !emailAuth.captchas.reg) {
+    await loadCaptcha('reg');
+  }
+}
+const authDestination = (new URLSearchParams(location.search).get('next') || '').split('?')[0];
+if (authDestination === 'life.html' || authDestination === 'worldbook.html') {
+  el('loginDestination').textContent = authDestination === 'life.html' ? '登录后返回人生进度条' : '登录后返回个人归档';
+  el('loginDestination').hidden = false;
+}
+el('showLogin').onclick = () => showAuthPanel(false);
+el('showRegister').onclick = () => showAuthPanel(true);
 el('btnShowReset').onclick = () => showResetPanel(true);
-el('btnBackToLogin').onclick = () => showResetPanel(false);
+el('btnBackToLogin').onclick = () => {
+  showResetPanel(false);
+  el('loginUser').focus();
+};
 
 el('resetPasswordForm').addEventListener('submit', async (event) => {
   event.preventDefault();
+  maskPasswords();
   const email = el('resetEmail').value.trim();
   const emailCode = el('resetEmailCode').value.trim();
   const newPassword = el('resetNewPass').value;
@@ -3996,7 +4066,6 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
       return;
     }
     await bootstrap();
-    window.dispatchEvent(new Event('wf-signed-in'));
     toast('邮箱绑定成功');
   } catch (error) {
     statusNode.textContent = userErrorMessage(error);
@@ -4099,6 +4168,7 @@ syncCreateMode();
 
 
 function closeAdminPanel() {
+  resetAdminResults();
   el('adminPanel').classList.add('hidden');
   el('btnAdmin').setAttribute('aria-expanded', 'false');
   el('btnAdmin').focus();
@@ -4112,12 +4182,7 @@ el('btnAdmin').onclick = async () => {
   el('btnAdmin').setAttribute('aria-expanded', 'true');
   el('closeAdminPanel').focus({preventScroll:true});
   panel.scrollIntoView({block:'start'});
-  try {
-    await refreshAdminData();
-  } catch (error) {
-    closeAdminPanel();
-    toast(userErrorMessage(error), true);
-  }
+  await refreshAdminData();
 };
 
 el('btnMessages').onclick = async () => {
@@ -4145,21 +4210,33 @@ el('msgModal').addEventListener('click', (event) => {
   if (event.target === el('msgModal') && state.canCloseMessageModal) closeMessageModal();
 });
 
-el('sendMsg').onclick = async () => {
+el('adminMessageCancel').onclick = () => messageDialog.close();
+el('adminMessageForm').onsubmit = async event => {
+  event.preventDefault();
+  const input = el('msgContent');
+  const content = input.value.trim();
+  if (!messageDialog.open || !adminRecipient || adminList.busy) return;
+  if (!content) {
+    el('adminMessageStatus').textContent = '请填写消息内容';
+    input.focus();
+    return;
+  }
+  adminList.busy = true;
+  input.readOnly = true;
+  setButtonBusy(el('sendMsg'), true, '发送中…');
   try {
-    const targetId = el('msgTarget').value;
-    const content = el('msgContent').value.trim();
-    state.selectedTargetUserId = targetId;
-    await api('/admin/messages', { method: 'POST', body: { toUserId: targetId, content } });
-    el('msgContent').value = '';
-    toast('消息已发送（不会覆盖历史消息）');
-    await refreshAdminData();
-  } catch (e) { toast(userErrorMessage(e), true); }
+    await api('/admin/messages', { method: 'POST', body: { toUserId: adminRecipient, content } });
+    messageDialog.close();
+    toast('消息已发送');
+  } catch (error) {
+    if (messageDialog.open) el('adminMessageStatus').textContent = userErrorMessage(error);
+    else toast(userErrorMessage(error), true);
+  } finally {
+    input.readOnly = false;
+    adminList.busy = false;
+    setButtonBusy(el('sendMsg'), false);
+  }
 };
-
-el('msgTarget').addEventListener('change', () => {
-  state.selectedTargetUserId = el('msgTarget').value;
-});
 el('loadMoreProjectsBtn').addEventListener('click', toggleLobby);
 
 bootstrap();

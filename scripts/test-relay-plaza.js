@@ -32,7 +32,7 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=25', 'wf.js?v=26']) {
+  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=26', 'wf.js?v=27']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
   for (const tab of ['plaza', 'activity', 'profile']) {
@@ -392,6 +392,38 @@ async function main() {
     assert.ok(Array.isArray(res.data.activities));
     res = await request(baseUrl, '/wf/api/community/collaboration', { headers: { Cookie: A.cookie } });
     assert.equal(res.response.status, 200);
+
+    // 管理台按用户名、书名与当前执笔人检索，再翻页。旧客户端不带查询参数时保持原格式。
+    const adminGet = (kind, cookie, params = {}) => request(baseUrl,
+      '/wf/api/admin/' + kind + '?' + new URLSearchParams(params), { headers: { Cookie: cookie } });
+    assert.equal((await adminGet('users', A.cookie, { q: 'plaza' })).response.status, 403);
+    assert.equal((await adminGet('projects', B.cookie, { q: 'plaza' })).response.status, 403);
+    db.prepare("UPDATE users SET role='admin' WHERE id=?").run(C.id);
+    const insertUser = db.prepare("INSERT INTO users (id,username,password_hash,created_at) VALUES (?,?,'fixture',?)");
+    const insertProject = db.prepare("INSERT INTO projects (id,name,creator_id,current_writer_id,created_at,updated_at) VALUES (?,?,?,?,?,?)");
+    const oldDate = '2001-01-01T00:00:00.000Z';
+    db.transaction(() => {
+      for (let i = 0; i <= 205; i++) {
+        const key = String(i).padStart(3, '0');
+        insertUser.run('test_user_' + key, 'guest_' + key, oldDate);
+        insertProject.run('test_book_' + key, '管理测试' + key, 'test_user_' + key, null, oldDate, oldDate);
+      }
+      insertProject.run('test_author', '测试%作品', A.id, 'test_user_205', oldDate, oldDate);
+      db.prepare("UPDATE projects SET claimed_at=? WHERE id='test_author'").run(new Date().toISOString());
+    })();
+    const legacyUsers = await adminGet('users', C.cookie);
+    assert.deepEqual(Object.keys(legacyUsers.data), ['users']);
+    assert.equal(legacyUsers.data.users.length, 200);
+    assert.equal(legacyUsers.data.users.some(row => row.username === 'guest_205'), false);
+    const byUsername = await adminGet('users', C.cookie, { q: ' GUEST_205 ' });
+    assert.deepEqual(byUsername.data.users.map(row => row.username), ['guest_205']);
+    assert.ok(!('password_hash' in byUsername.data.users[0]));
+    const ids = async params => (await adminGet('projects', C.cookie, params)).data.projects.map(row => row.id);
+    assert.equal((await ids({})).length, 200);
+    assert.deepEqual(await ids({ q: '管理测试', limit: 2, offset: 204 }), ['test_book_204', 'test_book_205']);
+    assert.deepEqual(await ids({ q: 'guest_205' }), ['test_author', 'test_book_205']);
+    assert.deepEqual(await ids({ q: '测试%' }), ['test_author']);
+    assert.equal((await adminGet('projects', C.cookie, { q: '管理测试', limit: 0 })).response.status, 400);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();

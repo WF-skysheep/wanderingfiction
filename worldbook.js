@@ -370,10 +370,9 @@ async function bootstrap() {
   let me;
   try {
     me = await api('/auth/me');
-  } catch (err) {
-    el('whoami').textContent = '暂时无法确认登录状态，请刷新重试';
-    el('authGate').classList.remove('hidden');
-    toast(userErrorMessage(err), true);
+    window.WF_SITE_CONFIG?.announceSession?.(me);
+  } catch {
+    window.WF_SITE_CONFIG.sessionUnavailable(bootstrap);
     return;
   }
 

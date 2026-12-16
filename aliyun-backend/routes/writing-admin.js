@@ -1,6 +1,7 @@
 const {
   MAX_CONTINUATION_LENGTH,
   MAX_MESSAGE_LENGTH,
+  MAX_PROJECT_NAME_LENGTH,
   nowIso,
   parseInteger,
   fail,
@@ -203,7 +204,8 @@ function registerWritingAdminRoutes(app, ctx) {
       fail(res, 400, '分页偏移无效');
       return null;
     }
-    return { limit: rawLimit, offset: rawOffset };
+    const query = String(req.query.q || '').trim().slice(0, MAX_PROJECT_NAME_LENGTH);
+    return { limit: rawLimit, offset: rawOffset, query };
   }
 
   app.get('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
@@ -404,11 +406,11 @@ function registerWritingAdminRoutes(app, ctx) {
         `SELECT u.id, u.username, u.role, u.created_at,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count
          FROM users u
-         WHERE u.deleted_at IS NULL
-         ORDER BY u.created_at DESC
-         LIMIT ? OFFSET ?`
+         WHERE u.deleted_at IS NULL AND (@query = '' OR instr(lower(u.username), lower(@query)) > 0)
+         ORDER BY u.created_at DESC, u.id
+         LIMIT @limit OFFSET @offset`
       )
-      .all(page.limit, page.offset);
+      .all(page);
     res.json({ users });
   });
 
@@ -464,10 +466,13 @@ function registerWritingAdminRoutes(app, ctx) {
          FROM projects p
          LEFT JOIN users u ON u.id = p.creator_id
          LEFT JOIN users w ON w.id = p.current_writer_id
-         ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC
-         LIMIT ? OFFSET ?`
+         WHERE @query = '' OR instr(lower(p.name), lower(@query)) > 0
+            OR instr(lower(u.username), lower(@query)) > 0
+            OR instr(lower(w.username), lower(@query)) > 0
+         ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id
+         LIMIT @limit OFFSET @offset`
       )
-      .all(page.limit, page.offset);
+      .all(page);
     res.json({ projects: rows });
   });
 

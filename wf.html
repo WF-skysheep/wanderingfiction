@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-appearance="night">
 <head>
   <meta charset="UTF-8" />
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
@@ -7,32 +7,45 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>流浪小说 · 接力续写 | 流浪地</title>
   <meta name="description" content="流浪小说：写一个新开篇，或接续正在连载的故事。支持多人接力续写、段落评论与写作勋章。">
-  <meta name="theme-color" content="#090a0d">
+  <meta name="theme-color" content="#101216">
   <meta property="og:type" content="website">
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=25">
-  <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
-  <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
-  <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
-  <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <script src="./site-config.js?v=1"></script>
-  <script defer src="./site-assistant.js?v=visible2"></script>
-  <script defer src="./site-notices.js?v=entry3"></script>
+  <link rel="stylesheet" href="./wf.css?v=26">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
+  <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
+  <script src="./site-config.js?v=2"></script>
+  <script defer src="./site-assistant.js?v=header1"></script>
+  <script defer src="./site-notices.js?v=entry4"></script>
 </head>
 <body data-wf-page="novel" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
-    <a class="home-brand" href="./" aria-label="流浪地首页">
+    <a class="home-brand" href="./" title="流浪地首页">
       <span class="home-brand-mark" aria-hidden="true">WF</span>
-      <span><strong>流浪地</strong><small>WanderingFiction</small></span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span><span class="visually-hidden">首页</span>
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html" aria-current="page">流浪小说</a>
       <a href="life.html">人生进度条</a>
     </nav>
-    <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
+    <div class="home-tools">
+      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
+        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      </button>
+      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
+        AI 助手
+      </button>
+      <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>下载安卓版</span>
+      </a>
+    </div>
   </header>
 
   <main class="wrap" id="main">
@@ -40,7 +53,8 @@
       <div class="hero-top">
         <div>
           <h1 class="title">流浪小说</h1>
-          <p class="desc">写一个新开篇，或接续正在连载的故事。</p>
+          <p class="muted" id="whoami" role="status">正在检查登录状态…</p>
+          <p class="desc">写新开篇，或接力续写故事。</p>
           <p class="banner-pitch" id="bannerPitch">多人接力续写 · 段落评论 · 写作勋章</p>
         </div>
         <section id="mainNav" class="writing-menu hidden">
@@ -52,22 +66,34 @@
           </div>
         </section>
       </div>
-      <p class="muted" id="whoami">正在检查登录状态...</p>
     </section>
 
-    <section id="authArea" class="auth hidden">
-      <div class="card">
-        <h2>登录</h2>
+    <section id="authArea" class="auth card account-panel hidden" aria-label="账号">
+      <div class="auth-choices" id="authChoices" role="group" aria-label="账号操作">
+        <button type="button" id="showLogin" aria-controls="loginPanel" aria-pressed="true">登录</button>
+        <button type="button" id="showRegister" aria-controls="registerPanel" aria-pressed="false">注册</button>
+      </div>
+      <p id="loginDestination" class="muted" hidden></p>
+      <div id="loginPanel">
         <form id="loginForm" class="row" method="post" aria-label="登录">
-          <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="用户名或已绑定邮箱" placeholder="用户名或已绑定邮箱" required />
-          <input id="loginPass" name="password" autocomplete="current-password" type="password" aria-label="密码" placeholder="密码" required />
+          <label for="loginUser">用户名或已绑定邮箱</label>
+          <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="用户名或已绑定邮箱" placeholder="用户名或邮箱地址" required />
+          <label for="loginPass">密码</label>
+          <span class="password-field">
+            <input id="loginPass" name="password" autocomplete="current-password" type="password" aria-label="密码" placeholder="输入密码" required />
+            <button type="button" class="password-toggle" aria-controls="loginPass" aria-label="显示密码" title="显示密码">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+            </button>
+          </span>
           <button id="doLogin" type="submit">登录</button>
           <p id="loginStatus" class="auth-status" role="status"></p>
         </form>
         <button id="btnShowReset" class="auth-switch" type="button" aria-controls="resetPasswordPanel" aria-expanded="false">忘记账号或密码？</button>
         <div id="resetPasswordPanel" class="reset-panel hidden">
-          <p class="muted">输入注册或绑定的邮箱，邮件里会同时写明你的用户名与 6 位重置验证码。</p>
+          <h2>找回账号或密码</h2>
+          <p class="muted">我们会把用户名和 6 位重置验证码发到绑定邮箱。</p>
           <form id="resetPasswordForm" class="row" method="post" aria-label="找回账号与重置密码">
+            <label for="resetEmail">绑定邮箱</label>
             <input id="resetEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="注册或绑定的邮箱" placeholder="注册或绑定的邮箱" required />
             <div class="captcha-row">
               <img id="resetCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
@@ -78,43 +104,56 @@
               <input id="resetEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
               <button id="btnSendResetCode" type="button">发送验证码</button>
             </div>
-            <input id="resetNewPass" name="newPassword" type="password" autocomplete="new-password" aria-label="新密码，至少 6 位" placeholder="新密码（至少 6 位）" minlength="6" required />
+            <label for="resetNewPass">新密码</label>
+            <span class="password-field">
+              <input id="resetNewPass" name="newPassword" type="password" autocomplete="new-password" aria-label="新密码，至少 6 位" placeholder="至少 6 位" minlength="6" required />
+              <button type="button" class="password-toggle" aria-controls="resetNewPass" aria-label="显示密码" title="显示密码">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+              </button>
+            </span>
             <button id="doResetPassword" type="submit">重置密码并找回用户名</button>
             <button id="btnBackToLogin" class="ghost" type="button">返回登录</button>
             <p id="resetStatus" class="auth-status" role="status"></p>
           </form>
         </div>
       </div>
-      <div class="card">
-        <h2>注册</h2>
-        <p class="muted">绑定主流邮箱（一人一号），支持找回账号与密码。</p>
+      <div id="registerPanel" class="hidden">
         <form id="registerForm" class="row" method="post" aria-label="注册">
-          <input id="regUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="新用户名" placeholder="用户名（至少 2 个字符）" minlength="2" required />
-          <input id="regPass" name="password" autocomplete="new-password" type="password" aria-label="新密码，至少 6 位" placeholder="密码（至少 6 位）" minlength="6" required />
+          <label for="regUser">用户名</label>
+          <input id="regUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="新用户名" placeholder="至少 2 个字符" minlength="2" required />
+          <label for="regPass">设置密码</label>
+          <span class="password-field">
+            <input id="regPass" name="password" autocomplete="new-password" type="password" aria-label="新密码，至少 6 位" placeholder="至少 6 位" minlength="6" required />
+            <button type="button" class="password-toggle" aria-controls="regPass" aria-label="显示密码" title="显示密码">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+            </button>
+          </span>
           <div id="regEmailSection" class="email-section">
-            <input id="regEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="主流邮箱" placeholder="主流邮箱（QQ / 163 / 126 / Gmail / Outlook / iCloud 等）" />
+            <label for="regEmail">邮箱</label>
+            <input id="regEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="主流邮箱" placeholder="QQ、163、Gmail 等邮箱" required />
             <div class="captcha-row">
               <img id="regCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
               <button id="btnRefreshRegCaptcha" class="ghost" type="button">换一张</button>
-              <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
+              <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
             </div>
             <div class="code-row">
-              <input id="regEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" />
+              <input id="regEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
               <button id="btnSendRegCode" type="button">发送验证码</button>
             </div>
-            <p class="muted email-hint">一个邮箱只能绑定一个账号，验证码 10 分钟内有效。</p>
+            <p class="muted email-hint">每个邮箱仅能绑定一个账号，绑定后无法更换。邮件验证码 10 分钟内有效。</p>
           </div>
-          <button id="doRegister" type="submit">注册并进入写作</button>
+          <button id="doRegister" type="submit">注册并登录</button>
           <p id="registerStatus" class="auth-status" role="status"></p>
         </form>
       </div>
     </section>
 
-    <section id="mandatoryEmailBindArea" class="card mandatory-email-bind hidden" aria-labelledby="mandatoryBindTitle">
+    <section id="mandatoryEmailBindArea" class="card mandatory-email-bind account-panel hidden" aria-labelledby="mandatoryBindTitle">
       <h2 id="mandatoryBindTitle">绑定主流邮箱以继续使用</h2>
-      <p class="muted">所有账号均须绑定唯一主流邮箱，绑定完成后才能继续使用流浪小说、人生进度条等全站功能。支持 QQ / 163 / 126 / Gmail / Outlook / iCloud 等主流邮箱；绑定后永久锁定，不可更换或解绑，并可用于找回账号密码。</p>
+      <p class="muted">每个邮箱只能绑定一个账号，可用于登录和找回密码。支持 QQ、163、126、Gmail、Outlook、iCloud 等邮箱。</p>
       <form id="bindEmailForm" class="row" method="post" aria-label="绑定主流邮箱">
-        <input id="bindEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="要绑定的邮箱" placeholder="主流邮箱（QQ / 163 / 126 / Gmail / Outlook / iCloud 等）" required />
+        <label for="bindEmail">绑定邮箱</label>
+        <input id="bindEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="要绑定的邮箱" placeholder="QQ、163、Gmail 等邮箱" required />
         <div class="captcha-row">
           <img id="bindCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
           <button id="btnRefreshBindCaptcha" class="ghost" type="button">换一张</button>
@@ -140,7 +179,7 @@
       <div class="card" id="projectsPanel">
         <div class="lobby-heading">
           <h2>项目大厅</h2>
-          <button id="openComposerBtn" class="composer-invite" type="button">写新开篇</button>
+          <button id="openComposerBtn" class="composer-invite" type="button"><span aria-hidden="true">＋ </span>写新开篇</button>
         </div>
         <form id="projectSearchForm" role="search" aria-label="查找作品">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -160,35 +199,31 @@
       </div>
 
       <div>
-        <div class="card hidden" id="adminPanel" style="margin-bottom:12px;">
+        <section class="card hidden" id="adminPanel" aria-labelledby="adminTitle">
           <div class="project-detail-heading">
-            <h2>管理员台</h2>
+            <h2 id="adminTitle">管理员台</h2>
             <button id="closeAdminPanel" type="button" class="ghost">收起管理台</button>
           </div>
-          <p class="muted">可管理用户、项目、发消息并审计关键操作。</p>
-
-          <div class="sub-card">
-            <h2>发站内消息</h2>
-            <select id="msgTarget"></select>
-            <textarea id="msgContent" placeholder="提醒 / 建议 / 警告"></textarea>
-            <button id="sendMsg" type="button">发送消息</button>
+          <div class="admin-filters">
+            <div class="admin-views" role="group" aria-label="管理范围">
+              <button type="button" data-admin-view="projects" aria-pressed="true">项目管理</button>
+              <button type="button" data-admin-view="users" aria-pressed="false">用户管理</button>
+            </div>
+            <input id="adminSearch" type="search" maxlength="80" autocomplete="off" aria-label="搜索书名、创建者或执笔人" placeholder="搜索书名、创建者或执笔人">
           </div>
-
-          <div class="sub-card">
-            <h2>用户管理</h2>
-            <div id="adminUsers"></div>
+          <div class="admin-pages">
+            <span id="adminStatus" class="muted" role="status"></span>
+            <button id="adminRetry" class="ghost" type="button" hidden>重试</button>
+            <button id="adminPrev" class="ghost" type="button" disabled>上一页</button>
+            <button id="adminNext" class="ghost" type="button" disabled>下一页</button>
           </div>
-
-          <div class="sub-card">
-            <h2>项目管理</h2>
-            <div id="adminProjects"></div>
-          </div>
-        </div>
+          <div id="adminResults"></div>
+        </section>
 
         <div class="card" id="projectDetailPanel">
           <div class="project-detail-heading">
             <h2 id="projectDetailTitle" tabindex="-1">项目详情</h2>
-            <button id="returnProjectList" type="button" class="ghost" hidden>返回作品列表</button>
+            <button id="returnProjectList" type="button" class="ghost" hidden><span aria-hidden="true">← </span>返回作品列表</button>
           </div>
           <div id="projectDetail">
             <p class="muted">请先选择一个项目。</p>
@@ -197,6 +232,20 @@
       </div>
     </section>
   </main>
+
+  <dialog id="adminMessageDialog" aria-labelledby="adminMessageTitle">
+    <form id="adminMessageForm" method="post">
+      <h2 id="adminMessageTitle">发站内消息</h2>
+      <p>收件人 <strong id="msgTarget"></strong></p>
+      <label for="msgContent">消息内容</label>
+      <textarea id="msgContent" maxlength="1200" required rows="6" autofocus></textarea>
+      <p id="adminMessageStatus" class="auth-status" role="status"></p>
+      <div class="row">
+        <button id="adminMessageCancel" class="ghost" type="button">取消</button>
+        <button id="sendMsg" type="submit">发送消息</button>
+      </div>
+    </form>
+  </dialog>
 
   <div class="modal-mask" id="collaborationModal" aria-hidden="true">
     <div class="modal collaboration-modal" role="dialog" aria-modal="true" aria-labelledby="collaborationTitle">
@@ -361,35 +410,38 @@
   <dialog class="reader-mask" id="composerMask" aria-labelledby="composerTitle">
     <div class="reader-shell" id="composerShell">
       <div class="reader-bar">
-        <p class="reader-bar-title" id="composerTitle">新开篇</p>
-        <p id="openingDraftTip" role="status"></p>
+        <div class="composer-status">
+          <p class="reader-bar-title" id="composerTitle">新开篇</p>
+          <p id="openingDraftTip" role="status"></p>
+        </div>
         <button type="button" id="retryOpeningDraft" class="ghost" hidden>重试</button>
         <div class="reader-tools">
-          <button id="composerClose" type="button">稍后再写 ✕</button>
+          <button type="button" class="ghost mode-control" data-appearance-toggle><span class="visually-hidden">切换到</span><span class="to-paper">纸色</span><span class="to-night">夜间</span></button>
+          <button id="composerClose" type="button">稍后再写</button>
         </div>
       </div>
       <div class="reader-paper">
         <fieldset id="openingFields" aria-labelledby="composerTitle">
           <section id="openingOptions" class="focus-editor-notes">
-            <strong class="action-heading">开篇方式</strong>
+            <label class="action-heading" for="openingMode">开篇方式</label>
             <select id="openingMode" class="create-mode-select" aria-label="开篇方式">
               <option value="manual">手写</option>
               <option value="ai">AI 辅助</option>
             </select>
           </section>
 
-          <div id="manualCreatePanel" class="create-panel" style="margin-top:12px;">
-            <input id="newProjectName" class="composer-title" placeholder="给故事起个名字…" />
-            <textarea id="openingText" class="composer-opening" placeholder="在这里写下开头。写一个让人忍不住想接下去的场景吧…"></textarea>
+          <div id="manualCreatePanel" class="create-panel">
+            <input id="newProjectName" aria-label="故事标题" class="composer-title" placeholder="给故事起个名字…" />
+            <textarea id="openingText" aria-label="开篇正文" class="composer-opening" placeholder="从一个场景开始…"></textarea>
             <p class="word-count" id="openingCount">0 / 12000 字</p>
           </div>
 
           <div id="aiCreatePanel" class="create-panel hidden" style="margin-top:12px;">
-            <textarea id="aiRequirement" placeholder="写下你的要求：题材、气质、人物关系、城市、关键物件或开篇冲突"></textarea>
+            <textarea id="aiRequirement" aria-label="开篇要求" placeholder="写下你的要求：题材、气质、人物关系、城市、关键物件或开篇冲突"></textarea>
             <button id="generateDraft" class="soft" type="button">生成标题与开头</button>
             <p class="create-note">生成后可以随意修改，满意了再创建。</p>
-            <input id="aiProjectName" class="composer-title" placeholder="AI 生成的标题" />
-            <textarea id="aiOpeningText" placeholder="AI 生成的开头"></textarea>
+            <input id="aiProjectName" aria-label="AI 生成的标题" class="composer-title" placeholder="AI 生成的标题" />
+            <textarea id="aiOpeningText" aria-label="AI 生成的开头" placeholder="AI 生成的开头"></textarea>
           </div>
 
           <button id="createProject" class="composer-cta" type="button">创建项目</button>
@@ -404,10 +456,11 @@
     <div class="reader-bar">
       <p class="reader-bar-title" id="readerTitle">--</p>
       <span id="readerLocation"></span>
+      <button type="button" class="ghost mode-control" data-appearance-toggle><span class="visually-hidden">切换到</span><span class="to-paper">纸色</span><span class="to-night">夜间</span></button>
       <div class="reader-tools">
         <button id="readerTocButton" type="button" aria-haspopup="dialog" aria-controls="readerToc">目录</button>
-        <button id="readerFontDown" type="button" aria-label="缩小字号" title="缩小字号">A−</button>
-        <button id="readerFontUp" type="button" aria-label="放大字号" title="放大字号">A+</button>
+        <button id="readerFontDown" type="button" aria-label="A− 缩小字号" title="缩小字号">A−</button>
+        <button id="readerFontUp" type="button" aria-label="A+ 放大字号" title="放大字号">A+</button>
         <button id="readerAuthorToggle" type="button" title="显示每段作者" aria-pressed="false">作者标记</button>
         <button id="readerCopy" type="button">复制全文</button>
         <button id="readerExport" type="button">导出 TXT</button>
@@ -438,6 +491,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script src="./wf.js?v=26"></script>
+  <script defer src="./wf.js?v=27"></script>
 </body>
 </html>

@@ -508,17 +508,17 @@
     state.reviewSelectedDate = dateKey;
     if (!silent || state.reviewDayDetail?.date !== dateKey) {
       state.reviewDayDetail = { date: dateKey, loading: true, error: '', day: null };
-      renderReview();
+      updateHeatmapPreview();
     }
     try {
       const data = await api(`/life/day/${dateKey}`);
       if (request !== reviewDayRequest || state.reviewSelectedDate !== dateKey) return;
       state.reviewDayDetail = { date: dateKey, loading: false, error: '', day: data.day || null };
-      renderReview();
+      updateHeatmapPreview();
     } catch (error) {
       if (request !== reviewDayRequest || state.reviewSelectedDate !== dateKey) return;
       state.reviewDayDetail = { date: dateKey, loading: false, error: userErrorMessage(error), day: null };
-      renderReview();
+      updateHeatmapPreview();
     }
   }
 
@@ -742,6 +742,14 @@
   function renderSummary(day) {
     const total = day.items.length;
     const done = day.items.filter((item) => item.doneAt).length;
+    const jump = el('dayProgressLink');
+    jump.hidden = false;
+    jump.setAttribute('aria-label', `已完成 ${done} / ${total} 项，查看清单进度与当日积分`);
+    const percent = total ? Math.round(done * 100 / total) : 0;
+    jump.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <circle class="ring-value" cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${percent} 100"/>
+    </svg>${done} / ${total}`;
     const claimable = state.date === shanghaiDate() ? state.nodes.filter((node) => node.readyToClaim) : [];
     const rings = TRACKS.map((track, i) => {
       const summary = day.summary[track];
@@ -766,7 +774,8 @@
           <span>${TRACK_LABELS[node.track]}</span><strong>${escapeHtml(node.title)}</strong>
           <button type="button" class="small soft" data-action="complete-node" data-id="${node.id}">${node.points ? '领取 ' + node.points + ' 分' : '完成目标'}</button>
         </div>`).join('')}
-      </details>` : ''}`;
+      </details>` : ''}
+      <button type="button" class="day-progress-back small link" data-action="back-to-agenda">↑ 回到清单</button>`;
 
     const credits = day.credits || [];
     const points = TRACKS.reduce((sum, track) => sum + day.earned[track], 0);
@@ -784,7 +793,7 @@
     return `
       <form class="quick-add-form daily-quick-form" data-track="daily">
         <input class="quick-title daily-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="快速添加日常"
-          placeholder="随手记一件日常，回车添加..." value="${escapeHtml(q.title)}">
+          placeholder="写一件日常，回车添加" enterkeyhint="done" value="${escapeHtml(q.title)}">
         <input class="quick-points daily-quick-points" type="number" min="0" max="100000" step="1" aria-label="日常积分"
           title="完成积分" value="${escapeHtml(q.points)}">
         <span class="quick-unit">分</span>
@@ -852,15 +861,16 @@
     document.querySelector('[data-days="-1"]').disabled = state.date <= input.min;
     document.querySelector('[data-days="1"]').disabled = state.date >= input.max;
     el('openPickerBtn').disabled = !day;
-    el('dateTitle').textContent = formatDateLabel(state.date).replace('周', ' 周');
-    const badge = el('dateBadge');
-    badge.textContent = state.date === today ? '今天' : state.date > today ? '未来' : '历史';
-    badge.classList.toggle('future', state.date > today);
+    const fullLabel = formatDateLabel(state.date).replace('周', ' 周');
+    const offset = diffDays(state.date, today);
+    const relative = ['昨天', '今天', '明天', '后天'][offset + 1];
+    el('dateTitle').textContent = relative ? relative + ' ' + fullLabel.slice(-2) : fullLabel;
     el('goTodayBtn').classList.toggle('hidden', state.date === today);
     el('dayFutureNote').classList.toggle('hidden', !(day && day.isFuture));
 
     el('quickAdd').innerHTML = day ? renderDailyQuickForm() : '';
     if (!day) {
+      el('dayProgressLink').hidden = true;
       el('dayCredits').replaceChildren();
       el('daySummary').innerHTML = '';
       el('dayGroups').innerHTML = state.dayError
@@ -1206,7 +1216,7 @@
           : active
             ? `${shortDate(dayKey)} · 已推进（0 分）`
             : `${shortDate(dayKey)} · 无记录`;
-        return `<span class="goal-spark-bar ${active ? 'active' : ''}" style="height:${heightPct}%" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></span>`;
+        return `<span role="img" class="goal-spark-bar ${active ? 'active' : ''}" style="height:${heightPct}%" title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}"></span>`;
       }).join('');
       heroProgressHtml = `
         <div class="goal-momentum-card" aria-label="长期目标近期投入节奏">
@@ -1331,10 +1341,44 @@
     return 4;
   }
 
-  function renderHeatmapPreview(review, dayByDate) {
+  function moveHeatmapCursor(button, focus = false) {
+    if (!button) return;
+    const current = el('reviewRoot').querySelector('.heatmap-cell[tabindex="0"]');
+    if (current !== button) {
+      if (current) current.tabIndex = -1;
+      button.tabIndex = 0;
+    }
+    if (focus) {
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
+  // 单日的请求和返回都只更新摘要，保留整年格子的焦点和滚动位置。
+  function updateHeatmapPreview() {
+    const slot = el('heatmapPreviewSlot');
+    if (!slot || !state.review) return;
+    const selected = state.reviewSelectedDate;
+    const root = el('reviewRoot');
+    const prev = root.querySelector('.heatmap-cell.selected');
+    const next = selected && root.querySelector(`.heatmap-cell[data-date="${selected}"]`);
+    if (prev && prev !== next) {
+      prev.classList.remove('selected');
+      prev.setAttribute('aria-pressed', 'false');
+    }
+    if (next && prev !== next) {
+      next.classList.add('selected');
+      next.setAttribute('aria-pressed', 'true');
+    }
+    const focusedAction = slot.contains(document.activeElement) && document.activeElement.dataset.action;
+    slot.innerHTML = renderHeatmapPreview(state.review);
+    if (focusedAction) slot.querySelector(`[data-action="${focusedAction}"]`)?.focus({ preventScroll: true });
+  }
+
+  function renderHeatmapPreview(review) {
     const selected = state.reviewSelectedDate;
     if (!selected) return '';
-    const record = dayByDate.get(selected) || {
+    const record = review.heatmapDays?.find(day => day.date === selected) || {
       date: selected,
       points: { main: 0, side: 0, daily: 0, total: 0 },
       doneCount: { main: 0, side: 0, daily: 0, total: 0 },
@@ -1431,7 +1475,7 @@
       const month = firstValid ? firstValid.date.slice(0, 7) : '';
       let label = '';
       if (month && month !== lastMonth) {
-        if (idx === 0 || weeks.length - idx >= 2) {
+        if (weeks.length - idx >= 2 && (idx || weeks[1].start.slice(0, 7) === month)) {
           label = `${Number(month.slice(5, 7))}月`;
         }
         lastMonth = month;
@@ -1445,6 +1489,8 @@
     }).length;
     const yearPoints = (review.heatmapDays || []).reduce((sum, day) => sum + reviewDayMetric(day, trackFilter).points, 0);
 
+    const cursorDate = state.reviewSelectedDate >= start && state.reviewSelectedDate <= today
+      ? state.reviewSelectedDate : today;
     const colsHtml = weeks.map((week) => `
       <div class="heatmap-col">${week.cells.map((cell) => {
         if (!cell) return '<span class="heatmap-spacer" aria-hidden="true"></span>';
@@ -1453,22 +1499,20 @@
           ? `${cell.date} · +${cell.points} 分 · ${cell.doneCount} 项完成`
           : `${cell.date} · 无推进记录`;
         return `<button class="heatmap-cell ${selected ? 'selected' : ''}" type="button"
-          data-action="review-select-day" data-date="${cell.date}" data-level="${cell.level}"
+          tabindex="${cell.date === cursorDate ? 0 : -1}" data-action="review-select-day" data-date="${cell.date}" data-level="${cell.level}"
           aria-pressed="${selected}" aria-label="${escapeHtml(tip)}" title="${escapeHtml(tip)}"></button>`;
       }).join('')}</div>`).join('');
 
     return `
       <section class="panel review-card review-heatmap-card" data-filter="${trackFilter}">
         <div class="review-card-head">
-          <div>
-            <h3>近一年活跃热力图</h3>
-            <p class="muted">活跃 ${yearActiveDays} 天 · 累计 +${yearPoints} 分（点击任意格子可看当日摘要）</p>
-          </div>
+          <h3>近一年活跃热力图</h3>
           <div class="heatmap-legend" aria-hidden="true">
             <span>少</span>
             <i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i>
             <span>多</span>
           </div>
+          <p class="muted">活跃 ${yearActiveDays} 天 · 累计 +${yearPoints} 分 · 点选日期看明细</p>
         </div>
         <div class="heatmap-scroll">
           <div class="heatmap-matrix">
@@ -1480,11 +1524,11 @@
               <div class="heatmap-weekdays" aria-hidden="true">
                 <span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span>
               </div>
-              <div class="heatmap-grid" style="--weeks:${weeks.length}">${colsHtml}</div>
+              <div class="heatmap-grid" role="group" aria-label="每日活跃度，方向键移动，回车查看当日摘要" style="--weeks:${weeks.length}">${colsHtml}</div>
             </div>
           </div>
         </div>
-        ${renderHeatmapPreview(review, dayByDate)}
+        <div id="heatmapPreviewSlot" aria-live="polite">${renderHeatmapPreview(review)}</div>
       </section>`;
   }
 
@@ -1538,13 +1582,13 @@
           <div class="review-trend-tools">
             <div class="trend-legend">${legendHtml}</div>
             <div class="segmented" role="group" aria-label="趋势时间粒度">
-              <button class="seg-btn ${mode === 'weekly' ? 'active' : ''}" type="button" data-action="review-trend-mode" data-mode="weekly">按周</button>
-              <button class="seg-btn ${mode === 'monthly' ? 'active' : ''}" type="button" data-action="review-trend-mode" data-mode="monthly">按月</button>
+              <button class="seg-btn ${mode === 'weekly' ? 'active' : ''}" type="button" aria-pressed="${mode === 'weekly'}" data-action="review-trend-mode" data-mode="weekly">按周</button>
+              <button class="seg-btn ${mode === 'monthly' ? 'active' : ''}" type="button" aria-pressed="${mode === 'monthly'}" data-action="review-trend-mode" data-mode="monthly">按月</button>
             </div>
           </div>
         </div>
         ${maxVal > 0
-          ? `<div class="trend-chart" role="img" aria-label="${mode === 'monthly' ? '近12个月' : '近12周'}三轨积分趋势">${barsHtml}</div>`
+          ? `<div class="trend-chart" tabindex="0" role="img" aria-label="${mode === 'monthly' ? '近12个月' : '近12周'}三轨积分趋势">${barsHtml}</div>`
           : '<div class="empty">该筛选条件下近 12 个周期还没有正向积分记录。</div>'}
       </section>`;
   }
@@ -1652,6 +1696,7 @@
   function renderReview() {
     const host = el('reviewRoot');
     if (!host) return;
+    const focus = host.contains(document.activeElement) ? document.activeElement : null;
     const prevScrollEl = host.querySelector('.heatmap-scroll');
     const prevScrollLeft = prevScrollEl ? prevScrollEl.scrollLeft : null;
 
@@ -1702,13 +1747,13 @@
           <div class="segmented" role="group" aria-label="统计周期">
             ${REVIEW_RANGES.map((item) => `
               <button class="seg-btn ${item.id === rangeSpec.id ? 'active' : ''}" type="button"
-                data-action="review-range" data-range="${item.id}">${item.label}</button>`).join('')}
+                aria-pressed="${item.id === rangeSpec.id}" data-action="review-range" data-range="${item.id}">${item.label}</button>`).join('')}
           </div>
           <div class="segmented" role="group" aria-label="轨道筛选">
             ${REVIEW_TRACKS.map((item) => `
               <button class="seg-btn ${item.id === trackFilter ? 'active' : ''}" type="button"
                 ${item.id !== 'all' ? `data-track="${item.id}"` : ''}
-                data-action="review-track" data-filter="${item.id}">${item.label}</button>`).join('')}
+                aria-pressed="${item.id === trackFilter}" data-action="review-track" data-filter="${item.id}">${item.label}</button>`).join('')}
           </div>
         </div>
       </header>
@@ -1747,6 +1792,13 @@
     const nextScrollEl = host.querySelector('.heatmap-scroll');
     if (nextScrollEl) {
       nextScrollEl.scrollLeft = prevScrollLeft === null ? nextScrollEl.scrollWidth : prevScrollLeft;
+    }
+    if (focus?.matches('.heatmap-cell')) {
+      moveHeatmapCursor(host.querySelector(`.heatmap-cell[data-date="${focus.dataset.date}"]`), true);
+    } else if (focus?.matches('.seg-btn, .heatmap-preview-actions button')) {
+      const action = focus.dataset.action;
+      const pressed = focus.matches('.seg-btn') ? '[aria-pressed="true"]' : '';
+      host.querySelector(`[data-action="${action}"]${pressed}`)?.focus({ preventScroll: true });
     }
   }
 
@@ -2526,8 +2578,11 @@
           el('shopTrack').value = button.dataset.track || '';
           if (button.dataset.track) el('shopReady').checked = false;
         }
+        const wasScrolled = el('lifeApp').getBoundingClientRect().top < 0;
+        const changed = state.tab !== nextTab;
         state.tab = nextTab;
         renderTabs();
+        if (changed && wasScrolled) el('lifeApp').scrollIntoView({ block: 'start' });
         if (state.tab === 'goals') renderGoals();
         if (state.tab === 'review') {
           renderReview();
@@ -2569,25 +2624,31 @@
       case 'review-select-day': {
         const targetDate = button.dataset.date || '';
         if (!targetDate) return;
-        if (state.reviewSelectedDate === targetDate) {
-          state.reviewSelectedDate = '';
-          state.reviewDayDetail = null;
-          renderReview();
+        moveHeatmapCursor(button);
+        if (state.reviewSelectedDate !== targetDate) {
+          await loadReviewDayDetail(targetDate);
           return;
         }
-        await loadReviewDayDetail(targetDate);
-        return;
-      }
-      case 'review-close-day':
         state.reviewSelectedDate = '';
         state.reviewDayDetail = null;
-        renderReview();
+        updateHeatmapPreview();
         return;
+      }
+      case 'review-close-day': {
+        const selected = el('reviewRoot').querySelector('.heatmap-cell.selected');
+        state.reviewSelectedDate = '';
+        state.reviewDayDetail = null;
+        updateHeatmapPreview();
+        moveHeatmapCursor(selected, true);
+        return;
+      }
       case 'review-open-day': {
         const targetDate = button.dataset.date || '';
         if (!targetDate) return;
         state.tab = 'day';
         renderTabs();
+        el('tab-day').focus({ preventScroll: true });
+        el('lifeApp').scrollIntoView({ block: 'start' });
         await selectDate(targetDate);
         return;
       }
@@ -2706,6 +2767,13 @@
       case 'schedule-node':
         await scheduleNode(id);
         return;
+      case 'show-day-progress':
+      case 'back-to-agenda': {
+        const target = el(action === 'show-day-progress' ? 'daySummary' : 'dayProgressLink');
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start' });
+        return;
+      }
       case 'shift-date':
         return selectDate(addDays(state.date, Number(button.dataset.days)));
       case 'go-today':
@@ -2957,6 +3025,17 @@
     });
   }
 
+  el('reviewRoot').addEventListener('keydown', (event) => {
+    const cell = event.target.closest('.heatmap-cell');
+    if (!cell || event.altKey || event.ctrlKey || event.metaKey) return;
+    const move = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7, Home: -Infinity, End: Infinity }[event.key];
+    if (typeof move !== 'number') return;
+    event.preventDefault();
+    const cells = Array.from(cell.closest('.heatmap-grid').querySelectorAll('.heatmap-cell'));
+    const index = Math.min(cells.length - 1, Math.max(0, cells.indexOf(cell) + move));
+    moveHeatmapCursor(cells[index], true);
+  });
+
   el('tabBar').addEventListener('keydown', (event) => {
     const moves = { ArrowRight: 1, ArrowLeft: -1, Home: 'first', End: 'last' };
     const move = moves[event.key];
@@ -3029,8 +3108,8 @@
   // 门禁文案：未登录保持原有引导；已登录但未绑定邮箱时切换为强制绑定提示
   const AUTH_GATE_COPY = {
     login: {
-      title: '登录后使用人生进度条',
-      hint: '先在「目标」拆解主线与支线，每天在「今日清单」挑选行动，攒够积分去生命商店兑换奖励。',
+      title: '从今天的一件事开始',
+      hint: '登录后，记下今天要做的事，或从长期目标中挑选下一步。',
       button: '登录或注册',
     },
     bind: {
@@ -3055,6 +3134,7 @@
   async function bootstrap() {
     try {
       const me = await api('/auth/me');
+      window.WF_SITE_CONFIG?.announceSession?.(me);
       if (!me.loggedIn) {
         setAuthGateMode('login');
         el('whoami').textContent = '当前未登录';
@@ -3073,18 +3153,18 @@
       }
       setAuthGateMode('login');
       state.user = me.user;
-      el('whoami').textContent = me.user.username;
       el('authGate').classList.add('hidden');
-      el('lifeApp').classList.remove('hidden');
+      el('whoami').textContent = '正在读取清单…';
       await refresh();
+      el('whoami').textContent = me.user.username;
+      el('lifeApp').classList.remove('hidden');
       el('walletBar').classList.remove('hidden');
       document.body.classList.add('life-ready');
-    } catch (error) {
-      setAuthGateMode('login');
-      el('whoami').textContent = '连接失败';
-      el('authGate').classList.remove('hidden');
+    } catch {
+      el('authGate').classList.add('hidden');
       el('lifeApp').classList.add('hidden');
-      toast(userErrorMessage(error), true);
+      el('walletBar').classList.add('hidden');
+      window.WF_SITE_CONFIG.sessionUnavailable(bootstrap, state.user ? '暂时无法读取目标，请重试' : undefined);
     }
   }
 

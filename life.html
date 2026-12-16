@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-appearance="night">
 <head>
   <meta charset="UTF-8">
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
@@ -7,31 +7,44 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>人生进度条 | 流浪地</title>
   <meta name="description" content="人生进度条：规划主线与支线目标，专注推进今日清单，复盘长期轨迹，在生命商店兑换奖励。">
-  <meta name="theme-color" content="#090a0d">
+  <meta name="theme-color" content="#101216">
   <meta property="og:type" content="website">
   <meta property="og:title" content="人生进度条 | 流浪地">
   <meta property="og:description" content="今日清单 · 目标规划 · 复盘轨迹 · 生命商店">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Crect x='8' y='13' width='16' height='6' rx='3' fill='none' stroke='%23fff8f0' stroke-width='1.5'/%3E%3Crect x='9.5' y='14.5' width='8' height='3' rx='1.5' fill='%23fff8f0'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
-  <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
-  <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
-  <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./life.css?v=14">
-  <script src="./site-config.js?v=1"></script>
-  <script defer src="./site-notices.js?v=entry3"></script>
+  <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
+  <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
+  <link rel="stylesheet" href="./life.css?v=15">
+  <script src="./site-config.js?v=2"></script>
+  <script defer src="./site-notices.js?v=entry4"></script>
 </head>
 <body data-wf-page="life" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
-    <a class="home-brand" href="./" aria-label="流浪地首页">
+    <a class="home-brand" href="./" title="流浪地首页">
       <span class="home-brand-mark" aria-hidden="true">WF</span>
-      <span><strong>流浪地</strong><small>WanderingFiction</small></span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span><span class="visually-hidden">首页</span>
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html">流浪小说</a>
       <a href="life.html" aria-current="page">人生进度条</a>
     </nav>
-    <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
+    <div class="home-tools">
+      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
+        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      </button>
+      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
+        AI 助手
+      </button>
+      <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>下载安卓版</span>
+      </a>
+    </div>
   </header>
 
   <main class="wrap" id="main">
@@ -40,14 +53,15 @@
         <h1>人生进度条</h1>
         <p class="banner-pitch">今日清单 · 目标规划 · 复盘轨迹 · 生命商店</p>
         <div id="mainLine"></div>
-        <p id="whoami" class="muted">正在检查登录状态...</p>
+        <p id="whoami" class="muted" role="status">正在检查登录状态…</p>
       </div>
       <section id="walletBar" class="wallet hidden" aria-label="可用积分"></section>
     </header>
 
     <section id="authGate" class="auth-gate panel hidden">
-      <h2 id="authGateTitle">登录后使用人生进度条</h2>
-      <p class="muted" id="authGateHint">先在「目标」拆解主线与支线，每天在「今日清单」挑选行动，攒够积分去生命商店兑换奖励。</p>
+      <h2 id="authGateTitle">从今天的一件事开始</h2>
+      <p class="muted" id="authGateHint">登录后，记下今天要做的事，或从长期目标中挑选下一步。</p>
+      <a class="btn" id="authGateLoginLink" href="wf.html?next=life.html">登录或注册</a>
       <div class="intro-grid" id="authGateIntro">
         <div class="intro-card" data-track="main">
           <strong><i>01</i>主线</strong>
@@ -63,10 +77,9 @@
         </div>
         <div class="intro-card">
           <strong><i>04</i>生命商店</strong>
-          <p>三轨积分独立累计，各自兑换奖励。</p>
+          <p>用各条路线的积分兑换自定奖励。</p>
         </div>
       </div>
-      <a class="btn" id="authGateLoginLink" href="wf.html?next=life.html">登录或注册</a>
     </section>
 
     <section id="lifeApp" class="hidden">
@@ -78,7 +91,7 @@
             <div class="day-toolbar">
               <div class="date-title">
                 <h2 id="dateTitle">今日清单</h2>
-                <span id="dateBadge" class="badge">今天</span>
+                <button class="day-progress-link" id="dayProgressLink" type="button" data-action="show-day-progress" aria-controls="daySummary" hidden></button>
               </div>
               <div class="day-toolbar-right">
                 <div class="date-controls">
@@ -95,7 +108,7 @@
             <div id="dayGroups" class="day-groups"></div>
           </div>
           <div class="day-review">
-            <div id="daySummary" class="day-summary panel" aria-label="清单完成情况"></div>
+            <div id="daySummary" class="day-summary panel" role="region" tabindex="-1" aria-label="清单完成情况"></div>
             <aside id="dayCredits" class="day-credits panel" aria-label="当天积分明细"></aside>
           </div>
         </section>
@@ -310,7 +323,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./life.js?v=16"></script>
-  <script src="./site-assistant.js?v=visible2" defer></script>
+  <script defer src="./life.js?v=17"></script>
+  <script src="./site-assistant.js?v=header1" defer></script>
 </body>
 </html>

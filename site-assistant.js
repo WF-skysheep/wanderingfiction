@@ -114,7 +114,8 @@
   sendButton.setAttribute('aria-label', '发送问题');
   composer.append(input, sendButton);
 
-  const launcher = element('button', 'wfai-launcher', 'AI 助手');
+  const launcher = document.getElementById('assistantToggle') || element('button', 'wfai-launcher', 'AI 助手');
+  launcher.hidden = false;
   launcher.type = 'button';
   launcher.title = '打开 WF AI 助手';
   launcher.setAttribute('aria-label', '打开 WF AI 助手');
@@ -122,7 +123,8 @@
   launcher.setAttribute('aria-expanded', 'false');
 
   panel.append(header, messages, composer);
-  root.append(panel, launcher);
+  root.append(panel);
+  if (!launcher.isConnected) root.append(launcher);
   document.body.append(root);
 
   function scrollToLatest() {
@@ -180,6 +182,7 @@
   }
 
   function setOpen(open) {
+    if (!open) launcher.focus();
     root.classList.toggle('wfai-open', open);
     panel.setAttribute('aria-hidden', String(!open));
     launcher.setAttribute('aria-expanded', String(open));
@@ -189,9 +192,8 @@
       ensureConversationLoaded();
       ensureConversationRendered();
       scrollToLatest();
-      window.setTimeout(() => input.focus(), 180);
-    } else {
-      launcher.focus();
+      if (input.disabled) closeButton.focus();
+      else input.focus();
     }
   }
 
@@ -262,7 +264,7 @@
       );
     } finally {
       setPending(false);
-      input.focus();
+      if (root.classList.contains('wfai-open') && document.activeElement === document.body) input.focus();
     }
   }
 
@@ -282,7 +284,7 @@
     submitQuestion();
   });
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       submitQuestion();
     }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-appearance="night">
 <head>
   <meta charset="UTF-8">
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
@@ -8,28 +8,41 @@
   <meta name="robots" content="noindex, nofollow">
   <title>历史世界书归档 | 流浪地</title>
   <meta name="description" content="流浪世界书已下线转为本人只读归档，仅供查看、复制与导出历史世界书。">
-  <meta name="theme-color" content="#090a0d">
+  <meta name="theme-color" content="#101216">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M8 8h7a4 4 0 0 1 4 4v12h-7a4 4 0 0 1-4-4z'/%3E%3Cpath fill='%23cfa968' d='M18 10h6v14h-6z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <link rel="stylesheet" href="./worldbook.css?v=12">
-  <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
-  <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
-  <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
-  <script src="./site-config.js?v=1"></script>
-  <script defer src="./site-notices.js?v=entry3"></script>
+  <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
+  <link rel="stylesheet" href="./worldbook.css?v=13">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
+  <script src="./site-config.js?v=2"></script>
+  <script defer src="./site-notices.js?v=entry4"></script>
 </head>
 <body data-wf-page="worldbook" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
-    <a class="home-brand" href="./" aria-label="流浪地首页">
+    <a class="home-brand" href="./" title="流浪地首页">
       <span class="home-brand-mark" aria-hidden="true">WF</span>
-      <span><strong>流浪地</strong><small>WanderingFiction</small></span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span><span class="visually-hidden">首页</span>
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html">流浪小说</a>
       <a href="life.html">人生进度条</a>
     </nav>
-    <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
+    <div class="home-tools">
+      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
+        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      </button>
+      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
+        AI 助手
+      </button>
+      <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>下载安卓版</span>
+      </a>
+    </div>
   </header>
 
   <main class="wrap" id="main">
@@ -37,7 +50,7 @@
       <div class="brand">
         <h1>历史世界书归档</h1>
         <p class="banner-pitch">流浪世界书已下线转为本人只读归档，不再支持新建、修改或挂载</p>
-        <p id="whoami" class="muted">正在检查登录状态...</p>
+        <p id="whoami" class="muted" role="status">正在检查登录状态…</p>
       </div>
     </header>
 
@@ -105,7 +118,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="./worldbook.js?v=12"></script>
-  <script src="./site-assistant.js?v=visible2" defer></script>
+  <script defer src="./worldbook.js?v=13"></script>
+  <script src="./site-assistant.js?v=header1" defer></script>
 </body>
 </html>

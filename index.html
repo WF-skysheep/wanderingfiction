@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-appearance="night">
 <head>
   <meta charset="UTF-8">
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
@@ -7,268 +7,251 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>流浪地 WanderingFiction · 接力续写小说与人生进度条</title>
   <meta name="description" content="流浪地 WanderingFiction：写一个新开篇，或接力续写已有的故事，并用人生进度条推进你的长期目标与日常。">
-  <meta name="theme-color" content="#090a0d">
+  <meta name="theme-color" content="#101216">
   <meta property="og:type" content="website">
   <meta property="og:title" content="流浪地 WanderingFiction · 接力续写小说与人生进度条">
   <meta property="og:description" content="写一个新开篇，或接力续写已有的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M16 8l8 8-8 8-8-8z'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="./site-tokens.css?v=20261208-tokens1">
-  <link rel="stylesheet" href="./site-ui.css?v=20261208-ui3">
-  <link rel="stylesheet" href="./site-writing.css?v=20261210-ui4">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
   <style>
     * { box-sizing: border-box; }
-
     body[data-wf-page="home"] {
       margin: 0;
-      min-height: 100vh;
-      padding: 20px clamp(14px, 4vw, 54px) 36px;
-      color: var(--home-text);
+      min-height: 100svh;
+      padding: 0 clamp(14px, 4vw, 54px);
+      display: flex;
+      flex-direction: column;
       background: var(--home-background);
     }
-
     .home-main {
-      width: min(1320px, 100%);
-      margin-inline: auto;
       display: grid;
-      gap: clamp(16px, 2.2vw, 28px);
-      margin-top: clamp(16px, 2.2vw, 28px);
+      align-items: center;
+      flex: 1;
+      width: min(1320px, 100%);
+      margin: 0 auto;
     }
-
-    .home-button:focus-visible {
-      outline: 2px solid var(--home-accent-ink);
-      outline-offset: 3px;
-    }
-
     .writing-banner {
-      isolation: isolate;
-      position: relative;
+      display: grid;
+      grid-template-columns: 45fr 55fr;
+      gap: 7%;
+      align-items: center;
+      padding: clamp(44px, 7svh, 84px) 5%;
+    }
+    .banner-copy { min-width: 0; }
+    .banner-kicker {
       display: flex;
       align-items: center;
-      min-height: clamp(500px, calc(100vh - 138px), 740px);
-      overflow: hidden;
-      padding: clamp(36px, 5.2vw, 76px);
-      border: 1px solid rgba(207, 169, 104, 0.3);
-      border-radius: 4px;
-      color: #f6efe2;
-      background: #0c0e13;
-      box-shadow:
-        inset 0 0 0 1px rgba(255, 248, 236, 0.05),
-        0 34px 90px rgba(0, 0, 0, 0.65);
-    }
-
-    .writing-banner::before,
-    .writing-banner::after {
-      position: absolute;
-      content: "";
-      z-index: -1;
-    }
-
-    .writing-banner::before {
-      inset: 0 0 0 22%;
-      background: url("./school-of-athens-bg.jpg") center 40% / cover no-repeat;
-      filter: contrast(1.06) saturate(0.92) brightness(0.93);
-      transform: scale(1.015);
-    }
-
-    .writing-banner::after {
-      inset: 0;
-      background:
-        radial-gradient(ellipse 56% 72% at 76% 44%, rgba(207, 169, 104, 0.18), transparent 68%),
-        linear-gradient(180deg, rgba(10, 12, 16, 0.56) 0%, rgba(10, 12, 16, 0.12) 48%, rgba(10, 12, 16, 0.56) 100%),
-        linear-gradient(96deg, #0b0d12 24%, rgba(11, 13, 18, 0.92) 44%, rgba(11, 13, 18, 0.22) 78%, rgba(11, 13, 18, 0.42) 100%);
-    }
-
-    .banner-copy {
-      position: relative;
-      max-width: min(680px, 100%);
-      padding-left: clamp(16px, 2vw, 24px);
-      border-left: 2px solid var(--home-accent);
-    }
-
-    .banner-copy::before {
-      content: "NOCTURNE ARCHIVE · COLLABORATIVE FICTION";
-      display: block;
-      margin-bottom: 16px;
+      gap: 14px;
+      margin: 0 0 clamp(20px, 3.4vh, 36px);
       color: var(--home-gold);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.26em;
+      font: 500 clamp(13px, 1.3vw, 20px)/1.25 Georgia, serif;
+      letter-spacing: .16em;
       text-transform: uppercase;
     }
-
-    .writing-banner h1 {
+    .banner-kicker::before {
+      content: "";
+      width: 42px;
+      height: 1px;
+      background: currentColor;
+    }
+    .banner-copy h1 {
       margin: 0;
-      font: 700 clamp(28px, 12px + 5.8vw, 76px)/1.04 var(--home-serif);
-      letter-spacing: -0.01em;
-      color: #faf4e8;
-      text-shadow: 0 8px 34px rgba(0, 0, 0, 0.72);
-      overflow-wrap: anywhere;
-    }
-
-    .writing-banner p {
-      max-width: 28em;
-      margin: 20px 0 0;
-      color: #d8d0c1;
-      font-size: clamp(15px, 1.45vw, 18px);
-      line-height: 1.75;
-      letter-spacing: 0.03em;
-    }
-
-    .banner-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 30px;
-    }
-
-    .home-button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      min-width: 128px;
-      min-height: 48px;
-      padding: 12px 24px;
-      border: 1px solid var(--home-border-strong);
-      border-radius: 3px;
+      font: 700 clamp(42px, 5.1vw, 78px)/1.36 var(--home-serif);
       color: var(--home-text);
-      background: var(--home-surface);
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 700;
-      letter-spacing: 0.08em;
-      line-height: 1.3;
+      letter-spacing: .04em;
+      white-space: nowrap;
+    }
+    .banner-copy h1 span { color: var(--home-accent-ink); }
+    .banner-actions {
+      margin-top: clamp(32px, 6svh, 70px);
+      border-top: 1px solid var(--home-border-strong);
+    }
+    .home-button {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: clamp(14px, 1.55vw, 24px);
+      min-height: 86px;
+      padding: 16px 6px;
+      border-bottom: 1px solid var(--home-border-strong);
+      color: var(--home-text);
       text-decoration: none;
-      cursor: pointer;
-      transition:
-        background-color 170ms ease,
-        border-color 170ms ease,
-        color 170ms ease,
-        transform 160ms cubic-bezier(0.2, 0, 0, 1),
-        box-shadow 180ms ease;
+      transition: background var(--wf-dur-base) var(--wf-ease);
     }
-
-    .home-button span {
-      display: inline-block;
-      transition: transform 170ms cubic-bezier(0.2, 0, 0, 1);
-    }
-
-    .home-button:hover span {
-      transform: translateX(4px);
-    }
-
-    .banner-primary {
-      border-color: #f3ede1;
-      color: #0d0f14;
-      background: #f3ede1;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
-    }
-
-    .banner-primary:hover {
-      border-color: var(--home-accent);
-      color: #fff8f2;
-      background: var(--home-accent);
-      transform: translateY(-2px);
-      box-shadow: 0 18px 42px rgba(201, 70, 40, 0.36);
-    }
-
-    .banner-secondary {
-      border-color: rgba(207, 169, 104, 0.42);
-      color: #f4ede0;
-      background: rgba(16, 19, 25, 0.78);
-      backdrop-filter: blur(10px);
-      box-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.06), 0 12px 30px rgba(0, 0, 0, 0.38);
-    }
-
-    .banner-secondary span {
+    .home-button svg {
       color: var(--home-gold);
+      stroke: currentColor;
+      stroke-width: 1.4;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
-
-    .banner-secondary:hover {
-      border-color: var(--home-gold);
-      color: #fff8ee;
-      background: rgba(27, 31, 40, 0.94);
-      transform: translateY(-2px);
-      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(207, 169, 104, 0.22);
+    .home-button strong {
+      display: block;
+      font: 700 clamp(19px, 1.7vw, 24px)/1.3 var(--home-serif);
+      letter-spacing: .06em;
     }
+    .home-button small {
+      display: block;
+      margin-top: 6px;
+      color: var(--home-muted);
+      font: 400 var(--wf-text-sm)/1.4 var(--wf-font-sans);
+      font-variant-numeric: tabular-nums;
+    }
+    .home-button .entry-arrow {
+      margin-right: 8px;
+      color: var(--home-muted);
+      transition: transform var(--wf-dur-base) var(--wf-ease);
+    }
+    .home-button:hover { background: var(--home-gold-soft); }
+    .home-button:is(:hover,:focus-visible) .entry-arrow {
+      transform: translateX(6px);
+      color: var(--home-accent-ink);
+    }
+    .home-button:focus-visible { outline: 2px solid var(--home-accent-ink); outline-offset: 3px; }
 
-    @media (max-width: 660px) {
-      body[data-wf-page="home"] { padding: 10px 12px calc(76px + env(safe-area-inset-bottom)); }
-
+    /* 让壁画的中央拱门与外框同轴，窄屏改为横向裁切。 */
+    .frontispiece {
+      position: relative;
+      width: 100%;
+      max-width: min(600px, 67svh);
+      justify-self: center;
+      aspect-ratio: .9;
+      margin: 0;
+      padding: 9px;
+      border-radius: 50% 50% 0 0 / 45% 45% 0 0;
+      border: 1px solid var(--home-gold-line);
+      background: var(--wf-bg);
+    }
+    .frontispiece picture,
+    .frontispiece img {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: inherit;
+      object-fit: cover;
+      object-position: 50% 55%;
+    }
+    .frontispiece picture {
+      position: relative;
+      overflow: hidden;
+    }
+    .frontispiece picture::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      box-shadow: inset 0 0 52px rgb(52 26 5 / 26%);
+    }
+    [data-appearance="night"] .frontispiece img { filter: brightness(.88) saturate(.88); }
+    .frontispiece::before {
+      content: "";
+      position: absolute;
+      inset: -9px;
+      border: 1px solid var(--home-gold-line);
+      border-radius: inherit;
+      pointer-events: none;
+    }
+    .arch-ornament {
+      position: absolute;
+      width: 42px;
+      height: 26px;
+      left: calc(50% - 21px);
+      top: -17px;
+      color: var(--home-gold);
+      background: var(--wf-bg);
+    }
+    @media (max-width: 940px) {
+      .writing-banner { padding-inline: 2%; gap: 5%; }
+      .banner-copy h1 { font-size: 5.5vw; }
+      .home-button { min-height: 76px; padding-block: 12px; }
+    }
+    @media (max-width: 720px) {
       .writing-banner {
-        min-height: clamp(380px, calc(100dvh - 180px), 560px);
-        align-items: center;
-        padding: 28px 18px;
+        width: min(100%, 480px);
+        justify-self: center;
+        grid-template-columns: minmax(0, 1fr);
+        gap: clamp(18px, 3.8svh, 34px);
+        padding: clamp(34px, 5svh, 48px) 4% calc(24px + env(safe-area-inset-bottom));
       }
-      .banner-copy {
-        width: 100%;
-        container-type: inline-size;
-        padding-left: 14px;
+      .frontispiece {
+        grid-row: 1;
+        width: calc(100% - 12px);
+        height: clamp(148px, min(65vw, 32svh), 300px);
+        max-width: none;
+        padding: 6px;
+        aspect-ratio: auto;
+        border-radius: 50% 50% 0 0 / 54% 54% 0 0;
       }
-      .banner-copy::before {
-        font-size: 9.5px;
-        letter-spacing: 0.11em;
-        margin-bottom: 12px;
-      }
-      .writing-banner h1 {
-        font-size: min(9vw, 48px);
-        font-size: min(10.5cqi, 48px);
-        letter-spacing: 0;
-        white-space: nowrap;
-      }
-      .banner-actions {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 10px;
-        margin-top: 24px;
-      }
-      .home-button {
-        min-width: 0;
-        padding: 12px 14px;
-        font-size: 13.5px;
-      }
-
-      .writing-banner::before {
-        inset: 0;
-        background-image: url("./school-of-athens-bg-mobile.jpg");
-        background-position: 64% 62%;
-      }
-
-      .writing-banner::after {
-        background:
-          linear-gradient(180deg, rgba(11, 13, 18, 0.48) 0%, rgba(11, 13, 18, 0.84) 48%, rgba(11, 13, 18, 0.52) 100%),
-          linear-gradient(90deg, rgba(11, 13, 18, 0.9), rgba(11, 13, 18, 0.56) 68%, rgba(11, 13, 18, 0.34));
-      }
+      .frontispiece img { object-position: 50% 62%; }
+      .frontispiece::before { inset: -6px; }
+      .arch-ornament { top: -16px; }
+      .banner-copy h1 { text-align: center; font-size: clamp(28px, 9vw, 40px); line-height: 1.32; }
+      .banner-kicker { display: none; }
+      .banner-actions { margin-top: clamp(20px, 3.4svh, 32px); }
+      .home-button { min-height: 72px; padding: 12px 5px; }
+      .home-button small { margin-top: 3px; }
+      .home-button > svg:first-child { width: 27px; }
     }
   </style>
-  <link rel="stylesheet" href="./site-assistant.css?v=nocturne2">
-  <script src="./site-config.js?v=1"></script>
-  <script defer src="./site-assistant.js?v=visible2"></script>
-  <script defer src="./site-notices.js?v=entry3"></script>
+  <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
+  <script src="./site-config.js?v=2"></script>
+  <script defer src="./site-assistant.js?v=header1"></script>
+  <script defer src="./site-notices.js?v=entry4"></script>
 </head>
 <body data-wf-page="home">
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
-    <a class="home-brand" href="./" aria-label="流浪地首页">
+    <a class="home-brand" href="./" title="流浪地首页">
       <span class="home-brand-mark" aria-hidden="true">WF</span>
-      <span><strong>流浪地</strong><small>WanderingFiction</small></span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span><span class="visually-hidden">首页</span>
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html">流浪小说</a>
       <a href="life.html">人生进度条</a>
     </nav>
-    <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
+    <div class="home-tools">
+      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
+        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      </button>
+      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
+        AI 助手
+      </button>
+      <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>下载安卓版</span>
+      </a>
+    </div>
   </header>
 
   <main class="home-main" id="main">
     <section class="writing-banner" aria-labelledby="writingTitle">
       <div class="banner-copy">
-        <h1 id="writingTitle">WanderingFiction</h1>
-        <p>写一个新开篇，或接力续写已有的故事。</p>
-        <div class="banner-actions" aria-label="全站功能入口">
-          <a class="home-button banner-primary" href="wf.html">流浪小说 <span aria-hidden="true">→</span></a>
-          <a class="home-button banner-secondary" href="life.html">人生进度条 <span aria-hidden="true">→</span></a>
-        </div>
+        <p class="banner-kicker" lang="en">WanderingFiction</p>
+        <h1 id="writingTitle">写下故事<span>，</span><br>也写下今天<span>。</span></h1>
+        <nav class="banner-actions" aria-label="全站功能入口">
+          <a class="home-button" href="wf.html">
+            <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="m4 28 3-15 12-6 6 6-6 12-15 3Zm13-19 6 6M4 28l8-8M20 8l4-4 5 5-4 4"/><circle cx="14" cy="18" r="2.7"/></svg>
+            <span><strong>流浪小说</strong><small id="homeWriting">写新开篇，或接力续写</small></span>
+            <svg class="entry-arrow" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 13h21m-7-7 7 7-7 7"/></svg>
+          </a>
+          <a class="home-button" href="life.html">
+            <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"/><path d="M16 8v8l5 3M16 2v2m0 24v2M2 16h2m24 0h2"/></svg>
+            <span><strong>人生进度条</strong><small id="homeTasks">安排今日清单，回顾目标进度</small></span>
+            <svg class="entry-arrow" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 13h21m-7-7 7 7-7 7"/></svg>
+          </a>
+        </nav>
+      </div>
+      <div class="frontispiece" aria-hidden="true">
+        <picture>
+          <source media="(max-width: 720px)" srcset="./school-of-athens-bg-mobile.jpg">
+          <img src="./school-of-athens-bg.jpg" width="1920" height="1304" fetchpriority="high" alt="">
+        </picture>
+        <svg class="arch-ornament" viewBox="0 0 42 26" fill="currentColor"><path d="M21 0Q22 12 32 13Q22 14 21 26Q20 14 10 13Q20 12 21 0Z"/><circle cx="5" cy="13" r="1.5"/><circle cx="37" cy="13" r="1.5"/></svg>
       </div>
     </section>
   </main>

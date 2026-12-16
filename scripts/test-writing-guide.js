@@ -55,3 +55,12 @@ test('旧评审只用于查记录，不是新反馈入口', async () => {
   assert.match(answer, /历史/);
   assert.match(answer, /评论区/);
 });
+
+test('网页配色、管理作品与清单进度', async () => {
+  for (const text of [CORE_GUIDE, await ask('沉浸阅读可以切换日间纸色吗？')]) {
+    assert.match(text, /纸色.*夜间/);
+    assert.match(text, /浏览器/);
+  }
+  assert.match(await ask('怎样删除小说？'), /创建者和管理员.*管理作品.*核对书名/);
+  assert.match(await ask('手机如何查看清单进度？'), /完成比例.*回到清单/);
+});
