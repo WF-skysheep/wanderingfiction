@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 23:19 | `android` | `deployed-aliyun` | 同步网站最新能力至 Android v1.1.29（versionCode 31）：首页只读今日进度、大厅搜索筛选分页与最近阅读、长篇十段分组与段落目录/本机进度、草稿与商店版本冲突保护/幂等回执、通知未读分页与精确定位、助手失败保留与停止等待 | [2026-12-16-2319-android-v1-1-29-web-sync-reading-notices-conflicts.md](./2026-12-16-2319-android-v1-1-29-web-sync-reading-notices-conflicts.md) |
 | 2026-12-16 23:07 | `android` | `committed-local` | 删除 Android 协作室不可达的大纲/讨论/评审/任务旧代码及死辅助方法与冗余构造器，收拢为创作团队，净减约 1935 行，无接口与行为变更 | [2026-12-16-2307-android-remove-unreachable-collaboration-code.md](./2026-12-16-2307-android-remove-unreachable-collaboration-code.md) |
 | 2026-12-16 22:40 | `fullstack` | `deployed-aliyun` | 完结确认并保护私人续写稿，状态变更阻止旧页面误操作，执笔人收到提醒并可取回草稿 | [2026-12-16-2240-preserve-private-drafts-on-completion.md](./2026-12-16-2240-preserve-private-drafts-on-completion.md) |
 | 2026-12-16 22:33 | `fullstack` | `deployed-aliyun` | 接力提交断网后核对发表结果，避免已发段落变冲突草稿，接笔冲突同步执笔状态 | [2026-12-16-2233-recover-relay-publication.md](./2026-12-16-2233-recover-relay-publication.md) |
