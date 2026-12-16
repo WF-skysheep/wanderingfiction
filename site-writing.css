@@ -358,6 +358,9 @@ body.writing-page .wrap {
 }
 
 .site-footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--home-gold);
   font-size: 13px;
   font-weight: 600;
@@ -720,11 +723,5 @@ body:has(.continuation-dialog[open]) { overflow: hidden; }
   .site-footer {
     margin-top: 18px;
     padding: 14px;
-  }
-
-  .site-footer-links a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 36px;
   }
 }

@@ -45,6 +45,26 @@ async function exercise(today, admin) {
     return response.json();
   }
 
+  // Exercise the private pages' static navigation without loading any trading/account code.
+  for (const entry of ['index', 'reports']) {
+    await new Promise(resolve => { frame.onload = resolve; frame.src = '/trade/' + entry + '.html'; });
+    const actions = [...doc().querySelectorAll('.topbar a, .topbar button')];
+    check(actions.length === (entry === 'index' ? 7 : 4), '模拟盘顶栏应保留全部入口');
+    for (const width of [320, 360, 660, 667, 940, 1024, 1161, 1280]) {
+      frame.width = width;
+      await tick();
+      const rects = actions.map(el => el.getBoundingClientRect());
+      const label = entry + ' ' + width + 'px 顶栏';
+      check(doc().documentElement.scrollWidth <= width, label + ' 不能引起横向滚动');
+      for (const [i, rect] of rects.entries()) {
+        check(rect.left >= 0 && rect.right <= width + 0.5 && rect.width >= 24 && rect.height >= 24, label + ' 控件必须可点');
+        check(rects.slice(i + 1).every(other => rect.right <= other.left || rect.left >= other.right
+          || rect.bottom <= other.top || rect.top >= other.bottom), label + ' 控件不能互相遮挡');
+      }
+    }
+  }
+  frame.width = 360;
+
   await load('wf.html', '#loginForm');
   check(!visible('#registerForm') && !calls('auth/config') && !calls('auth/captcha'), '普通登录不预取注册资源');
   q('#appearanceToggle').click();
@@ -325,6 +345,12 @@ async function main() {
     }
     const app = express();
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
+    for (const name of ['index', 'reports']) {
+      const html = fs.readFileSync(path.join(root, 'trade', name + '.html'), 'utf8');
+      app.get('/trade/' + name + '.html', (_, res) => res.type('html').send(html.replace(/<script[^>]*><\/script>/g, '')));
+      const css = name === 'index' ? 'trade.css' : 'reports.css';
+      app.get('/trade/' + css, (_, res) => res.sendFile(path.join(root, 'trade', css)));
+    }
     for (const name of ['index', 'wf', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
