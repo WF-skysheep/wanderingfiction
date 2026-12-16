@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 22:06:47 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "85b5339"
 summary: "开篇创建回执丢失后找回原作，原样重试不重复发布，保留另一端新稿"
 files_changed:
@@ -35,7 +35,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 隔离 Chrome 与 SQLite 注入落库后 503、网络断开、核对也离线、刷新重试和提交前失败。快速发布丢回执由 2 本变 1 本，已同步的作品正确回到正文。实测同名新作、不同账号同编号、双窗口晚到响应保稿、AI 预生成、重放不删下一份云稿、重复请求并发与正文不一致拦截。原开篇冲突、恢复和接力测试均通过。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `02b7344` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.xOCNDFBq`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 正式登录验收待补。第 17 轮完成专用作品删除回读后，Chrome 与桌面交互多次连接超时。未尝试读取登录凭据或复用会话数据，第 18 轮未产生线上测试内容。独立浏览器与 SQLite 中的故障注入结果仅属本地测试。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
