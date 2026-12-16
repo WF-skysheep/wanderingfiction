@@ -57,8 +57,22 @@
     });
   });
 
+  // Bound the entire read, including the response body. Never replay writes on reconnection.
+  function readSignal(path, method = 'GET') {
+    if (method !== 'GET') return undefined;
+    const ms = /^\/?auth\/me(?:\?|$)/.test(path) ? 8000 : 15000;
+    if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), ms);
+    return controller.signal;
+  }
+
+  let reconnect = null;
+  window.addEventListener('online', () => reconnect?.());
+
   // 各页通过自己的 API 客户端校验一次会话，消息组件只接收必要的状态。
   function announceSession({ loggedIn, emailBindRequired, unreadCount }) {
+    reconnect = null;
     delete root.dataset.sessionState;
     window.dispatchEvent(new CustomEvent('wf-session', {
       detail: { loggedIn, emailBindRequired, unreadCount },
@@ -72,7 +86,10 @@
     button.className = 'ghost';
     button.type = 'button';
     button.textContent = '重新连接';
-    button.onclick = () => {
+    button.onclick = reconnect = () => {
+      if (!button.isConnected || button.disabled) return;
+      reconnect = null;
+      button.disabled = true;
       root.dataset.sessionState = 'pending';
       status.textContent = '正在重新连接…';
       retry();
@@ -81,6 +98,7 @@
   }
 
   window.WF_SITE_CONFIG = Object.freeze({
+    readSignal,
     sessionUnavailable,
     announceSession,
     safeStorageGet,

@@ -29,11 +29,13 @@
   let generation = 0;
 
   async function api(path, method = 'GET') {
+    const signal = window.WF_SITE_CONFIG?.readSignal?.(path, method);
     let lastError = null;
     for (const base of bases) {
       try {
         const response = await fetch(`${base}/wf/api/${path}`, {
           method,
+          signal,
           credentials: 'include',
           cache: 'no-store',
         });
@@ -44,6 +46,7 @@
         }
         return await response.json();
       } catch (error) {
+        if (signal?.aborted) throw new Error('读取超时，请重试');
         if (error.isHttpError) throw error;
         lastError = error;
       }
@@ -57,6 +60,7 @@
   const writingDefault = writing?.textContent;
   const tasksDefault = tasks?.textContent;
   let midnight;
+  let overviewFailed = false;
 
   function renderOverview(overview) {
     clearTimeout(midnight);
@@ -82,6 +86,7 @@
     try {
       if (!me) me = await api(isHome ? 'auth/me?overview=1' : 'auth/me');
       if (id !== generation) return;
+      overviewFailed = false;
       if (isHome) renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
       // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
       if (!me.loggedIn || me.emailBindRequired || !me.unreadCount) { dialog.close(); return; }
@@ -105,7 +110,10 @@
       status.textContent = '';
     } catch {
       if (id !== generation) return;
-      if (isHome && !me) renderOverview(null);
+      if (isHome && !me) {
+        overviewFailed = true;
+        renderOverview(null);
+      }
       if (dialog.open) status.textContent = '消息暂时无法加载，请稍后再看。';
     }
   }
@@ -123,6 +131,12 @@
   let resumeOverview = false;
   if (isHome) {
     check();
+    window.addEventListener('online', () => {
+      if (overviewFailed && !document.hidden) {
+        overviewFailed = false;
+        check(null, true);
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         clearTimeout(midnight);

@@ -73,6 +73,16 @@ async function exercise(today, admin) {
   await load('index.html', '#homeWriting');
   await until(() => q('#homeWriting').textContent.includes('4 字'), '首页展示当前账号有效字数');
   check(q('#homeTasks').textContent.includes('0 / 1') && !q('main').textContent.includes('校对全文'), '仅展示清单计数');
+  for (const [w, h] of [[320, 568], [667, 375], [844, 390]]) {
+    frame.width = w;
+    frame.height = h;
+    await tick();
+    check(q('#homeTasks').closest('a').getBoundingClientRect().bottom <= h && doc().documentElement.scrollWidth <= w,
+      w + ' × ' + h + ' 首屏两个入口完整可见');
+    check(q('.frontispiece img').currentSrc.endsWith('-mobile.jpg'), '小屏和手机横屏使用小图');
+  }
+  frame.width = 360;
+  frame.height = 740;
   const win = frame.contentWindow;
   win.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
   check(!q('#homeWriting').textContent.includes('4 字'), '离开首页清除进度，避免从前进后退缓存恢复旧账号数字');
@@ -85,6 +95,13 @@ async function exercise(today, admin) {
   await until(() => doc().activeElement === q('.wfai-input'), '助手打开后聚焦输入框');
   doc().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   check(doc().activeElement === q('#assistantToggle'), '关闭助手焦点回到入口');
+
+  await fetch('/fail-once/me', { method: 'POST' });
+  await load('wf.html', '#whoami button');
+  check(!visible('#authArea') && !visible('#projectsPanel'), '连接故障不应误报退出登录');
+  for (let i = 0; i < 2; i++) frame.contentWindow.dispatchEvent(new Event('online'));
+  await until(() => visible('.js-reader'), '恢复网络后重查登录并加载作品');
+  check(calls('auth/me') === 2, '多次恢复通知只重试一次');
 
   await load('life.html', '#dayProgressLink');
   check(!calls('messages/unread-count'), '清单无需额外拉取未读数');
@@ -161,7 +178,11 @@ async function exercise(today, admin) {
   q('#useOpeningCloud').click();
   check(!q('#openingFields').disabled && q('#openingText').value === '发布前最后一次改动', '确认使用账号稿后可继续写');
   q('#composerClose').click();
-  await load('worldbook.html', '#appShell');
+  await fetch('/fail-once/worldbooks', { method: 'POST' });
+  await load('worldbook.html', '#archiveRetry');
+  check(!visible('#emptyState') && !visible('#detailView'), '读取失败不假报空归档');
+  q('#archiveRetry').click();
+  await until(() => visible('#emptyState'), '归档重试后展示真实空状态');
   check(theme() === 'paper', '归档也继承纸色');
 
   // 仅在隔离的 SQLite 中使用本次生成的账号，测试收件人选择和管理台翻页。
@@ -237,6 +258,17 @@ async function main() {
       (${exercise})(${JSON.stringify(beijingDateKey())}, ${JSON.stringify(admin)}).then(() => ({ ok: true }), e => ({ error: e.stack }))
         .then(result => fetch('/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }));
     </script>`));
+    const unavailable = new Set();
+    for (const route of ['auth/me', 'worldbooks']) {
+      app.post('/fail-once/' + route.split('/').pop(), (_, res) => {
+        unavailable.add(route);
+        res.sendStatus(204);
+      });
+      app.get('/wf/api/' + route, (_, res, next) => {
+        if (!unavailable.delete(route)) return next();
+        res.status(503).json({ error: '测试临时故障' });
+      });
+    }
     app.use(createApp({ db, siteRoot: root, aiProvider: { name: 'test' }, requireRegisterEmail: false, requireEmailBinding: false }));
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');

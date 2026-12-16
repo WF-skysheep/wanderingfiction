@@ -2,6 +2,7 @@
 <html lang="zh-CN" data-appearance="night">
 <head>
   <meta charset="UTF-8">
+  <link rel="preconnect" href="https://api.wanderingfiction.xyz">
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
   <script defer src="./scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -195,11 +196,46 @@
       .home-button small { margin-top: 3px; }
       .home-button > svg:first-child { width: 27px; }
     }
+    /* Keep the two progress links in sight on short phones and after rotation. */
+    @media (max-width: 720px) and (max-height: 650px) {
+      .writing-banner { gap: 16px; padding-block: 26px calc(12px + env(safe-area-inset-bottom)); }
+      .frontispiece { height: clamp(90px, calc(100svh - 406px), 198px); }
+      .banner-copy h1 { font-size: clamp(25px, 8.4vw, 32px); }
+      .banner-actions { margin-top: 16px; }
+      .home-button { min-height: 64px; padding-block: 8px; }
+    }
+    @media (orientation: landscape) and (max-height: 540px) {
+      .writing-banner {
+        width: min(840px, 100%);
+        justify-self: center;
+        grid-template-columns: minmax(0, 1fr) minmax(0, .93fr);
+        gap: 6%;
+        padding: clamp(14px, 5svh, 26px) 2%;
+      }
+      .frontispiece {
+        grid-row: auto;
+        width: 100%;
+        max-width: min(380px, 75svh);
+        height: clamp(112px, calc(100svh - 152px), 320px);
+        padding: 5px;
+        aspect-ratio: auto;
+      }
+      .frontispiece::before { inset: -5px; }
+      .frontispiece img { object-position: 50% 62%; }
+      .banner-kicker { display: none; }
+      .banner-copy h1 { font-size: clamp(21px, min(5vw, 8svh), 38px); text-align: left; line-height: 1.23; }
+      .banner-actions { margin-top: 12px; }
+      .home-button { gap: 9px; min-height: 56px; padding: 5px 0; }
+      .home-button strong { font-size: 17px; }
+      .home-button small { font-size: 12px; margin-top: 2px; }
+      .home-button .entry-arrow { width: 18px; margin: 0; }
+      .home-button > svg:first-child { width: 23px; }
+    }
   </style>
   <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
-  <script src="./site-config.js?v=2"></script>
+  <script src="./site-config.js?v=3"></script>
   <script defer src="./site-assistant.js?v=header1"></script>
-  <script defer src="./site-notices.js?v=entry4"></script>
+  <script defer src="./site-notices.js?v=entry5"></script>
 </head>
 <body data-wf-page="home">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -248,7 +284,7 @@
       </div>
       <div class="frontispiece" aria-hidden="true">
         <picture>
-          <source media="(max-width: 720px)" srcset="./school-of-athens-bg-mobile.jpg">
+          <source media="(max-width: 720px), (orientation: landscape) and (max-height: 540px)" srcset="./school-of-athens-bg-mobile.jpg">
           <img src="./school-of-athens-bg.jpg" width="1920" height="1304" fetchpriority="high" alt="">
         </picture>
         <svg class="arch-ornament" viewBox="0 0 42 26" fill="currentColor"><path d="M21 0Q22 12 32 13Q22 14 21 26Q20 14 10 13Q20 12 21 0Z"/><circle cx="5" cy="13" r="1.5"/><circle cx="37" cy="13" r="1.5"/></svg>

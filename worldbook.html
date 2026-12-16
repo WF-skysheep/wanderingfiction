@@ -2,6 +2,7 @@
 <html lang="zh-CN" data-appearance="night">
 <head>
   <meta charset="UTF-8">
+  <link rel="preconnect" href="https://api.wanderingfiction.xyz">
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
   <script defer src="./scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,8 +16,8 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
   <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
-  <script src="./site-config.js?v=2"></script>
-  <script defer src="./site-notices.js?v=entry4"></script>
+  <script src="./site-config.js?v=3"></script>
+  <script defer src="./site-notices.js?v=entry5"></script>
 </head>
 <body data-wf-page="worldbook" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -74,7 +75,11 @@
       </aside>
 
       <section class="reader panel">
-        <div id="emptyState" class="empty">
+        <div id="archiveStatus" class="empty">
+          <p class="muted" id="archiveMessage" role="status">正在读取历史归档…</p>
+          <button id="archiveRetry" type="button" class="ghost hidden">重新读取</button>
+        </div>
+        <div id="emptyState" class="empty hidden">
           <h2>名下没有历史世界书</h2>
           <p class="muted">流浪世界书功能已下线，流浪小说现已回归纯正文接力。</p>
           <a class="btn" href="wf.html">前往流浪小说</a>
@@ -118,7 +123,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./worldbook.js?v=13"></script>
+  <script defer src="./worldbook.js?v=14"></script>
   <script src="./site-assistant.js?v=header1" defer></script>
 </body>
 </html>

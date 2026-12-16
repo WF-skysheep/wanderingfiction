@@ -58,11 +58,13 @@
 
   let lifeRevision = 0;
   async function api(path, options = {}) {
+    const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method);
     let lastError = null;
     for (const base of API_BASES) {
       try {
         const response = await fetch(base + '/wf/api' + path, {
           method: options.method || 'GET',
+          signal,
           credentials: 'include',
           headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
           body: options.body ? JSON.stringify(options.body) : undefined,
@@ -78,6 +80,7 @@
         if (path.startsWith('/life/') && options.method && options.method !== 'GET') lifeRevision += 1;
         return data;
       } catch (error) {
+        if (signal?.aborted) throw new Error('读取超时，请重试');
         if (error.responseReceived) throw error;
         if (options.method && options.method !== 'GET' && !options.body?.requestKey) {
           throw new Error('未收到保存结果，请刷新核对后再操作');

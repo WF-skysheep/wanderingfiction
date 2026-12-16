@@ -40,13 +40,14 @@ const userErrorMessage = (error) => {
 };
 
 async function api(path, options = {}) {
+  const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method);
   let lastError = null;
   for (const base of API_CANDIDATES) {
     const endpoint = base + '/wf/api' + path;
     try {
       const resp = await fetch(endpoint, {
         method: options.method || 'GET',
-        signal: options.signal,
+        signal,
         credentials: 'include',
         headers: options.body
           ? { 'Content-Type': 'application/json', ...(options.headers || {}) }
@@ -72,6 +73,8 @@ async function api(path, options = {}) {
       state.activeApiBase = base;
       return data;
     } catch (e) {
+      if (options.signal?.aborted) throw e;
+      if (signal?.aborted) throw new Error('读取超时，请重试');
       if (e.responseReceived) throw e;
       lastError = e;
     }

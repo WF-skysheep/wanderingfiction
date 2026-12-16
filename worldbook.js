@@ -56,12 +56,14 @@ function toast(message, isError = false) {
 }
 
 async function api(path, options = {}) {
+  const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method);
   let lastError = null;
   for (const base of API_CANDIDATES) {
     const endpoint = base + '/wf/api' + path;
     try {
       const resp = await fetch(endpoint, {
         method: options.method || 'GET',
+        signal,
         credentials: 'include',
         headers: options.body
           ? { 'Content-Type': 'application/json', ...(options.headers || {}) }
@@ -79,6 +81,7 @@ async function api(path, options = {}) {
       state.activeApiBase = base;
       return data;
     } catch (err) {
+      if (signal?.aborted) throw new Error('读取超时，请重试');
       lastError = err;
       if (err && typeof err.status === 'number') throw err;
     }
@@ -248,7 +251,20 @@ function renderArchiveContent() {
   });
 }
 
+function showArchiveStatus(message, retry) {
+  // A new selection must never copy or export the previous document.
+  state.currentDetail = null;
+  el('detailView').classList.add('hidden');
+  el('emptyState').classList.add('hidden');
+  el('archiveStatus').classList.remove('hidden');
+  el('archiveMessage').textContent = message;
+  const button = el('archiveRetry');
+  button.classList.toggle('hidden', !retry);
+  button.onclick = retry || null;
+}
+
 function renderDetail() {
+  el('archiveStatus').classList.add('hidden');
   const detail = state.currentDetail;
   const emptyEl = el('emptyState');
   const detailEl = el('detailView');
@@ -286,20 +302,18 @@ async function selectWorldbook(id) {
   state.entryQuery = '';
   renderShelf();
   const reqId = ++state.detailRequestId;
-  const contentEl = el('archiveContent');
-  el('emptyState').classList.add('hidden');
-  el('detailView').classList.remove('hidden');
-  if (contentEl) contentEl.innerHTML = '<p class="muted">正在读取历史归档...</p>';
+  const book = state.worldbooks.find(row => row.id === id);
+  const label = book ? `《${book.title}》` : '这份归档';
+  showArchiveStatus(`正在读取${label}…`);
   try {
     const data = await api('/worldbooks/' + encodeURIComponent(id));
     if (reqId !== state.detailRequestId) return;
+    if (data.worldbook?.id !== id) throw new Error('归档内容不匹配');
     state.currentDetail = data;
     renderDetail();
-  } catch (err) {
+  } catch {
     if (reqId !== state.detailRequestId) return;
-    state.currentDetail = null;
-    if (contentEl) contentEl.innerHTML = `<p class="muted">${escapeHtml(userErrorMessage(err))}</p>`;
-    toast(userErrorMessage(err), true);
+    showArchiveStatus(`暂时无法读取${label}`, () => selectWorldbook(id));
   }
 }
 
@@ -397,9 +411,18 @@ async function bootstrap() {
   el('authGate').classList.add('hidden');
   el('appShell').classList.remove('hidden');
 
+  await loadArchiveShelf();
+}
+
+async function loadArchiveShelf() {
+  showArchiveStatus('正在读取历史归档…');
+  el('archiveTotal').textContent = '';
+  el('worldbookSearch').disabled = true;
   try {
     const data = await api('/worldbooks');
-    state.worldbooks = Array.isArray(data.worldbooks) ? data.worldbooks : [];
+    if (!Array.isArray(data.worldbooks)) throw new Error('归档列表不完整');
+    state.worldbooks = data.worldbooks;
+    el('worldbookSearch').disabled = false;
     renderShelf();
     if (!state.worldbooks.length) {
       state.currentDetail = null;
@@ -409,8 +432,8 @@ async function bootstrap() {
     const requestedId = new URLSearchParams(location.search).get('book') || '';
     const target = state.worldbooks.find((b) => b.id === requestedId) || state.worldbooks[0];
     await selectWorldbook(target.id);
-  } catch (err) {
-    toast(userErrorMessage(err), true);
+  } catch {
+    showArchiveStatus('暂时无法读取归档列表，请检查网络后重试。', loadArchiveShelf);
   }
 }
 
