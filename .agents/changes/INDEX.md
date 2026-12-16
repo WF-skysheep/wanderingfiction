@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-16 21:38 | `fullstack` | `committed-local` | 商店旧确认不按新分值扣分，编辑合并库存与提示冲突，长名改期和撤销可见 | [2026-12-16-2138-life-reward-snapshot-and-long-actions.md](./2026-12-16-2138-life-reward-snapshot-and-long-actions.md) |
+| 2026-12-16 21:38 | `fullstack` | `deployed-aliyun` | 商店旧确认不按新分值扣分，编辑合并库存与提示冲突，长名改期和撤销可见 | [2026-12-16-2138-life-reward-snapshot-and-long-actions.md](./2026-12-16-2138-life-reward-snapshot-and-long-actions.md) |
 | 2026-12-16 21:27 | `fullstack` | `deployed-aliyun` | 合作通知定位对应团队请求，入口按未读分页，保留翻页和重试位置，横屏可操作 | [2026-12-16-2127-team-inbox-unread-followup.md](./2026-12-16-2127-team-inbox-unread-followup.md) |
 | 2026-12-16 21:13 | `frontend` | `deployed-aliyun` | 长标题不再挤走阅读器、团队、目标和归档控件，续读保留段前位置，归档搜索兼容拼音输入 | [2026-12-16-2113-long-titles-reader-gaps-archive-search.md](./2026-12-16-2113-long-titles-reader-gaps-archive-search.md) |
 | 2026-12-16 21:04 | `fullstack` | `deployed-aliyun` | 助手仅记录成功问答，跨页同步清空，保留长答与失败输入，可停止等待，修复首页窄屏和清单点击范围 | [2026-12-16-2104-assistant-retry-clear-and-touch.md](./2026-12-16-2104-assistant-retry-clear-and-touch.md) |

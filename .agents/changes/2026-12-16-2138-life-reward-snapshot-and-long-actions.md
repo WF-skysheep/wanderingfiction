@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 21:38:03 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "cb29c33"
 summary: "商店旧确认不按新分值扣分，编辑合并库存与提示冲突，长名改期和撤销可见"
 files_changed:
@@ -35,7 +35,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - `scripts/test-life-progress.js` 和 `scripts/test-life-ui.js` 覆盖不同账号看不到奖励、编辑/删除/兑换旧版本拒绝、最后一份库存的重试、保留名称、最新库存、长名确认和改期撤销。独立双页触控下旧的 2 分确认保留余额 10、库存 3、0 笔，重新确认 7 分后才扣分。重复冲突保留输入，1992 字备注、重新确认删除、断开已入账回执的重试、兑现及撤回、筛选、断网同步与输入法通过。在 320×568 下确认内容宽度从 1518 降至 320，改期从 1435 降至 320，撤销按钮右边从 1621 回到 289。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `52ba142` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.qJFjefQ8`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 正式站 Chrome 两个真实登录页，全部轨道先核对未重名，建本轮独立零库存日常奖励。A 改名、B 将 2 分改为 7 分，A 保存时收到版本更新提示，原输入与最新分值同时可见。再次保存后两个页面都显示合并结果，仅删除这件已核对零兑换记录的测试项，两页消失，刷新后精确匹配为零，三轨积分未变。实际扣分与重试仅用隔离环境验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
