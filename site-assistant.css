@@ -22,10 +22,20 @@
   outline-offset: 2px;
 }
 
+html:has(.wfai-panel[open]) { overflow: hidden; }
+.wfai-panel:not([open]) { display: none; }
+.wfai-panel::backdrop { background: rgb(0 0 0 / 24%); }
 .wfai-panel {
-  position: absolute;
-  right: 0;
-  bottom: 0;
+  position: fixed;
+  top: auto;
+  left: auto;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
   display: grid;
   width: min(384px, calc(100vw - 32px));
   height: min(590px, calc(100dvh - 48px));
@@ -120,6 +130,7 @@
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 18px 14px;
   scroll-behavior: smooth;
   scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
@@ -270,7 +281,7 @@
 }
 
 @media (max-width: 660px) {
-  .wfai-root {
+  .wfai-root, .wfai-panel {
     right: max(10px, env(safe-area-inset-right));
     bottom: max(10px, env(safe-area-inset-bottom));
   }

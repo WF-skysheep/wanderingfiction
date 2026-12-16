@@ -102,6 +102,29 @@ async function exercise(today, admin) {
   for (let i = 0; i < 2; i++) frame.contentWindow.dispatchEvent(new Event('online'));
   await until(() => visible('.js-reader'), '恢复网络后重查登录并加载作品');
   check(calls('auth/me') === 2, '多次恢复通知只重试一次');
+  await fetch('/fail-once/profile', { method: 'POST' });
+  q('#btnCommunity').focus();
+  q('#btnCommunity').click();
+  check(q('#communityModal').matches(':modal') && doc().activeElement === q('#plazaTab'), '打开广场时在标签区接住焦点');
+  q('#plazaTab').dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+  check(doc().activeElement === q('#profileTab'), 'End 跳到最后一个标签');
+  await until(() => visible('#communityRetry'), '广场显示重试入口');
+  check(!visible('#saveCommunityProfile'), '资料没读到时不能提交空表单');
+  q('#communityRetry').click();
+  await until(() => visible('#saveCommunityProfile'), '资料重试成功');
+  q('#communityBio').value = '暂未保存';
+  q('#activityTab').click();
+  q('#profileTab').click();
+  check(q('#communityBio').value === '暂未保存', '切换标签保留输入');
+  q('#closeCommunity').click();
+  check(doc().activeElement === q('#btnCommunity'), '关闭后焦点还给广场入口');
+  await fetch('/fail-once/messages', { method: 'POST' });
+  q('#btnMessages').click();
+  await until(() => visible('#messageRetry'), '通知失败可重试');
+  check(!visible('#markAllRead') && q('#markAllRead').disabled, '未读取时不可一键已读');
+  q('#messageRetry').click();
+  await until(() => q('#msgList').textContent.trim(), '通知重试成功');
+  q('#closeMsg').click();
 
   await load('life.html', '#dayProgressLink');
   check(!calls('messages/unread-count'), '清单无需额外拉取未读数');
@@ -283,7 +306,7 @@ async function main() {
         .then(result => fetch('/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }));
     </script>`));
     const unavailable = new Set();
-    for (const route of ['auth/me', 'worldbooks']) {
+    for (const route of ['auth/me', 'worldbooks', 'messages', 'community/profile']) {
       app.post('/fail-once/' + route.split('/').pop(), (_, res) => {
         unavailable.add(route);
         res.sendStatus(204);

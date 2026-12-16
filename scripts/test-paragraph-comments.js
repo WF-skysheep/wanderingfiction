@@ -82,6 +82,11 @@ async function main() {
     ]);
     const inbox = await request({ user: 'bob', url: '/wf/api/messages' });
     assert.equal(inbox.messages.length, 1);
+    assert.equal(inbox.unreadCount, 1);
+    const unreadInbox = await request({ user: 'bob', url: '/wf/api/messages?unread=1' });
+    assert.deepEqual(unreadInbox, inbox);
+    const endOfInbox = await request({ user: 'bob', url: '/wf/api/messages?limit=1&offset=1' });
+    assert.deepEqual(endOfInbox, { messages: [], unreadCount: 1, total: 1 });
     const { kind, kindLabel, action, actionLabel, targetId, projectId } = inbox.messages[0];
     assert.deepEqual([kind, kindLabel, action, actionLabel, targetId, projectId],
       ['comments', '段落评论', 'comments', '查看段落评论', 'c', 'p']);
@@ -168,6 +173,23 @@ async function main() {
     db.prepare(`DELETE FROM projects WHERE id='p'`).run();
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM paragraph_comments').get().n, 0);
     assert.deepEqual(db.pragma('foreign_key_check'), []);
+    // The old 200-row cap must not leave an unread badge that cannot be opened.
+    const insertNotice = db.prepare(`INSERT INTO messages(id,user_id,content,created_at,is_read)
+      VALUES (?,'bob','系统消息','2099-01-01 00:00:00',?)`);
+    for (let i = 0; i < 204; i++) insertNotice.run('notice-' + i, Number(i > 0));
+    const readPage = query => request({ user: 'bob', url: '/wf/api/messages' + query });
+    const firstPage = await readPage('');
+    assert.equal(firstPage.messages.length, 200);
+    assert(firstPage.messages.every(m => m.isRead));
+    const lastPage = await readPage('?offset=200&limit=20');
+    assert.equal(lastPage.messages[3].id, 'notice-0');
+    const filtered = await readPage('?unread=1');
+    assert.equal(filtered.messages[0].id, 'notice-0');
+    assert.equal(filtered.total, firstPage.unreadCount);
+    assert.equal(lastPage.total, firstPage.total);
+    for (const query of ['?limit=201', '?offset=-1', '?offset=abc']) {
+      await request({ user: 'bob', url: '/wf/api/messages' + query, status: 400 });
+    }
     console.log('paragraph comments test passed');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));

@@ -78,11 +78,9 @@
   }
 
   const root = element('div', 'wfai-root');
-  const panel = element('section', 'wfai-panel');
+  const panel = element('dialog', 'wfai-panel');
   panel.id = 'wfai-panel';
-  panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'WF AI 助手');
-  panel.setAttribute('aria-hidden', 'true');
 
   const header = element('header', 'wfai-header');
   const heading = element('div', 'wfai-heading');
@@ -187,9 +185,10 @@
   }
 
   function setOpen(open) {
-    if (!open) launcher.focus();
+    if (!open && panel.open) panel.close();
     root.classList.toggle('wfai-open', open);
-    panel.setAttribute('aria-hidden', String(!open));
+    if (open && !panel.open) panel.showModal();
+    if (!open) launcher.focus({ preventScroll: true });
     launcher.setAttribute('aria-expanded', String(open));
     launcher.setAttribute('aria-label', open ? '关闭 WF AI 助手' : '打开 WF AI 助手');
     launcher.title = open ? '关闭 WF AI 助手' : '打开 WF AI 助手';
@@ -298,7 +297,18 @@
     setOpen(!root.classList.contains('wfai-open'));
   });
   closeButton.addEventListener('click', () => setOpen(false));
+  panel.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    setOpen(false);
+  });
+  panel.addEventListener('click', (event) => {
+    if (event.target !== panel) return;
+    const bounds = panel.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom) setOpen(false);
+  });
   clearButton.addEventListener('click', () => {
+    if (conversation.length && !confirm('清空当前助手对话？清空后无法恢复。')) return;
     ++chatVersion;
     setPending(false);
     conversation = [];
@@ -321,7 +331,9 @@
     input.style.height = `${Math.min(input.scrollHeight, 116)}px`;
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && root.classList.contains('wfai-open')) {
+    if (event.key === 'Escape' && !event.isComposing && panel.open &&
+        (event.target === document || panel.contains(event.target))) {
+      event.preventDefault();
       setOpen(false);
     }
   });

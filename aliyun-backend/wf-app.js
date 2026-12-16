@@ -1258,7 +1258,7 @@ function createApp({
     };
   }
 
-  function getUserMessages(userId, { unreadOnly = false, limit = 200 } = {}) {
+  function getUserMessages(userId, { unreadOnly = false, limit = 200, offset = 0 } = {}) {
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 200));
     return db
       .prepare(
@@ -1273,10 +1273,10 @@ function createApp({
          LEFT JOIN projects p ON p.id = m.project_id
          LEFT JOIN continuation_reviews review ON m.action='reviews' AND review.id=m.target_id AND review.project_id=p.id AND review.content <> ''
          WHERE m.user_id = ? ${unreadOnly ? 'AND m.is_read = 0' : ''}
-         ORDER BY m.created_at DESC
-         LIMIT ?`
+         ORDER BY m.created_at DESC, m.rowid DESC
+         LIMIT ? OFFSET ?`
       )
-      .all(userId, safeLimit)
+      .all(userId, safeLimit, offset)
       .map(mapMessage);
   }
 

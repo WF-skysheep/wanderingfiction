@@ -193,10 +193,10 @@ function registerWritingAdminRoutes(app, ctx) {
     return res.json({ ok: true });
   }
 
-  function parseAdminPagination(req, res) {
+  function parsePagination(req, res, maxLimit = 500) {
     const rawLimit = req.query.limit === undefined ? 200 : parseInteger(req.query.limit);
     const rawOffset = req.query.offset === undefined ? 0 : parseInteger(req.query.offset);
-    if (rawLimit === null || rawLimit < 1 || rawLimit > 500) {
+    if (rawLimit === null || rawLimit < 1 || rawLimit > maxLimit) {
       fail(res, 400, '分页大小无效');
       return null;
     }
@@ -380,7 +380,16 @@ function registerWritingAdminRoutes(app, ctx) {
 
   app.get('/wf/api/messages', requireAuth, (req, res) => {
     cleanMessageData(db);
-    res.json({ messages: getUserMessages(req.user.id) });
+    const page = parsePagination(req, res, 200);
+    if (!page) return;
+    const unreadOnly = req.query.unread === '1';
+    const messages = getUserMessages(req.user.id, { ...page, unreadOnly });
+    // Only count outside this page when the current response cannot tell us the totals.
+    const counts = page.offset || messages.length >= page.limit
+      ? db.prepare(`SELECT COUNT(*) AS total, COUNT(CASE WHEN is_read = 0 THEN 1 END) AS unread
+          FROM messages WHERE user_id = ?`).get(req.user.id)
+      : { total: messages.length, unread: messages.filter(message => !message.isRead).length };
+    res.json({ messages, unreadCount: counts.unread, total: unreadOnly ? counts.unread : counts.total });
   });
 
   app.post('/wf/api/messages/:id/read', requireAuth, (req, res) => {
@@ -399,7 +408,7 @@ function registerWritingAdminRoutes(app, ctx) {
   });
 
   app.get('/wf/api/admin/users', requireAdmin, (req, res) => {
-    const page = parseAdminPagination(req, res);
+    const page = parsePagination(req, res);
     if (!page) return;
     const users = db
       .prepare(
@@ -456,7 +465,7 @@ function registerWritingAdminRoutes(app, ctx) {
   });
 
   app.get('/wf/api/admin/projects', requireAdmin, (req, res) => {
-    const page = parseAdminPagination(req, res);
+    const page = parsePagination(req, res);
     if (!page) return;
     releaseExpiredWriterLocks();
     const rows = db

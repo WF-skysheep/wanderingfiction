@@ -2122,7 +2122,7 @@ async function openNotificationTarget(message) {
   const projectId = message.projectId || '';
   if (!action) {
     if (navigationId !== openNotificationTarget.requestId) return;
-    await openMessageCenter(true, true);
+    await openMessageCenter(true);
     return;
   }
 
@@ -2150,7 +2150,7 @@ async function openNotificationTarget(message) {
     }
   }
   if (!projectId) {
-    await openMessageCenter(true, true);
+    await openMessageCenter(true);
     return;
   }
   if (action === 'comments' || action === 'reviews') {
@@ -2167,37 +2167,84 @@ async function openNotificationTarget(message) {
   el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function openMessageModal() {
-  const modal = el('msgModal');
-  modal.classList.add('show');
-  modal.setAttribute('aria-hidden', 'false');
+function showOverlay(id, focusId) {
+  const dialog = el(id);
+  dialog.classList.add('show');
+  if (!dialog.open) dialog.showModal();
+  el(focusId).focus({ preventScroll: true });
 }
+
+function closeOverlay(id) {
+  const dialog = el(id);
+  dialog.classList.remove('show');
+  if (dialog.open) dialog.close();
+}
+
+let messageRequestId = 0;
 
 function closeMessageModal() {
-  const modal = el('msgModal');
-  if (!modal.classList.contains('show')) return;
-  modal.classList.remove('show');
-  modal.setAttribute('aria-hidden', 'true');
+  if (!el('msgModal').open) return;
+  ++messageRequestId;
+  openNotificationTarget.requestId = (openNotificationTarget.requestId || 0) + 1;
+  closeOverlay('msgModal');
 }
 
-async function openMessageCenter(forceOpen) {
+const MESSAGE_PAGE_SIZE = 20;
+async function openMessageCenter(forceOpen, unreadOnly = false, page = 0) {
+  if (!forceOpen && !el('msgModal').open) return;
+  const requestId = ++messageRequestId;
   state.canCloseMessageModal = true;
-  el('closeMsg').disabled = false;
-  if (forceOpen) {
-    openMessageModal();
-  }
-
-  const data = await api('/messages');
-  state.messages = Array.isArray(data.messages) ? data.messages : [];
   const list = el('msgList');
-  const lockTip = el('msgLockTip');
-  lockTip.classList.add('hidden');
-
+  const status = el('msgLockTip');
+  const mark = el('markAllRead');
+  const retry = el('messageRetry');
+  state.messages = [];
+  list.replaceChildren();
+  const older = el('olderUnread');
+  const pager = el('messagePages');
+  const prev = el('previousMessages');
+  const next = el('nextMessages');
+  mark.disabled = mark.hidden = retry.hidden = pager.hidden = true;
+  list.parentElement.scrollTop = 0;
+  let unread = 0;
+  let total = 0;
+  status.hidden = false;
+  status.textContent = '正在读取通知…';
+  showOverlay('msgModal', 'closeMsg');
+  try {
+    const data = await api(`/messages?limit=${MESSAGE_PAGE_SIZE}&offset=${page * MESSAGE_PAGE_SIZE}${unreadOnly ? '&unread=1' : ''}`);
+    if (requestId !== messageRequestId) return;
+    if (!Array.isArray(data.messages)) throw new Error('通知暂时无法显示');
+    total = data.total ?? data.messages.length;
+    if (!data.messages.length && page > 0) return openMessageCenter(true, unreadOnly, 0);
+    state.messages = data.messages;
+    unread = data.unreadCount ?? state.messages.filter(message => !message.isRead).length;
+    el('msgDot').classList.toggle('show', unread > 0);
+  } catch (error) {
+    if (requestId !== messageRequestId) return;
+    status.textContent = userErrorMessage(error);
+    retry.hidden = false;
+    retry.onclick = () => openMessageCenter(true, unreadOnly, page);
+    return;
+  }
+  const pages = Math.ceil(total / MESSAGE_PAGE_SIZE);
+  status.hidden = pages <= 1;
+  if (!status.hidden) status.textContent = `第 ${page + 1} / ${pages} 页 · 共 ${unread} 条未读`;
+  pager.hidden = !unreadOnly && pages <= 1;
+  older.hidden = !unreadOnly && (!unread || unread === total);
+  older.textContent = unreadOnly ? '全部通知' : '只看未读';
+  older.onclick = () => openMessageCenter(true, !unreadOnly);
+  prev.hidden = next.hidden = pages <= 1;
+  prev.disabled = page === 0;
+  next.disabled = page + 1 >= pages;
+  prev.onclick = () => openMessageCenter(true, unreadOnly, page - 1);
+  next.onclick = () => openMessageCenter(true, unreadOnly, page + 1);
+  mark.disabled = mark.hidden = !unread;
   if (!state.messages.length) {
     list.innerHTML = '<p class="muted">暂无消息。</p>';
   } else {
     list.innerHTML = state.messages.map((message) => {
-      const actionable = message.action === 'community' ||
+      const actionable = message.action === 'community' || message.action === 'awards' ||
         (message.action === 'worldbook' && Boolean(message.projectId || message.targetId)) ||
         (message.projectId &&
           ['project', 'comments', 'reviews', 'revisions']
@@ -2206,7 +2253,8 @@ async function openMessageCenter(forceOpen) {
       <article class="notification" data-kind="${escapeHtml(message.kind || 'system')}">
         <div class="notification-head">
           <strong>${escapeHtml(message.title || message.kindLabel || '创作通知')}</strong>
-          <span class="badge">${escapeHtml(message.kindLabel || '通知')}</span>
+          ${message.kindLabel && message.title && message.title !== message.kindLabel
+            ? `<span class="badge">${escapeHtml(message.kindLabel)}</span>` : ''}
         </div>
         <p class="meta">
           ${escapeHtml(message.senderName || '系统')} · ${fmtTime(message.createdAt)}
@@ -2642,18 +2690,12 @@ function renderCommunityPlaza() {
 
 async function loadCommunityPlaza() {
   const requestId = ++communityPlazaRequestId;
-  el('communityLoading').textContent = '正在读取接力广场...';
-  el('communityLoading').classList.remove('hidden');
-  try {
-    const data = await api('/community/plaza');
-    if (requestId !== communityPlazaRequestId) return;
-    communityOpenRelays = Array.isArray(data.openRelayProjects) ? data.openRelayProjects : [];
-    communityRecentRelays = Array.isArray(data.recentRelays) ? data.recentRelays : [];
-    renderCommunityPlaza();
-    communityLoaded.add('plaza');
-  } finally {
-    if (requestId === communityPlazaRequestId) el('communityLoading').classList.add('hidden');
-  }
+  const data = await api('/community/plaza');
+  if (requestId !== communityPlazaRequestId) return;
+  communityOpenRelays = Array.isArray(data.openRelayProjects) ? data.openRelayProjects : [];
+  communityRecentRelays = Array.isArray(data.recentRelays) ? data.recentRelays : [];
+  renderCommunityPlaza();
+  communityLoaded.add('plaza');
 }
 
 // ---------- Tab 2：追更与动态 ----------
@@ -2725,29 +2767,21 @@ function renderCommunitySubscriptions() {
 
 async function loadCommunityActivity() {
   const requestId = ++communityFeedRequestId;
-  el('communityLoading').textContent = '正在读取追更与动态...';
-  el('communityLoading').classList.remove('hidden');
-  try {
-    const [subData, feedData] = await Promise.all([
-      api('/community/subscriptions'),
-      api('/community/feed'),
-    ]);
-    if (requestId !== communityFeedRequestId) return;
-    communitySubscriptions = Array.isArray(subData.subscriptions)
-      ? subData.subscriptions
-      : [];
-    renderCommunitySubscriptions();
-    const feedRoot = el('communityFeed');
-    if (feedRoot) {
-      feedRoot.innerHTML = communityActivitiesHtml(feedData.activities, true);
-      bindCommunityActions(feedRoot);
-    }
-    communityLoaded.add('activity');
-  } finally {
-    if (requestId === communityFeedRequestId) {
-      el('communityLoading').classList.add('hidden');
-    }
+  const [subData, feedData] = await Promise.all([
+    api('/community/subscriptions'),
+    api('/community/feed'),
+  ]);
+  if (requestId !== communityFeedRequestId) return;
+  communitySubscriptions = Array.isArray(subData.subscriptions)
+    ? subData.subscriptions
+    : [];
+  renderCommunitySubscriptions();
+  const feedRoot = el('communityFeed');
+  if (feedRoot) {
+    feedRoot.innerHTML = communityActivitiesHtml(feedData.activities, true);
+    bindCommunityActions(feedRoot);
   }
+  communityLoaded.add('activity');
 }
 
 // ---------- Tab 3：我的 ----------
@@ -2801,27 +2835,20 @@ function fillCommunityProfile() {
 
 async function loadCommunityProfile() {
   const requestId = ++communityProfileRequestId;
-  el('communityLoading').textContent = '正在读取你的资料与写作勋章...';
-  el('communityLoading').classList.remove('hidden');
-  try {
-    const [profileData, awardsData] = await Promise.all([
-      api('/community/profile'),
-      api('/writing-awards/me'),
-    ]);
-    if (requestId !== communityProfileRequestId) return;
-    communityProfile = profileData.profile || null;
-    communityProfileProjects = Array.isArray(profileData.projects) ? profileData.projects : [];
-    writingAwardsData = awardsData;
-    if (state.workspace) state.workspace.writingAwards = awardsData.summary;
-    renderWritingAwardStrip(awardsData.summary);
-    fillCommunityProfile();
-    renderWritingAwardsWall(awardsData);
-    communityLoaded.add('profile');
-  } finally {
-    if (requestId === communityProfileRequestId) {
-      el('communityLoading').classList.add('hidden');
-    }
-  }
+  const [profileData, awardsData] = await Promise.all([
+    api('/community/profile'),
+    api('/writing-awards/me'),
+  ]);
+  if (requestId !== communityProfileRequestId) return;
+  if (!profileData?.profile) throw new Error('资料暂时无法显示');
+  communityProfile = profileData.profile;
+  communityProfileProjects = Array.isArray(profileData.projects) ? profileData.projects : [];
+  writingAwardsData = awardsData;
+  if (state.workspace) state.workspace.writingAwards = awardsData.summary;
+  renderWritingAwardStrip(awardsData.summary);
+  fillCommunityProfile();
+  renderWritingAwardsWall(awardsData);
+  communityLoaded.add('profile');
 }
 
 // 协作室（创作团队 / 招募 / 申请）仍依赖这个失效标记，必须保留。
@@ -2908,13 +2935,18 @@ function closeCommunityCreatorDetail() {
   communityDetailReturnTab = '';
   const root = el('communityCreatorDetail');
   if (root) root.classList.add('hidden');
-  setCommunityTab(tab, false);
+  setCommunityTab(tab);
+  el(communityTab + 'Tab').focus({ preventScroll: true });
 }
 
 async function showCommunityCreator(creatorId) {
   if (!creatorId) return;
   const modal = el('communityModal');
-  if (!modal.classList.contains('show')) openCommunity(communityTab);
+  if (!modal.open) openCommunity(communityTab, false);
+  ++communityViewId;
+  el('communityLoading').classList.add('hidden');
+  el('communityRetry').hidden = true;
+  el('closeCommunity').focus({ preventScroll: true });
   if (!communityDetailReturnTab) communityDetailReturnTab = communityTab;
   const requestId = ++communityDetailRequestId;
   const root = el('communityCreatorDetail');
@@ -2930,9 +2962,12 @@ async function showCommunityCreator(creatorId) {
     if (requestId !== communityDetailRequestId) return;
     communityDetail = data;
     renderCommunityCreatorDetail();
+    if (document.activeElement === el('closeCommunity')) el('backToCommunityCreators')?.focus();
   } catch (error) {
     if (requestId !== communityDetailRequestId) return;
-    root.innerHTML = `<p class="community-empty">${escapeHtml(userErrorMessage(error))}</p>`;
+    root.innerHTML = `<button type="button" class="ghost">← 返回</button>
+      <p class="community-empty">${escapeHtml(userErrorMessage(error))}</p>`;
+    root.querySelector('button').onclick = closeCommunityCreatorDetail;
   }
 }
 
@@ -3014,7 +3049,10 @@ async function openRelayProject(projectId, continuationId) {
 
 // ---------- 弹窗与标签切换 ----------
 
-function setCommunityTab(tab, load = true) {
+let communityViewId = 0;
+
+async function setCommunityTab(tab, load = true) {
+  const viewId = ++communityViewId;
   communityTab = normalizeCommunityTab(tab);
   if (communityDetailReturnTab) {
     communityDetailReturnTab = '';
@@ -3026,39 +3064,53 @@ function setCommunityTab(tab, load = true) {
   document.querySelectorAll('[data-community-tab]').forEach((button) => {
     const active = button.dataset.communityTab === communityTab;
     button.classList.toggle('active', active);
-    button.setAttribute('aria-selected', active ? 'true' : 'false');
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
   });
-  document.querySelectorAll('[data-community-panel]').forEach((panel) => {
-    panel.classList.toggle('hidden', panel.dataset.communityPanel !== communityTab);
-  });
+  const panel = document.querySelector(`[data-community-panel="${communityTab}"]`);
+  const status = el('communityLoading');
+  const retry = el('communityRetry');
   el('communityMeta').textContent = COMMUNITY_META[communityTab];
-  if (!load || communityLoaded.has(communityTab)) return;
-  const task = communityTab === 'activity'
-    ? loadCommunityActivity()
-    : communityTab === 'profile'
-      ? loadCommunityProfile()
-      : loadCommunityPlaza();
-  task.catch((error) => {
-    el('communityLoading').textContent = userErrorMessage(error);
-    el('communityLoading').classList.remove('hidden');
-    toast(userErrorMessage(error), true);
+  document.querySelectorAll('[data-community-panel]').forEach(node => {
+    node.classList.toggle('hidden', node !== panel || !communityLoaded.has(communityTab));
   });
+  status.classList.add('hidden');
+  retry.hidden = true;
+  panel.parentElement.scrollTop = 0;
+  if (!load || communityLoaded.has(communityTab)) return;
+  status.textContent = { plaza: '正在读取接力广场…', activity: '正在读取追更与动态…', profile: '正在读取你的资料与写作勋章…' }[communityTab];
+  status.classList.remove('hidden');
+  try {
+    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, profile: loadCommunityProfile }[communityTab]();
+    if (viewId !== communityViewId) return;
+    status.classList.add('hidden');
+    panel.classList.remove('hidden');
+  } catch (error) {
+    if (viewId !== communityViewId) return;
+    status.textContent = userErrorMessage(error);
+    retry.hidden = false;
+  }
 }
 
-function openCommunity(tab = 'plaza') {
-  el('communityModal').classList.add('show');
-  el('communityModal').setAttribute('aria-hidden', 'false');
-  document.body.style.overflow = 'hidden';
-  setCommunityTab(tab);
+function openCommunity(tab = 'plaza', load = true) {
+  showOverlay('communityModal', normalizeCommunityTab(tab) + 'Tab');
+  return setCommunityTab(tab, load);
 }
 
-// 顶部写作字数进度条 / 通知里的「查看勋章」：直达「我的」标签并滚动到写作勋章墙。
-function openCommunityProfileAwards() {
-  communityLoaded.delete('profile');
-  openCommunity('profile');
-  setTimeout(() => {
+function communityProfileEdited() {
+  if (!communityLoaded.has('profile') || !communityProfile) return false;
+  const { displayName, username, bio } = communityProfile;
+  return el('communityDisplayName').value !== (displayName === username ? '' : displayName || '') ||
+    el('communityBio').value !== (bio || '');
+}
+
+// 等勋章墙真正渲染后再定位，保留同一页面中尚未保存的资料。
+async function openCommunityProfileAwards() {
+  if (!communityProfileEdited()) communityLoaded.delete('profile');
+  await openCommunity('profile');
+  if (el('communityModal').open && communityTab === 'profile' && !communityDetailReturnTab && communityLoaded.has('profile')) {
     el('communityProfileAwards')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, 260);
+  }
 }
 
 function openCommunityCreator(creatorId) {
@@ -3066,6 +3118,10 @@ function openCommunityCreator(creatorId) {
 }
 
 function closeCommunity() {
+  ++communityViewId;
+  communityLoaded.delete('plaza');
+  communityLoaded.delete('activity');
+  if (!communityProfileEdited()) communityLoaded.delete('profile');
   communityPlazaRequestId++;
   communityFeedRequestId++;
   communitySubscriptionsRequestId++;
@@ -3075,14 +3131,25 @@ function closeCommunity() {
   communityDetailReturnTab = '';
   const detail = el('communityCreatorDetail');
   if (detail) detail.classList.add('hidden');
-  el('communityModal').classList.remove('show');
-  el('communityModal').setAttribute('aria-hidden', 'true');
-  document.body.style.overflow = '';
+  closeOverlay('communityModal');
 }
 
-document.querySelectorAll('[data-community-tab]').forEach((button) => {
+const communityTabs = Array.from(document.querySelectorAll('[data-community-tab]'));
+communityTabs.forEach((button, index) => {
   button.onclick = () => setCommunityTab(button.dataset.communityTab);
+  button.onkeydown = (event) => {
+    const count = communityTabs.length;
+    const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    communityTabs[next].focus();
+    communityTabs[next].click();
+  };
 });
+el('communityRetry').onclick = () => {
+  el(communityTab + 'Tab').focus({ preventScroll: true });
+  setCommunityTab(communityTab);
+};
 el('btnCommunity').onclick = () => openCommunity('plaza');
 el('closeCommunity').onclick = closeCommunity;
 el('communityModal').addEventListener('click', (event) => {
@@ -3090,22 +3157,28 @@ el('communityModal').addEventListener('click', (event) => {
 });
 el('saveCommunityProfile').onclick = async () => {
   const button = el('saveCommunityProfile');
+  if (!communityLoaded.has('profile') || !communityProfile || button.disabled) return;
+  const name = el('communityDisplayName');
+  const bio = el('communityBio');
+  const submittedName = name.value;
+  const submittedBio = bio.value;
   setButtonBusy(button, true, '保存中...');
   try {
     // 新版只提交笔名与一句话签名；后端会保留既有 specialties / collaborationStatus。
     const data = await api('/community/profile', {
       method: 'POST',
       body: {
-        displayName: el('communityDisplayName').value.trim(),
-        bio: el('communityBio').value.trim(),
+        displayName: submittedName.trim(),
+        bio: submittedBio.trim(),
       },
     });
     communityProfile = data.profile || null;
     if (Array.isArray(data.projects)) communityProfileProjects = data.projects;
     communityLoaded.delete('plaza');
     communityDetail = null;
-    fillCommunityProfile();
-    toast('资料已保存');
+    const edited = name.value !== submittedName || bio.value !== submittedBio;
+    if (!edited) fillCommunityProfile();
+    toast(edited ? '已保存提交的资料，后续修改尚未保存' : '资料已保存');
   } catch (error) {
     toast(userErrorMessage(error), true);
   } finally {
@@ -3326,7 +3399,14 @@ function renderCollaboration() {
 
 async function loadCollaboration(projectId) {
   const requestId = ++collaborationRequestId;
-  const data = await api('/projects/' + encodeURIComponent(projectId) + '/collaboration');
+  let data;
+  try {
+    data = await api('/projects/' + encodeURIComponent(projectId) + '/collaboration');
+    if (!data?.collaboration) throw new Error('团队信息暂时无法显示');
+  } catch (error) {
+    if (requestId !== collaborationRequestId || collaborationProjectId !== projectId) return;
+    throw error;
+  }
   if (requestId !== collaborationRequestId || collaborationProjectId !== projectId) return;
   collaborationData = data.collaboration;
   renderCollaboration();
@@ -3338,14 +3418,16 @@ function openCollaboration(projectId) {
   collaborationTab = 'team';
   el('collaborationLoading').classList.remove('hidden');
   el('collaborationLoading').textContent = '正在读取团队信息...';
-  el('collaborationModal').classList.add('show');
-  el('collaborationModal').setAttribute('aria-hidden', 'false');
-  document.body.style.overflow = 'hidden';
-  setCollaborationTab('team');
+  el('collaborationTitle').textContent = '创作团队';
+  el('collaborationMeta').textContent = '';
+  el('collaborationTeam').replaceChildren();
+  el('collaborationTeamPanel').classList.add('hidden');
+  el('collaborationRetry').hidden = true;
+  showOverlay('collaborationModal', 'closeCollaboration');
   loadCollaboration(projectId).catch((error) => {
     if (collaborationProjectId !== projectId) return;
     el('collaborationLoading').textContent = userErrorMessage(error);
-    toast(userErrorMessage(error), true);
+    el('collaborationRetry').hidden = false;
   });
 }
 
@@ -3353,11 +3435,10 @@ function closeCollaboration() {
   collaborationRequestId++;
   collaborationProjectId = null;
   collaborationData = null;
-  el('collaborationModal').classList.remove('show');
-  el('collaborationModal').setAttribute('aria-hidden', 'true');
-  document.body.style.overflow = '';
+  closeOverlay('collaborationModal');
 }
 
+el('collaborationRetry').onclick = () => openCollaboration(collaborationProjectId);
 document.querySelectorAll('[data-collaboration-tab]').forEach((button) => {
   button.onclick = () => setCollaborationTab(button.dataset.collaborationTab);
 });
@@ -3674,12 +3755,12 @@ window.addEventListener('resize', () => {
   if (readerShell.clientWidth !== readerWidth) restorePosition(readerAnchor);
   else updateReaderProgress();
 });
-window.addEventListener('keydown', (ev) => {
-  if (ev.key !== 'Escape' || revisionDialog.open || commentsDialog.open) return;
-  if (el('msgModal').classList.contains('show') && state.canCloseMessageModal) closeMessageModal();
-  else if (el('communityModal').classList.contains('show')) closeCommunity();
-  else if (el('collaborationModal').classList.contains('show')) closeCollaboration();
-});
+for (const [id, close] of [['communityModal', closeCommunity], ['collaborationModal', closeCollaboration], ['msgModal', closeMessageModal]]) {
+  el(id).addEventListener('cancel', event => {
+    event.preventDefault();
+    if (id !== 'msgModal' || state.canCloseMessageModal) close();
+  });
+}
 el('readerCopy').onclick = async () => {
   if (!readerProject) return;
   try {
@@ -4636,22 +4717,25 @@ el('btnAdmin').onclick = async () => {
   await refreshAdminData();
 };
 
-el('btnMessages').onclick = async () => {
-  try {
-    await openMessageCenter(true);
-  } catch (e) { toast(userErrorMessage(e), true); }
-};
+el('btnMessages').onclick = () => openMessageCenter(true);
 
 el('markAllRead').onclick = async () => {
+  const mark = el('markAllRead');
+  if (!el('msgModal').open || mark.disabled) return;
+  const requestId = messageRequestId;
+  mark.disabled = true;
   try {
     await api('/messages/mark-all-read', { method: 'POST' });
-    state.canCloseMessageModal = true;
-    el('closeMsg').disabled = false;
-    await openMessageCenter(false, true);
-    await refreshUnreadDot();
-    await refreshCreatorWorkspace();
+    refreshUnreadDot().catch(() => {});
+    refreshCreatorWorkspace().catch(() => {});
+    if (requestId !== messageRequestId) return;
     toast('已全部标记为已读');
-  } catch (e) { toast(userErrorMessage(e), true); }
+    await openMessageCenter(false);
+  } catch (error) {
+    if (requestId !== messageRequestId) return;
+    mark.disabled = false;
+    toast(userErrorMessage(error), true);
+  }
 };
 
 el('closeMsg').onclick = () => {

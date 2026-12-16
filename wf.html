@@ -13,13 +13,13 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=30">
+  <link rel="stylesheet" href="./wf.css?v=31">
   <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
   <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-account1">
-  <link rel="stylesheet" href="./site-assistant.css?v=20261216-header1">
+  <link rel="stylesheet" href="./site-assistant.css?v=20261216-dialog1">
   <script src="./site-config.js?v=4"></script>
-  <script defer src="./site-assistant.js?v=account1"></script>
+  <script defer src="./site-assistant.js?v=dialog1"></script>
   <script defer src="./site-notices.js?v=entry7"></script>
 </head>
 <body data-wf-page="novel" class="writing-page">
@@ -256,8 +256,8 @@
     </form>
   </dialog>
 
-  <div class="modal-mask" id="collaborationModal" aria-hidden="true">
-    <div class="modal collaboration-modal" role="dialog" aria-modal="true" aria-labelledby="collaborationTitle">
+  <dialog class="modal-mask" id="collaborationModal" aria-labelledby="collaborationTitle">
+    <div class="modal collaboration-modal">
       <div class="collaboration-head">
         <div>
           <h2 id="collaborationTitle">创作团队</h2>
@@ -266,13 +266,15 @@
         <button id="closeCollaboration" class="ghost" type="button">关闭</button>
       </div>
       <div class="collaboration-body">
-        <p class="muted" id="collaborationLoading">正在读取团队信息...</p>
+        <p class="muted" id="collaborationLoading" role="status">正在读取团队信息...</p>
+        <button type="button" class="ghost" id="collaborationRetry" hidden>重新加载</button>
         <section class="collaboration-panel" id="collaborationTeamPanel" data-collaboration-panel="team">
           <div id="collaborationTeam"></div>
         </section>
       </div>
     </div>
-  </div>
+    <div class="toast" role="status"></div>
+  </dialog>
 
   <dialog id="continuationCommentsModal" aria-labelledby="continuationCommentsTitle" class="continuation-comments-modal">
     <div class="collaboration-head">
@@ -329,8 +331,8 @@
     </div>
   </dialog>
 
-  <div class="modal-mask" id="communityModal" aria-hidden="true">
-    <div class="modal community-modal" role="dialog" aria-modal="true" aria-labelledby="communityTitle">
+  <dialog class="modal-mask" id="communityModal" aria-labelledby="communityTitle">
+    <div class="modal community-modal">
       <div class="collaboration-head">
         <div>
           <h2 id="communityTitle">接力广场</h2>
@@ -339,14 +341,15 @@
         <button id="closeCommunity" class="ghost" type="button">关闭</button>
       </div>
       <div class="collaboration-tabs" role="tablist" aria-label="接力广场视图">
-        <button class="collaboration-tab active" type="button" role="tab" data-community-tab="plaza">接力广场</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="activity">追更与动态</button>
-        <button class="collaboration-tab" type="button" role="tab" data-community-tab="profile">我的</button>
+        <button class="collaboration-tab active" type="button" role="tab" id="plazaTab" aria-controls="communityPlazaPanel" data-community-tab="plaza">接力广场</button>
+        <button class="collaboration-tab" type="button" role="tab" id="activityTab" aria-controls="communityActivityPanel" data-community-tab="activity">追更与动态</button>
+        <button class="collaboration-tab" type="button" role="tab" id="profileTab" aria-controls="communityProfilePanel" data-community-tab="profile">我的</button>
       </div>
       <div class="community-body">
-        <p class="muted" id="communityLoading">正在读取接力广场...</p>
+        <p class="muted" id="communityLoading" role="status">正在读取接力广场...</p>
+        <button type="button" class="ghost" id="communityRetry" hidden>重新加载</button>
 
-        <section id="communityPlazaPanel" data-community-panel="plaza">
+        <section id="communityPlazaPanel" role="tabpanel" aria-labelledby="plazaTab" data-community-panel="plaza">
           <div class="community-plaza-section">
             <div class="community-section-head">
               <h3>等你接力</h3>
@@ -363,7 +366,7 @@
           </div>
         </section>
 
-        <section id="communityActivityPanel" class="hidden" data-community-panel="activity">
+        <section id="communityActivityPanel" class="hidden" role="tabpanel" aria-labelledby="activityTab" data-community-panel="activity">
           <div class="community-activity-section">
             <h3>正在追更</h3>
             <div id="communitySubscriptions" class="community-grid"></div>
@@ -374,7 +377,7 @@
           </div>
         </section>
 
-        <section id="communityProfilePanel" class="hidden" data-community-panel="profile">
+        <section id="communityProfilePanel" class="hidden" role="tabpanel" aria-labelledby="profileTab" data-community-panel="profile">
           <section class="community-profile-card">
             <h3>我的资料</h3>
             <div class="community-profile-form">
@@ -402,19 +405,31 @@
         <section id="communityCreatorDetail" class="hidden" aria-live="polite"></section>
       </div>
     </div>
-  </div>
+    <div class="toast" role="status"></div>
+  </dialog>
 
-  <div class="modal-mask" id="msgModal" aria-hidden="true">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="msgModalTitle">
-      <h2 id="msgModalTitle" style="margin-top:0;">创作通知</h2>
-      <p class="lock-tip hidden" id="msgLockTip"></p>
-      <div class="row" style="margin-bottom:10px;">
-        <button id="markAllRead" type="button">一键已读</button>
-        <button id="closeMsg" class="ghost" type="button">关闭</button>
+  <dialog class="modal-mask" id="msgModal" aria-labelledby="msgModalTitle">
+    <div class="modal messages-modal">
+      <div class="collaboration-head">
+        <h2 id="msgModalTitle">创作通知</h2>
+        <div class="row">
+          <button id="markAllRead" type="button" hidden disabled>一键已读</button>
+          <button id="closeMsg" class="ghost" type="button">关闭</button>
+        </div>
       </div>
-      <div id="msgList"></div>
+      <div class="collaboration-body">
+        <p class="muted" id="msgLockTip" role="status"></p>
+        <button id="messageRetry" class="ghost" type="button" hidden>重新加载</button>
+        <div id="msgList"></div>
+      </div>
+      <nav id="messagePages" aria-label="通知翻页" hidden>
+        <button id="olderUnread" class="ghost" type="button">只看未读</button>
+        <button id="previousMessages" class="ghost" type="button">上一页</button>
+        <button id="nextMessages" class="ghost" type="button">下一页</button>
+      </nav>
     </div>
-  </div>
+    <div class="toast" role="status"></div>
+  </dialog>
 
   <dialog class="reader-mask" id="composerMask" aria-labelledby="composerTitle">
     <div class="reader-shell" id="composerShell">
@@ -516,6 +531,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=33"></script>
+  <script defer src="./wf.js?v=34"></script>
 </body>
 </html>
