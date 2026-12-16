@@ -155,6 +155,34 @@ async function run() {
     assert.equal((await req(baseUrl, draftUrl, { cookie: bobCookie })).data.draft, null);
     assert.equal((await req(baseUrl, draftUrl, { cookie: aliceCookie })).data.draft.content, '未提交的珍贵草稿');
 
+    // Only the same author, project and request can confirm a lost submission.
+    const claimUrl = `/wf/api/projects/${projectId}/claim`;
+    assert.equal((await postBob(claimUrl)).response.status, 200);
+    const lastDraft = (await req(baseUrl, draftUrl, { cookie: bobCookie })).data;
+    const submission = { content: '河面起了薄雾。', requestId: 'a3'.repeat(16), ifVersion: lastDraft.version };
+    const receiptUrl = draftUrl + '?requestId=' + submission.requestId;
+    const checkReceipt = async cookie => (await req(baseUrl, receiptUrl, { cookie })).data.publishedContinuationId;
+    assert.equal(await checkReceipt(bobCookie), null);
+    assert.equal((await postBob(submitUrl, { ...submission, requestId: 'invalid' })).response.status, 400);
+    const sent = await postBob(submitUrl, submission);
+    assert.equal(sent.data.addedContent, true);
+    const published = await checkReceipt(bobCookie);
+    assert.ok(published);
+    assert.equal(await checkReceipt(aliceCookie), null);
+    assert.equal((await postBob(submitUrl, { ...submission, content: '不同的正文' })).response.status, 409);
+    assert.equal((await postBob(claimUrl)).response.status, 200);
+    assert.equal((await postBob(draftUrl, { content: '本轮新写的正文' })).response.status, 200);
+    const retry = await postBob(submitUrl, submission);
+    assert.equal(retry.response.status, 200);
+    assert.equal(retry.data.addedContent, true);
+    assert.deepEqual(retry.data.newlyUnlockedAwards, []);
+    assert.equal((await req(baseUrl, draftUrl, { cookie: bobCookie })).data.draft.content, '本轮新写的正文');
+    assert.equal((await req(baseUrl, `/wf/api/projects/${projectId}`, { cookie: bobCookie })).data.project.currentWriterName, 'bob');
+    assert.deepEqual(db.prepare('SELECT id FROM continuations WHERE project_id = ? AND content = ?')
+      .all(projectId, submission.content), [{ id: published }]);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM messages WHERE kind = 'continuation' AND project_id = ?")
+      .get(projectId).n, 1);
+
     // Verify Android v1.1.23 backward-compatible endpoints stay 200 OK
     for (const ep of [
       '/wf/api/flow/summary',

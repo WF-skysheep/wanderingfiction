@@ -1,3 +1,4 @@
+const { v5: uuidv5 } = require('uuid');
 const {
   MAX_CONTINUATION_LENGTH,
   MAX_MESSAGE_LENGTH,
@@ -208,10 +209,23 @@ function registerWritingAdminRoutes(app, ctx) {
     return { limit: rawLimit, offset: rawOffset, query };
   }
 
+  const validReceipt = key => typeof key === 'string' && /^[a-f0-9]{32}$/.test(key);
+  const receiptId = (req, key) => uuidv5(JSON.stringify([
+    'wf-continuation', req.params.id, req.user.id, key,
+  ]), uuidv5.URL);
+
   app.get('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
     const project = db.prepare('SELECT id, lock_version FROM projects WHERE id = ?').get(req.params.id);
     if (!project) return fail(res, 404, '项目不存在');
-    return res.set('Cache-Control', 'no-store').json(writingDraftSnapshot(req.user.id, project));
+    const snapshot = writingDraftSnapshot(req.user.id, project);
+    const { requestId } = req.query;
+    if (requestId != null) {
+      if (!validReceipt(requestId)) return fail(res, 400, '续写请求编号不正确');
+      snapshot.publishedContinuationId = db.prepare(
+        'SELECT id FROM continuations WHERE id = ? AND project_id = ? AND author_id = ?'
+      ).get(receiptId(req, requestId), project.id, req.user.id)?.id || null;
+    }
+    return res.set('Cache-Control', 'no-store').json(snapshot);
   });
 
   app.post('/wf/api/projects/:id/draft', requireAuth, writingWriteLimiter, (req, res) => {
@@ -263,11 +277,14 @@ function registerWritingAdminRoutes(app, ctx) {
   app.post('/wf/api/projects/:id/continue', requireAuth, writingWriteLimiter, (req, res) => {
     const content = String(req.body?.content || '').trim();
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
-    const result = continueProjectTx(req.params.id, req.user.id, content, req.body?.ifVersion, req.body?.clearDraft === true);
+    const requestId = req.body?.requestId;
+    if (requestId != null && (!content || !validReceipt(requestId))) return fail(res, 400, '续写请求编号不正确');
+    const result = continueProjectTx(req.params.id, req.user.id, content, req.body?.ifVersion,
+      req.body?.clearDraft === true, requestId ? receiptId(req, requestId) : null);
     if (result.conflict) return res.status(409).json(result.conflict);
     if (!result.ok) return fail(res, result.code, result.error);
     let newlyUnlockedAwards = [];
-    if (result.added) {
+    if (result.added && !result.replay) {
       newlyUnlockedAwards = syncUserWritingAwards(req.user.id, { notify: true }).newlyUnlocked;
       const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
       if (project) {

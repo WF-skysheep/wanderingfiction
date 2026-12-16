@@ -2551,7 +2551,16 @@ function createApp({
     return claimProjectTxInner.immediate(projectId, userId);
   }
 
-  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft) => {
+  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft, receiptId) => {
+    const safe = String(content || '').trim();
+    // The first submission released the pen. A retry must not consume the next turn or its draft.
+    if (receiptId) {
+      const prior = db.prepare('SELECT content FROM continuations WHERE id = ? AND project_id = ? AND author_id = ?')
+        .get(receiptId, projectId, userId);
+      if (prior) return prior.content === safe
+        ? { ok: true, added: true, replay: true }
+        : { ok: false, code: 409, error: '这次提交已发表过，请先核对原文' };
+    }
     releaseExpiredWriterLocks(projectId, { force: true });
     const project = db.prepare('SELECT id, status, current_writer_id, lock_version FROM projects WHERE id = ?').get(projectId);
     if (!project) return { ok: false, code: 404, error: '项目不存在' };
@@ -2560,7 +2569,6 @@ function createApp({
 
     const conflict = writingDraftConflict(userId, ifVersion, project);
     if (conflict) return { ok: false, conflict };
-    const safe = String(content || '').trim();
     const t = nowIso();
     if (safe) {
       const nextSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM continuations WHERE project_id = ?').get(projectId);
@@ -2568,7 +2576,7 @@ function createApp({
         `INSERT INTO continuations
          (id, project_id, author_id, content, effective_chars, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
       ).run(
-        uuidv4(),
+        receiptId || uuidv4(),
         projectId,
         userId,
         safe,
@@ -2588,8 +2596,8 @@ function createApp({
     };
   });
 
-  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false) {
-    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft);
+  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false, receiptId = null) {
+    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft, receiptId);
   }
 
   const reviseContinuationTxInner = db.transaction(({

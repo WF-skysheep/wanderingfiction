@@ -16,6 +16,8 @@ async function exercise() {
   const requests = []; let restored;
   api = async (url, opts = {}) => {
     requests.push([url, opts.body]);
+    if (url.endsWith('/continue') && opts.body.content) throw Error('模拟网络中断');
+    if (url.includes('/draft?requestId=')) return {draft:null, publishedContinuationId:'s4'};
     if (url.endsWith('/draft') && !opts.method) return new Promise(resolve => {restored = resolve;});
     if (url.endsWith('/draft')) return {draft:opts.body};
     return {};
@@ -76,7 +78,11 @@ async function exercise() {
   await tick(); await q('.js-release-write').onclick();
   check(!requests.some(([u])=>u.endsWith('/continue')), 'nonempty draft blocks release');
   await q('.js-submit').onclick();
-  check(requests.some(([u,b]) => u.endsWith('/continue') && JSON.stringify(b) === JSON.stringify({content:'新稿未发布'})), 'submit body only');
+  const submissions = requests.filter(([u]) => u.endsWith('/continue'));
+  const submitted = submissions[0]?.[1];
+  check(submissions.length === 1 && submitted.content === '新稿未发布' && /^[a-f0-9]{32}$/.test(submitted.requestId), 'submit content once with receipt');
+  check(requests.some(([u])=>u.endsWith('/draft?requestId=' + submitted.requestId)), 'verify missing response by receipt');
+  check(!dialog.open && !localStorage.getItem('wf_draft_writer_relay'), 'confirmed submission clears matching draft');
   show(); restored({draft:null}); await tick(); await q('.js-release-write').onclick();
   check(requests.some(([u,b])=>u.endsWith('/continue') && JSON.stringify(b) === '{"content":""}'),'release empty lock');
   const longBody = '窗外的雨停了。'.repeat(450);

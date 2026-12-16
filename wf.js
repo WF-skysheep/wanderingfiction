@@ -1181,6 +1181,8 @@ function bindProjectActions(pid) {
         await refreshProjectsAndWorkspace();
       } catch (e) {
         toast(userErrorMessage(e), true);
+        // Another author can take the pen after this card was rendered.
+        if (e.status === 409 && card.isConnected && state.selectedProjectId === pid) await loadProjectDetail(pid);
       } finally {
         setButtonBusy(claimBtn, false);
       }
@@ -1216,6 +1218,7 @@ function bindProjectActions(pid) {
         pendingSync: draft?.pendingSync === true,
         baseVersion: draft?.baseVersion,
         cursor: draft?.cursor || null,
+        publishId: /^[a-f0-9]{32}$/.test(draft?.publishId) ? draft.publishId : undefined,
       };
     }
 
@@ -1360,7 +1363,8 @@ function bindProjectActions(pid) {
 
     async function syncContinuationDraft() {
       clearTimeout(cloudDraftTimer);
-      if (!pendingDraft || draftConflict || draftSubmitted || accountReadFailed || state.user?.id !== draftOwnerId || !card.isConnected) return;
+      if (!pendingDraft || pendingDraft.publishId || draftConflict || draftSubmitted || accountReadFailed ||
+          state.user?.id !== draftOwnerId || !card.isConnected) return;
       if (cloudDraftPromise) {
         cloudDraftQueued = true;
         return cloudDraftPromise;
@@ -1423,6 +1427,11 @@ function bindProjectActions(pid) {
       card.querySelector('.js-release-write').disabled = !ready;
     }
 
+    function fetchContinuationDraft(publishId, signal) {
+      const query = publishId ? '?requestId=' + encodeURIComponent(publishId) : '';
+      return api('/projects/' + pid + '/draft' + query, { signal });
+    }
+
     async function restoreContinuationDraft() {
       const saved = readContinuationDraft();
       let localDraft = pendingDraft || saved;
@@ -1437,10 +1446,13 @@ function bindProjectActions(pid) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 8000);
       try {
-        const data = await api('/projects/' + pid + '/draft', { signal: controller.signal });
+        const publishId = localDraft?.publishId;
+        const data = await fetchContinuationDraft(publishId, controller.signal);
         if (!card.isConnected || state.user?.id !== draftOwnerId) return;
         accountReadFailed = false;
         if (!pendingDraft || localCopySaved) localDraft = readContinuationDraft();
+        // The old text may already be a published paragraph. Leave a later turn's draft intact.
+        if (publishId && localDraft?.publishId === publishId && data.publishedContinuationId) localDraft = null;
         baseVersion = data.version;
         const remote = data.draft?.content || '';
         if (localDraft && localDraft.content !== remote && (localDraft.pendingSync || !data.draft || !localDraft.baseVersion)) {
@@ -1451,7 +1463,8 @@ function bindProjectActions(pid) {
           }
           pendingDraft = localDraft;
           applyContinuationDraft(localDraft);
-          syncContinuationDraft();
+          if (localDraft.publishId) setContinuationDraftTip('尚未确认发表，核对后可再次提交');
+          else syncContinuationDraft();
         } else {
           acceptAccountDraft(data, localDraft?.content === remote ? localDraft.cursor : null);
         }
@@ -1549,6 +1562,38 @@ function bindProjectActions(pid) {
 
     const submitBtn = card.querySelector('.js-submit');
     const releaseBtn = card.querySelector('.js-release-write');
+    async function publishContinuation(draft) {
+      const publishId = (pendingDraft?.content === draft.content && pendingDraft.publishId) || newRequestId();
+      const saved = readContinuationDraft();
+      pendingDraft = { ...draft, baseVersion, publishId, pendingSync: true };
+      localCopySaved = (!saved || saved.content === draft.content) && storeContinuationDraft(pendingDraft);
+      retryDraftBtn.hidden = true;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 20000);
+      try {
+        const result = await api('/projects/' + pid + '/continue', {
+          method: 'POST', signal: controller.signal,
+          body: { content: draft.content, ...versionFields(), requestId: publishId },
+        });
+        if (!result?.addedContent) throw new Error('尚未确认发表');
+        return result;
+      } catch (error) {
+        if (error.accountMismatch || (error.status && error.status < 500)) {
+          // A rejected edit can still be saved as a draft after resolving a conflict.
+          delete pendingDraft.publishId;
+          if (readContinuationDraft()?.publishId === publishId) storeContinuationDraft(pendingDraft);
+          throw error;
+        }
+        setContinuationDraftTip('正在核对提交结果…');
+        const snapshot = await fetchContinuationDraft(publishId).catch(() => null);
+        if (snapshot?.publishedContinuationId) return { addedContent: true };
+        setContinuationDraftTip(localCopySaved ? '发表未确认，原稿已保留，可重试' : '发表未确认，请保留此页并重试');
+        return null;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
     async function submitContinuation(releaseOnly = false) {
       if (releaseOnly) await draftRestoration;
       if (draftSubmitted || !draftReady) return;
@@ -1585,11 +1630,16 @@ function bindProjectActions(pid) {
           draftSubmitted = false;
           return;
         }
-        const body = { content, ...versionFields() };
-        if (releaseOnly && pendingDraft && baseVersion !== undefined) body.clearDraft = true;
-        const contRes = await api('/projects/' + pid + '/continue', { method: 'POST', body });
+        const contRes = releaseOnly
+          ? await api('/projects/' + pid + '/continue', { method: 'POST',
+            body: { content, ...versionFields(), clearDraft: pendingDraft && baseVersion !== undefined ? true : undefined } })
+          : await publishContinuation(draft);
+        if (!contRes) {
+          draftSubmitted = false;
+          return;
+        }
         const saved = readContinuationDraft();
-        if (!saved || saved.content === content) storeContinuationDraft(null);
+        if (saved && saved.content === content && saved.publishId === pendingDraft?.publishId) storeContinuationDraft(null);
         writingDialog.close();
         if (Array.isArray(contRes?.newlyUnlockedAwards) && contRes.newlyUnlockedAwards.length) {
           announceUnlockedAwards(contRes.newlyUnlockedAwards);
