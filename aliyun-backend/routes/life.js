@@ -1238,8 +1238,8 @@ function registerLifeRoutes(app, ctx) {
       .run(userId, nodeId, reason, planDate).changes;
   }
 
-  function mapReward(row, redeemedCount) {
-    return {
+  function rewardSnapshot(row) {
+    const fields = {
       id: row.id,
       track: row.track,
       title: row.title,
@@ -1247,9 +1247,26 @@ function registerLifeRoutes(app, ctx) {
       cost: Number(row.cost || 0),
       stock: row.stock === null || row.stock === undefined ? null : Number(row.stock),
       isActive: Boolean(row.is_active),
-      redeemedCount: Number(redeemedCount || 0),
-      createdAt: row.created_at,
     };
+    // Compare exactly what the editor and confirmation refer to, even for
+    // changes made within one millisecond. No new column or client clock.
+    return { ...fields, version: uuidv5(JSON.stringify(fields), uuidv5.URL) };
+  }
+
+  function mapReward(row, redeemedCount) {
+    return { ...rewardSnapshot(row), redeemedCount: Number(redeemedCount || 0), createdAt: row.created_at };
+  }
+
+  function changedReward(req, reward) {
+    if (req.body?.ifVersion === undefined) return null; // Older clients.
+    const current = rewardSnapshot(reward);
+    if (req.body.ifVersion === current.version) return null;
+    return { ok: false, code: 409, error: '奖励已更新，请核对后再操作', current };
+  }
+
+  function rewardError(res, result) {
+    if (!result.current) return fail(res, result.code, result.error);
+    return res.status(result.code).json({ code: 'REWARD_CHANGED', error: result.error, current: result.current });
   }
 
   function mapRedemption(row) {
@@ -2277,6 +2294,8 @@ function registerLifeRoutes(app, ctx) {
     const tx = db.transaction(() => {
       const reward = db.prepare('SELECT * FROM life_rewards WHERE id = ? AND owner_id = ?').get(rewardId, userId);
       if (!reward) return { ok: false, code: 404, error: '奖励不存在' };
+      const changed = changedReward(req, reward);
+      if (changed) return changed;
 
       const title = req.body?.title === undefined ? reward.title : String(req.body.title || '').trim();
       const description =
@@ -2310,7 +2329,7 @@ function registerLifeRoutes(app, ctx) {
       return { ok: true };
     });
     const result = tx.immediate();
-    if (!result.ok) return fail(res, result.code, result.error);
+    if (!result.ok) return rewardError(res, result);
     res.json({ ok: true, wallet: getWallet(userId) });
   });
 
@@ -2318,13 +2337,15 @@ function registerLifeRoutes(app, ctx) {
     const userId = req.user.id;
     const rewardId = String(req.params.id || '');
     const tx = db.transaction(() => {
-      const reward = db.prepare('SELECT id FROM life_rewards WHERE id = ? AND owner_id = ?').get(rewardId, userId);
+      const reward = db.prepare('SELECT * FROM life_rewards WHERE id = ? AND owner_id = ?').get(rewardId, userId);
       if (!reward) return { ok: false, code: 404, error: '奖励不存在' };
+      const changed = changedReward(req, reward);
+      if (changed) return changed;
       db.prepare('DELETE FROM life_rewards WHERE id = ? AND owner_id = ?').run(reward.id, userId);
       return { ok: true };
     });
     const result = tx.immediate();
-    if (!result.ok) return fail(res, result.code, result.error);
+    if (!result.ok) return rewardError(res, result);
     res.json({ ok: true, wallet: getWallet(userId) });
   });
 
@@ -2345,6 +2366,9 @@ function registerLifeRoutes(app, ctx) {
         if (previous && previous.reward_id !== reward.id) return { ok: false, code: 409, error: '兑换请求标识已用于其他奖励' };
         if (previous) return { ok: true, redemptionId: previous.id, track: previous.track, cost: previous.cost, replay: true };
       }
+      // A replay acknowledges the previous success even if it consumed the last unit.
+      const changed = changedReward(req, reward);
+      if (changed) return changed;
       if (!reward.is_active) return { ok: false, code: 409, error: '该奖励已下架' };
       const cost = Number(reward.cost || 0);
       const wallet = getWallet(userId);
@@ -2377,7 +2401,7 @@ function registerLifeRoutes(app, ctx) {
       return { ok: true, redemptionId, track: reward.track, cost };
     });
     const result = tx.immediate();
-    if (!result.ok) return fail(res, result.code, result.error);
+    if (!result.ok) return rewardError(res, result);
     res.json({
       ok: true,
       redemptionId: result.redemptionId,

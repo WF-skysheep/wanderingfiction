@@ -1855,7 +1855,9 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
   width: min(560px, 100%);
   max-height: 88dvh;
   overflow: auto;
+  overflow-wrap: anywhere;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   padding: 18px 20px;
   border: 1px solid var(--wf-gold-line);
@@ -1868,10 +1870,25 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
 .modal.modal-compact { width: min(440px, 100%); }
 
 .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.modal-head > div { min-width: 0; }
+.modal-head > button { flex: none; }
 .modal-head h2 { margin: 0; font-size: 19px; }
 .modal-head .muted { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .form-grid .wide { grid-column: 1 / -1; }
+#rewardConflict {
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--wf-gold);
+  background: var(--life-surface-2);
+  color: var(--life-text);
+  font-size: var(--wf-text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#rewardConflict details { margin-top: 6px; }
+#rewardConflict summary { color: var(--wf-gold); cursor: pointer; }
+#rewardConflict p { margin: 4px 0; white-space: pre-wrap; }
+
 .form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--life-border); }
 .form-actions .spacer { flex: 1 1 auto; }
 
@@ -1959,6 +1976,7 @@ body[data-wf-page="life"] .reschedule-preset small { font-size: 11px; color: var
   z-index: 80;
   width: max-content;
   max-width: min(400px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
   padding: 10px 14px;
   border: 1px solid var(--wf-gold-line);
   border-radius: var(--wf-radius-sm);
@@ -1983,7 +2001,7 @@ body[data-wf-page="life"] .reschedule-preset small { font-size: 11px; color: var
   font-weight: 700;
 }
 .toast.receipt::before { content: '✓'; font-size: 20px; color: var(--track, var(--wf-gold)); }
-body[data-wf-page="life"] .receipt button { color: var(--track, var(--wf-gold)); min-height: 32px; }
+body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(--wf-gold)); min-height: 44px; min-width: 44px; }
 
 @keyframes check-pop {
   0% { transform: scale(.65); }

@@ -112,6 +112,7 @@
         const data = type.includes('application/json') ? await response.json() : await response.text();
         if (!response.ok) {
           const error = new Error((data && data.error) || `HTTP ${response.status}`);
+          if (response.status === 409 && data?.code === 'REWARD_CHANGED') error.currentReward = data.current;
           error.responseReceived = true;
           error.status = response.status;
           throw error;
@@ -2067,6 +2068,7 @@
     modal.classList.add('hidden');
     if (syncNeeded) queueSync();
     if (id === 'rescheduleModal') state.rescheduleModal = null;
+    if (id === 'rewardModal') state.rewardModal = null;
     syncModalState();
     if (!wasActive) return;
     const target = origin?.isConnected && origin !== document.body && !origin.disabled ? origin
@@ -2543,9 +2545,11 @@
     }
     if (!data.moved) return toast('该事项已在这一天');
     const label = relativeDateLabel(targetDate);
+    const letters = Array.from(item.title);
+    const title = letters.length > 20 ? letters.slice(0, 12).join('') + '…' + letters.slice(-4).join('') : item.title;
     const message = data.merged
-      ? `目标日期已有「${item.title}」，已合并至${label}`
-      : `已将「${item.title}」改期到${label}`;
+      ? `目标日期已有「${title}」，已合并至${label}`
+      : `已将「${title}」改期到${label}`;
     if (data.undo?.length && state.day?.date === date) {
       showUndoReceipt(message, item.track, () => undoReschedule(date, data.undo));
     } else {
@@ -2577,17 +2581,27 @@
   }
 
   // ---------- 奖励弹窗 ----------
+  function setRewardBusy(modal, busy) {
+    if (modal !== state.rewardModal) return;
+    modal.busy = busy;
+    el('rewardForm').querySelector('.form-grid').inert = busy;
+    el('rewardDeleteBtn').disabled = el('rewardSaveBtn').disabled = busy;
+    el('rewardSaveBtn').textContent = busy ? '处理中…' : modal.mode === 'edit' ? '保存' : '创建';
+  }
+
   function openRewardModal(options) {
     const { mode, rewardId = '', track = 'main' } = options;
     const reward = mode === 'edit' && state.shop ? state.shop.rewards.find((item) => item.id === rewardId) : null;
     if (mode === 'edit' && !reward) return;
-    state.rewardModal = { mode, rewardId: reward ? reward.id : '' };
+    state.rewardModal = { mode, rewardId: reward ? reward.id : '', reward };
+    el('rewardConflict').hidden = true;
+    el('rewardConflict').replaceChildren();
+    setRewardBusy(state.rewardModal, false);
     el('rewardModalTitle').textContent = mode === 'edit' ? '编辑奖励' : '新增奖励';
     setModalContext('rewardModalContext', mode === 'edit' ? `${TRACK_LABELS[reward.track]}奖励` : '');
     el('rewardTrackField').classList.toggle('hidden', mode === 'edit');
     el('rewardActiveField').classList.toggle('hidden', mode !== 'edit');
     el('rewardDeleteBtn').classList.toggle('hidden', mode !== 'edit');
-    el('rewardSaveBtn').textContent = mode === 'edit' ? '保存' : '创建';
     el('rewardTrack').value = reward ? reward.track : track;
     el('rewardTitle').value = reward ? reward.title : '';
     el('rewardDescription').value = reward ? reward.description : '';
@@ -2598,10 +2612,57 @@
     el('rewardTitle').focus();
   }
 
+  // Keep unsaved edits. Adopt changes to untouched fields (in particular
+  // remaining stock), and show both values when the same field changed twice.
+  function reconcileReward(modal, latest) {
+    if (!modal || modal !== state.rewardModal || modal.rewardId !== latest.id) return;
+    const fields = [
+      ['title', '名称', el('rewardTitle')], ['description', '备注', el('rewardDescription')],
+      ['stock', '库存', el('rewardStock')], ['cost', '兑换积分', el('rewardCost')],
+      ['isActive', '上架状态', el('rewardActive')],
+    ];
+    const changes = [];
+    const conflicts = [];
+    for (const [key, label, field] of fields) {
+      if (modal.reward[key] === latest[key]) continue;
+      changes.push(label);
+      const checkbox = field.type === 'checkbox';
+      const old = checkbox ? modal.reward[key] : String(modal.reward[key] ?? '');
+      const value = checkbox ? latest[key] : String(latest[key] ?? '');
+      const input = checkbox ? field.checked : field.value;
+      if (input === old) {
+        if (checkbox) field.checked = value;
+        else field.value = value;
+      } else if (input !== value) {
+        const current = checkbox ? (value ? '已上架' : '已下架') : value || (key === 'stock' ? '不限' : '空');
+        conflicts.push(`最新${label} · ${current}`);
+      }
+    }
+    modal.reward = latest;
+    const note = el('rewardConflict');
+    note.textContent = `${changes.join('、') || '奖励'}已更新。本次操作未执行，你的修改已保留。请核对后再操作。`;
+    if (conflicts.length) {
+      const detail = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = '查看这些项目的最新值';
+      detail.append(summary);
+      for (const text of conflicts) {
+        const line = document.createElement('p');
+        line.textContent = text;
+        detail.append(line);
+      }
+      detail.open = true;
+      note.append(detail);
+    }
+    note.hidden = false;
+    note.focus();
+    el('rewardForm').scrollTop = 0;
+  }
+
   async function submitRewardForm(event) {
     event.preventDefault();
     const modal = state.rewardModal;
-    if (!modal) return;
+    if (!modal || modal.busy) return;
     const title = el('rewardTitle').value.trim();
     if (!title) return toast('请填写奖励名称', true);
     const stockValue = el('rewardStock').value;
@@ -2611,22 +2672,23 @@
       cost: el('rewardCost').value,
       stock: stockValue === '' ? null : stockValue,
     };
-    const button = el('rewardSaveBtn');
-    setBusy(button, true, '保存中...');
+    setRewardBusy(modal, true);
     try {
       if (modal.mode === 'edit') {
-        await api(`/life/rewards/${modal.rewardId}`, { method: 'POST', body: { ...payload, isActive: el('rewardActive').checked } });
+        await api(`/life/rewards/${modal.rewardId}`, { method: 'POST', body: { ...payload, isActive: el('rewardActive').checked, ifVersion: modal.reward.version } });
         toast('已更新');
       } else {
         await api('/life/rewards', { method: 'POST', body: { ...payload, track: el('rewardTrack').value } });
         toast('奖励已创建');
       }
-      closeModal('rewardModal');
+      if (modal === state.rewardModal) closeModal('rewardModal');
       await loadShop();
     } catch (error) {
-      toast(userErrorMessage(error), true);
+      if (error.currentReward && modal === state.rewardModal) reconcileReward(modal, error.currentReward);
+      else toast(userErrorMessage(error), true);
+      if (error.currentReward || error.status === 404) await loadShop();
     } finally {
-      setBusy(button, false);
+      setRewardBusy(modal, false);
     }
   }
 
@@ -3074,14 +3136,24 @@
         openRewardModal({ mode: 'edit', rewardId: id });
         return;
       case 'delete-reward': {
-        const reward = state.shop ? state.shop.rewards.find((item) => item.id === id) : null;
-        if (!reward) return;
+        const modal = state.rewardModal;
+        const reward = modal?.reward || state.shop?.rewards.find((item) => item.id === id);
+        if (!reward || id !== reward.id || modal?.busy) return;
         const ok = await confirmDialog('删除奖励', `确定删除「${reward.title}」？已有兑换记录保留。`, '删除');
         if (!ok) return;
-        await api(`/life/rewards/${id}`, { method: 'DELETE' });
-        closeModal('rewardModal');
+        if (modal) setRewardBusy(modal, true);
+        try {
+          await api(`/life/rewards/${id}`, { method: 'DELETE', body: { ifVersion: reward.version } });
+          if (modal && modal === state.rewardModal) closeModal('rewardModal');
+          toast('已删除');
+        } catch (error) {
+          if (error.currentReward && modal && modal === state.rewardModal) reconcileReward(modal, error.currentReward);
+          else toast(userErrorMessage(error), true);
+          if (!error.currentReward && error.status !== 404) return;
+        } finally {
+          if (modal) setRewardBusy(modal, false);
+        }
         await loadShop();
-        toast('已删除');
         return;
       }
       case 'redeem': {
@@ -3101,7 +3173,7 @@
           if (!rewardKeys.has(id)) rewardKeys.set(id, crypto.randomUUID());
           const data = await api(`/life/rewards/${id}/redeem`, {
             method: 'POST',
-            body: { requestKey: rewardKeys.get(id) },
+            body: { requestKey: rewardKeys.get(id), ifVersion: reward.version },
           });
           rewardKeys.delete(id);
           state.wallet = data.wallet;
@@ -3110,6 +3182,11 @@
           toast(data.replay ? '这笔兑换已入账，未重复扣分' : `已兑换：${reward.title}`);
         } catch (error) {
           if (error.status >= 400 && error.status < 500) rewardKeys.delete(id);
+          if (error.currentReward || error.status === 404) {
+            toast('奖励已变更，本次未扣分，请重新核对', true);
+            await loadShop();
+            return;
+          }
           throw error;
         } finally {
           pendingRewards.delete(id);

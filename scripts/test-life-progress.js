@@ -413,9 +413,41 @@ async function run() {
     assert.equal(soldOut.response.status, 409);
     assert.match(soldOut.data.error, /兑完/);
 
-    const redeemedMain = await call(`/wf/api/life/rewards/${mainReward}/redeem`, { method: 'POST', cookie: alice });
+    // Confirm only the fields shown to the owner. Legacy clients can still omit ifVersion.
+    const snapshot = async id => (await call('/wf/api/life/shop', { cookie: alice }))
+      .data.rewards.find(row => row.id === id);
+    const initial = await snapshot(mainReward);
+    assert.ok(initial.version);
+    const rewardPath = `/wf/api/life/rewards/${mainReward}`;
+    const updatePrice = await call(rewardPath, {
+      method: 'POST', cookie: alice, body: { ifVersion: initial.version, cost: 175 },
+    });
+    assert.equal(updatePrice.response.status, 200);
+    const changed = await snapshot(mainReward);
+    assert.notEqual(changed.version, initial.version);
+    for (const [path, method] of [[rewardPath + '/redeem', 'POST'], [rewardPath, 'POST'], [rewardPath, 'DELETE']]) {
+      const body = { ifVersion: initial.version, stock: 12 };
+      const stale = await call(path, { method, cookie: alice, body });
+      assert.equal(stale.response.status, 409);
+      assert.equal(stale.data.code, 'REWARD_CHANGED');
+      assert.equal(stale.data.current.version, changed.version);
+      assert.equal(stale.data.current.cost, 175);
+      const other = await call(path, { method, cookie: bob, body });
+      assert.equal(other.response.status, 404);
+      assert.ok(!other.data.current);
+    }
+    assert.deepEqual(await snapshot(mainReward), changed);
+    assert.equal((await call(rewardPath, { method: 'POST', cookie: alice,
+      body: { ifVersion: changed.version, cost: 150 } })).response.status, 200);
+    const lastUnit = { ifVersion: (await snapshot(mainReward)).version, requestKey: 'last-unit' };
+    const redeemedMain = await call(rewardPath + '/redeem', { method: 'POST', cookie: alice, body: lastUnit });
     assert.equal(redeemedMain.response.status, 200);
     assert.deepEqual(redeemedMain.data.wallet, { main: 50, side: 40, daily: 8 });
+    const confirmedAgain = await call(rewardPath + '/redeem', { method: 'POST', cookie: alice, body: lastUnit });
+    assert.equal(confirmedAgain.data.replay, true);
+    assert.equal(confirmedAgain.data.redemptionId, redeemedMain.data.redemptionId);
+    assert.deepEqual(confirmedAgain.data.wallet, redeemedMain.data.wallet);
+    assert.equal((await snapshot(mainReward)).stock, 0);
     const mainSoldOut = await call(`/wf/api/life/rewards/${mainReward}/redeem`, { method: 'POST', cookie: alice });
     assert.equal(mainSoldOut.response.status, 409);
     const redeemedSide = await call(`/wf/api/life/rewards/${sideReward}/redeem`, { method: 'POST', cookie: alice });

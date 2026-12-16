@@ -309,6 +309,37 @@ async function runBrowser(width, today) {
     check(after.wallet.daily === before.wallet.daily - 1 && after.redemptions.length === before.redemptions.length + 1, '重复扣分');
   });
 
+  await test('旧确认不扣新分值，编辑保留输入且不重置其他页面消耗的库存', async () => {
+    const sample = await request('life/rewards', { track: 'daily', title: 'W'.repeat(120), cost: 1, stock: 2 });
+    const route = 'life/rewards/' + sample.id;
+    const action = kind => `[data-action="${kind}"][data-id="${sample.id}"]`;
+    const before = await request('life/shop');
+    click('#tab-shop');
+    await until(() => q(action('redeem')), '奖励未加载');
+    click(action('redeem'));
+    const confirm = q('#confirmModal .modal');
+    check(confirm.scrollWidth <= confirm.clientWidth, '无空格名称不挤出确认框');
+    check(text('#confirmText').includes('1 日常积分'), '确认前应显示原分值');
+    await request(route, { cost: 2 });
+    click('#confirmYesBtn');
+    await until(() => text('#toast').includes('未扣分') &&
+      q(action('redeem')).closest('.reward').querySelector('.reward-cost').textContent.includes('2'), '旧版确认应刷新货架');
+    const refreshed = await request('life/shop');
+    check(refreshed.wallet.daily === before.wallet.daily && refreshed.redemptions.length === before.redemptions.length,
+      '旧版本不得产生扣分记录');
+    click(action('edit-reward'));
+    input('#rewardTitle', '听一张手选唱片');
+    await request(route + '/redeem', {});
+    click('#rewardSaveBtn');
+    await until(() => !q('#rewardConflict').hidden && !q('#rewardSaveBtn').disabled, '应提示库存更新');
+    check(q('#rewardTitle').value === '听一张手选唱片' && q('#rewardStock').value === '1', '保留名称和实际库存');
+    fits();
+    click('#rewardSaveBtn');
+    await until(() => text('#shopShelves').includes('听一张手选唱片'), '复核并保存');
+    const saved = (await request('life/shop')).rewards.find(row => row.id === sample.id);
+    check(saved.stock === 1 && saved.title === '听一张手选唱片', '旧表单重置了库存');
+  });
+
   // 全新账号测试左右分栏「目标工作台」、规划与执行分离、从目标挑选、单条改期及长期目标折叠
   const fresh = { username: `life_ws_${width}`, password: crypto.randomUUID() };
   await request('auth/register', fresh);
@@ -519,26 +550,28 @@ async function runBrowser(width, today) {
   });
 
   await test('单条改期（推到明天 / 弹层选日期）与 5 秒撤销', async () => {
-    await addDaily(today, '待改期日常', 5);
+    const longTitle = 'W'.repeat(120);
+    await addDaily(today, longTitle, 5);
     await openPage();
-    await until(() => hasItem('待改期日常'), '日常未加载');
-    const row = rowFor('待改期日常');
+    await until(() => hasItem(longTitle), '日常未加载');
+    const row = rowFor(longTitle);
     row.querySelector('.more-item').click();
     const deferBtn = row.querySelector('[data-action="quick-reschedule"]');
     check(deferBtn && deferBtn.textContent.trim() === '推到明天', '缺少一键推到明天');
     deferBtn.click();
-    await until(() => !hasItem('待改期日常') && text('#toast').includes('改期到明天'), '推到明天失败');
+    await until(() => !hasItem(longTitle) && text('#toast').includes('改期到明天'), '推到明天失败');
     click('#toast button');
-    await until(() => hasItem('待改期日常'), '改期撤销失败');
+    await until(() => hasItem(longTitle), '改期撤销失败');
 
-    rowFor('待改期日常').querySelector('.more-item').click();
-    rowFor('待改期日常').querySelector('[data-action="open-reschedule"]').click();
+    rowFor(longTitle).querySelector('.more-item').click();
+    rowFor(longTitle).querySelector('[data-action="open-reschedule"]').click();
     await until(() => !q('#rescheduleModal').classList.contains('hidden'), '改期弹窗未打开');
+    check(q('#rescheduleForm').scrollWidth <= q('#rescheduleForm').clientWidth, '改期底部按钮始终在屏幕内');
     check(q('#rescheduleDateInput').min === today, '改期下限不是今天');
     q('#reschedulePresets button').click();
-    await until(() => !hasItem('待改期日常') && q('#rescheduleModal').classList.contains('hidden'), '快捷改期失败');
+    await until(() => !hasItem(longTitle) && q('#rescheduleModal').classList.contains('hidden'), '快捷改期失败');
     click('#toast button');
-    await until(() => hasItem('待改期日常'), '弹层改期撤销失败');
+    await until(() => hasItem(longTitle), '弹层改期撤销失败');
     fits();
   });
 
