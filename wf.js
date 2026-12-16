@@ -62,6 +62,7 @@ async function api(path, options = {}) {
         error.responseReceived = true;
         error.status = resp.status;
         if (data && data.code) error.code = String(data.code);
+        if (error.code === 'OPENING_DRAFT_CHANGED') error.snapshot = data;
         // 已打开的旧标签页兜底：业务调用被强制绑定门禁拦下时，立即切回绑定视图
         if (resp.status === 403 && error.code === 'EMAIL_BIND_REQUIRED') {
           switchToMandatoryBindGate();
@@ -379,7 +380,7 @@ function renderCreatorWorkspace() {
   const activeWriting = workspace?.activeWriting || [];
   let opening = workspace?.openingDraft;
   const local = pendingOpeningDraft || readOpeningDraft(false);
-  if (local && local.needsSync !== false && (!opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))) {
+  if (local && local.needsSync !== false && (openingConflict || !opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))) {
     opening = openingDraftHasContent(local) ? {
       title: local.title || local.manualTitle || local.aiTitle,
       preview: (local.content || local.manualContent || local.aiContent || '').slice(0, 90),
@@ -3480,6 +3481,8 @@ let openingRestoreController = null;
 let openingAccountReadFailed = false;
 let openingDraftSubmitted = false;
 let openingLoadToken = 0;
+let openingBaseVersion;
+let openingConflict = null;
 
 function openingCountRefresh() {
   const n = countEffectiveChars(el('openingText').value);
@@ -3594,8 +3597,77 @@ function writeOpeningRecord(draft) {
   } catch { return false; }
 }
 
+function sameOpening(local, cloud) {
+  if (!cloud) return !local.title && !local.content && !local.aiRequirement;
+  return ['openingMode', 'title', 'content', 'aiRequirement'].every(key => (local[key] || '') === (cloud[key] || ''));
+}
+
+function focusOpeningFields() {
+  el('openingFields').disabled = false;
+  const ai = el('openingMode').value === 'ai';
+  const title = el(ai ? 'aiProjectName' : 'newProjectName');
+  (title.value ? el(ai ? 'aiOpeningText' : 'openingText') : title).focus({ preventScroll: true });
+}
+
+function showOpeningConflict(local, snapshot) {
+  clearTimeout(openingCloudTimer);
+  openingConflict = { local, snapshot };
+  pendingOpeningDraft = local;
+  el('retryOpeningDraft').hidden = true;
+  el('openingFields').disabled = true;
+  el('openingFields').hidden = true;
+  el('openingConflict').hidden = false;
+  const describe = draft => [draft.title || '未命名开篇', draft.content,
+    draft.aiRequirement && '创作要求：' + draft.aiRequirement].filter(Boolean).join('\n\n');
+  const cloud = snapshot.draft;
+  el('openingLocalPreview').textContent = openingDraftHasContent(local) ? describe(local) : '本机已清空。';
+  el('openingCloudPreview').textContent = cloud ? describe(cloud) : '账号上已没有这份草稿，可能已在其他设备发布或清除。';
+  el('conflictHeading').textContent = cloud ? '有两份不同的开篇' : '账号草稿已清除';
+  el('useOpeningCloud').textContent = cloud ? '用账号稿替换本机稿' : '清除本机稿';
+  el('keepOpeningLocal').textContent = openingDraftHasContent(local) ? '用本机稿同步到账号' : '清除账号稿';
+  setOpeningDraftTip('等待选择版本');
+  el('composerShell').scrollTop = 0;
+  if (el('composerMask').open) el('conflictHeading').focus({ preventScroll: true });
+}
+
+function resetOpeningConflict() {
+  openingConflict = null;
+  el('openingConflict').hidden = true;
+  el('openingFields').hidden = false;
+  el('openingLocalPreview').textContent = el('openingCloudPreview').textContent = '';
+}
+
+function receiveCloudOpening(snapshot) {
+  pendingOpeningDraft = null;
+  // Only the active mode is shared across devices. Preserve the other editor locally.
+  if (snapshot.draft) applyOpeningDraft(snapshot.draft);
+  else applyOpeningDraft({ manualTitle: '' });
+  const record = { ...currentOpeningDraft(), needsSync: false, baseVersion: snapshot.version,
+    updatedAtEpochMs: openingDraftEpoch(snapshot.draft) };
+  writeOpeningRecord(openingDraftHasContent(record) ? record : null);
+  setOpeningDraftTip(snapshot.draft ? '已恢复账号草稿' : '草稿会自动保存');
+}
+
+function resolveOpeningConflict(keepLocal) {
+  if (!openingConflict) return;
+  const { local, snapshot } = openingConflict;
+  openingBaseVersion = snapshot.version;
+  resetOpeningConflict();
+  if (keepLocal) {
+    applyOpeningDraft(local);
+    scheduleOpeningDraft();
+    syncOpeningDraft();
+  } else {
+    receiveCloudOpening(snapshot);
+  }
+  focusOpeningFields();
+}
+el('keepOpeningLocal').onclick = () => resolveOpeningConflict(true);
+el('useOpeningCloud').onclick = () => resolveOpeningConflict(false);
+
 function scheduleOpeningDraft() {
-  pendingOpeningDraft = { ...currentOpeningDraft(), needsSync: true };
+  if (openingConflict) return;
+  pendingOpeningDraft = { ...currentOpeningDraft(), baseVersion: openingBaseVersion, needsSync: true };
   const stored = writeOpeningRecord(pendingOpeningDraft);
   setOpeningDraftTip(stored ? '已保存在本机' : '本机存储不可用，等待账号同步');
   clearTimeout(openingCloudTimer);
@@ -3604,7 +3676,7 @@ function scheduleOpeningDraft() {
 
 function syncOpeningDraft() {
   clearTimeout(openingCloudTimer);
-  if (openingCloudPromise || !pendingOpeningDraft || openingDraftSubmitted || openingAccountReadFailed || !state.user) return openingCloudPromise;
+  if (openingConflict || openingCloudPromise || !pendingOpeningDraft || openingDraftSubmitted || openingAccountReadFailed || !state.user) return openingCloudPromise;
   const ownerId = state.user.id;
   openingCloudPromise = (async () => {
     while (pendingOpeningDraft && !openingDraftSubmitted && state.user?.id === ownerId) {
@@ -3616,20 +3688,44 @@ function syncOpeningDraft() {
       try {
         const { openingMode, title, content, aiRequirement } = draft;
         const data = await api('/writing-drafts/opening', {
-          method: 'POST', body: { openingMode, title, content, aiRequirement },
+          method: 'POST', body: { openingMode, title, content, aiRequirement, ifVersion: openingBaseVersion },
           signal: controller.signal,
         });
-        if (pendingOpeningDraft || openingDraftSubmitted || state.user?.id !== ownerId) continue;
+        if (state.user?.id !== ownerId) return;
+        openingBaseVersion = data.version;
+        if (pendingOpeningDraft) {
+          pendingOpeningDraft.baseVersion = data.version;
+          const stored = readOpeningDraft(false);
+          if (!stored || openingDraftEpoch(stored) <= openingDraftEpoch(pendingOpeningDraft)) writeOpeningRecord(pendingOpeningDraft);
+          continue;
+        }
+        if (openingDraftSubmitted) return;
         const saved = readOpeningDraft();
         if (!saved || openingDraftEpoch(saved) <= openingDraftEpoch(draft)) {
           draft.needsSync = false;
+          draft.baseVersion = data.version;
           draft.updatedAtEpochMs = data.draft?.updatedAtEpochMs || draft.updatedAtEpochMs;
           writeOpeningRecord(openingDraftHasContent(draft) ? draft : null);
         }
         setOpeningDraftTip(data.draft ? '已同步到账号' : '账号草稿已清除');
         el('retryOpeningDraft').hidden = true;
-      } catch {
+      } catch (error) {
+        if (state.user?.id !== ownerId) return;
         if (!pendingOpeningDraft) pendingOpeningDraft = draft;
+        if (error.snapshot) {
+          // A previous response can have been lost even though the write succeeded.
+          if (sameOpening(pendingOpeningDraft, error.snapshot.draft)) {
+            openingBaseVersion = error.snapshot.version;
+            const saved = pendingOpeningDraft;
+            pendingOpeningDraft = null;
+            writeOpeningRecord(openingDraftHasContent(saved) ? {
+              ...saved, baseVersion: openingBaseVersion, needsSync: false,
+            } : null);
+            setOpeningDraftTip('已同步到账号');
+            el('retryOpeningDraft').hidden = true;
+          } else showOpeningConflict(pendingOpeningDraft, error.snapshot);
+          return;
+        }
         const saved = readOpeningDraft(false);
         const retained = openingDraftEpoch(saved) > openingDraftEpoch(pendingOpeningDraft) || writeOpeningRecord(pendingOpeningDraft);
         setOpeningDraftTip(retained ? '已保存在本机，等待同步' : '草稿未保存，请保留此页');
@@ -3662,30 +3758,42 @@ async function restoreOpeningDraft() {
   // 刚关闭的编辑器可能还在同步最后一次修改。
   if (openingCloudPromise) await openingCloudPromise;
   if (token !== openingLoadToken) return;
+  resetOpeningConflict();
   const localDraft = pendingOpeningDraft || readOpeningDraft();
+  openingBaseVersion = localDraft?.baseVersion;
   applyOpeningDraft({ manualTitle: '' });
   if (localDraft) applyOpeningDraft(localDraft);
   const controller = new AbortController();
   openingRestoreController = controller;
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const { draft: cloudDraft } = await api('/writing-drafts/opening', { signal: controller.signal });
+    const snapshot = await api('/writing-drafts/opening', { signal: controller.signal });
     if (token !== openingLoadToken) return;
     openingAccountReadFailed = false;
-    const localTime = openingDraftEpoch(localDraft);
-    const cloudTime = openingDraftEpoch(cloudDraft);
-    if (cloudDraft && (!localDraft || cloudTime > localTime)) {
+    openingBaseVersion = snapshot.version;
+    const cloudDraft = snapshot.draft;
+    const changedElsewhere = localDraft && (localDraft.baseVersion === undefined
+      ? Boolean(cloudDraft) : localDraft.baseVersion !== snapshot.version);
+    // Never resolve divergent, unsent edits by comparing the two devices' clocks.
+    if (localDraft && sameOpening(localDraft, cloudDraft)) {
       pendingOpeningDraft = null;
-      applyOpeningDraft(cloudDraft);
-      writeOpeningRecord({ ...currentOpeningDraft(), needsSync: false, updatedAtEpochMs: cloudTime });
-      setOpeningDraftTip('已恢复账号草稿');
-    } else if (localDraft && (localDraft.needsSync || (
-      localDraft.needsSync === undefined && (!cloudDraft || localTime > cloudTime)
-    ))) {
-      pendingOpeningDraft = localDraft;
-      syncOpeningDraft();
+      if (localDraft.needsSync !== false || changedElsewhere) {
+        writeOpeningRecord(openingDraftHasContent(localDraft)
+          ? { ...localDraft, needsSync: false, baseVersion: snapshot.version } : null);
+      }
+      setOpeningDraftTip('已恢复本机草稿');
+    } else if (localDraft && localDraft.needsSync !== false) {
+      if (changedElsewhere) showOpeningConflict(localDraft, snapshot);
+      else {
+        pendingOpeningDraft = localDraft;
+        syncOpeningDraft();
+      }
+    } else if (cloudDraft) {
+      receiveCloudOpening(snapshot);
+    } else if (localDraft && openingDraftHasContent(localDraft)) {
+      showOpeningConflict(localDraft, snapshot);
     } else {
-      setOpeningDraftTip(localDraft ? '已恢复本机草稿' : '草稿会自动保存');
+      setOpeningDraftTip('草稿会自动保存');
     }
   } catch {
     if (token !== openingLoadToken) return;
@@ -3695,11 +3803,8 @@ async function restoreOpeningDraft() {
   } finally {
     clearTimeout(timeout);
     if (openingRestoreController === controller) openingRestoreController = null;
-    if (token === openingLoadToken && (localDraft || !openingAccountReadFailed)) {
-      el('openingFields').disabled = false;
-      const ai = el('openingMode').value === 'ai';
-      const title = el(ai ? 'aiProjectName' : 'newProjectName');
-      (title.value ? el(ai ? 'aiOpeningText' : 'openingText') : title).focus({ preventScroll: true });
+    if (token === openingLoadToken && !openingConflict && (localDraft || !openingAccountReadFailed)) {
+      focusOpeningFields();
     }
   }
 }
@@ -4180,6 +4285,13 @@ el('btnLogout').onclick = async () => {
 
 el('openingMode').addEventListener('change', () => {
   syncCreateMode();
+  const draft = currentOpeningDraft();
+  const blank = !draft.title && !draft.content && (draft.openingMode === 'manual' || !draft.aiRequirement);
+  if (blank) {
+    // Merely looking at the other editor must not delete a saved opening.
+    if (openingDraftHasContent(draft)) setOpeningDraftTip('已保留原稿，输入后再同步');
+    return;
+  }
   scheduleOpeningDraft();
 });
 
@@ -4194,7 +4306,12 @@ el('generateDraft').onclick = async () => {
 el('createProject').onclick = async () => {
   const btn = el('createProject');
   const mode = el('openingMode').value;
-  if (openingDraftSubmitted || el('openingFields').disabled) return;
+  if (openingDraftSubmitted || openingConflict || el('openingFields').disabled) return;
+  if (openingAccountReadFailed) {
+    toast('请先重试读取账号草稿，确认后再创建', true);
+    el('retryOpeningDraft').focus();
+    return;
+  }
   openingDraftSubmitted = true;
   el('openingFields').disabled = true;
   el('composerClose').disabled = true;
@@ -4223,9 +4340,13 @@ el('createProject').onclick = async () => {
 
     clearTimeout(openingCloudTimer);
     if (openingCloudPromise) await openingCloudPromise;
+    if (openingConflict) {
+      openingDraftSubmitted = false;
+      return;
+    }
     const result = await api('/projects', {
       method: 'POST',
-      body,
+      body: { ...body, ifVersion: openingBaseVersion },
     });
     state.selectedProjectId = result.projectId;
     updateProjectUrl(result.projectId);
@@ -4238,11 +4359,15 @@ el('createProject').onclick = async () => {
     }
   } catch (e) {
     openingDraftSubmitted = false;
+    if (e.snapshot) {
+      showOpeningConflict({ ...currentOpeningDraft(), baseVersion: openingBaseVersion, needsSync: true }, e.snapshot);
+      return;
+    }
     if (openingDraftHasContent(currentOpeningDraft()) || pendingOpeningDraft) scheduleOpeningDraft();
     toast(userErrorMessage(e), true);
     return;
   } finally {
-    el('openingFields').disabled = false;
+    el('openingFields').disabled = Boolean(openingConflict);
     el('composerClose').disabled = false;
     setButtonBusy(btn, false);
     syncCreateMode();

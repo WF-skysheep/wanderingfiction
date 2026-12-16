@@ -611,6 +611,33 @@ async function main() {
     assert.equal(result.data.draft.title, '云端开篇');
     assert.ok(result.data.draft.updatedAtEpochMs > 0);
 
+    const openingEndpoint = '/wf/api/writing-drafts/opening';
+    const initialVersion = result.data.version;
+    const snapshot = await request(baseUrl, openingEndpoint, { headers: { Cookie: cookie } });
+    assert.equal(snapshot.data.version, initialVersion);
+    assert.equal(snapshot.response.headers.get('cache-control'), 'no-store');
+    const updatedDraft = await request(baseUrl, openingEndpoint, {
+      method: 'POST', headers: { Cookie: cookie },
+      body: { openingMode: 'manual', title: '云端开篇', content: '下一台设备的内容。', ifVersion: initialVersion },
+    });
+    assert.equal(updatedDraft.response.status, 200);
+    assert.notEqual(updatedDraft.data.version, initialVersion);
+    for (const [method, url, body] of [
+      ['POST', openingEndpoint, { title: '过期页面写入' }],
+      ['POST', openingEndpoint, { content: '' }],
+      ['DELETE', openingEndpoint, {}],
+      ['POST', '/wf/api/projects', { name: '过期页面发布', openingMode: 'manual', openingText: '未确认的开篇。' }],
+    ]) {
+      const stale = await request(baseUrl, url, {
+        method, headers: { Cookie: cookie }, body: { ...body, ifVersion: initialVersion },
+      });
+      assert.equal(stale.response.status, 409);
+      assert.equal(stale.data.code, 'OPENING_DRAFT_CHANGED');
+      assert.equal(stale.data.draft.content, '下一台设备的内容。');
+      assert.equal(stale.data.version, updatedDraft.data.version);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM projects WHERE name = '过期页面发布'").get().n, 0);
+
     // 12000 effective chars with extra whitespace must be accepted; 12001 effective chars rejected.
     const validLongDraft = await request(baseUrl, '/wf/api/writing-drafts/opening', {
       method: 'POST',

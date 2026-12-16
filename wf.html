@@ -12,7 +12,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=27">
+  <link rel="stylesheet" href="./wf.css?v=28">
   <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
   <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-paper1">
@@ -429,6 +429,22 @@
         </div>
       </div>
       <div class="reader-paper">
+        <section id="openingConflict" aria-labelledby="conflictHeading" hidden>
+          <h2 id="conflictHeading" tabindex="-1">有两份不同的开篇</h2>
+          <p id="conflictHint">同步已暂停。选中的版本会替换另一版，也可以稍后再选。</p>
+          <div class="draft-versions">
+            <section>
+              <h3>本机草稿</h3>
+              <div class="draft-sample" role="region" aria-label="本机草稿全文" tabindex="0" id="openingLocalPreview"></div>
+              <button id="keepOpeningLocal" type="button">用本机稿同步到账号</button>
+            </section>
+            <section>
+              <h3>账号草稿</h3>
+              <div class="draft-sample" role="region" aria-label="账号草稿全文" tabindex="0" id="openingCloudPreview"></div>
+              <button id="useOpeningCloud" type="button">用账号稿替换本机稿</button>
+            </section>
+          </div>
+        </section>
         <fieldset id="openingFields" aria-labelledby="composerTitle">
           <section id="openingOptions" class="focus-editor-notes">
             <label class="action-heading" for="openingMode">开篇方式</label>
@@ -499,6 +515,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=28"></script>
+  <script defer src="./wf.js?v=29"></script>
 </body>
 </html>

@@ -1993,6 +1993,29 @@ dialog.reader-mask {
 }
 .reader-mask[open] { display: block; }
 body:has(.reader-mask[open]) { overflow: hidden; }
+#openingConflict h2 { font: 700 clamp(21px, 2vw, 26px)/1.4 var(--wf-font-serif); margin: 0; }
+#conflictHint { color: var(--wf-muted); margin: 8px 0 18px; line-height: 1.6; }
+.draft-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+.draft-versions section { display: flex; flex-direction: column; gap: 10px; }
+.draft-versions h3 { margin: 0; color: var(--wf-gold); font-size: 14px; }
+.draft-versions button { margin-top: auto; min-height: 44px; }
+.draft-sample {
+  max-height: 42dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  border-radius: var(--wf-radius-sm);
+  border: 1px solid var(--wf-border);
+  background: var(--wf-surface);
+  color: var(--wf-text);
+  font: 16px/1.75 var(--wf-font-serif);
+}
+@media (max-width: 660px) {
+  .draft-versions { grid-template-columns: minmax(0, 1fr); }
+  .draft-sample { max-height: 24dvh; }
+}
 #openingFields { border: 0; padding: 0; margin: 0; min-width: 0; }
 #openingDraftTip { margin: 0; color: var(--wf-gold); font-size: 13px; }
 .composer-status { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
