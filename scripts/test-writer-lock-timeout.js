@@ -83,6 +83,10 @@ async function run() {
     const bobBlocked = await req(baseUrl, `/wf/api/projects/${projectId}/claim`, { method: 'POST', cookie: bobCookie });
     assert.equal(bobBlocked.response.status, 409);
 
+    const draftUrl = `/wf/api/projects/${projectId}/draft`;
+    const submitUrl = `/wf/api/projects/${projectId}/continue`;
+    const emptyVersion = (await req(baseUrl, draftUrl, { cookie: aliceCookie })).data.version;
+    assert.ok(emptyVersion);
     // Alice saves a continuation draft; even if claimed_at is backdated >2h, fresh draft keeps lock alive
     const draftSave = await req(baseUrl, `/wf/api/projects/${projectId}/draft`, {
       method: 'POST',
@@ -90,6 +94,25 @@ async function run() {
       body: { content: '未提交的珍贵草稿' },
     });
     assert.equal(draftSave.response.status, 200);
+    assert.notEqual(draftSave.data.version, emptyVersion);
+    for (const [url, method, content] of [
+      [draftUrl, 'POST', '过期稿'], [draftUrl, 'POST', ''], [draftUrl, 'DELETE', ''],
+      [submitUrl, 'POST', '旧页试图交稿'], [submitUrl, 'POST', ''],
+    ]) {
+      const stale = await req(baseUrl, url, {
+        method, cookie: aliceCookie, body: { content, ifVersion: emptyVersion, clearDraft: true },
+      });
+      assert.equal(stale.response.status, 409);
+      assert.equal(stale.data.code, 'CONTINUATION_DRAFT_CHANGED');
+      assert.equal(stale.data.draft.content, '未提交的珍贵草稿');
+    }
+    const unchanged = await req(baseUrl, `/wf/api/projects/${projectId}`, { cookie: aliceCookie });
+    assert.equal(unchanged.data.project.continuations.length, 1);
+    assert.equal(unchanged.data.project.currentWriterName, 'alice');
+    const someoneElse = await req(baseUrl, draftUrl, { method: 'POST', cookie: bobCookie,
+      body: { content: '他人不得同步', ifVersion: emptyVersion } });
+    assert.equal(someoneElse.response.status, 409);
+    assert.equal(someoneElse.data.draft, undefined);
 
     const threeHoursAgo = formatBeijingTime(new Date(Date.now() - 3 * 60 * 60 * 1000));
     db.prepare('UPDATE projects SET claimed_at = ?, updated_at = ? WHERE id = ?').run(threeHoursAgo, threeHoursAgo, projectId);
@@ -116,6 +139,21 @@ async function run() {
       aliceMsgs.data.messages.some((m) => String(m.title || '').includes('超时自动释放')),
       'previous writer receives timeout notification'
     );
+
+    // An old tab cannot release or publish during the same account's next turn.
+    const bobStart = (await req(baseUrl, draftUrl, { cookie: bobCookie })).data;
+    assert.equal(bobStart.draft, null);
+    const postBob = (url, body = {}) => req(baseUrl, url, { method: 'POST', cookie: bobCookie, body });
+    assert.equal((await postBob(submitUrl, { content: '', ifVersion: bobStart.version })).response.status, 200);
+    assert.equal((await postBob(`/wf/api/projects/${projectId}/claim`)).response.status, 200);
+    assert.equal((await postBob(submitUrl, { content: '过期提交', ifVersion: bobStart.version })).response.status, 409);
+    const bobCurrent = (await req(baseUrl, draftUrl, { cookie: bobCookie })).data;
+    const erased = await postBob(draftUrl, { content: '手动清空的续写', ifVersion: bobCurrent.version });
+    assert.equal(erased.response.status, 200);
+    const released = await postBob(submitUrl, { content: '', clearDraft: true, ifVersion: erased.data.version });
+    assert.equal(released.response.status, 200);
+    assert.equal((await req(baseUrl, draftUrl, { cookie: bobCookie })).data.draft, null);
+    assert.equal((await req(baseUrl, draftUrl, { cookie: aliceCookie })).data.draft.content, '未提交的珍贵草稿');
 
     // Verify Android v1.1.23 backward-compatible endpoints stay 200 OK
     for (const ep of [

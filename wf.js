@@ -62,7 +62,7 @@ async function api(path, options = {}) {
         error.responseReceived = true;
         error.status = resp.status;
         if (data && data.code) error.code = String(data.code);
-        if (error.code === 'OPENING_DRAFT_CHANGED') error.snapshot = data;
+        if (['OPENING_DRAFT_CHANGED', 'CONTINUATION_DRAFT_CHANGED'].includes(error.code)) error.snapshot = data;
         // 已打开的旧标签页兜底：业务调用被强制绑定门禁拦下时，立即切回绑定视图
         if (resp.status === 403 && error.code === 'EMAIL_BIND_REQUIRED') {
           switchToMandatoryBindGate();
@@ -377,7 +377,15 @@ function renderCreatorWorkspace() {
   const workspace = state.workspace;
   renderWritingAwardStrip(workspace?.writingAwards || null);
   const root = el('creatorWorkspaceContent');
-  const activeWriting = workspace?.activeWriting || [];
+  const activeWriting = (workspace?.activeWriting || []).map(item => {
+    try {
+      const draft = JSON.parse(localStorage.getItem('wf_draft_' + state.user.id + '_' + item.projectId));
+      if (draft?.pendingSync && typeof draft.content === 'string') {
+        return { ...item, draftPreview: draft.content.trim().replace(/\s+/g, ' ').slice(0, 90) };
+      }
+    } catch { /* Fall back to the last synced preview. */ }
+    return item;
+  });
   let opening = workspace?.openingDraft;
   const local = pendingOpeningDraft || readOpeningDraft(false);
   if (local && local.needsSync !== false && (openingConflict || !opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))) {
@@ -391,7 +399,7 @@ function renderCreatorWorkspace() {
     <article class="workspace-item">
       <h3>继续《${escapeHtml(item.projectName)}》</h3>
       ${item.draftPreview ? `<p class="workspace-preview">${escapeHtml(item.draftPreview)}</p>` : ''}
-      <button type="button" data-workspace-writing="${escapeHtml(item.projectId)}">继续续写</button>
+      <button type="button" data-workspace-writing="${escapeHtml(item.projectId)}">接着写</button>
     </article>
   `).join('') + (opening ? `
     <article class="workspace-item">
@@ -874,6 +882,22 @@ function renderProjectDetail(p) {
           <button type="button" class="ghost mode-control" data-appearance-toggle><span class="visually-hidden">切换到</span><span class="to-paper">纸色</span><span class="to-night">夜间</span></button>
           <button class="ghost js-close-write" type="button">返回作品</button>
         </header>
+        <section class="relay-conflict hidden" aria-labelledby="relayConflictTitle">
+          <h3 id="relayConflictTitle" tabindex="-1">续写有变化</h3>
+          <p class="muted">同步和交稿已暂停。请选择要保留的正文，或先返回作品。</p>
+          <div class="draft-versions">
+            <section>
+              <h4>本机草稿</h4>
+              <div class="draft-sample js-local-sample" role="region" aria-label="本机续写全文" tabindex="0"></div>
+              <button type="button" class="js-relay-local">用本机稿同步到账号</button>
+            </section>
+            <section>
+              <h4>账号草稿</h4>
+              <div class="draft-sample js-cloud-sample" role="region" aria-label="账号续写全文" tabindex="0"></div>
+              <button type="button" class="js-relay-cloud">用账号稿替换本机稿</button>
+            </section>
+          </div>
+        </section>
         <div class="relay-layout">
           ${relayReference(p.continuations || [])}
           <div class="relay-editor">
@@ -912,10 +936,15 @@ function renderSelectedProjectDetail() {
 }
 
 let retryVisibleContinuationDraft;
+let rememberVisibleCursor;
+window.addEventListener('pagehide', () => rememberVisibleCursor?.());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) rememberVisibleCursor?.();
+});
 window.addEventListener('online', () => retryVisibleContinuationDraft?.());
 
 function bindProjectActions(pid) {
-  retryVisibleContinuationDraft = null;
+  retryVisibleContinuationDraft = rememberVisibleCursor = null;
   const card = document.querySelector('#projectDetail .project[data-id="' + pid + '"]');
   if (!card) return;
   const writingDialog = card.querySelector('.continuation-dialog');
@@ -1032,13 +1061,11 @@ function bindProjectActions(pid) {
     let cloudDraftQueued = false;
     let draftSubmitted = false;
     let draftRestoration;
-
-    function draftEpoch(draft) {
-      const direct = Number(draft?.updatedAtEpochMs || 0);
-      if (direct > 0) return direct;
-      const parsed = Date.parse(String(draft?.updatedAt || '').replace(' ', 'T') + '+08:00');
-      return Number.isFinite(parsed) ? parsed : 0;
-    }
+    let baseVersion;
+    let draftConflict = null;
+    let savedCursor = null;
+    const conflictPanel = card.querySelector('.relay-conflict');
+    const versionFields = () => baseVersion === undefined ? {} : { ifVersion: baseVersion };
 
     function normalizedContinuationDraft(draft) {
       return {
@@ -1046,6 +1073,8 @@ function bindProjectActions(pid) {
         updatedAt: draft?.updatedAt || '',
         updatedAtEpochMs: Number(draft?.updatedAtEpochMs || 0),
         pendingSync: draft?.pendingSync === true,
+        baseVersion: draft?.baseVersion,
+        cursor: draft?.cursor || null,
       };
     }
 
@@ -1053,6 +1082,8 @@ function bindProjectActions(pid) {
       return normalizedContinuationDraft({
         content: contentEl?.value || '',
         updatedAtEpochMs: Date.now(),
+        baseVersion,
+        cursor: readCursor(),
       });
     }
 
@@ -1060,13 +1091,42 @@ function bindProjectActions(pid) {
       return Boolean(draft?.content);
     }
 
-    function continuationDraftFingerprint(draft) {
-      return draft?.content || '';
+    function readCursor() {
+      return { start: contentEl.selectionStart, end: contentEl.selectionEnd,
+        top: contentEl.scrollTop, width: contentEl.clientWidth };
+    }
+
+    function rememberCursor() {
+      if (!writingDialog?.open || !card.isConnected || draftSubmitted || draftConflict || !draftReady) return;
+      savedCursor = readCursor();
+      if (pendingDraft) pendingDraft.cursor = savedCursor;
+      const saved = readContinuationDraft();
+      if (saved && saved.content === contentEl.value) storeContinuationDraft({ ...saved, cursor: savedCursor });
+    }
+
+    function restoreCursor() {
+      if (!writingDialog.open || !savedCursor) return;
+      const { start, end, top, width } = savedCursor;
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > contentEl.value.length) return;
+      contentEl.setSelectionRange(start, end);
+      if (width === contentEl.clientWidth && Number.isFinite(top)) contentEl.scrollTop = top;
     }
 
     function applyContinuationDraft(draft) {
-      if (contentEl) contentEl.value = draft?.content || '';
+      contentEl.value = draft?.content || '';
+      savedCursor = draft?.cursor || null;
       refreshWordCount();
+      restoreCursor();
+    }
+
+    function updateWorkspacePreview(content) {
+      if (!card.isConnected || state.user?.id !== draftOwnerId) return;
+      const item = state.workspace?.activeWriting?.find(item => item.projectId === pid);
+      if (!item) return;
+      const preview = content.trim().replace(/\s+/g, ' ').slice(0, 90);
+      if (item.draftPreview === preview) return;
+      item.draftPreview = preview;
+      renderCreatorWorkspace();
     }
 
     function readContinuationDraft() {
@@ -1113,9 +1173,53 @@ function bindProjectActions(pid) {
       cloudDraftTimer = setTimeout(syncContinuationDraft, 1200);
     }
 
+    function showDraftConflict(local, snapshot) {
+      clearTimeout(cloudDraftTimer);
+      pendingDraft = local;
+      draftConflict = snapshot;
+      setContinuationDraftTip('等待选择版本');
+      enableContinuationEditing(false);
+      card.querySelector('.relay-layout').classList.add('hidden');
+      conflictPanel.classList.remove('hidden');
+      const remote = snapshot.draft?.content || '';
+      conflictPanel.querySelector('.js-local-sample').textContent = local.content || '本机已清空。';
+      conflictPanel.querySelector('.js-cloud-sample').textContent = remote || '账号上已没有这份续写，可能已在其他设备提交或清空。';
+      conflictPanel.querySelector('.js-relay-local').textContent = local.content ? '用本机稿同步到账号' : '清除账号稿';
+      conflictPanel.querySelector('.js-relay-cloud').textContent = remote ? '用账号稿替换本机稿' : '清除本机稿';
+      if (writingDialog.open) conflictPanel.querySelector('h3').focus();
+    }
+
+    function acceptAccountDraft(snapshot, cursor = null) {
+      baseVersion = snapshot.version;
+      const next = snapshot.draft ? normalizedContinuationDraft({ ...snapshot.draft, baseVersion, cursor }) : null;
+      pendingDraft = null;
+      applyContinuationDraft(next);
+      storeContinuationDraft(next);
+      setContinuationDraftTip(next ? '已恢复账号草稿' : '草稿会自动保存');
+    }
+
+    function resolveDraftConflict(keepLocal) {
+      if (!draftConflict) return;
+      const snapshot = draftConflict;
+      draftConflict = null;
+      baseVersion = snapshot.version;
+      conflictPanel.classList.add('hidden');
+      conflictPanel.querySelectorAll('.draft-sample').forEach(el => { el.textContent = ''; });
+      card.querySelector('.relay-layout').classList.remove('hidden');
+      retryDraftBtn.hidden = true;
+      enableContinuationEditing(true);
+      if (keepLocal) {
+        applyContinuationDraft(pendingDraft);
+        markContinuationDraftChanged();
+        syncContinuationDraft();
+      } else acceptAccountDraft(snapshot);
+      contentEl.focus();
+      restoreCursor();
+    }
+
     async function syncContinuationDraft() {
       clearTimeout(cloudDraftTimer);
-      if (!pendingDraft || draftSubmitted || accountReadFailed || state.user?.id !== draftOwnerId || !card.isConnected) return;
+      if (!pendingDraft || draftConflict || draftSubmitted || accountReadFailed || state.user?.id !== draftOwnerId || !card.isConnected) return;
       if (cloudDraftPromise) {
         cloudDraftQueued = true;
         return cloudDraftPromise;
@@ -1123,26 +1227,45 @@ function bindProjectActions(pid) {
 
       const draft = pendingDraft;
       setContinuationDraftTip('正在同步…');
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 12000);
       cloudDraftPromise = api('/projects/' + pid + '/draft', {
-        method: 'POST',
-        body: { content: draft.content },
-      }).then((data) => {
-        if (draftSubmitted || pendingDraft !== draft || !card.isConnected || state.user?.id !== draftOwnerId) return;
+        method: 'POST', signal: controller.signal,
+        body: { content: draft.content, ...versionFields() },
+      }).catch(error => {
+        if (!error.snapshot) throw error;
+        if ((error.snapshot.draft?.content || '') === draft.content) return error.snapshot;
+        if (card.isConnected && state.user?.id === draftOwnerId) showDraftConflict(pendingDraft || draft, error.snapshot);
+        return null;
+      }).then(data => {
+        if (!data || !card.isConnected || state.user?.id !== draftOwnerId) return;
+        baseVersion = data.version;
+        const saved = readContinuationDraft();
+        if (pendingDraft !== draft) {
+          if (pendingDraft) {
+            pendingDraft.baseVersion = baseVersion;
+            if (!saved || saved.content === pendingDraft.content) storeContinuationDraft(pendingDraft);
+          }
+          return;
+        }
+        if (draftSubmitted) return;
         pendingDraft = null;
         retryDraftBtn.hidden = true;
-        const saved = readContinuationDraft();
-        if (!saved || draftEpoch(saved) < draftEpoch(draft) ||
-            continuationDraftFingerprint(saved) === continuationDraftFingerprint(draft)) {
-          storeContinuationDraft(data.draft ? normalizedContinuationDraft(data.draft) : null);
+        if (!saved || saved.content === draft.content) {
+          storeContinuationDraft(data.draft
+            ? normalizedContinuationDraft({ ...data.draft, baseVersion, cursor: draft.cursor }) : null);
         }
         setContinuationDraftTip(data.draft ? '已同步到账号' : '账号草稿已清除');
-      }).catch(() => {
+        if (!writingDialog.open) updateWorkspacePreview(draft.content);
+      }).catch((error) => {
         if (draftSubmitted || pendingDraft !== draft) return;
         retryDraftBtn.hidden = false;
         retryDraftBtn.textContent = '重试同步';
         setContinuationDraftTip(localCopySaved
-          ? '已保存在本机，账号尚未同步' : '本机和账号均未保存，请保留此页并复制正文');
+          ? (error.status === 409 ? '已存本机，请返回作品核对续写权' : '已保存在本机，账号尚未同步')
+          : '本机和账号均未保存，请保留此页并复制正文');
       }).finally(() => {
+        clearTimeout(timeout);
         cloudDraftPromise = null;
         if (cloudDraftQueued && !draftSubmitted) {
           cloudDraftQueued = false;
@@ -1163,6 +1286,7 @@ function bindProjectActions(pid) {
       const saved = readContinuationDraft();
       let localDraft = pendingDraft || saved;
       if (!pendingDraft) localCopySaved = Boolean(saved);
+      baseVersion = localDraft?.baseVersion;
       clearTimeout(cloudDraftTimer);
       if (localDraft) applyContinuationDraft(localDraft);
       enableContinuationEditing(false);
@@ -1176,22 +1300,22 @@ function bindProjectActions(pid) {
         if (!card.isConnected || state.user?.id !== draftOwnerId) return;
         accountReadFailed = false;
         if (!pendingDraft || localCopySaved) localDraft = readContinuationDraft();
-        const cloudDraft = data.draft ? normalizedContinuationDraft(data.draft) : null;
-        const useLocal = localDraft && (
-          !cloudDraft || draftEpoch(localDraft) > draftEpoch(cloudDraft) ||
-          (localDraft.pendingSync && draftEpoch(localDraft) === draftEpoch(cloudDraft))
-        );
-        if (useLocal && continuationDraftFingerprint(localDraft) !== continuationDraftFingerprint(cloudDraft)) {
+        baseVersion = data.version;
+        const remote = data.draft?.content || '';
+        if (localDraft && localDraft.content !== remote && (localDraft.pendingSync || !data.draft || !localDraft.baseVersion)) {
+          const changed = localDraft.baseVersion === undefined ? Boolean(data.draft) : localDraft.baseVersion !== baseVersion;
+          if (changed) {
+            showDraftConflict(localDraft, data);
+            return;
+          }
           pendingDraft = localDraft;
           applyContinuationDraft(localDraft);
           syncContinuationDraft();
         } else {
-          pendingDraft = null;
-          applyContinuationDraft(cloudDraft);
-          storeContinuationDraft(cloudDraft);
-          setContinuationDraftTip(cloudDraft ? '已恢复账号草稿' : '草稿会自动保存');
+          acceptAccountDraft(data, localDraft?.content === remote ? localDraft.cursor : null);
         }
         enableContinuationEditing(true);
+        restoreCursor();
       } catch {
         accountReadFailed = true;
         retryDraftBtn.hidden = false;
@@ -1230,6 +1354,7 @@ function bindProjectActions(pid) {
         markContinuationDraftChanged();
       });
       contentEl.addEventListener('blur', () => {
+        rememberCursor();
         if (pendingDraft && !draftSubmitted) syncContinuationDraft();
       });
       contentEl.addEventListener('keydown', (ev) => {
@@ -1246,24 +1371,34 @@ function bindProjectActions(pid) {
       };
       retryDraftBtn.onclick = retry;
       retryVisibleContinuationDraft = retry;
+      rememberVisibleCursor = rememberCursor;
       draftRestoration = restoreContinuationDraft();
     }
     refreshWordCount();
 
     if (writingDialog) {
+      conflictPanel.querySelector('.js-relay-local').onclick = () => resolveDraftConflict(true);
+      conflictPanel.querySelector('.js-relay-cloud').onclick = () => resolveDraftConflict(false);
       const openWriting = () => {
         writingDialog.showModal();
+        if (draftConflict) return conflictPanel.querySelector('h3').focus();
         contentEl.focus();
+        restoreCursor();
       };
       card.querySelector('.js-focus-write').onclick = openWriting;
       card.querySelector('.js-close-write').onclick = () => {
-        if (!draftSubmitted) writingDialog.close();
+        if (draftSubmitted) return;
+        rememberCursor();
+        writingDialog.close();
       };
       writingDialog.addEventListener('cancel', (event) => {
         if (draftSubmitted) event.preventDefault();
+        else rememberCursor();
       });
       writingDialog.addEventListener('close', () => {
-        if (pendingDraft && !draftSubmitted) syncContinuationDraft();
+        if (draftSubmitted) return;
+        if (draftReady || draftConflict) updateWorkspacePreview(contentEl.value);
+        if (pendingDraft) syncContinuationDraft();
       });
       if (state.focusWriteAfterRender === pid) {
         state.focusWriteAfterRender = null;
@@ -1291,8 +1426,8 @@ function bindProjectActions(pid) {
         contentEl.focus();
         return;
       }
-      if (releaseOnly && accountReadFailed) {
-        toast('请先重试读取账号草稿，再移交续写权', true);
+      if (accountReadFailed) {
+        toast('请先重试读取账号草稿，确认后再提交或移交', true);
         return;
       }
       if (releaseOnly && hasContinuationDraft(draft)) {
@@ -1305,14 +1440,15 @@ function bindProjectActions(pid) {
         draftSubmitted = true;
         if (cloudDraftTimer) clearTimeout(cloudDraftTimer);
         if (cloudDraftPromise) await cloudDraftPromise;
-        if (releaseOnly && pendingDraft) {
-          await api('/projects/' + pid + '/draft', { method: 'POST', body: { content: '' } });
+        if (draftConflict) {
+          draftSubmitted = false;
+          return;
         }
-        const contRes = await api('/projects/' + pid + '/continue', {
-          method: 'POST',
-          body: { content },
-        });
-        try { localStorage.removeItem(draftKey); } catch { /* 忽略 */ }
+        const body = { content, ...versionFields() };
+        if (releaseOnly && pendingDraft && baseVersion !== undefined) body.clearDraft = true;
+        const contRes = await api('/projects/' + pid + '/continue', { method: 'POST', body });
+        const saved = readContinuationDraft();
+        if (!saved || saved.content === content) storeContinuationDraft(null);
         writingDialog.close();
         if (Array.isArray(contRes?.newlyUnlockedAwards) && contRes.newlyUnlockedAwards.length) {
           announceUnlockedAwards(contRes.newlyUnlockedAwards);
@@ -1322,12 +1458,16 @@ function bindProjectActions(pid) {
         refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
       } catch (e) {
         draftSubmitted = false;
+        if (e.snapshot) {
+          showDraftConflict({ ...draft, pendingSync: true }, e.snapshot);
+          return;
+        }
         scheduleContinuationDraft();
         toast(userErrorMessage(e), true);
       } finally {
         if (!draftSubmitted) {
           setButtonBusy(submitBtn, false);
-          enableContinuationEditing(true);
+          enableContinuationEditing(!draftConflict);
         }
       }
     }

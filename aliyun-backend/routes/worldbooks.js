@@ -1,4 +1,3 @@
-const { createHash } = require('node:crypto');
 const { v4: uuidv4 } = require('uuid');
 const {
   MAX_PROJECT_NAME_LENGTH,
@@ -37,8 +36,8 @@ function registerWorldbookRoutes(app, ctx) {
     aiLimiter,
     writingWriteLimiter,
     requireAuth,
-    mapWritingDraft,
-    getWritingDraft,
+    writingDraftSnapshot,
+    writingDraftConflict,
     saveWritingDraft,
     deleteWritingDraft,
     getWorldbookById,
@@ -50,23 +49,6 @@ function registerWorldbookRoutes(app, ctx) {
     getWorldbookRevisions,
     syncUserWritingAwards,
   } = ctx;
-
-  // Timestamps are only precise to a second. Include the actual saved fields so
-  // simultaneous edits and delete / recreate cycles cannot share a revision.
-  function openingSnapshot(ownerId) {
-    const draft = mapWritingDraft(getWritingDraft(ownerId, 'opening'));
-    const version = draft ? createHash('sha256').update(JSON.stringify([
-      draft.id, draft.openingMode, draft.title, draft.content, draft.aiRequirement,
-    ])).digest('hex') : 'none';
-    return { draft, version };
-  }
-
-  function openingConflict(req) {
-    if (req.body?.ifVersion === undefined) return null; // older browser / Android
-    const snapshot = openingSnapshot(req.user.id);
-    if (req.body.ifVersion === snapshot.version) return null;
-    return { code: 'OPENING_DRAFT_CHANGED', error: '账号草稿已有变化，请先选择使用哪一版', ...snapshot };
-  }
 
   function loadOwnedArchiveWorldbook(req, res) {
     const row = getWorldbookById(req.params.id);
@@ -157,7 +139,7 @@ function registerWorldbookRoutes(app, ctx) {
     const t = nowIso();
 
     const tx = db.transaction(() => {
-      const conflict = openingConflict(req);
+      const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion);
       if (conflict) return conflict;
       db.prepare(
         `INSERT INTO projects
@@ -203,7 +185,7 @@ function registerWorldbookRoutes(app, ctx) {
   }));
 
   app.get('/wf/api/writing-drafts/opening', requireAuth, (req, res) => {
-    return res.set('Cache-Control', 'no-store').json(openingSnapshot(req.user.id));
+    return res.set('Cache-Control', 'no-store').json(writingDraftSnapshot(req.user.id));
   });
 
   app.post('/wf/api/writing-drafts/opening', requireAuth, writingWriteLimiter, (req, res) => {
@@ -218,18 +200,18 @@ function registerWorldbookRoutes(app, ctx) {
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '开头内容')) return;
     if (checkMaxLength(res, aiRequirement, MAX_AI_REQUIREMENT_LENGTH, '创作要求')) return;
     const result = db.transaction(() => {
-      const conflict = openingConflict(req);
+      const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion);
       if (conflict) return conflict;
       if (!title && !content && !aiRequirement) deleteWritingDraft(req.user.id, 'opening');
       else saveWritingDraft({ ownerId: req.user.id, type: 'opening', openingMode, title, content, aiRequirement });
-      return { ok: true, ...openingSnapshot(req.user.id) };
+      return { ok: true, ...writingDraftSnapshot(req.user.id) };
     }).immediate();
     return res.status(result.ok ? 200 : 409).json(result);
   });
 
   app.delete('/wf/api/writing-drafts/opening', requireAuth, (req, res) => {
     const result = db.transaction(() => {
-      const conflict = openingConflict(req);
+      const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion);
       if (conflict) return conflict;
       deleteWritingDraft(req.user.id, 'opening');
       return { ok: true };

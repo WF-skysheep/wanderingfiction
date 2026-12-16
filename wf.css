@@ -1997,7 +1997,10 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 #conflictHint { color: var(--wf-muted); margin: 8px 0 18px; line-height: 1.6; }
 .draft-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
 .draft-versions section { display: flex; flex-direction: column; gap: 10px; }
-.draft-versions h3 { margin: 0; color: var(--wf-gold); font-size: 14px; }
+.relay-conflict { margin: 18px auto 0; max-width: 920px; }
+.relay-conflict > h3 { font: 700 22px/1.4 var(--wf-font-serif); margin: 0; }
+.relay-conflict > p { margin: 8px 0 20px; line-height: 1.6; }
+.draft-versions :is(h3, h4) { margin: 0; color: var(--wf-gold); font-size: 14px; }
 .draft-versions button { margin-top: auto; min-height: 44px; }
 .draft-sample {
   max-height: 42dvh;

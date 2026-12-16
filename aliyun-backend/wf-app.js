@@ -1,3 +1,4 @@
+const { createHash } = require('node:crypto');
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const { v4: uuidv4 } = require('uuid');
@@ -308,6 +309,30 @@ function createApp({
          WHERE owner_id = ? AND draft_type = 'continuation' AND project_id = ?`
       )
       .get(ownerId, projectId);
+  }
+
+  // The stored timestamps have second precision. Compare the exact saved fields
+  // and row identity, and scope a continuation to its current turn at the pen.
+  function writingDraftSnapshot(ownerId, project = null) {
+    const draft = mapWritingDraft(project
+      ? getWritingDraft(ownerId, 'continuation', project.id)
+      : getWritingDraft(ownerId, 'opening'));
+    const contentVersion = draft ? createHash('sha256').update(JSON.stringify([
+      draft.id, draft.openingMode, draft.title, draft.content, draft.aiRequirement,
+    ])).digest('hex') : 'none';
+    const version = project ? project.lock_version + ':' + contentVersion : contentVersion;
+    return { draft, version };
+  }
+
+  function writingDraftConflict(ownerId, ifVersion, project = null) {
+    if (ifVersion === undefined) return null; // older browser / Android
+    const snapshot = writingDraftSnapshot(ownerId, project);
+    if (ifVersion === snapshot.version) return null;
+    return {
+      code: project ? 'CONTINUATION_DRAFT_CHANGED' : 'OPENING_DRAFT_CHANGED',
+      error: '账号草稿已有变化，请先选择使用哪一版',
+      ...snapshot,
+    };
   }
 
   const saveWritingDraftTx = db.transaction(({
@@ -2518,13 +2543,15 @@ function createApp({
     return claimProjectTxInner.immediate(projectId, userId);
   }
 
-  const continueProjectTxInner = db.transaction((projectId, userId, content) => {
+  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft) => {
     releaseExpiredWriterLocks(projectId, { force: true });
-    const project = db.prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?').get(projectId);
+    const project = db.prepare('SELECT id, status, current_writer_id, lock_version FROM projects WHERE id = ?').get(projectId);
     if (!project) return { ok: false, code: 404, error: '项目不存在' };
     if (project.status === 'completed') return { ok: false, code: 409, error: '项目已完成，不可续写' };
     if (project.current_writer_id !== userId) return { ok: false, code: 409, error: '你未持有续写权' };
 
+    const conflict = writingDraftConflict(userId, ifVersion, project);
+    if (conflict) return { ok: false, conflict };
     const safe = String(content || '').trim();
     const t = nowIso();
     if (safe) {
@@ -2541,8 +2568,8 @@ function createApp({
         nextSeqRow.nextSeq,
         t
       );
-      deleteWritingDraft(userId, 'continuation', projectId);
     }
+    if (safe || (clearDraft && ifVersion !== undefined)) deleteWritingDraft(userId, 'continuation', projectId);
 
     db.prepare(
       'UPDATE projects SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ? AND current_writer_id = ?'
@@ -2553,8 +2580,8 @@ function createApp({
     };
   });
 
-  function continueProjectTx(projectId, userId, content) {
-    return continueProjectTxInner.immediate(projectId, userId, content);
+  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false) {
+    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft);
   }
 
   const reviseContinuationTxInner = db.transaction(({
@@ -2654,6 +2681,8 @@ function createApp({
     requireSession,
     requireAuth,
     requireAdmin,
+    writingDraftSnapshot,
+    writingDraftConflict,
     mapWritingDraft,
     getWritingDraft,
     saveWritingDraft,

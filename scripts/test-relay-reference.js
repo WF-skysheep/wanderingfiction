@@ -79,6 +79,19 @@ async function exercise() {
   check(requests.some(([u,b]) => u.endsWith('/continue') && JSON.stringify(b) === JSON.stringify({content:'新稿未发布'})), 'submit body only');
   show(); restored({draft:null}); await tick(); await q('.js-release-write').onclick();
   check(requests.some(([u,b])=>u.endsWith('/continue') && JSON.stringify(b) === '{"content":""}'),'release empty lock');
+  const longBody = '窗外的雨停了。'.repeat(450);
+  const cursor = { start: 777, end: 780, top: 360, width: editor.clientWidth };
+  localStorage.setItem('wf_draft_writer_relay', JSON.stringify({content:longBody, baseVersion:'A', cursor}));
+  show(); restored({draft:{content:longBody}, version:'A'}); await tick();
+  const resumed = q('.js-content');
+  check(resumed.selectionStart === 777 && resumed.selectionEnd === 780, 'preserve selection for matching content');
+  q('.js-close-write').click(); await tick();
+  localStorage.setItem('wf_draft_writer_relay', JSON.stringify({content:'本机的字', pendingSync:true, baseVersion:'A', cursor}));
+  show(); restored({draft:{content:'<b>另一版本</b>'}, version:'B'}); await tick();
+  check(q('.relay-conflict').getClientRects().length && !q('.js-cloud-sample b'), 'compare plain text without markup');
+  check(q('.js-submit').disabled && q('.js-release-write').disabled, 'resolve before submission or release');
+  q('.js-relay-cloud').click();
+  check(q('.js-content').value === '<b>另一版本</b>' && !q('.js-content').readOnly, 'reopen selected text');
   check(!requests.some(([u]) => /writing-context|handoff|outline/.test(u)), 'no retired requests');
   check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content'),'draft saves omit retired fields');
 }

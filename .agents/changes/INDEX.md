@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 19:34 | `fullstack` | `committed-local` | 续写恢复选区和视口，实时更新工作台预览，交稿和移交核对草稿版本与执笔轮次 | [2026-12-16-1934-relay-conflicts-and-cursor.md](./2026-12-16-1934-relay-conflicts-and-cursor.md) |
 | 2026-12-16 19:25 | `fullstack` | `deployed-aliyun` | 保护开篇断网稿与多设备编辑，按版本检查保存和发布，冲突可对照全文，空白方式切换不再清稿 | [2026-12-16-1925-opening-revision-and-recovery.md](./2026-12-16-1925-opening-revision-and-recovery.md) |
 | 2026-12-16 19:17 | `fullstack` | `deployed-aliyun` | 清单挑选分清空结果与空目标，防止重复排期，收紧弹窗焦点，网页排期只返回当天清单，修正恢复已跳过事项的容量检查 | [2026-12-16-1917-life-picker-focus-and-scheduling.md](./2026-12-16-1917-life-picker-focus-and-scheduling.md) |
 | 2026-12-16 19:09 | `fullstack` | `deployed-aliyun` | 修复手机作品直链定位，项目大厅一键续读最近作品，读至末尾后可直接从第一段新续写开始 | [2026-12-16-1909-novel-resume-and-mobile-deeplinks.md](./2026-12-16-1909-novel-resume-and-mobile-deeplinks.md) |

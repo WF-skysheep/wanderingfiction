@@ -21,8 +21,8 @@ function registerWritingAdminRoutes(app, ctx) {
     requireAuth,
     requireAdmin,
     writingWriteLimiter,
-    mapWritingDraft,
-    getWritingDraft,
+    writingDraftSnapshot,
+    writingDraftConflict,
     saveWritingDraft,
     deleteWritingDraft,
     notifyUser,
@@ -209,13 +209,9 @@ function registerWritingAdminRoutes(app, ctx) {
   }
 
   app.get('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
-    const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(req.params.id);
+    const project = db.prepare('SELECT id, lock_version FROM projects WHERE id = ?').get(req.params.id);
     if (!project) return fail(res, 404, '项目不存在');
-    return res.json({
-      draft: mapWritingDraft(
-        getWritingDraft(req.user.id, 'continuation', project.id)
-      ),
-    });
+    return res.set('Cache-Control', 'no-store').json(writingDraftSnapshot(req.user.id, project));
   });
 
   app.post('/wf/api/projects/:id/draft', requireAuth, writingWriteLimiter, (req, res) => {
@@ -225,34 +221,37 @@ function registerWritingAdminRoutes(app, ctx) {
     const draftTx = db.transaction(() => {
       releaseExpiredWriterLocks(req.params.id, { force: true });
       const project = db
-        .prepare('SELECT id, status, current_writer_id FROM projects WHERE id = ?')
+        .prepare('SELECT id, status, current_writer_id, lock_version FROM projects WHERE id = ?')
         .get(req.params.id);
       if (!project) return { ok: false, code: 404, error: '项目不存在' };
       if (project.status === 'completed') return { ok: false, code: 409, error: '项目已完成，不可保存续写草稿' };
       if (project.current_writer_id !== req.user.id) {
         return { ok: false, code: 409, error: '只有当前执笔者可以同步这份续写草稿' };
       }
-      if (!content.trim()) {
-        deleteWritingDraft(req.user.id, 'continuation', project.id);
-        return { ok: true, draft: null };
-      }
-      const draft = saveWritingDraft({
-        ownerId: req.user.id,
-        type: 'continuation',
-        projectId: project.id,
-        content,
-      });
-      return { ok: true, draft: mapWritingDraft(draft) };
+      const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion, project);
+      if (conflict) return { conflict };
+      if (!content.trim()) deleteWritingDraft(req.user.id, 'continuation', project.id);
+      else saveWritingDraft({ ownerId: req.user.id, type: 'continuation', projectId: project.id, content });
+      return { ok: true, ...writingDraftSnapshot(req.user.id, project) };
     });
 
     const result = draftTx.immediate();
+    if (result.conflict) return res.status(409).json(result.conflict);
     if (!result.ok) return fail(res, result.code, result.error);
-    return res.json({ ok: true, draft: result.draft });
+    return res.json(result);
   });
 
   app.delete('/wf/api/projects/:id/draft', requireAuth, (req, res) => {
-    deleteWritingDraft(req.user.id, 'continuation', req.params.id);
-    return res.json({ ok: true });
+    const result = db.transaction(() => {
+      const project = db.prepare('SELECT id, lock_version FROM projects WHERE id = ?').get(req.params.id);
+      if (project) {
+        const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion, project);
+        if (conflict) return conflict;
+      }
+      deleteWritingDraft(req.user.id, 'continuation', req.params.id);
+      return { ok: true };
+    }).immediate();
+    return res.status(result.ok ? 200 : 409).json(result);
   });
 
   app.post('/wf/api/projects/:id/claim', requireAuth, writingWriteLimiter, (req, res) => {
@@ -264,7 +263,8 @@ function registerWritingAdminRoutes(app, ctx) {
   app.post('/wf/api/projects/:id/continue', requireAuth, writingWriteLimiter, (req, res) => {
     const content = String(req.body?.content || '').trim();
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
-    const result = continueProjectTx(req.params.id, req.user.id, content);
+    const result = continueProjectTx(req.params.id, req.user.id, content, req.body?.ifVersion, req.body?.clearDraft === true);
+    if (result.conflict) return res.status(409).json(result.conflict);
     if (!result.ok) return fail(res, result.code, result.error);
     let newlyUnlockedAwards = [];
     if (result.added) {
