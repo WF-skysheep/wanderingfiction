@@ -701,6 +701,32 @@ body #main:has(.account-panel:not(.hidden)) {
 #projectDetail .js-manage-project::after { content: "⌄"; display: inline-block; margin-left: 5px; }
 #projectDetail .js-manage-project:is([aria-expanded="true"],:hover) { background: var(--wf-surface); }
 #projectDetail .js-manage-project[aria-expanded="true"]::after { transform: rotate(180deg); }
+.saved-relay {
+  margin-top: 12px;
+  padding-inline: 14px;
+  background: var(--wf-surface);
+  border-radius: var(--wf-radius-sm);
+}
+.saved-relay summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 12px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.saved-relay[open] { padding-bottom: 14px; }
+.saved-relay .meta { margin: 0 0 10px; }
+.saved-relay textarea {
+  display: block;
+  width: 100%;
+  min-height: 7rem;
+  height: 22vh;
+  line-height: 1.75;
+  font-size: 16px;
+  resize: vertical;
+}
+.saved-relay button { margin-top: 8px; min-height: 44px; }
+.saved-relay button + textarea { margin-top: 16px; }
 .project-management:not([hidden]) {
   display: flex;
   flex-wrap: wrap;

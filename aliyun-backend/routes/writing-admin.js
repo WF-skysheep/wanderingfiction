@@ -41,10 +41,15 @@ function registerWritingAdminRoutes(app, ctx) {
     syncWorldbookLegacyLinkedProject,
   } = ctx;
 
+  function changedWriter(req, project) {
+    if (req.body?.ifLockVersion === undefined || req.body.ifLockVersion === project.lock_version) return null;
+    return { ok: false, code: 409, error: '续写状态已变化，请查看最新正文和执笔人，再确认操作' };
+  }
+
   function completeProjectHandler(req, res, { adminMode = false } = {}) {
     const completeTx = db.transaction(() => {
       const project = db
-        .prepare('SELECT id, name, creator_id, status, current_writer_id FROM projects WHERE id = ?')
+        .prepare('SELECT id, name, creator_id, status, current_writer_id, lock_version FROM projects WHERE id = ?')
         .get(req.params.id);
       if (!project) return { ok: false, code: 404, error: '项目不存在' };
       const can = adminMode || req.user.role === 'admin' || project.creator_id === req.user.id;
@@ -52,6 +57,8 @@ function registerWritingAdminRoutes(app, ctx) {
       if (project.status === 'completed') {
         return { ok: true, alreadyCompleted: true, project };
       }
+      const stale = changedWriter(req, project);
+      if (stale) return stale;
 
       const t = nowIso();
       db.prepare(
@@ -63,10 +70,7 @@ function registerWritingAdminRoutes(app, ctx) {
              updated_at = ?
          WHERE id = ?`
       ).run(t, project.id);
-      db.prepare(
-        `DELETE FROM writing_drafts
-         WHERE draft_type = 'continuation' AND project_id = ?`
-      ).run(project.id);
+      // Closing the public story ends the turn, but does not discard anyone's private writing.
 
       if (adminMode || (req.user.role === 'admin' && project.creator_id !== req.user.id)) {
         writeAudit(req.user.id, 'force_complete_project', 'project', project.id, {});
@@ -81,6 +85,12 @@ function registerWritingAdminRoutes(app, ctx) {
     }
 
     const { project } = outcome;
+    const writer = project.current_writer_id;
+    if (writer && writer !== req.user.id) {
+      notifyUser(writer, req.user.id,
+        `《${project.name}》已完结，续写权已释放。保存过的续写草稿可在作品页取回。`,
+        { projectId: project.id, kind: 'project', title: '执笔中的作品已完结', action: 'project' });
+    }
     notifyProjectParticipants(
       project.id,
       req.user.id,
@@ -91,7 +101,7 @@ function registerWritingAdminRoutes(app, ctx) {
         kind: 'project',
         title: '项目已经完结',
         action: 'project',
-      }
+      }, [writer]
     );
     notifyProjectSubscribers(
       project.id,
@@ -101,7 +111,7 @@ function registerWritingAdminRoutes(app, ctx) {
         kind: 'project',
         title: '追更作品已经完结',
         action: 'project',
-      }
+      }, [writer]
     );
     return res.json({ ok: true });
   }
@@ -155,7 +165,7 @@ function registerWritingAdminRoutes(app, ctx) {
   function deleteProjectHandler(req, res, { adminMode = false } = {}) {
     const deleteTx = db.transaction(() => {
       const project = db
-        .prepare('SELECT id, creator_id, worldbook_id FROM projects WHERE id = ?')
+        .prepare('SELECT id, creator_id, worldbook_id, lock_version FROM projects WHERE id = ?')
         .get(req.params.id);
       if (!project) return { ok: false, code: 404, error: '项目不存在' };
 
@@ -163,6 +173,8 @@ function registerWritingAdminRoutes(app, ctx) {
       if (!isAdminAction && project.creator_id !== req.user.id) {
         return { ok: false, code: 403, error: '普通用户只能删除自己创建的项目' };
       }
+      const stale = changedWriter(req, project);
+      if (stale) return stale;
       if (!isAdminAction && projectHasOtherAuthors(project.id)) {
         return { ok: false, code: 409, error: '该作品已有多作者参与接力，不可由个人直接删除' };
       }
@@ -487,7 +499,7 @@ function registerWritingAdminRoutes(app, ctx) {
     releaseExpiredWriterLocks();
     const rows = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.created_at, p.updated_at, p.current_writer_id, p.is_pinned, p.pinned_at,
+        `SELECT p.id, p.name, p.status, p.created_at, p.updated_at, p.current_writer_id, p.lock_version, p.is_pinned, p.pinned_at,
                 u.username AS creator_name, w.username AS writer_name
          FROM projects p
          LEFT JOIN users u ON u.id = p.creator_id

@@ -252,6 +252,12 @@ async function exercise(today, admin) {
   check(!visible('.js-del-project'), '管理操作默认收起');
   q('.js-manage-project').click();
   check(visible('.js-del-project') && visible('.js-complete'), '创建者可管理作品');
+  const previousConfirm = frame.contentWindow.confirm;
+  let confirmation;
+  frame.contentWindow.confirm = message => { confirmation = message; return false; };
+  q('.js-complete').click();
+  check(confirmation.includes('完结') && confirmation.includes('草稿') && !q('.js-complete').disabled, '完结前提示草稿归属并允许取消');
+  frame.contentWindow.confirm = previousConfirm;
   q('.js-reader').click();
   q('#readerMask .mode-control').click();
   check(theme() === 'night' && q('#readerMask').open, '阅读中原地切换');

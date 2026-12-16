@@ -1091,6 +1091,64 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', () => retryVisibleContinuationDraft?.());
 
+function confirmStoryChange(name, writer, remove = false) {
+  const active = writer ? `${writer} 正在执笔。` : '';
+  const warning = remove
+    ? '所有段落和关联的账号草稿都会删除，无法撤销。'
+    : '完结后将停止接力，已保存的草稿仅本人可取回。只有管理员能重新开放。';
+  return confirm(`确认${remove ? '删除' : '完结'}《${name}》？\n${active}${warning}`);
+}
+
+function bindSavedRelay(card, project) {
+  const owner = state.user.id;
+  if (!project || (project.currentWriterId === owner && project.status === 'in_progress')) return;
+  // Never associate a legacy, unscoped device draft with the current account.
+  const localRecord = () => {
+    try {
+      const value = JSON.parse(localStorage.getItem('wf_draft_' + owner + '_' + project.id));
+      return typeof value?.content === 'string' && value.content ? value : null;
+    } catch { return null; }
+  };
+  if (!project.hasMyContinuationDraft && !localRecord()) return;
+  const panel = document.createElement('details');
+  panel.className = 'saved-relay';
+  panel.innerHTML = `<summary class="js-recover-draft">取回我的续写草稿</summary>
+    <p class="meta" role="status"></p><div></div>`;
+  card.querySelector('.project-lines').before(panel);
+  const status = panel.querySelector('p');
+  const body = panel.querySelector('div');
+  function showCopy(label, content) {
+    const text = document.createElement('textarea');
+    text.readOnly = true;
+    text.setAttribute('aria-label', label);
+    text.value = content;
+    const download = document.createElement('button');
+    download.type = 'button';
+    download.className = 'ghost';
+    download.textContent = '下载' + label + ' TXT';
+    download.onclick = () => downloadPlainText(project.name + '-' + label, content);
+    body.append(text, download);
+  }
+  let seq = 0;
+  panel.ontoggle = async () => {
+    const request = ++seq;
+    body.replaceChildren();
+    if (!panel.open) return;
+    status.textContent = '正在读取你的草稿…';
+    const local = localRecord();
+    const receipt = /^[a-f0-9]{32}$/.test(local?.publishId) ? local.publishId : '';
+    const path = '/projects/' + project.id + '/draft' + (receipt ? '?requestId=' + receipt : '');
+    const data = await api(path).catch(() => null);
+    if (request !== seq || !panel.isConnected || !panel.open || state.user?.id !== owner) return;
+    const remote = data?.draft?.content;
+    if (local && !data?.publishedContinuationId && local.content !== remote) showCopy('本机稿', local.content);
+    if (remote) showCopy('账号稿', remote);
+    if (!data) status.textContent = '账号稿读取失败，收起再展开即可重试。';
+    else if (body.children.length) status.textContent = '仅你可见。下载草稿不会接笔或发表。';
+    else status.textContent = data.publishedContinuationId ? '这份草稿已发表，请查看正文。' : '当前没有可取回的草稿。';
+  };
+}
+
 function bindProjectActions(pid) {
   retryVisibleContinuationDraft = rememberVisibleCursor = null;
   const card = document.querySelector('#projectDetail .project[data-id="' + pid + '"]');
@@ -1123,6 +1181,7 @@ function bindProjectActions(pid) {
     }
 
     const currentProject = projectById(pid);
+    bindSavedRelay(card, currentProject);
 
     const subscriptionBtn = card.querySelector('.js-project-subscription');
     if (subscriptionBtn) {
@@ -1666,26 +1725,27 @@ function bindProjectActions(pid) {
     if (submitBtn) submitBtn.onclick = () => submitContinuation();
     if (releaseBtn) releaseBtn.onclick = () => submitContinuation(true);
 
+    async function finishStory(button, remove) {
+      if (!confirmStoryChange(currentProject.name, currentProject.currentWriterName, remove)) return;
+      setButtonBusy(button, true, remove ? '正在删除…' : '正在完结…');
+      try {
+        const body = { ifLockVersion: currentProject.lockVersion };
+        await api('/projects/' + pid + (remove ? '' : '/complete'), { method: remove ? 'DELETE' : 'POST', body });
+        toast(remove ? '项目已删除' : '项目已完成');
+        if (remove) forgetProject(pid);
+        await refreshProjectsAndWorkspace();
+        if (state.user?.role === 'admin') await refreshAdminData();
+      } catch (e) {
+        toast(userErrorMessage(e), true);
+        if (e.status === 409 && card.isConnected && state.selectedProjectId === pid) await loadProjectDetail(pid);
+      } finally {
+        setButtonBusy(button, false);
+      }
+    }
     const completeBtn = card.querySelector('.js-complete');
-    if (completeBtn) completeBtn.onclick = async () => {
-      try {
-        await api('/projects/' + pid + '/complete', { method: 'POST' });
-        toast('项目已完成');
-        await refreshProjectsAndWorkspace();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
-
+    if (completeBtn) completeBtn.onclick = () => finishStory(completeBtn, false);
     const delBtn = card.querySelector('.js-del-project');
-    if (delBtn) delBtn.onclick = async () => {
-      if (!confirm(`确认删除《${currentProject?.name || '当前作品'}》及其所有段落？此操作无法撤销。`)) return;
-      try {
-        await api('/projects/' + pid, { method: 'DELETE' });
-        toast('项目已删除');
-        forgetProject(pid);
-        await refreshProjectsAndWorkspace();
-        if (state.user.role === 'admin') await refreshAdminData();
-      } catch (e) { toast(userErrorMessage(e), true); }
-    };
+    if (delBtn) delBtn.onclick = () => finishStory(delBtn, true);
 
     const reopenBtn = card.querySelector('.js-reopen');
     if (reopenBtn) reopenBtn.onclick = async () => {
@@ -2742,19 +2802,24 @@ el('adminResults').onclick = async event => {
   }
   const command = adminCommands[key];
   const target = view === 'users' ? `账号“${row.username}”` : `《${row.name}》`;
-  if (command.remove && !confirm(`确认删除${target}？此操作无法撤销。`)) return;
+  const closingStory = key === 'complete' || key === 'del-project';
+  if (closingStory) {
+    if (!confirmStoryChange(row.name, row.writer_name, command.remove)) return;
+  } else if (command.remove && !confirm(`确认删除${target}？此操作无法撤销。`)) return;
   if (key === 'release-writer' && !confirm(`确认释放${target}的续写权？系统会通知当前执笔人。`)) return;
   adminList.busy = true;
   setButtonBusy(button, true, '处理中…');
   try {
     const url = `/admin/${view}/${encodeURIComponent(row.id)}`;
-    if (command.remove) await api(url, { method: 'DELETE' });
-    else await api(url + '/' + key, { method: 'POST' });
+    const body = closingStory ? { ifLockVersion: row.lock_version } : undefined;
+    if (command.remove) await api(url, { method: 'DELETE', body });
+    else await api(url + '/' + key, { method: 'POST', body });
     if (key === 'del-project') forgetProject(row.id);
     toast(command.result);
     await Promise.all([refreshAdminData(), refreshProjectsAndWorkspace()]);
   } catch (error) {
     toast(userErrorMessage(error), true);
+    if (closingStory && error.status === 409) await refreshAdminData();
   } finally {
     adminList.busy = false;
     setButtonBusy(button, false);
@@ -4145,17 +4210,20 @@ el('readerCopy').onclick = async () => {
     toast('复制失败，请手动选择文本', true);
   }
 };
-el('readerExport').onclick = () => {
-  if (!readerProject) return;
-  const blob = new Blob([storyText(readerProject)], { type: 'text/plain;charset=utf-8' });
+function downloadPlainText(name, content) {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = readerProject.name + '.txt';
+  a.download = name + '.txt';
   document.body.appendChild(a);
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+el('readerExport').onclick = () => {
+  if (!readerProject) return;
+  downloadPlainText(readerProject.name, storyText(readerProject));
   toast('已导出 TXT');
 };
 

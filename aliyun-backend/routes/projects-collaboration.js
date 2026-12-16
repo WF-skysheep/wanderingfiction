@@ -310,11 +310,15 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     releaseExpiredWriterLocks(req.params.id);
     const project = db
       .prepare(
-        `SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at, p.worldbook_id, p.legacy_worldbook_title, p.legacy_worldbook_note, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+        `SELECT p.id, p.name, p.status, p.creator_id, p.lock_version, p.current_writer_id, p.claimed_at, p.worldbook_id, p.legacy_worldbook_title, p.legacy_worldbook_note, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
                 cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title,
                 (SELECT d.updated_at FROM writing_drafts d
                  WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
                  LIMIT 1) AS writer_draft_updated_at,
+                EXISTS(
+                  SELECT 1 FROM writing_drafts d
+                  WHERE d.owner_id = ? AND d.draft_type = 'continuation' AND d.project_id = p.id
+                ) AS my_draft,
                 (SELECT COUNT(*) FROM project_subscriptions ps
                  WHERE ps.project_id = p.id) AS subscriber_count,
                 EXISTS(
@@ -327,7 +331,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
          LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
          WHERE p.id = ?`
       )
-      .get(req.user.id, req.params.id);
+      .get(req.user.id, req.user.id, req.params.id);
     if (!project) return fail(res, 404, '项目不存在');
 
     const continuations = db
@@ -359,6 +363,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       .all(project.id, project.id);
     const payload = mapProjectPayload(project, continuations);
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
+    payload.hasMyContinuationDraft = Boolean(project.my_draft);
+    if (req.user.id === project.creator_id || req.user.role === 'admin') payload.lockVersion = project.lock_version;
     const legacyWorldbook = getProjectLegacyWorldbookNote(project);
     payload.legacyWorldbookTitle = legacyWorldbook ? legacyWorldbook.title : '';
     payload.legacyWorldbookNote = legacyWorldbook ? legacyWorldbook.note : '';
@@ -386,7 +392,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
         root.replyPreview.push(preview);
       }
     }
-    return res.json({ project: payload });
+    return res.set('Cache-Control', 'no-store').json({ project: payload });
   });
 
   app.post('/wf/api/projects/:id/worldbook', requireAuth, (_req, res) => {

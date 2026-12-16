@@ -183,6 +183,33 @@ async function run() {
     assert.equal(db.prepare("SELECT COUNT(*) n FROM messages WHERE kind = 'continuation' AND project_id = ?")
       .get(projectId).n, 1);
 
+    // Completion ends the writing turn. Both writers retain their own private text.
+    const storyPath = `/wf/api/projects/${projectId}`;
+    const detail = async cookie => (await req(baseUrl, storyPath, { cookie })).data.project;
+    const beforeClose = await detail(aliceCookie);
+    assert.equal(beforeClose.hasMyContinuationDraft, true);
+    assert.equal(typeof beforeClose.lockVersion, 'number');
+    assert(!JSON.stringify(beforeClose).includes('本轮新写的正文'));
+    const finish = ifLockVersion => req(baseUrl, storyPath + '/complete', {
+      cookie: aliceCookie, method: 'POST', body: { ifLockVersion },
+    });
+    assert.equal((await finish(beforeClose.lockVersion - 1)).response.status, 409);
+    assert.equal((await detail(bobCookie)).currentWriterName, 'bob');
+    assert.equal((await postBob(storyPath + '/subscription')).response.status, 200);
+    assert.equal((await finish(beforeClose.lockVersion)).response.status, 200);
+    assert.equal((await finish(beforeClose.lockVersion)).data.alreadyCompleted, true);
+    const closed = await detail(bobCookie);
+    assert.equal(closed.status, 'completed');
+    assert.equal(closed.currentWriterId, null);
+    assert.equal(closed.hasMyContinuationDraft, true);
+    assert(!JSON.stringify(closed).includes('未提交的珍贵草稿'));
+    assert.equal((await req(baseUrl, draftUrl, { cookie: aliceCookie })).data.draft.content, '未提交的珍贵草稿');
+    assert.equal((await req(baseUrl, draftUrl, { cookie: bobCookie })).data.draft.content, '本轮新写的正文');
+    assert.equal((await postBob(draftUrl, { content: '不得更改' })).response.status, 409);
+    assert.equal((await postBob(claimUrl)).response.status, 409);
+    const notices = (await req(baseUrl, '/wf/api/messages', { cookie: bobCookie })).data.messages;
+    assert.equal(notices.filter(m => m.projectId === projectId && m.title.includes('完结')).length, 1);
+
     // Verify Android v1.1.23 backward-compatible endpoints stay 200 OK
     for (const ep of [
       '/wf/api/flow/summary',
