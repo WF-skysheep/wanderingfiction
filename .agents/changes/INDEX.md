@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 23:07 | `android` | `committed-local` | 删除 Android 协作室不可达的大纲/讨论/评审/任务旧代码及死辅助方法与冗余构造器，收拢为创作团队，净减约 1935 行，无接口与行为变更 | [2026-12-16-2307-android-remove-unreachable-collaboration-code.md](./2026-12-16-2307-android-remove-unreachable-collaboration-code.md) |
 | 2026-12-16 22:40 | `fullstack` | `deployed-aliyun` | 完结确认并保护私人续写稿，状态变更阻止旧页面误操作，执笔人收到提醒并可取回草稿 | [2026-12-16-2240-preserve-private-drafts-on-completion.md](./2026-12-16-2240-preserve-private-drafts-on-completion.md) |
 | 2026-12-16 22:33 | `fullstack` | `deployed-aliyun` | 接力提交断网后核对发表结果，避免已发段落变冲突草稿，接笔冲突同步执笔状态 | [2026-12-16-2233-recover-relay-publication.md](./2026-12-16-2233-recover-relay-publication.md) |
 | 2026-12-16 22:26 | `fullstack` | `deployed-aliyun` | 评论通知展开对应留言和回复，标注书名段号，回看原文并保留回复草稿 | [2026-12-16-2226-targeted-paragraph-notices.md](./2026-12-16-2226-targeted-paragraph-notices.md) |
