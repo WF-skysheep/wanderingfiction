@@ -163,15 +163,50 @@ async function bootstrap() {
 
   el('adminPanel').classList.add('hidden');
   el('btnAdmin').setAttribute('aria-expanded', 'false');
-  await Promise.all([
-    refreshProjects(resumeId),
-    refreshCreatorWorkspace(),
-  ]);
-  // An explicit story link should land on the story in a stacked layout.
-  // Don't steal a later scroll, keyboard focus or navigation.
-  if (requestedProjectId && state.selectedProjectId === requestedProjectId &&
-      !location.hash && window.scrollY < 4 && document.activeElement === document.body) {
-    focusProjectPanel();
+  const app = el('appArea');
+  const direct = requestedProjectId && !location.hash && window.scrollY < 4 &&
+    document.activeElement === document.body && !window.matchMedia('(min-width: 980px)').matches;
+  app.classList.toggle('story-entry', Boolean(direct));
+  // The first lobby rows and the writing progress arrive independently.
+  // Reserve their space before painting, without delaying a usable story.
+  app.classList.add('lobby-pending');
+  const awards = el('writingAwardStrip');
+  if (awards.classList.contains('hidden')) {
+    awards.classList.remove('hidden');
+    awards.setAttribute('aria-busy', 'true');
+    awards.textContent = '正在读取写作进度…';
+  }
+  const loading = Promise.all([refreshProjects(resumeId), refreshCreatorWorkspace()]);
+  if (!direct) return loading;
+  el('returnProjectList').hidden = false;
+  focusProjectPanel();
+  await keepStoryInView(requestedProjectId, loading);
+}
+
+// A slow shelf can grow *above* the first paragraph. Some browsers compensate
+// for this automatically. Correct only the remaining displacement while the
+// initial requests are outstanding, following the reader's own scrolling.
+async function keepStoryInView(projectId, loading) {
+  if (typeof ResizeObserver !== 'function') return loading;
+  const panel = el('projectDetailPanel');
+  const top = () => panel.getBoundingClientRect().top;
+  let position = top();
+  const remember = () => { position = top(); };
+  const adjust = () => {
+    if (state.selectedProjectId !== projectId || document.activeElement !== el('projectDetailTitle') ||
+        position > 24 || window.matchMedia('(min-width: 980px)').matches) return;
+    const delta = top() - position;
+    if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
+  };
+  const observer = new ResizeObserver(adjust);
+  for (const id of ['writingAwardStrip', 'creatorWorkspace', 'projectsPanel']) observer.observe(el(id));
+  window.addEventListener('scroll', remember, { passive: true });
+  try {
+    await loading;
+    adjust();
+  } finally {
+    window.removeEventListener('scroll', remember);
+    observer.disconnect();
   }
 }
 
@@ -250,6 +285,7 @@ function announceUnlockedAwards(awards) {
 function renderWritingAwardStrip(summary) {
   const strip = el('writingAwardStrip');
   if (!strip) return;
+  strip.removeAttribute('aria-busy');
   if (!state.user || !summary) {
     strip.classList.add('hidden');
     strip.innerHTML = '';
@@ -628,7 +664,7 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
   if (!projectId) return;
   const requestId = ++state.projectDetailRequest;
   const detail = el('projectDetail');
-  detail.innerHTML = '<p class="muted">正在加载故事内容...</p>';
+  detail.innerHTML = '<p class="muted story-loading" role="status">正在加载故事内容…</p>';
   // The comment dialog can still mutate a thread while the detail view is reloading.
   const request = loadingDetail = {projectId, summaries: new Map()};
   const current = () => requestId === state.projectDetailRequest && state.selectedProjectId === projectId;
@@ -688,6 +724,7 @@ function renderProjectBriefList() {
   syncLobbyStatus();
   el('returnProjectList').hidden = !state.selectedProjectId && !state.projects.length;
   if (lobbyLoading) return;
+  el('appArea').classList.remove('lobby-pending');
   if (lobbyFailed) {
     list.replaceChildren();
     return;

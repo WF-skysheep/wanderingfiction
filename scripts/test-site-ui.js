@@ -174,7 +174,16 @@ async function exercise(today, admin) {
   await until(() => q('#msgList').textContent.trim(), '通知重试成功');
   q('#closeMsg').click();
 
-  await load('life.html', '#dayProgressLink');
+  // Hold a single route in the isolated server. The footer must not be a
+  // clickable placeholder for the list, even on a warm session.
+  const hold = name => fetch('/hold/' + name, { method: 'POST' });
+  await hold('tree');
+  await load('life.html', '#whoami');
+  await until(() => q('#whoami').textContent.includes('正在读取清单'), '清单加载状态');
+  check(getComputedStyle(q('.site-footer')).visibility === 'hidden', '等待清单时不提前显示页脚');
+  await hold('release');
+  await until(() => visible('#dayProgressLink'), '清单读取完毕');
+  check(getComputedStyle(q('.site-footer')).visibility === 'visible', '清单就绪后保留站点说明');
   check(!calls('messages/unread-count'), '清单无需额外拉取未读数');
   q('#dayProgressLink').click();
   check(doc().activeElement === q('#daySummary'), '点进度直达三环');
@@ -182,9 +191,17 @@ async function exercise(today, admin) {
   check(doc().activeElement === q('#dayProgressLink'), '从明细返回');
   const novelName = '来自链接的书' + 'W'.repeat(74);
   const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
+  await hold('projects');
   await load('wf.html?project=' + novel.projectId, '.js-reader');
-  await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链聚焦作品');
-  check(q('#projectDetailPanel').getBoundingClientRect().top < 32, '长篇直链跳过项目列表');
+  await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链不必等待慢书架');
+  doc().documentElement.style.overflowAnchor = 'none';
+  const storyTop = () => q('#projectDetailPanel').getBoundingClientRect().top;
+  const firstTop = storyTop();
+  check(firstTop >= 0 && firstTop < 32, '长篇直链跳过项目列表');
+  await hold('release');
+  await until(() => visible('.project-brief') && !q('#writingAwardStrip').hasAttribute('aria-busy'), '其余内容就绪');
+  await tick();
+  check(Math.abs(storyTop() - firstTop) <= 2, '书架迟到不推动已可读的正文');
   q('.js-reader').click();
   check(q('#readerShell').clientWidth <= Number(frame.width) && q('#readerClose').getBoundingClientRect().right <= Number(frame.width),
     '无空格长书名也能在手机上读到完整一行并点到关闭');
@@ -447,6 +464,22 @@ async function main() {
       if (!attempts++) return res.status(503).json({ error: '助手暂不可用' });
       if (req.body.history.length) return res.status(400).json({ error: '历史包含未成功的提问' });
       res.json({ answer: '进度说明'.repeat(350) + '最后一行' });
+    });
+    let held;
+    app.post('/hold/:key', (req, res) => {
+      if (req.params.key === 'release') {
+        held.release();
+        held = null;
+      } else {
+        const path = req.params.key === 'tree' ? '/wf/api/life/tree' : '/wf/api/projects';
+        held = { path };
+        held.ready = new Promise(resolve => { held.release = resolve; });
+      }
+      res.sendStatus(204);
+    });
+    app.use(async (req, _res, next) => {
+      if (held?.path === req.path && req.method === 'GET') await held.ready;
+      next();
     });
     const unavailable = new Set();
     for (const route of ['auth/me', 'worldbooks', 'messages', 'community/profile']) {

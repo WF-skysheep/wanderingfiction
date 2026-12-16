@@ -3455,7 +3455,9 @@
       state.user = me.user;
       el('authGate').classList.add('hidden');
       el('whoami').textContent = '正在读取清单…';
+      document.documentElement.dataset.sessionState = 'pending';
       await refresh();
+      delete document.documentElement.dataset.sessionState;
       el('whoami').textContent = me.user.username;
       el('lifeApp').classList.remove('hidden');
       el('walletBar').classList.remove('hidden');

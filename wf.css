@@ -190,8 +190,30 @@ button[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; box-shad
   gap: 14px;
 }
 .grid > * { min-width: 0; }
+#writingAwardStrip[aria-busy="true"] {
+  min-height: 70px;
+  font-size: var(--wf-text-sm);
+  color: var(--wf-muted);
+}
+.lobby-pending #projectBriefList:empty {
+  height: clamp(288px, 55svh, 504px);
+  background:
+    linear-gradient(transparent 12px, var(--wf-border) 12px 24px, transparent 24px) 12px 0 / 52% 72px repeat-y,
+    linear-gradient(transparent 34px, var(--wf-border) 34px 42px, transparent 42px) 12px 0 / 35% 72px repeat-y;
+}
+.story-entry #projectDetailPanel { min-height: calc(100svh - 30px); }
+.story-loading::after {
+  content: "";
+  display: block;
+  height: 98px;
+  margin-top: 24px;
+  opacity: .65;
+  background: repeating-linear-gradient(var(--wf-border) 0 10px, transparent 10px 28px);
+  clip-path: polygon(0 0, 75% 0, 75% 20%, 100% 20%, 100% 80%, 57% 80%, 57% 100%, 0 100%);
+}
 @media (min-width: 980px) {
   .grid { grid-template-columns: minmax(286px, 27%) minmax(0, 1fr); gap: 18px; }
+  .story-entry #projectDetailPanel { min-height: 44vh; }
 }
 
 .creator-workspace {
@@ -602,8 +624,11 @@ body #main:has(.account-panel:not(.hidden)) {
   transform: none;
   transition: none;
 }
+/* The seven preview cards determine the initial scroll offset of a linked story.
+   Only defer layout for the extra rows of an expanded shelf. */
+.writing-page #projectBriefList .project-brief:nth-child(-n+7),
+.writing-page #projectBriefList .project-brief[aria-pressed="true"] { content-visibility: visible; }
 .writing-page #projectBriefList .project-brief[aria-pressed="true"] {
-  content-visibility: visible;
   background: var(--wf-primary-soft);
   border-color: transparent;
   box-shadow: inset 3px 0 var(--home-accent);

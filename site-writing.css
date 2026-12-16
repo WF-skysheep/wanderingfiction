@@ -416,6 +416,14 @@ body.writing-page :where(.sub-card, .project, .workspace-item, .public-reader) {
   background: var(--home-surface);
 }
 
+/* A footer link must not appear in the gap where an incoming page will land.
+   Keep it available on empty, offline and retry states. */
+:root[data-session-state="pending"] .writing-page .site-footer,
+#appShell:not(.hidden):has(#archiveStatus:not(.hidden) #archiveRetry.hidden) ~ .site-footer {
+  visibility: hidden;
+}
+#archiveTotal:empty { visibility: hidden; min-height: 26px; }
+
 /* 会话校验期间不先下载访客欢迎图。连接失败时保留原页重试。 */
 :root[data-session-state] .writing-page .writing-page-banner,
 body[data-wf-page="life"]:has(#authGate.hidden) .topbar.writing-page-banner {
