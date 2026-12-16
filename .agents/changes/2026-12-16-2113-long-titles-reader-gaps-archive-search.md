@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 21:13:11 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "a8a77be"
 summary: "长标题不再挤走阅读器、团队、目标和归档控件，续读保留段前位置，归档搜索兼容拼音输入"
 files_changed:
@@ -40,7 +40,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 隔离 Chrome 触屏模式 15 个状态 × 9 个宽度，40 字符账号、80 字符书名、120 字符目标、26 条事项，页面及可操作控件无横向越界。年度热力图和趋势图保留组件内横滚。320px 时阅读器、目标页及归档页宽回到 320px，关闭按钮右界 308px。相同纸色 360×740 下 21 个位置最大恢复误差从 401px 降至 0。字号、旋转和作者标记通过，读完第 6 段后新增内容直达第 7 段。归档模拟 IME 组词与关键词筛选、TXT 和 JSON 全文下载通过。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `5e1374d` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.uvbsN7FD`。仅更新静态文件，未重启 API。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- Chrome 真实登录，本轮专用 73 字符标题、79 字正文作品实测 320×568，阅读器内外宽均为 320px，关闭按钮右界为 308px。标题区下移 40px，关闭、刷新并从大厅继续阅读后仍为 40px。测试评论删除后回读无评论，删除作品后刷新按全名无结果，写作累计恢复。目标目录和我的历史归档在同宽下均无横溢，确认归档导出控件在场，未检索、导出或修改存量内容。组词与导出内容仅在隔离样本验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

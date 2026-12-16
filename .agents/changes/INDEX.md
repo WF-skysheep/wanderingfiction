@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-16 21:13 | `frontend` | `committed-local` | 长标题不再挤走阅读器、团队、目标和归档控件，续读保留段前位置，归档搜索兼容拼音输入 | [2026-12-16-2113-long-titles-reader-gaps-archive-search.md](./2026-12-16-2113-long-titles-reader-gaps-archive-search.md) |
+| 2026-12-16 21:13 | `frontend` | `deployed-aliyun` | 长标题不再挤走阅读器、团队、目标和归档控件，续读保留段前位置，归档搜索兼容拼音输入 | [2026-12-16-2113-long-titles-reader-gaps-archive-search.md](./2026-12-16-2113-long-titles-reader-gaps-archive-search.md) |
 | 2026-12-16 21:04 | `fullstack` | `deployed-aliyun` | 助手仅记录成功问答，跨页同步清空，保留长答与失败输入，可停止等待，修复首页窄屏和清单点击范围 | [2026-12-16-2104-assistant-retry-clear-and-touch.md](./2026-12-16-2104-assistant-retry-clear-and-touch.md) |
 | 2026-12-16 20:55 | `frontend` | `deployed-aliyun` | 修复独立模拟盘及简报导航溢出和对比度，提高主站页脚可点范围，压缩窄屏只读归档空白 | [2026-12-16-2055-responsive-archive-trade-navigation.md](./2026-12-16-2055-responsive-archive-trade-navigation.md) |
 | 2026-12-16 20:44 | `fullstack` | `deployed-aliyun` | 快速换书、搜索和切日取消已过时读取，日常与目标等新增支持原样重试，日常响应不再附带无关目标树 | [2026-12-16-2044-navigation-cancel-life-create.md](./2026-12-16-2044-navigation-cancel-life-create.md) |
