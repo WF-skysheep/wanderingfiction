@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 19:53:16 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "88e59b0"
 summary: "跨标签页切换账号时拦截旧页写入，返回页面先核对账号并保护未提交输入，助手新对话按账号分开"
 files_changed:
@@ -48,7 +48,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 隔离双账号复现并修复误存，旧开篇的 POST、DELETE 和退出被拦，另一账号稿仍为空。隔离 Chrome 多标签登录退出、无本机存储、断网、访客、助手晚到消息通过。真实浏览器历史缓存命中后，同账号原文、选区、焦点恢复，另一账号无旧清单。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `bb40168` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.l4MZd0Up`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 跨域预检允许并公开新头。线上 Chrome 登录并前进后退，首页和清单保持一致，专属临时作品开篇及评论回读和删除均成功。从首页返回该作品正确，新增 11 字清理后恢复原进度，刷新按书名无结果。没有操作线上账号切换或历史对话。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
