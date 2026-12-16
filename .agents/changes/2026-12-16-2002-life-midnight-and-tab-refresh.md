@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 20:02:35 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "18ad43a"
 summary: "清单按北京时间换日，保留在编日期和输入，合并跨标签页同步，刷新失败保留现有进度，校正排期计分帮助"
 files_changed:
@@ -38,7 +38,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 360/1280 隔离回归覆盖空闲与编辑中换日、通知合并与故障。另测 320 屏、真实多标签、模拟时钟零点、迟到读取、挑选窗口、中文输入法。四条通知只发一组读取，另一页写入后首页从 1/4 到 1/5。跨天和同步没有产生额外写入。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `8098cfc` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.E3uRo0LC`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 线上 Chrome 已登录，首页与清单双标签。独立临时日常设零分、不重复，首页无需刷新从 2/7 到 2/8；刷新清单仅一项，核对确认框后删除本轮数据，首页自动回 2/7。刷新确认临时名称消失、未完成数和日常积分不变。跨零点用隔离时钟验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
