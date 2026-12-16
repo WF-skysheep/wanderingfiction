@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-16 22:40 | `fullstack` | `committed-local` | 完结确认并保护私人续写稿，状态变更阻止旧页面误操作，执笔人收到提醒并可取回草稿 | [2026-12-16-2240-preserve-private-drafts-on-completion.md](./2026-12-16-2240-preserve-private-drafts-on-completion.md) |
+| 2026-12-16 22:40 | `fullstack` | `deployed-aliyun` | 完结确认并保护私人续写稿，状态变更阻止旧页面误操作，执笔人收到提醒并可取回草稿 | [2026-12-16-2240-preserve-private-drafts-on-completion.md](./2026-12-16-2240-preserve-private-drafts-on-completion.md) |
 | 2026-12-16 22:33 | `fullstack` | `deployed-aliyun` | 接力提交断网后核对发表结果，避免已发段落变冲突草稿，接笔冲突同步执笔状态 | [2026-12-16-2233-recover-relay-publication.md](./2026-12-16-2233-recover-relay-publication.md) |
 | 2026-12-16 22:26 | `fullstack` | `deployed-aliyun` | 评论通知展开对应留言和回复，标注书名段号，回看原文并保留回复草稿 | [2026-12-16-2226-targeted-paragraph-notices.md](./2026-12-16-2226-targeted-paragraph-notices.md) |
 | 2026-12-16 22:14 | `frontend` | `deployed-aliyun` | 复盘趋势在手机上先显示本周或本月，旋转与筛选保持回看位置，数值可朗读 | [2026-12-16-2214-mobile-trend-current-period.md](./2026-12-16-2214-mobile-trend-current-period.md) |

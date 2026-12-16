@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 22:40:57 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "06aa53e"
 summary: "完结确认并保护私人续写稿，状态变更阻止旧页面误操作，执笔人收到提醒并可取回草稿"
 files_changed:
@@ -38,7 +38,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 两人分别在 375 及 320 像素页面操作，确认前取消和旧状态拦截均无数据变动。确认后创建者看不到对方稿件，执笔者仅收到一条通知，清空测试浏览器本机数据后也能取回账号稿。两份不同私稿分别下载并逐字比对，503 仍能取本机稿，重试恢复两稿，320/667/768/1280 无横溢。旧页删除遇到新执笔人时被拦截。另测两位作者的稿件隔离、重复完结和完结后不能续写。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `0d02b6d` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.AhH26Fsd`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 上线后网页命中 `wf.js?v=43` 和 `wf.css?v=37`，接口健康检查正常。原 Chrome 真实登录页再次连接超时，线上登录后的完结和取稿未验收，未在生产创建或操作作品。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
