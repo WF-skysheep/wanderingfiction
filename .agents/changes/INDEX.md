@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-16 20:26 | `fullstack` | `committed-local` | 广场、团队、通知与助手使用原生弹窗并修复横屏，资料和消息失败可重试，通知按页查看与筛选未读 | [2026-12-16-2026-dialog-focus-inbox-pages.md](./2026-12-16-2026-dialog-focus-inbox-pages.md) |
+| 2026-12-16 20:26 | `fullstack` | `deployed-aliyun` | 广场、团队、通知与助手使用原生弹窗并修复横屏，资料和消息失败可重试，通知按页查看与筛选未读 | [2026-12-16-2026-dialog-focus-inbox-pages.md](./2026-12-16-2026-dialog-focus-inbox-pages.md) |
 | 2026-12-16 20:12 | `fullstack` | `deployed-aliyun` | 长篇详情按十段切换与直达最新，大厅只保留摘要，沉浸和上文保持全文，删除前核对段落 | [2026-12-16-2012-long-story-navigation-and-delete-check.md](./2026-12-16-2012-long-story-navigation-and-delete-check.md) |
 | 2026-12-16 20:02 | `fullstack` | `deployed-aliyun` | 清单按北京时间换日，保留在编日期和输入，合并跨标签页同步，刷新失败保留现有进度，校正排期计分帮助 | [2026-12-16-2002-life-midnight-and-tab-refresh.md](./2026-12-16-2002-life-midnight-and-tab-refresh.md) |
 | 2026-12-16 19:53 | `fullstack` | `deployed-aliyun` | 跨标签页切换账号时拦截旧页写入，返回页面先核对账号并保护未提交输入，助手新对话按账号分开 | [2026-12-16-1953-cross-tab-account-guard.md](./2026-12-16-1953-cross-tab-account-guard.md) |

@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 20:26:30 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "4ae414d"
 summary: "广场、团队、通知与助手使用原生弹窗并修复横屏，资料和消息失败可重试，通知按页查看与筛选未读"
 files_changed:
@@ -43,7 +43,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 独立 Chrome 320/360/667/1280 宽和 axe 通过。广场、团队、通知、评论、助手底页滚动 0，Esc 还焦；667×375 内层底边 366，外框 367。资料/通知/团队 503、迟到响应、切换及保存中输入、跨账号助手、禁存储均复验。208 条通知最早一条未读，旧默认 JSON 59348 字符，网页首屏 5982，连点已读仅一次 POST。并发启动遇两次 Chrome 自身动态库加载失败，单独重跑通过。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `d43f1a1` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.9jnOIvjW`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 线上真实登录实测消息共两页，第二页与返回第一页显示正常，原 0 未读，未改动通知或资料。Chrome 667×375 方向键切三标签、资料加载、Esc 与助手返回聚焦通过。专属临时作品 9 字，回读并核对 1 位成员、团队弹窗、评论发布删除及重开空列表。删除本次作品刷新搜索未匹配，字数恢复 2751，清单 2/7。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
