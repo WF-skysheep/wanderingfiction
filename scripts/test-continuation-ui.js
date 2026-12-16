@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=24','wf.js?v=25']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=25','wf.js?v=26']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -124,13 +124,16 @@ async function browserTest() {
   state.projects.push(book);
   const toc = () => el('readerTocButton').click();
   const paragraph = () => reader.querySelector('[data-segment="4"][data-paragraph="1"]');
-  const top = () => paragraph().getBoundingClientRect().top - shell.querySelector('.reader-bar').getBoundingClientRect().bottom;
+  const top = () => paragraph().getBoundingClientRect().top - shell.getBoundingClientRect().top;
   openReader(book.id);
   toc();
   eq(el('readerTocList').children.length,10,'one entry per continuation, not per line break');
   ok(!el('readerTocList').querySelector('b') && !reader.querySelector('b'), 'render excerpts as plain text');
   el('readerTocList').children[4].click();
   ok(!el('readerToc').open && el('readerLocation').textContent.includes('第 5 / 10 段'),'jump to chosen continuation');
+  const jumpTop = shell.scrollTop;
+  el('readerClose').scrollIntoView({block:'center'});
+  eq(shell.scrollTop,jumpTop,'bringing toolbar controls into view cannot move the bookmark');
   shell.scrollTop += top() + 100;
   const before = readerPosition();
   eq([before.id,before.paragraph],['segment-4',1],'long paragraph position');

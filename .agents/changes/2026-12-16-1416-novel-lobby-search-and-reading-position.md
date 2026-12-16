@@ -35,13 +35,14 @@ files_changed:
 
 - `GET /wf/api/projects?summary=1` 沿用 requireAuth、q、page、limit 和原响应结构。可选 scope 取 all（默认）、open（连载且未领笔）、subscribed（本人追更）、mine（本人发起或已发表续写）。其他值返回 400。仅使用固定 SQL 片段和绑定参数。未改非摘要接口、数据库、权限、安卓客户端或依赖。
 - 新增本机键 `wf_reader_position:<userId>:<projectId>`，仅保存 id、segment、paragraph、offset、endId，按 id 恢复，不存正文，不上传，不跨浏览器同步。回到开头清除。原字号和作者标记偏好键不变。浏览器地址仅记作品 ID，不写搜索词。
-- `wf.html` 引用 `wf.css?v=24`、`wf.js?v=25`。两处缓存断言均已同步。未更改全站共享资源。
+- `wf.html` 引用 `wf.css?v=25`、`wf.js?v=26`。两处缓存断言均已同步。未更改全站共享资源。
 
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - `npm run check`、`npm test`、`git diff --check` 通过。Chrome 下分别运行 test-collaboration-room、test-continuation-ui、test-relay-reference、test-life-ui，360px 和 1280px 均通过。样式断点按既有检查收敛至 720px。
 - 独立临时 SQLite 和本地 Express + Chrome 实测 69 部作品、跨页查找、追更/取消、手动领笔、保留草稿、续写发表、刷新与横竖屏恢复、管理员按需加载。普通用户和管理员在 320 至 1440px 共 11 种宽度下未检测到横向溢出或脚本异常。以上均为本地验证。
-- 以 `0d015e3` 为基准，仅提交本轮文件，排除工作区已有未跟踪内容。随代码提交后先推送 origin/main。当前未部署，待发布后回填公网核验与真实账号验收状态。
+- 以 `0d015e3` 为基准，仅提交本轮文件，排除工作区已有未跟踪内容。随代码提交后先推送 origin/main。首版 `49e9145` 已推送 origin/main 并部署到阿里云，六个运行文件与提交一致，备份在 `/home/tianyang/backups/wf-reader-49e9145.Wxf88iqG`。
+- 首轮线上真实账号验证发现，工具栏按钮被 scrollIntoView 居中时会滚动正文。新增断言先在旧布局复现，再把 `.reader-bar` 移到 `#readerShell` 外，使用独立网格行并以正文视口为定位基准。新测试在两种宽度下通过，已重跑全套 npm 检查与 11 宽度浏览器检查。此修订随本记录提交，待部署与清理临时作品。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

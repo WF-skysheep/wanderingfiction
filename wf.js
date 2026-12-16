@@ -3096,7 +3096,6 @@ let readerWidth = 0;
 let readerFont = 1;
 let showAuthors = false;
 const readerShell = el('readerShell');
-const readerBar = readerShell.querySelector('.reader-bar');
 const readerToc = el('readerToc');
 
 function readerKey(p) {
@@ -3153,10 +3152,10 @@ function renderReaderBody() {
 }
 
 // Anchor to a published continuation and its paragraph, never the height of the whole story.
-// A binary search keeps long manuscripts cheap to track. The sticky bar hides the top edge.
+// A binary search keeps long manuscripts cheap to track. Use the scroll viewport as the origin.
 function readerPosition() {
   if (!readerParagraphs.length || readerShell.scrollTop <= 1) return null;
-  const edge = readerBar.getBoundingClientRect().bottom + 12;
+  const edge = readerShell.getBoundingClientRect().top + 12;
   let low = 0, high = readerParagraphs.length;
   while (low < high) {
     const mid = (low + high) >> 1;
@@ -3187,7 +3186,7 @@ function restorePosition(mark) {
     const node = nodes[Math.min(mark.paragraph, nodes.length - 1)];
     if (node) {
       const rect = node.getBoundingClientRect();
-      readerShell.scrollTop += rect.top - readerBar.getBoundingClientRect().bottom - 12 + rect.height * mark.offset;
+      readerShell.scrollTop += rect.top - readerShell.getBoundingClientRect().top - 12 + rect.height * mark.offset;
     } else readerShell.scrollTop = 0;
   }
   updateReaderProgress();

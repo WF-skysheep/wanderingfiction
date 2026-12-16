@@ -1734,7 +1734,21 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 
 .reader-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 
-#readerShell { overflow-anchor: none; overscroll-behavior: contain; }
+/* Toolbar focus and scrollIntoView must never scroll the prose underneath. */
+#readerMask[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+#readerMask > .reader-bar { position: relative; }
+#readerShell {
+  position: relative;
+  inset: auto;
+  min-width: 0;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+#readerShell:focus-visible { outline: 1px solid var(--wf-gold-line); outline-offset: -1px; }
 #readerTitle { flex: 1 1 auto; }
 #readerLocation {
   white-space: nowrap;
@@ -1743,7 +1757,7 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   font-variant-numeric: tabular-nums;
   margin-right: 8px;
 }
-#readerShell .reader-tools { flex-shrink: 0; }
+#readerMask .reader-tools { flex-shrink: 0; }
 #readerTocButton {
   display: inline-flex;
   align-items: center;
@@ -1801,11 +1815,11 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 #readerTocList button[aria-current] strong { color: var(--wf-gold); }
 #readerShell .reader-paper, #projectDetail .line-content { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
-  #readerShell .reader-bar { flex-wrap: wrap; padding: 9px 12px; }
+  #readerMask .reader-bar { flex-wrap: wrap; padding: 9px 12px; }
   #readerTitle { flex: 1 1 0; }
   #readerLocation { margin-right: 0; }
-  #readerShell .reader-tools { width: 100%; justify-content: space-between; gap: 5px; }
-  #readerShell .reader-tools button { min-width: 44px; min-height: 44px; padding: 6px 8px; }
+  #readerMask .reader-tools { width: 100%; justify-content: space-between; gap: 5px; }
+  #readerMask .reader-tools button { min-width: 44px; min-height: 44px; padding: 6px 8px; }
   #readerClose { order: 1; }
   #readerCopy, #readerExport { order: 2; flex: 1; }
 }
