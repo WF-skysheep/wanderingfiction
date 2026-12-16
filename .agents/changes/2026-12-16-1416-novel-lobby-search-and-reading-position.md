@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 14:16:16 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "0d015e3"
 summary: "网页项目大厅支持书名和创建者搜索、可接力与个人筛选，沉浸阅读新增段落目录和本机进度，收紧登录后首屏"
 files_changed:
@@ -42,7 +42,9 @@ files_changed:
 - `npm run check`、`npm test`、`git diff --check` 通过。Chrome 下分别运行 test-collaboration-room、test-continuation-ui、test-relay-reference、test-life-ui，360px 和 1280px 均通过。样式断点按既有检查收敛至 720px。
 - 独立临时 SQLite 和本地 Express + Chrome 实测 69 部作品、跨页查找、追更/取消、手动领笔、保留草稿、续写发表、刷新与横竖屏恢复、管理员按需加载。普通用户和管理员在 320 至 1440px 共 11 种宽度下未检测到横向溢出或脚本异常。以上均为本地验证。
 - 以 `0d015e3` 为基准，仅提交本轮文件，排除工作区已有未跟踪内容。随代码提交后先推送 origin/main。首版 `49e9145` 已推送 origin/main 并部署到阿里云，六个运行文件与提交一致，备份在 `/home/tianyang/backups/wf-reader-49e9145.Wxf88iqG`。
-- 首轮线上真实账号验证发现，工具栏按钮被 scrollIntoView 居中时会滚动正文。新增断言先在旧布局复现，再把 `.reader-bar` 移到 `#readerShell` 外，使用独立网格行并以正文视口为定位基准。新测试在两种宽度下通过，已重跑全套 npm 检查与 11 宽度浏览器检查。此修订随本记录提交，待部署与清理临时作品。
+- 首轮线上真实账号验证发现，工具栏按钮被 scrollIntoView 居中时会滚动正文。新增断言先在旧布局复现，再把 `.reader-bar` 移到 `#readerShell` 外，使用独立网格行并以正文视口为定位基准。新测试在两种宽度下通过，已重跑全套 npm 检查与 11 宽度浏览器检查。工具栏修订 `494819b` 已先推送 origin/main，随后仅发布 wf.css、wf.js 和 wf.html。
+- 阿里云 `39.97.40.93:/var/www/wanderingfiction` 已发布。首版先对六个文件核对基准并备份，用 backup-db.js 在独立目录热备并做 quick_check，再更新后端脚本、重载 wanderingfiction-api，健康检查通过后替换网页资源。最终六个运行文件的 SHA-256 均匹配提交，公网 wf.html、wf.css?v=25、wf.js?v=26 返回 200 并逐字节一致。/health 和 /wf/api/health 均正常，邮箱绑定仍开启，/wf/api/assistant/status 的 pageCount 为 3、knowledgeVersion 为 06e5acc28db8b02e。
+- 线上复用了 Chrome 的真实登录状态，未复制凭据。先按唯一标题检索无结果并检查开篇无既有草稿，仅用本轮临时作品验证搜索、四种筛选、切换后保留正文、段评发布与删除、手动领笔、提交第二段并移交、完结、目录跳转。修订后重复自动对齐工具栏按钮、关闭和刷新再打开，仍为第 2 段 72%，首行及 scrollTop 756 均吻合。从头读恢复 0%。测试评论删除后重开为空，确认仅有本人两段、无评论后删除本轮作品，刷新按完整标题回读无匹配，写作统计恢复。无既有作品操作。管理员界面及实际追更变更仅本地验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
