@@ -77,3 +77,14 @@ files_changed:
 - `WorldbookScreen` 的静态工具 `addInput` / `spinner` / `join` 仍被 `NovelScreen` 多处复用，`LifeProgressScreen` 与作品内协作室本轮未改动。
 - `scripts/smoke-test.js` 的创作者主页作品断言已改为顺序无关，**不要改回 `projects[0]`**（`getCreatorProjects` 按秒级 `updated_at` 倒序、`p.id` 兜底，同秒并列时次序不确定）。
 - `android-app/release/*.apk` 遵循仓库既有跟踪习惯（不强制 `git add -f`）；签名文件仅存本机 `android-app/signing/`，不得提交或打印 `keystore.properties`。
+
+## 发布记录（部署完成后回填）
+
+- **Git**：`5b15502`（`feat(android): sync mandatory email binding gate and Relay Plaza to v1.1.28`，17 files changed, 1296 insertions(+), 1363 deletions(-)，已推送 `origin/main`）；本节为部署完成后回填，随文档更新提交再次推送并同步到服务器。
+- **APK 发布**：`npm run apk:deploy` → 远端 `sha256sum -c` 对 `WanderingFiction-v1.1.28.apk` 与 `WanderingFiction-latest.apk` 均输出 `OK`。
+- **后端与文档同步**：`rsync -avzR` 同步 `aliyun-backend/site-knowledge.js`、`README.md` 与本变更文档；远程 `.agents/changes/INDEX.md` 由 `git show HEAD:.agents/changes/INDEX.md` 覆盖；上述四个文件远端 SHA-256 与本地全部 MATCH；`pm2 reload wanderingfiction-api` → `online`（pid 1076127），未改动也未打印远程 `.env`。
+- **公网核验**：
+  - `https://wanderingfiction.xyz/downloads/android-release.json`：HTTP 200，`versionCode 30`、`versionName 1.1.28`、`releasedAt 2026-12-16`、`sha256 1e5f8d4dd5369deb0124174c5235a7e46bf5b10fae4bbabdcfff9ecaf819af7d`（与本地构建一致）。
+  - `https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.28.apk` 与 `WanderingFiction-latest.apk`：均 HTTP 200，实测下载 139,548 字节，SHA-256 均为 `1e5f8d4dd5369deb0124174c5235a7e46bf5b10fae4bbabdcfff9ecaf819af7d`，与本地 APK 逐字节一致。
+  - `https://api.wanderingfiction.xyz/wf/api/assistant/status`：HTTP 200，`ok: true`，`pageCount 3`（index / life / wf），`knowledgeVersion bd73449c5c1c5027`。该版本号与上一轮一致属预期：status 只统计 `CORE_GUIDE` 与站点页面签名，本轮仅改 `ANDROID_GUIDE` 且未改任何站点 HTML；安卓端知识由 `POST /wf/api/assistant/chat` 按 `WanderingFictionAndroid` User-Agent 拼入 `ANDROID_GUIDE`。
+- **未执行**：真机 / 线上登录态交互验收（本机无真机与线上账号凭据），强制绑定门禁与接力广场仅完成编译、接口契约与公网产物层校验。
