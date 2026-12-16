@@ -77,7 +77,7 @@ async function runBrowser(width, today) {
   await addDaily(first, '甲日清单');
   await addDaily(second, '乙日清单');
   await addDaily(today, '今日清单样本');
-  const sideRoot = await request('life/nodes', { kind: 'goal', track: 'side', isOngoing: true, title: '初始支线' });
+  const sideRoot = await request('life/nodes', { kind: 'goal', track: 'side', isOngoing: true, title: '初始支线' + 'W'.repeat(116) });
   await request('life/nodes', { kind: 'task', parentId: sideRoot.id, title: '待排支线', points: 8 });
 
   const frame = document.createElement('iframe');
@@ -202,6 +202,7 @@ async function runBrowser(width, today) {
     check(!wrongWrite, '用甲日 URL 提交了上一天的清单项');
     check(!q('.day-check') && !q('.daily-quick-form') && q('#openPickerBtn').disabled, '读取中仍可操作旧清单');
     click('#tab-goals');
+    check(q('#goalNav').scrollWidth <= q('#goalNav').clientWidth, '长目标名不能撑宽目录或覆盖目标详情');
     if (width <= 940) click(`.goal-nav-item[data-id="${sideRoot.id}"]`);
     check(!q('[data-action="schedule-node"]:enabled'), '读取中可从目标排期');
     await release(gate);

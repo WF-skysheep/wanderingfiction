@@ -177,22 +177,11 @@ function renderArchiveContent() {
       </section>`
     : '';
 
-  const q = state.entryQuery.trim().toLowerCase();
-  const filteredEntries = entries.filter((entry) => {
-    if (state.entryCategory !== 'all' && entry.category !== state.entryCategory) return false;
-    if (!q) return true;
-    return (
-      String(entry.title || '').toLowerCase().includes(q) ||
-      String(entry.content || '').toLowerCase().includes(q) ||
-      (entry.keywords || []).some((k) => String(k).toLowerCase().includes(q))
-    );
-  });
-
   const categories = ['all', 'character', 'location', 'faction', 'timeline', 'rule'];
   const entriesHtml = entries.length
     ? `
       <section class="archive-section">
-        <h3>设定条目（${entries.length}）</h3>
+        <h3>设定条目（<span id="archiveMatchCount">${entries.length}</span>）</h3>
         <div class="reader-tools">
           <input id="archiveEntrySearch" type="search" value="${escapeHtml(state.entryQuery)}" aria-label="书内搜索词条" placeholder="书内搜索词条、关键词或正文">
           <div class="filter-pills" role="group" aria-label="按分类筛选">
@@ -200,20 +189,19 @@ function renderArchiveContent() {
               const count = cat === 'all' ? entries.length : entries.filter((e) => e.category === cat).length;
               if (cat !== 'all' && count === 0) return '';
               const label = cat === 'all' ? `全部 (${count})` : `${CATEGORY_LABELS[cat]} (${count})`;
-              return `<button type="button" class="filter-pill ${state.entryCategory === cat ? 'active' : ''}" data-cat="${cat}">${escapeHtml(label)}</button>`;
+              return `<button type="button" class="filter-pill ${state.entryCategory === cat ? 'active' : ''}" data-cat="${cat}" aria-pressed="${state.entryCategory === cat}">${escapeHtml(label)}</button>`;
             }).join('')}
           </div>
         </div>
-        ${filteredEntries.length
-          ? filteredEntries.map((entry) => `
-              <article class="entry-card">
-                <div class="entry-card-head">
-                  <strong>${escapeHtml(CATEGORY_LABELS[entry.category] || '设定')} · ${escapeHtml(entry.title)}</strong>
-                  ${entry.keywords?.length ? `<span class="muted">关键词：${escapeHtml(entry.keywords.join('、'))}</span>` : ''}
-                </div>
-                <p>${escapeHtml(entry.content || '（未填写正文）')}</p>
-              </article>`).join('')
-          : '<p class="muted">没有符合筛选条件的设定条目。</p>'}
+        <p id="archiveNoMatches" class="muted" hidden>没有符合筛选条件的设定条目。</p>
+        ${entries.map((entry) => `
+          <article class="entry-card">
+            <div class="entry-card-head">
+              <strong>${escapeHtml(CATEGORY_LABELS[entry.category] || '设定')} · ${escapeHtml(entry.title)}</strong>
+              ${entry.keywords?.length ? `<span class="muted">关键词：${escapeHtml(entry.keywords.join('、'))}</span>` : ''}
+            </div>
+            <p>${escapeHtml(entry.content || '（未填写正文）')}</p>
+          </article>`).join('')}
       </section>`
     : '';
 
@@ -232,22 +220,40 @@ function renderArchiveContent() {
   root.innerHTML = (overviewHtml + entriesHtml + relationsHtml) || '<p class="muted">这本历史世界书没有填写具体设定内容。</p>';
 
   const searchInput = el('archiveEntrySearch');
-  if (searchInput) {
-    searchInput.addEventListener('input', () => {
-      state.entryQuery = searchInput.value;
-      const pos = searchInput.selectionStart;
-      renderArchiveContent();
-      const restored = el('archiveEntrySearch');
-      if (restored) {
-        restored.focus({ preventScroll: true });
-        if (typeof pos === 'number') restored.setSelectionRange(pos, pos);
-      }
+  if (!searchInput) return;
+  // Keep the input, focus and composition target intact when filtering locally.
+  const cards = root.querySelectorAll('.entry-card');
+  const filters = root.querySelectorAll('.filter-pill');
+  const searchable = entries.map(entry =>
+    [entry.title, entry.content, ...(entry.keywords || [])].join('\n').toLowerCase());
+  function filterEntries() {
+    const query = state.entryQuery.trim().toLowerCase();
+    const category = state.entryCategory;
+    let count = 0;
+    cards.forEach((card, i) => {
+      const match = (category === 'all' || entries[i].category === category) && searchable[i].includes(query);
+      card.hidden = !match;
+      if (match) count++;
+    });
+    el('archiveMatchCount').textContent = count === entries.length ? String(count) : `${count} / ${entries.length}`;
+    el('archiveNoMatches').hidden = count !== 0;
+    filters.forEach(button => {
+      const pressed = button.dataset.cat === category;
+      button.classList.toggle('active', pressed);
+      button.setAttribute('aria-pressed', String(pressed));
     });
   }
-  root.querySelectorAll('.filter-pill').forEach((btn) => {
-    btn.onclick = () => {
-      state.entryCategory = btn.dataset.cat || 'all';
-      renderArchiveContent();
+  function updateQuery(event) {
+    if (event.isComposing || state.entryQuery === searchInput.value) return;
+    state.entryQuery = searchInput.value;
+    filterEntries();
+  }
+  searchInput.addEventListener('input', updateQuery);
+  searchInput.addEventListener('compositionend', updateQuery);
+  filters.forEach(button => {
+    button.onclick = () => {
+      state.entryCategory = button.dataset.cat || 'all';
+      filterEntries();
     };
   });
 }

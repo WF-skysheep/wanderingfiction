@@ -793,10 +793,11 @@ body[data-wf-page="life"] .more-item { min-width: 32px; min-height: 32px; color:
   letter-spacing: 0.08em;
 }
 
-.goal-nav-list { display: grid; gap: 2px; min-width: 0; }
+.goal-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
 
 body[data-wf-page="life"] .goal-nav-item {
   width: 100%;
+  min-width: 0;
   justify-content: flex-start;
   gap: 8px;
   min-height: 38px;

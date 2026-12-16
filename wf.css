@@ -1485,6 +1485,8 @@ button.ghost.root-disclosure:hover {
 
 .worldbook-empty { padding: 24px 0; text-align: center; color: var(--wf-muted); }
 .creator-link {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   border: 0;
   border-radius: 0;
   padding: 0;
@@ -1837,7 +1839,7 @@ button.ghost.root-disclosure:hover {
   font-weight: 700;
 }
 .recruitment-switch input { width: 18px; height: 18px; margin: 0; accent-color: var(--wf-primary); }
-.recruitment-pitch { margin: 0; white-space: pre-wrap; line-height: 1.65; }
+.recruitment-pitch { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.65; }
 .recruitment-roles { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 .team-list,
 .collaboration-request-list,
@@ -1882,7 +1884,7 @@ button.ghost.root-disclosure:hover {
   .relay-card { padding: 12px; }
   .community-profile-card { padding: 12px; }
   .collaboration-team-layout,
-  .community-collaboration-layout { grid-template-columns: 1fr; }
+  .community-collaboration-layout { grid-template-columns: minmax(0, 1fr); }
   .collaboration-request-head { display: block; }
   .collaboration-request-status { display: block; margin-top: 4px; }
   .collaboration-membership { align-items: flex-start; flex-direction: column; }
@@ -2231,10 +2233,11 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 /* Toolbar focus and scrollIntoView must never scroll the prose underneath. */
 #readerMask[open] {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
-#readerMask > .reader-bar { position: relative; }
+#readerMask > .reader-bar { position: relative; min-width: 0; }
 #readerShell {
   position: relative;
   inset: auto;

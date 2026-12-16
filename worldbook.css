@@ -82,6 +82,8 @@ a { color: inherit; }
 
 .btn:hover { background: var(--primary-hover); }
 
+#whoami, .shell, .book-item { overflow-wrap: anywhere; }
+
 .shell {
   display: grid;
   grid-template-columns: 290px minmax(0, 1fr);
@@ -119,6 +121,7 @@ a { color: inherit; }
 
 .worldbook-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   max-height: 68vh;
   overflow: auto;
@@ -126,6 +129,7 @@ a { color: inherit; }
 
 .book-item {
   width: 100%;
+  min-width: 0;
   text-align: left;
   padding: 12px 13px;
   border: 1px solid var(--border);
@@ -400,7 +404,7 @@ a { color: inherit; }
 
 @media (max-width: 940px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .shelf-toggle {
     display: inline-flex;

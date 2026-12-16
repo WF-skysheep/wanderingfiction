@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=32','wf.js?v=36']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=33','wf.js?v=37']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -137,6 +137,16 @@ async function browserTest() {
   el('readerClose').scrollIntoView({block:'center'});
   eq(shell.scrollTop,jumpTop,'bringing toolbar controls into view cannot move the bookmark');
   shell.scrollTop += top() + 100;
+  const inside = shell.scrollTop;
+  const gap = paragraph().getBoundingClientRect().top - paragraph().previousElementSibling.getBoundingClientRect().bottom;
+  if (gap > 4) {
+    shell.scrollTop += top() - 12 - gap / 2;
+    const between = shell.scrollTop;
+    closeReader();
+    openReader(book.id);
+    ok(Math.abs(shell.scrollTop - between) <= 1, 'restore whitespace before a paragraph without skipping ahead');
+    shell.scrollTop = inside;
+  }
   const before = readerPosition();
   eq([before.id,before.paragraph],['segment-4',1],'long paragraph position');
   el('readerFontUp').click(); el('readerAuthorToggle').click();

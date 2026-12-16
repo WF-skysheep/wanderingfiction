@@ -180,16 +180,19 @@ async function exercise(today, admin) {
   check(doc().activeElement === q('#daySummary'), '点进度直达三环');
   q('.day-progress-back').click();
   check(doc().activeElement === q('#dayProgressLink'), '从明细返回');
-  const novel = await post('projects', { name: '来自链接的书', openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
+  const novelName = '来自链接的书' + 'W'.repeat(74);
+  const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
   await load('wf.html?project=' + novel.projectId, '.js-reader');
   await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链聚焦作品');
   check(q('#projectDetailPanel').getBoundingClientRect().top < 32, '长篇直链跳过项目列表');
   q('.js-reader').click();
+  check(q('#readerShell').clientWidth <= Number(frame.width) && q('#readerClose').getBoundingClientRect().right <= Number(frame.width),
+    '无空格长书名也能在手机上读到完整一行并点到关闭');
   q('#readerShell').scrollTop = 360;
   q('#readerClose').click();
   await post('projects', { name: '另一本书', openingMode: 'manual', openingText: '这是另一本书。' });
   await load('wf.html', '#resumeRead');
-  check(q('#resumeTitle').textContent === '来自链接的书' && q('#projectDetail h3').textContent.includes('来自链接的书'), '大厅记得上次阅读');
+  check(q('#resumeTitle').textContent === novelName && q('#projectDetail h3').textContent.includes('来自链接的书'), '大厅记得上次阅读');
   q('#resumeRead').click();
   check(q('#readerMask').open && Math.abs(q('#readerShell').scrollTop - 360) <= 2, '从大厅直接续读');
   q('#readerClose').click();
@@ -292,6 +295,20 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await post('auth/login', admin);
   frame.width = 320;
+  await load('worldbook.html', '#archiveEntrySearch');
+  const archiveSearch = q('#archiveEntrySearch');
+  archiveSearch.focus();
+  archiveSearch.value = 'hai';
+  archiveSearch.dispatchEvent(new InputEvent('input', { isComposing: true }));
+  const matchCount = () => doc().querySelectorAll('.entry-card:not([hidden])').length;
+  check(matchCount() === 2 && archiveSearch === doc().activeElement, '输入法组词时不替换搜索框和既有结果');
+  archiveSearch.value = '海岸';
+  archiveSearch.dispatchEvent(new CompositionEvent('compositionend', { data: '海岸' }));
+  check(matchCount() === 1 && archiveSearch === doc().activeElement, '选词后保留焦点并筛选关键词');
+  q('[data-cat="character"]').click();
+  check(matchCount() === 0 && visible('#archiveNoMatches') && q('[data-cat="character"]').getAttribute('aria-pressed') === 'true',
+    '分类与搜索共同生效且有空状态');
+  check(q('#exportTxtBtn').getBoundingClientRect().right <= 320, '长词条不挤走导出按钮');
   await load('wf.html', '#btnAdmin');
   check(!calls('admin/users') && !calls('admin/projects'), '管理台未打开时不加载列表');
   q('#btnAdmin').click();
@@ -366,6 +383,12 @@ async function main() {
     const admin = { username: 'site_admin', password: crypto.randomUUID() };
     db.prepare("INSERT INTO users (id,username,password_hash,role,created_at) VALUES ('admin_ui',?,?,'admin',?)")
       .run(admin.username, require('bcryptjs').hashSync(admin.password, 4), new Date().toISOString());
+    const stamp = new Date().toISOString();
+    db.prepare("INSERT INTO worldbooks(id,owner_id,title,premise,created_at,updated_at) VALUES('old','admin_ui',?,?,?,?)")
+      .run('W'.repeat(80), 'W'.repeat(240), stamp, stamp);
+    const entry = db.prepare("INSERT INTO worldbook_entries(id,worldbook_id,category,title,keywords,created_at,updated_at) VALUES(?,'old',?,?,?,?,?)");
+    entry.run('bay', 'location', '港湾', JSON.stringify(['海岸']), stamp, stamp);
+    entry.run('sailor', 'character', '船长', '[]', stamp, stamp);
     const insert = db.prepare("INSERT INTO projects (id,name,creator_id,created_at,updated_at) VALUES (?,?,'admin_ui',?,?)");
     for (let i = 1; i <= 13; i++) {
       const date = new Date(2000, 0, i).toISOString();

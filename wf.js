@@ -3798,6 +3798,15 @@ function renderReaderBody() {
   el('readerEnd').textContent = p.status === 'completed' ? '—— 全文完 ——' : '—— 未完待续，等你来写 ——';
 }
 
+// An anchor may sit in the title or in a paragraph gap, including an optional author credit.
+// Measure that space separately so rotation and font changes can reflow it.
+function readerLeadHeight(node, top, edge) {
+  let previous = node.previousElementSibling;
+  while (previous && !previous.matches('p[data-segment]')) previous = previous.previousElementSibling;
+  const start = previous ? previous.getBoundingClientRect().bottom : edge - readerShell.scrollTop;
+  return Math.max(0, top - start);
+}
+
 // Anchor to a published continuation and its paragraph, never the height of the whole story.
 // A binary search keeps long manuscripts cheap to track. Use the scroll viewport as the origin.
 function readerPosition() {
@@ -3812,11 +3821,13 @@ function readerPosition() {
   const node = readerParagraphs[Math.min(low, readerParagraphs.length - 1)];
   const rect = node.getBoundingClientRect();
   const atEnd = readerShell.scrollHeight - readerShell.clientHeight - readerShell.scrollTop <= 1;
+  const lead = rect.top > edge ? readerLeadHeight(node, rect.top, edge) : 0;
   return {
     id: readerProject.continuations[node.dataset.segment].id,
     segment: Number(node.dataset.segment),
     paragraph: Number(node.dataset.paragraph),
     offset: Math.max(0, Math.min(1, (edge - rect.top) / rect.height)),
+    ...(lead > 0 ? { before: Math.min(1, (rect.top - edge) / lead) } : {}),
     endId: atEnd ? readerProject.continuations.at(-1).id : null,
   };
 }
@@ -3833,7 +3844,10 @@ function restorePosition(mark) {
     const node = nodes[Math.min(mark.paragraph, nodes.length - 1)];
     if (node) {
       const rect = node.getBoundingClientRect();
-      readerShell.scrollTop += rect.top - readerShell.getBoundingClientRect().top - 12 + rect.height * mark.offset;
+      const edge = readerShell.getBoundingClientRect().top + 12;
+      const before = mark.offset === 0 && Number.isFinite(mark.before) && mark.before > 0 && mark.before <= 1
+        ? readerLeadHeight(node, rect.top, edge) * mark.before : 0;
+      readerShell.scrollTop += rect.top - edge + rect.height * mark.offset - before;
     } else readerShell.scrollTop = 0;
   }
   updateReaderProgress();
