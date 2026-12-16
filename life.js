@@ -1683,6 +1683,10 @@
       `<span class="trend-legend-item" data-track="${track}"><i></i>${TRACK_LABELS[track]}</span>`
     ).join('');
 
+    const periodLabel = bucket => bucket.isCurrent ? (mode === 'monthly' ? '本月' : '本周') : bucket.label;
+    const label = (mode === 'monthly' ? '近12个月' : '近12周') +
+      (trackFilter === 'all' ? '三轨' : TRACK_LABELS[trackFilter]) + '积分趋势，' +
+      series.map(bucket => `${periodLabel(bucket)} ${valueOf(bucket)} 分`).join('，');
     const barsHtml = series.map((bucket) => {
       const val = valueOf(bucket);
       const heightPct = val > 0 ? Math.max(6, Math.round((val / safeMax) * 100)) : 0;
@@ -1699,7 +1703,7 @@
       const detailTip = trackFilter === 'all'
         ? `${rangeText}：共 +${bucket.total} 分（主线 ${bucket.main} · 支线 ${bucket.side} · 日常 ${bucket.daily}），完成 ${bucket.doneCount} 项`
         : `${rangeText}：${TRACK_LABELS[trackFilter]} +${val} 分`;
-      const xLabel = bucket.isCurrent ? (mode === 'monthly' ? '本月' : '本周') : bucket.label;
+      const xLabel = periodLabel(bucket);
       return `
         <div class="trend-col ${bucket.isCurrent ? 'current' : ''}" title="${escapeHtml(detailTip)}">
           <span class="trend-val">${val > 0 ? val : ''}</span>
@@ -1726,7 +1730,7 @@
           </div>
         </div>
         ${maxVal > 0
-          ? `<div class="trend-chart" tabindex="0" role="img" aria-label="${mode === 'monthly' ? '近12个月' : '近12周'}三轨积分趋势">${barsHtml}</div>`
+          ? `<div class="trend-chart" data-mode="${mode}" tabindex="0" role="img" aria-label="${escapeHtml(label)}">${barsHtml}</div>`
           : '<div class="empty">该筛选条件下近 12 个周期还没有正向积分记录。</div>'}
       </section>`;
   }
@@ -1831,12 +1835,32 @@
       </section>`;
   }
 
+  // Stay with the latest period on first display and rotation. Keep an
+  // earlier position if the reader intentionally panned into the past.
+  const reviewEnds = new WeakMap();
+  function positionTimeline(node, left) {
+    if (!node?.clientWidth) return;
+    const end = node.scrollWidth - node.clientWidth;
+    if (left !== undefined) node.scrollLeft = left ?? end;
+    else if (node.scrollLeft >= (reviewEnds.get(node) ?? 0) - 1) node.scrollLeft = end;
+    reviewEnds.set(node, end);
+  }
+  const reviewResize = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+    for (const entry of entries) positionTimeline(entry.target);
+  }) : null;
+
+  function earlierPosition(node) {
+    if (!node?.clientWidth || node.scrollLeft + node.clientWidth >= node.scrollWidth - 1) return null;
+    return node.scrollLeft;
+  }
+
   function renderReview() {
     const host = el('reviewRoot');
     if (!host) return;
     const focus = host.contains(document.activeElement) ? document.activeElement : null;
-    const prevScrollEl = host.querySelector('.heatmap-scroll');
-    const prevScrollLeft = prevScrollEl ? prevScrollEl.scrollLeft : null;
+    reviewResize?.disconnect();
+    const heatmapLeft = earlierPosition(host.querySelector('.heatmap-scroll'));
+    const trendLeft = earlierPosition(host.querySelector(`.trend-chart[data-mode="${state.reviewTrendMode}"]`));
 
     const review = state.review;
     if (!review) {
@@ -1927,11 +1951,13 @@
         ${renderReviewMilestones(review, trackFilter)}
       </div>`;
 
-    const nextScrollEl = host.querySelector('.heatmap-scroll');
-    if (nextScrollEl) {
-      nextScrollEl.scrollLeft = prevScrollLeft === null ? nextScrollEl.scrollWidth : prevScrollLeft;
+    for (const node of host.querySelectorAll('.heatmap-scroll, .trend-chart')) {
+      positionTimeline(node, node.matches('.trend-chart') ? trendLeft : heatmapLeft);
+      reviewResize?.observe(node);
     }
-    if (focus?.matches('.heatmap-cell')) {
+    if (focus?.matches('.trend-chart')) {
+      host.querySelector('.trend-chart')?.focus({ preventScroll: true });
+    } else if (focus?.matches('.heatmap-cell')) {
       moveHeatmapCursor(host.querySelector(`.heatmap-cell[data-date="${focus.dataset.date}"]`), true);
     } else if (focus?.matches('.seg-btn, .heatmap-preview-actions button')) {
       const action = focus.dataset.action;
@@ -3318,8 +3344,15 @@
   }
 
   el('reviewRoot').addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const chart = event.target.closest('.trend-chart');
+    if (chart && (event.key === 'Home' || event.key === 'End') && chart.scrollWidth > chart.clientWidth) {
+      event.preventDefault();
+      chart.scrollLeft = event.key === 'Home' ? 0 : chart.scrollWidth;
+      return;
+    }
     const cell = event.target.closest('.heatmap-cell');
-    if (!cell || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!cell) return;
     const move = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7, Home: -Infinity, End: Infinity }[event.key];
     if (typeof move !== 'number') return;
     event.preventDefault();

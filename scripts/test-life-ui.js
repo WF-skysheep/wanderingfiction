@@ -483,6 +483,23 @@ async function runBrowser(width, today) {
     await until(() => Boolean(q('.review-kpis')) && Boolean(q('.review-heatmap-card')), '复盘数据重试未恢复');
     check(text('.review-kpis').includes('+65'), '复盘累计获分应包含 35 + 30 = 65 分');
     check(qa('.trend-col').length === 12, '周趋势应展示 12 周柱状图');
+    const currentVisible = period => {
+      const chart = q('.trend-chart');
+      const col = q('.trend-col.current').getBoundingClientRect();
+      const bounds = chart.getBoundingClientRect();
+      check(col.left >= bounds.left && col.right <= bounds.right + 1, period + '柱子应在图内可见');
+      check(chart.getAttribute('aria-label').includes(period + ' '), period + '数据应可朗读');
+    };
+    currentVisible('本周');
+    const chart = q('.trend-chart');
+    if (chart.scrollWidth > chart.clientWidth) {
+      chart.focus();
+      chart.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+      check(chart.scrollLeft === 0, '趋势图 Home 应回看最早一期');
+      chart.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      currentVisible('本周');
+      chart.scrollLeft = 0;
+    }
     fits();
 
     // 切换周期、轨道与按月趋势
@@ -490,6 +507,7 @@ async function runBrowser(width, today) {
     click('[data-action="review-track"][data-filter="main"]');
     click('[data-action="review-trend-mode"][data-mode="monthly"]');
     check(qa('.trend-col').length === 12 && text('.review-trend-card').includes('近 12 个自然月'), '切换按月趋势失败');
+    currentVisible('本月');
     click('[data-action="review-track"][data-filter="all"]');
     fits();
 
