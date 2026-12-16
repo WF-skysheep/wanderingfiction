@@ -31,6 +31,11 @@ public final class ApiClient {
     public interface JsonCallback {
         void onSuccess(JSONObject data);
         void onError(String message, int status);
+
+        /** 需要读取冲突响应体（如 version/current）时可覆盖；默认沿用旧回调。 */
+        default void onError(String message, int status, JSONObject data) {
+            onError(message, status);
+        }
     }
 
     public interface BinaryCallback {
@@ -90,6 +95,10 @@ public final class ApiClient {
         request("DELETE", path, null, callback);
     }
 
+    public void delete(String path, JSONObject body, JsonCallback callback) {
+        request("DELETE", path, body, callback);
+    }
+
     public void request(String method, String path, JSONObject body, JsonCallback callback) {
         execute(() -> {
             HttpURLConnection connection = null;
@@ -119,7 +128,7 @@ public final class ApiClient {
                     if (status == 403 && "EMAIL_BIND_REQUIRED".equals(code)) {
                         deliver(ApiClient::notifyEmailBindRequired);
                     }
-                    deliver(() -> callback.onError(message, status));
+                    deliver(() -> callback.onError(message, status, data));
                 }
             } catch (Exception error) {
                 String message = error.getMessage();

@@ -17,7 +17,20 @@ final class CollaborationUi {
         JSONObject request,
         Runnable refresh
     ) {
+        addRequest(activity, parent, request, refresh, false);
+    }
+
+    static void addRequest(
+        MainActivity activity,
+        LinearLayout parent,
+        JSONObject request,
+        Runnable refresh,
+        boolean highlighted
+    ) {
         LinearLayout panel = Ui.panel(activity);
+        if (highlighted) {
+            panel.setBackground(Ui.background(Ui.SOFT_GOLD, Ui.GOLD_LINE, 4, activity));
+        }
         panel.addView(Ui.heading(
             activity,
             "《" + request.optString("projectName") + "》 · " +

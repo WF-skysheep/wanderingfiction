@@ -293,27 +293,23 @@ public final class HomeScreen implements AppScreen {
             false,
             () -> activity.navigate(new LifeProgressScreen(activity))
         );
-        activity.api().get("/life/day/" + ScreenTools.today(), new ApiClient.JsonCallback() {
+        // 与网页首页一致：只读聚合今日进度，避免调用 day 接口生成重复日常项或改写清单。
+        activity.api().get("/auth/me?overview=1", new ApiClient.JsonCallback() {
             @Override
             public void onSuccess(JSONObject data) {
-                JSONObject day = data.optJSONObject("day");
-                JSONObject summary = day == null ? null : day.optJSONObject("summary");
-                if (summary == null) {
+                JSONObject overview = data.optJSONObject("overview");
+                JSONObject day = overview == null ? null : overview.optJSONObject("day");
+                int todayWords = overview == null ? 0 : overview.optInt("todayWords", 0);
+                if (day == null) {
                     lifeMeta.setText("主线、支线、日常与生命商店");
                     return;
                 }
-                int total = 0;
-                int done = 0;
-                for (String track : new String[]{"main", "side", "daily"}) {
-                    JSONObject bucket = summary.optJSONObject(track);
-                    if (bucket != null) {
-                        total += bucket.optInt("total");
-                        done += bucket.optInt("done");
-                    }
-                }
+                int total = day.optInt("total", 0);
+                int done = day.optInt("done", 0);
+                String words = todayWords > 0 ? " · 今日已写 " + Ui.formatNumber(todayWords) + " 字" : "";
                 lifeMeta.setText(total == 0
-                    ? "今日暂无待办 · 点击添加事项"
-                    : "今日已完成 " + done + " / " + total + " 项");
+                    ? "今日暂无待办" + (words.isEmpty() ? " · 点击添加事项" : words)
+                    : "今日已完成 " + done + " / " + total + " 项" + words);
             }
 
             @Override

@@ -161,10 +161,20 @@ public final class MainActivity extends Activity {
         String projectName = notification.optString("projectName", "流浪小说");
         String targetId = notification.optString("targetId");
         if ("community".equals(action)) {
-            navigate(new CreatorCommunityScreen(
-                this,
-                CreatorCommunityScreen.TAB_ACTIVITY
-            ));
+            if (!projectId.isEmpty()) {
+                // 团队申请/邀请/变更通知：直达对应作品协作室并定位该条请求。
+                navigate(new NovelScreen.CollaborationScreen(
+                    this,
+                    projectId,
+                    projectName,
+                    targetId
+                ));
+            } else {
+                navigate(new CreatorCommunityScreen(
+                    this,
+                    CreatorCommunityScreen.TAB_ACTIVITY
+                ));
+            }
         } else if ("awards".equals(action)) {
             // 通知里的「查看勋章」直达接力广场「我的」标签并定位到写作勋章墙。
             navigate(new CreatorCommunityScreen(
@@ -184,7 +194,8 @@ public final class MainActivity extends Activity {
                 this,
                 projectId,
                 targetId,
-                projectName
+                projectName,
+                notification.optString("commentId", "")
             ));
         } else if (
             "revisions".equals(action) &&
@@ -277,6 +288,7 @@ public final class MainActivity extends Activity {
     }
 
     private void finishLogout() {
+        AssistantDialog.clearHistory();
         api.clearSession();
         user = null;
         unreadCount = 0;

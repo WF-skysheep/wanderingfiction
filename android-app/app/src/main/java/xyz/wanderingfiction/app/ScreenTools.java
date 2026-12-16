@@ -61,6 +61,11 @@ public final class ScreenTools {
         return format.format(date);
     }
 
+    /** 32 位小写十六进制请求编号，用于开篇/续写/评论/兑换等服务端幂等回执。 */
+    public static String newRequestId() {
+        return java.util.UUID.randomUUID().toString().replace("-", "");
+    }
+
     public static String safeFileName(String value, String fallback) {
         String safe = value == null ? "" : value.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
         return safe.isEmpty() ? fallback : safe;

@@ -6,6 +6,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -18,11 +19,16 @@ final class ParagraphCommentsScreen implements AppScreen {
     private final String continuationId;
     private final String projectName;
     private final String path;
+    private final String targetCommentId;
     private LinearLayout list;
+    private ScrollView scroll;
     private EditText input;
     private TextView replyBanner;
     private Button cancelReply;
     private String replyParentId = "";
+    private String pendingRequestId = "";
+    private String pendingRequestSignature = "";
+    private View targetCard;
 
     ParagraphCommentsScreen(
         MainActivity activity,
@@ -30,10 +36,21 @@ final class ParagraphCommentsScreen implements AppScreen {
         String continuationId,
         String projectName
     ) {
+        this(activity, projectId, continuationId, projectName, "");
+    }
+
+    ParagraphCommentsScreen(
+        MainActivity activity,
+        String projectId,
+        String continuationId,
+        String projectName,
+        String targetCommentId
+    ) {
         this.activity = activity;
         this.projectId = projectId;
         this.continuationId = continuationId;
         this.projectName = projectName == null ? "流浪小说" : projectName;
+        this.targetCommentId = targetCommentId == null ? "" : targetCommentId;
         this.path = "/projects/" + Uri.encode(projectId) + "/continuations/" + Uri.encode(continuationId) + "/comments";
     }
 
@@ -78,12 +95,19 @@ final class ParagraphCommentsScreen implements AppScreen {
                 return;
             }
             Ui.setBusy(submit, true, "发布中");
+            String signature = text + "\n" + replyParentId;
+            if (pendingRequestId.isEmpty() || !signature.equals(pendingRequestSignature)) {
+                pendingRequestSignature = signature;
+                pendingRequestId = ScreenTools.newRequestId();
+            }
             JSONObject body = replyParentId.isEmpty()
-                ? ScreenTools.json("content", text)
-                : ScreenTools.json("content", text, "parentId", replyParentId);
+                ? ScreenTools.json("content", text, "requestId", pendingRequestId)
+                : ScreenTools.json("content", text, "parentId", replyParentId, "requestId", pendingRequestId);
             activity.api().post(path, body, new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject result) {
+                    pendingRequestId = "";
+                    pendingRequestSignature = "";
                     Ui.setBusy(submit, false, "发布评论");
                     input.setText("");
                     clearReplyTarget();
@@ -93,6 +117,10 @@ final class ParagraphCommentsScreen implements AppScreen {
 
                 @Override
                 public void onError(String message, int status) {
+                    if (status != 0) {
+                        pendingRequestId = "";
+                        pendingRequestSignature = "";
+                    }
                     Ui.setBusy(submit, false, "发布评论");
                     Ui.toast(activity, message);
                 }
@@ -104,7 +132,8 @@ final class ParagraphCommentsScreen implements AppScreen {
         list = Ui.column(activity);
         page.addView(list);
         load();
-        return Ui.scroll(activity, page);
+        scroll = Ui.scroll(activity, page);
+        return scroll;
     }
 
     private void setReplyTarget(String commentId, String authorName) {
@@ -127,6 +156,7 @@ final class ParagraphCommentsScreen implements AppScreen {
             @Override
             public void onSuccess(JSONObject data) {
                 list.removeAllViews();
+                targetCard = null;
                 JSONArray rows = ScreenTools.array(data, "comments");
                 int liveCount = 0;
                 for (int i = 0; i < rows.length(); i++) {
@@ -144,6 +174,13 @@ final class ParagraphCommentsScreen implements AppScreen {
                     JSONObject item = rows.optJSONObject(i);
                     if (item != null) renderItem(item);
                 }
+                if (targetCard != null && scroll != null) {
+                    final View target = targetCard;
+                    scroll.post(() -> scroll.smoothScrollTo(
+                        0,
+                        Math.max(0, list.getTop() + target.getTop() - Ui.dp(activity, 18))
+                    ));
+                }
             }
 
             @Override
@@ -160,6 +197,10 @@ final class ParagraphCommentsScreen implements AppScreen {
     private void renderItem(JSONObject item) {
         LinearLayout card = Ui.panel(activity);
         boolean deleted = item.optBoolean("deleted");
+        if (!targetCommentId.isEmpty() && targetCommentId.equals(item.optString("id"))) {
+            card.setBackground(Ui.background(Ui.SOFT_GOLD, Ui.GOLD_LINE, 4, activity));
+            targetCard = card;
+        }
         String author = item.optString("authorName", "读者");
         String createdAt = ScreenTools.shortDate(item.optString("createdAt"));
         String parentAuthor = ScreenTools.string(item, "parentAuthorName");

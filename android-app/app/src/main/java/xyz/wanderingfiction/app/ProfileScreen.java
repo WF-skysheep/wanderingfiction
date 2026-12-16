@@ -204,72 +204,168 @@ public final class ProfileScreen implements AppScreen {
         parent.addView(row);
     }
 
+    private LinearLayout messagesPanel;
+    private LinearLayout messagesHost;
+    private int messagesOffset;
+    private int messagesTotal;
+    private boolean messagesUnreadOnly = true;
+    private boolean messagesLoading;
+    private int messagesRequest;
+
     private void loadMessages(LinearLayout panel) {
+        messagesPanel = panel;
         panel.removeAllViews();
-        panel.addView(Ui.text(activity, "正在读取消息...", 14, Ui.MUTED));
-        activity.api().get("/messages", new ApiClient.JsonCallback() {
+        LinearLayout header = Ui.row(activity);
+        header.addView(Ui.heading(activity, "通知中心", 16),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button toggle = Ui.smallSoftButton(activity, messagesUnreadOnly ? "查看全部" : "只看未读");
+        toggle.setOnClickListener(view -> {
+            messagesUnreadOnly = !messagesUnreadOnly;
+            loadMessages(panel);
+        });
+        header.addView(toggle);
+        panel.addView(header);
+        TextView hint = Ui.text(
+            activity,
+            "默认先看未读，逐页加载；打开通知后才会标记已读。",
+            12,
+            Ui.MUTED
+        );
+        hint.setPadding(0, Ui.dp(activity, 5), 0, Ui.dp(activity, 8));
+        panel.addView(hint);
+        messagesHost = Ui.column(activity);
+        panel.addView(messagesHost);
+        messagesOffset = 0;
+        messagesTotal = 0;
+        messagesLoading = false;
+        final int request = ++messagesRequest;
+        loadMessagesHeaderToggle(toggle);
+        loadMessagesPage(true, request);
+    }
+
+    private void loadMessagesHeaderToggle(Button toggle) {
+        toggle.setText(messagesUnreadOnly ? "查看全部" : "只看未读");
+    }
+
+    private void loadMessagesPage(boolean reset, int request) {
+        if (request != messagesRequest) return;
+        if (messagesLoading) return;
+        messagesLoading = true;
+        if (messagesHost == null) return;
+        if (reset) {
+            messagesHost.removeAllViews();
+            messagesHost.addView(Ui.text(activity, "正在读取消息...", 14, Ui.MUTED));
+        }
+        final int offset = reset ? 0 : messagesOffset;
+        StringBuilder url = new StringBuilder("/messages?limit=20&offset=").append(offset);
+        if (messagesUnreadOnly) url.append("&unread=1");
+        activity.api().get(url.toString(), new ApiClient.JsonCallback() {
             @Override
             public void onSuccess(JSONObject data) {
-                panel.removeAllViews();
-                JSONArray messages = data.optJSONArray("messages");
-                if (messages == null || messages.length() == 0) {
-                    panel.addView(Ui.empty(activity, "暂无通知", "账号动态会显示在这里"));
+                messagesLoading = false;
+                if (request != messagesRequest || messagesHost == null) return;
+                if (reset) messagesHost.removeAllViews();
+                JSONArray messages = ScreenTools.array(data, "messages");
+                int total = data.optInt("total", offset + messages.length());
+                int unread = data.optInt("unreadCount", 0);
+                if (reset && messages.length() == 0) {
+                    messagesHost.addView(Ui.empty(
+                        activity,
+                        messagesUnreadOnly ? "暂无未读通知" : "暂无通知",
+                        messagesUnreadOnly && unread == 0 ? "账号动态会显示在这里" : "没有更多消息了"
+                    ));
+                    if (messagesUnreadOnly && unread == 0) {
+                        Button all = Ui.button(activity, "查看全部消息", false);
+                        LinearLayout.LayoutParams allParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 42)
+                        );
+                        allParams.topMargin = Ui.dp(activity, 8);
+                        messagesHost.addView(all, allParams);
+                        all.setOnClickListener(view -> {
+                            messagesUnreadOnly = false;
+                            loadMessages(messagesPanel);
+                        });
+                    }
                     return;
                 }
                 for (int i = 0; i < messages.length(); i++) {
                     JSONObject item = messages.optJSONObject(i);
-                    if (item == null) continue;
-                    panel.addView(Ui.heading(
-                        activity,
-                        item.optString("title", item.optString("kindLabel", "创作通知")),
-                        15
-                    ));
-                    String source = item.optString("senderName", "系统") +
-                        " · " + item.optString("kindLabel", "通知");
-                    String projectName = item.optString("projectName");
-                    if (!projectName.isEmpty()) source += " · 《" + projectName + "》";
-                    TextView sender = Ui.text(activity, source, 12, Ui.MUTED);
-                    sender.setPadding(0, Ui.dp(activity, 4), 0, 0);
-                    panel.addView(sender);
-                    TextView content = Ui.text(activity, item.optString("content"), 14, Ui.TEXT);
-                    content.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 5));
-                    panel.addView(content);
-                    panel.addView(Ui.text(activity, ScreenTools.shortDate(item.optString("createdAt")), 11, Ui.MUTED));
-                    if (!item.optString("actionLabel").isEmpty()) {
-                        Button action = Ui.button(activity, item.optString("actionLabel"), false);
-                        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            Ui.dp(activity, 42)
-                        );
-                        actionParams.topMargin = Ui.dp(activity, 9);
-                        panel.addView(action, actionParams);
-                        action.setOnClickListener(view -> activity.openNotification(item));
-                    }
-                    if (i < messages.length() - 1) {
-                        View divider = Ui.divider(activity);
-                        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) divider.getLayoutParams();
-                        params.setMargins(0, Ui.dp(activity, 13), 0, Ui.dp(activity, 13));
-                        panel.addView(divider, params);
-                    }
+                    if (item != null) addMessageCard(messagesHost, item);
                 }
-                activity.api().post("/messages/mark-all-read", new JSONObject(), new ApiClient.JsonCallback() {
-                    @Override
-                    public void onSuccess(JSONObject ignored) {
-                        activity.setUnreadCount(0);
-                    }
-
-                    @Override
-                    public void onError(String message, int status) {
-                    }
-                });
+                messagesOffset = offset + messages.length();
+                messagesTotal = total;
+                if (messagesOffset < messagesTotal && messages.length() > 0) {
+                    Button more = Ui.button(activity, "加载更多", false);
+                    LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 40)
+                    );
+                    moreParams.topMargin = Ui.dp(activity, 8);
+                    messagesHost.addView(more, moreParams);
+                    more.setOnClickListener(view -> loadMessagesPage(false, request));
+                }
             }
 
             @Override
             public void onError(String message, int status) {
-                panel.removeAllViews();
-                panel.addView(Ui.empty(activity, "消息读取失败", message));
+                messagesLoading = false;
+                if (request != messagesRequest || messagesHost == null) return;
+                if (reset) {
+                    messagesHost.removeAllViews();
+                }
+                LinearLayout errorRow = Ui.column(activity);
+                errorRow.addView(Ui.text(activity, reset ? "消息读取失败：" + message : "加载更多失败：" + message, 13, Ui.RED));
+                Button retry = Ui.smallSoftButton(activity, "重试");
+                LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 36)
+                );
+                retryParams.topMargin = Ui.dp(activity, 6);
+                errorRow.addView(retry, retryParams);
+                retry.setOnClickListener(view -> {
+                    errorRow.setVisibility(View.GONE);
+                    loadMessagesPage(reset, request);
+                });
+                messagesHost.addView(errorRow);
             }
         });
+    }
+
+    private void addMessageCard(LinearLayout parent, JSONObject item) {
+        LinearLayout card = Ui.panel(activity);
+        if (!item.optBoolean("isRead", true)) {
+            card.setBackground(Ui.leftAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
+        }
+        LinearLayout titleRow = Ui.row(activity);
+        titleRow.addView(Ui.heading(
+            activity,
+            item.optString("title", item.optString("kindLabel", "创作通知")),
+            15
+        ), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (!item.optBoolean("isRead", true)) {
+            titleRow.addView(Ui.badge(activity, "未读", Ui.GOLD, Ui.SOFT_GOLD));
+        }
+        card.addView(titleRow);
+        String source = item.optString("senderName", "系统") +
+            " · " + item.optString("kindLabel", "通知");
+        String projectName = item.optString("projectName");
+        if (!projectName.isEmpty()) source += " · 《" + projectName + "》";
+        TextView sender = Ui.text(activity, source, 12, Ui.MUTED);
+        sender.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        card.addView(sender);
+        TextView content = Ui.text(activity, item.optString("content"), 14, Ui.TEXT);
+        content.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 5));
+        card.addView(content);
+        card.addView(Ui.text(activity, ScreenTools.shortDate(item.optString("createdAt")), 11, Ui.MUTED));
+        if (!item.optString("actionLabel").isEmpty()) {
+            Button action = Ui.button(activity, item.optString("actionLabel"), false);
+            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 42)
+            );
+            actionParams.topMargin = Ui.dp(activity, 9);
+            card.addView(action, actionParams);
+            action.setOnClickListener(view -> activity.openNotification(item));
+        }
+        parent.addView(card);
+        parent.addView(Ui.space(activity, 8));
     }
 
     private String firstCharacter() {

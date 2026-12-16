@@ -19,6 +19,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
@@ -34,16 +35,29 @@ import java.util.Locale;
 
 public final class NovelScreen implements AppScreen {
     private static final String DRAFT_PREFERENCES = "wf_writing_drafts";
+    private static final String READER_PREFERENCES = "wf_reader_progress";
     private static final long LOCAL_DRAFT_DELAY_MS = 350L;
     private static final long CLOUD_DRAFT_DELAY_MS = 1200L;
+    private static final int LOBBY_PAGE_SIZE = 20;
+    private static final String[] LOBBY_SCOPES = {"all", "open", "subscribed", "mine"};
+    private static final String[] LOBBY_SCOPE_LABELS = {"全部", "可接力", "我追更", "我参与"};
 
     private final MainActivity activity;
     private final boolean openComposerOnLoad;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private FrameLayout host;
     private JSONArray projects = new JSONArray();
     private JSONObject awardsSummary;
-    private int pendingLoads;
+    private boolean awardsRequested;
+    private boolean projectsLoaded;
+    private boolean projectsLoading;
+    private boolean projectsHasMore;
+    private int projectsPage;
+    private int projectsRequest;
+    private String projectsQuery = "";
+    private String projectsScope = "all";
     private String projectsError = "";
+    private Runnable searchDebounce;
     private boolean composerOpened;
 
     public NovelScreen(MainActivity activity) {
@@ -79,46 +93,90 @@ public final class NovelScreen implements AppScreen {
     }
 
     private void loadProjects() {
-        pendingLoads = 2;
+        projects = new JSONArray();
+        projectsLoaded = false;
         projectsError = "";
-        activity.api().get("/projects?summary=1", new ApiClient.JsonCallback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                projects = ScreenTools.array(data, "projects");
-                finishLoad();
-            }
+        projectsHasMore = false;
+        projectsPage = 0;
+        projectsQuery = "";
+        projectsScope = "all";
+        loadAwardsOnce();
+        loadProjectsPage(true);
+    }
 
-            @Override
-            public void onError(String message, int status) {
-                projectsError = message;
-                finishLoad();
-            }
-        });
+    private void loadAwardsOnce() {
+        if (awardsRequested && awardsSummary != null) return;
+        awardsRequested = true;
         activity.api().get("/writing-awards/me", new ApiClient.JsonCallback() {
             @Override
             public void onSuccess(JSONObject data) {
                 awardsSummary = data.optJSONObject("summary");
-                finishLoad();
+                if (host != null) render();
             }
 
             @Override
             public void onError(String message, int status) {
-                finishLoad();
             }
         });
     }
 
-    private void finishLoad() {
-        pendingLoads--;
-        if (pendingLoads > 0) return;
-        if (!projectsError.isEmpty() && projects.length() == 0) {
-            showFailure(projectsError);
-            return;
-        }
-        render("");
+    private void loadProjectsPage(boolean reset) {
+        final int request = ++projectsRequest;
+        final int page = reset ? 1 : projectsPage + 1;
+        projectsLoading = true;
+        projectsError = "";
+        if (reset) projectsLoaded = false;
+        if (host != null) render();
+        StringBuilder url = new StringBuilder("/projects?summary=1&limit=")
+            .append(LOBBY_PAGE_SIZE)
+            .append("&page=").append(page)
+            .append("&scope=").append(ScreenTools.encode(projectsScope));
+        if (!projectsQuery.isEmpty()) url.append("&q=").append(ScreenTools.encode(projectsQuery));
+        activity.api().get(url.toString(), new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                if (request != projectsRequest) return;
+                projectsLoading = false;
+                JSONArray rows = ScreenTools.array(data, "projects");
+                if (reset) {
+                    projects = rows;
+                } else {
+                    for (int i = 0; i < rows.length(); i++) {
+                        JSONObject row = rows.optJSONObject(i);
+                        if (row == null) continue;
+                        String id = row.optString("id");
+                        boolean exists = false;
+                        for (int j = 0; j < projects.length(); j++) {
+                            JSONObject old = projects.optJSONObject(j);
+                            if (old != null && id.equals(old.optString("id"))) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (!exists) projects.put(row);
+                    }
+                }
+                projectsPage = data.optInt("page", page);
+                projectsHasMore = data.optBoolean("hasMore");
+                projectsLoaded = true;
+                projectsError = "";
+                render();
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                if (request != projectsRequest) return;
+                projectsLoading = false;
+                projectsError = message;
+                if (projects.length() > 0) {
+                    Ui.toast(activity, message);
+                }
+                render();
+            }
+        });
     }
 
-    private void render(String query) {
+    private void render() {
         if (host == null) return;
         host.removeAllViews();
         LinearLayout page = Ui.page(activity, 16, 28);
@@ -166,46 +224,201 @@ public final class NovelScreen implements AppScreen {
             page.addView(WritingAwards.buildStrip(activity, awardsSummary));
         }
 
-        EditText search = Ui.input(activity, "搜索项目名、世界观或创建者", false);
-        search.setText(query);
+        // 本机最近阅读（与网页大厅的「继续阅读」入口对应）
+        JSONObject lastRead = readLastRead(activity);
+        if (lastRead != null && !lastRead.optString("projectId").isEmpty()) {
+            page.addView(Ui.space(activity, 12));
+            page.addView(buildResumeCard(lastRead));
+        }
+
+        EditText search = Ui.input(activity, "搜索书名或创建者", false);
+        search.setText(projectsQuery);
+        if (!projectsQuery.isEmpty()) search.setSelection(search.length());
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 48)
         );
         searchParams.topMargin = Ui.dp(activity, 14);
         page.addView(search, searchParams);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence value, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence value, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable value) {
+                if (searchDebounce != null) uiHandler.removeCallbacks(searchDebounce);
+                final String next = value.toString().trim();
+                if (next.equals(projectsQuery)) return;
+                projectsQuery = next;
+                searchDebounce = () -> {
+                    if (host != null) loadProjectsPage(true);
+                };
+                uiHandler.postDelayed(searchDebounce, 320L);
+            }
+        });
         search.setOnEditorActionListener((view, actionId, event) -> {
-            render(search.getText().toString().trim());
+            if (searchDebounce != null) uiHandler.removeCallbacks(searchDebounce);
+            String next = search.getText().toString().trim();
+            if (!next.equals(projectsQuery)) {
+                projectsQuery = next;
+            }
+            loadProjectsPage(true);
             return true;
         });
 
-        TextView heading = Ui.sectionTitle(activity, "项目大厅");
-        page.addView(heading);
-        int visible = 0;
-        String normalized = query.toLowerCase(Locale.ROOT);
-        for (int i = 0; i < projects.length(); i++) {
-            JSONObject project = projects.optJSONObject(i);
-            if (project == null) continue;
-            String haystack = (
-                project.optString("name") + " " +
-                    project.optString("creatorName")
-            ).toLowerCase(Locale.ROOT);
-            if (!normalized.isEmpty() && !haystack.contains(normalized)) continue;
-            if (visible > 0) page.addView(Ui.space(activity, 10));
-            page.addView(projectCard(project));
-            visible++;
+        LinearLayout scopeRow = Ui.row(activity);
+        LinearLayout.LayoutParams scopeRowParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 36)
+        );
+        scopeRowParams.topMargin = Ui.dp(activity, 8);
+        for (int i = 0; i < LOBBY_SCOPES.length; i++) {
+            final String scopeId = LOBBY_SCOPES[i];
+            boolean active = scopeId.equals(projectsScope);
+            Button chip = Ui.smallButton(activity, LOBBY_SCOPE_LABELS[i], active);
+            chip.setTextSize(Ui.isCompact(activity) ? 11 : 12);
+            chip.setPadding(Ui.dp(activity, 2), 0, Ui.dp(activity, 2), 0);
+            if (!active) {
+                chip.setTextColor(Ui.MUTED);
+                chip.setBackground(Ui.background(Ui.SURFACE, Ui.BORDER, 3, activity));
+            }
+            chip.setOnClickListener(view -> {
+                if (scopeId.equals(projectsScope)) return;
+                if (searchDebounce != null) uiHandler.removeCallbacks(searchDebounce);
+                projectsScope = scopeId;
+                loadProjectsPage(true);
+            });
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1);
+            if (i > 0) params.leftMargin = Ui.dp(activity, 5);
+            scopeRow.addView(chip, params);
         }
-        if (visible == 0) {
-            page.addView(Ui.empty(
-                activity,
-                query.isEmpty() ? "还没有流浪小说" : "没有匹配的项目",
-                query.isEmpty() ? "创建一个开头，等待下一位作者接力" : "换个关键词再试"
-            ));
+        page.addView(scopeRow, scopeRowParams);
+
+        page.addView(Ui.sectionTitle(activity, "项目大厅"));
+
+        if (!projectsLoaded && projectsLoading) {
+            TextView loading = Ui.text(activity, "正在读取项目大厅...", 13, Ui.MUTED);
+            loading.setPadding(Ui.dp(activity, 4), Ui.dp(activity, 14), Ui.dp(activity, 4), Ui.dp(activity, 14));
+            page.addView(loading);
+        } else if (projects.length() == 0) {
+            String title = projectsError.isEmpty()
+                ? (projectsQuery.isEmpty() && "all".equals(projectsScope) ? "还没有流浪小说" : "没有匹配的作品")
+                : "项目大厅加载失败";
+            String detail = projectsError.isEmpty()
+                ? (projectsQuery.isEmpty() && "all".equals(projectsScope)
+                    ? "创建一个开头，等待下一位作者接力"
+                    : "换个关键词或筛选条件再试")
+                : projectsError;
+            page.addView(Ui.empty(activity, title, detail));
+            if (!projectsError.isEmpty()) {
+                Button retry = Ui.button(activity, "重新加载", false);
+                LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                );
+                retryParams.topMargin = Ui.dp(activity, 10);
+                page.addView(retry, retryParams);
+                retry.setOnClickListener(view -> loadProjectsPage(true));
+            } else if (!projectsQuery.isEmpty() || !"all".equals(projectsScope)) {
+                Button reset = Ui.button(activity, "查看全部作品", true);
+                LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                );
+                resetParams.topMargin = Ui.dp(activity, 10);
+                page.addView(reset, resetParams);
+                reset.setOnClickListener(view -> {
+                    projectsQuery = "";
+                    projectsScope = "all";
+                    loadProjectsPage(true);
+                });
+            }
+        } else {
+            for (int i = 0; i < projects.length(); i++) {
+                JSONObject project = projects.optJSONObject(i);
+                if (project == null) continue;
+                if (i > 0) page.addView(Ui.space(activity, 10));
+                page.addView(projectCard(project));
+            }
+            if (projectsHasMore || projectsLoading) {
+                Button more = Ui.button(
+                    activity,
+                    projectsLoading ? "正在加载..." : "加载更多",
+                    false
+                );
+                more.setEnabled(!projectsLoading);
+                LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                );
+                moreParams.topMargin = Ui.dp(activity, 12);
+                page.addView(more, moreParams);
+                more.setOnClickListener(view -> {
+                    if (!projectsLoading) loadProjectsPage(false);
+                });
+            }
         }
         host.addView(Ui.scroll(activity, page));
         if (openComposerOnLoad && !composerOpened) {
             composerOpened = true;
             host.post(this::showCreateDialog);
         }
+    }
+
+    private View buildResumeCard(JSONObject lastRead) {
+        LinearLayout panel = Ui.panel(activity);
+        panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
+        LinearLayout row = Ui.row(activity);
+        LinearLayout copy = Ui.column(activity);
+        copy.addView(Ui.eyebrow(activity, "继续上次阅读"));
+        TextView title = Ui.heading(
+            activity,
+            "《" + lastRead.optString("projectName", lastRead.optString("name", "流浪小说")) + "》",
+            16
+        );
+        title.setMaxLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        copy.addView(title);
+        int paragraph = lastRead.optInt("paragraph", -1);
+        TextView meta = Ui.text(
+            activity,
+            paragraph >= 0 ? "上次读到第 " + (paragraph + 1) + " 段" : "回到上次读到的作品",
+            12,
+            Ui.MUTED
+        );
+        meta.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        copy.addView(meta);
+        row.addView(copy, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        LinearLayout buttons = Ui.column(activity);
+        Button open = Ui.smallButton(activity, "继续阅读", true);
+        open.setOnClickListener(view -> {
+            String projectId = lastRead.optString("projectId");
+            String continuationId = lastRead.optString("continuationId");
+            if (!continuationId.isEmpty()) {
+                activity.navigate(NovelDetailScreen.focusContinuation(activity, projectId, continuationId));
+            } else {
+                activity.navigate(new NovelDetailScreen(activity, projectId));
+            }
+        });
+        buttons.addView(open);
+        Button clear = Ui.smallSoftButton(activity, "清除");
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 32)
+        );
+        clearParams.topMargin = Ui.dp(activity, 4);
+        buttons.addView(clear, clearParams);
+        clear.setOnClickListener(view -> {
+            clearLastRead(activity);
+            render();
+        });
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        buttonParams.leftMargin = Ui.dp(activity, 8);
+        row.addView(buttons, buttonParams);
+        panel.addView(row);
+        return panel;
     }
 
     private View projectCard(JSONObject project) {
@@ -260,6 +473,75 @@ public final class NovelScreen implements AppScreen {
 
     private String compactCount(int value) {
         return value >= 10000 ? String.format(java.util.Locale.CHINA, "%.1f万", value / 10000f) : String.valueOf(value);
+    }
+
+    private static String readerUserId(MainActivity activity) {
+        JSONObject user = activity.user();
+        String id = user == null ? "" : user.optString("id");
+        return id.isEmpty() ? "guest" : id;
+    }
+
+    static JSONObject readLastRead(MainActivity activity) {
+        String raw = activity.getSharedPreferences(READER_PREFERENCES, Context.MODE_PRIVATE)
+            .getString("last_" + readerUserId(activity), "");
+        if (raw.isEmpty()) return null;
+        try {
+            return new JSONObject(raw);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    static void clearLastRead(MainActivity activity) {
+        activity.getSharedPreferences(READER_PREFERENCES, Context.MODE_PRIVATE)
+            .edit().remove("last_" + readerUserId(activity)).apply();
+    }
+
+    static JSONObject readReaderPosition(MainActivity activity, String projectId) {
+        String raw = activity.getSharedPreferences(READER_PREFERENCES, Context.MODE_PRIVATE)
+            .getString("pos_" + readerUserId(activity) + "_" + projectId, "");
+        if (raw.isEmpty()) return null;
+        try {
+            return new JSONObject(raw);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    static void saveReaderPosition(
+        MainActivity activity,
+        String projectId,
+        String projectName,
+        String continuationId,
+        int paragraph,
+        int offset
+    ) {
+        try {
+            JSONObject value = new JSONObject();
+            value.put("projectId", projectId);
+            value.put("projectName", projectName == null ? "" : projectName);
+            value.put("continuationId", continuationId == null ? "" : continuationId);
+            value.put("paragraph", Math.max(0, paragraph));
+            value.put("offset", Math.max(0, offset));
+            activity.getSharedPreferences(READER_PREFERENCES, Context.MODE_PRIVATE)
+                .edit()
+                .putString("pos_" + readerUserId(activity) + "_" + projectId, value.toString())
+                .putString("last_" + readerUserId(activity), value.toString())
+                .apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void failOpeningSubmit(OpeningDraftSession draftSession, Button action, String message) {
+        draftSession.resumeAfterSubmit();
+        Ui.setBusy(action, false, "创建");
+        Ui.toast(draftSession.activity, message);
+    }
+
+    private static void failContinuationSubmit(ContinuationDraftSession draftSession, Button submit, String message) {
+        draftSession.resumeAfterSubmit();
+        Ui.setBusy(submit, false, "提交");
+        Ui.toast(draftSession.activity, message);
     }
 
     private void showCreateDialog() {
@@ -345,6 +627,8 @@ public final class NovelScreen implements AppScreen {
             });
         });
 
+        final String[] pendingRequestId = {""};
+        final String[] pendingSignature = {""};
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             String name = title.getText().toString().trim();
             String first = opening.getText().toString().trim();
@@ -356,15 +640,30 @@ public final class NovelScreen implements AppScreen {
                 Ui.toast(activity, "开头正文有效字数（不含空白）不能超过 " + Ui.MAX_CONTINUATION_EFFECTIVE_WORDS + " 字");
                 return;
             }
+            String mode = draftSession.isAiMode() ? "ai" : "manual";
+            String aiRequirement = draftSession.isAiMode() ? requirement.getText().toString().trim() : "";
+            String signature = name + "\u0000" + mode + "\u0000" + first + "\u0000" + aiRequirement;
+            if (pendingRequestId[0].isEmpty() || !signature.equals(pendingSignature[0])) {
+                pendingSignature[0] = signature;
+                pendingRequestId[0] = ScreenTools.newRequestId();
+            }
+            final String requestId = pendingRequestId[0];
             Button action = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             Ui.setBusy(action, true, "创建");
             JSONObject body = ScreenTools.json(
                 "name", name,
-                "openingMode", draftSession.isAiMode() ? "ai" : "manual",
+                "openingMode", mode,
                 "openingText", first,
-                "aiRequirement", draftSession.isAiMode() ? requirement.getText().toString().trim() : ""
+                "aiRequirement", aiRequirement,
+                "requestId", requestId
             );
             draftSession.prepareSubmit(() -> {
+                if (!draftSession.version().isEmpty()) {
+                    try {
+                        body.put("ifVersion", draftSession.version());
+                    } catch (Exception ignored2) {
+                    }
+                }
                 activity.api().post("/projects", body, new ApiClient.JsonCallback() {
                     @Override
                     public void onSuccess(JSONObject data) {
@@ -378,9 +677,38 @@ public final class NovelScreen implements AppScreen {
 
                     @Override
                     public void onError(String message, int status) {
-                        draftSession.resumeAfterSubmit();
-                        Ui.setBusy(action, false, "创建");
-                        Ui.toast(activity, message);
+                        failOpeningSubmit(draftSession, action, message);
+                    }
+
+                    @Override
+                    public void onError(String message, int status, JSONObject data) {
+                        if (status == 0 || status >= 500) {
+                            activity.api().get(
+                                "/writing-drafts/opening?requestId=" + ScreenTools.encode(requestId),
+                                new ApiClient.JsonCallback() {
+                                    @Override
+                                    public void onSuccess(JSONObject receipt) {
+                                        String createdId = receipt.optString("publishedProjectId", "");
+                                        if (!createdId.isEmpty()) {
+                                            draftSession.clearLocal();
+                                            dialog.dismiss();
+                                            WritingAwards.announceUnlocked(activity, receipt, "小说已创建");
+                                            loadProjects();
+                                            activity.navigate(new NovelDetailScreen(activity, createdId));
+                                        } else {
+                                            failOpeningSubmit(draftSession, action, message);
+                                        }
+                                    }
+
+                                    @Override
+                                    public void onError(String receiptError, int receiptStatus) {
+                                        failOpeningSubmit(draftSession, action, message);
+                                    }
+                                }
+                            );
+                        } else {
+                            failOpeningSubmit(draftSession, action, message);
+                        }
                     }
                 });
             });
@@ -481,6 +809,8 @@ public final class NovelScreen implements AppScreen {
         private boolean dismissed;
         private boolean postInFlight;
         private boolean postQueued;
+        private boolean conflictPaused;
+        private String cloudVersion = "";
         private Runnable afterDrain;
 
         OpeningDraftSession(
@@ -527,6 +857,7 @@ public final class NovelScreen implements AppScreen {
             activity.api().get("/writing-drafts/opening", new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
+                    cloudVersion = data.optString("version", "");
                     if (dismissed || submitted || edited) return;
                     JSONObject cloud = data.optJSONObject("draft");
                     if (hasContent(cloud) && (
@@ -569,11 +900,15 @@ public final class NovelScreen implements AppScreen {
             submitted = false;
             afterDrain = null;
             setStatus("创建失败，草稿仍已保存");
-            handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
+            if (!conflictPaused) handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
         }
 
         void clearLocal() {
             writeLocalDraft(activity, localKey, null);
+        }
+
+        String version() {
+            return cloudVersion;
         }
 
         void close() {
@@ -582,7 +917,7 @@ public final class NovelScreen implements AppScreen {
             handler.removeCallbacks(cloudSave);
             if (!submitted) {
                 saveLocal();
-                syncCloud();
+                if (!conflictPaused) syncCloud();
             }
             dismissed = true;
         }
@@ -614,7 +949,7 @@ public final class NovelScreen implements AppScreen {
             handler.removeCallbacks(localSave);
             handler.removeCallbacks(cloudSave);
             handler.postDelayed(localSave, LOCAL_DRAFT_DELAY_MS);
-            handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
+            if (!conflictPaused) handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
         }
 
         private JSONObject snapshot() {
@@ -652,7 +987,7 @@ public final class NovelScreen implements AppScreen {
 
         private void syncCloud() {
             handler.removeCallbacks(cloudSave);
-            if (submitted) return;
+            if (submitted || conflictPaused) return;
             saveLocal();
             if (postInFlight) {
                 postQueued = true;
@@ -666,10 +1001,17 @@ public final class NovelScreen implements AppScreen {
                 "content", draft.optString("content"),
                 "aiRequirement", draft.optString("aiRequirement")
             );
+            if (!cloudVersion.isEmpty()) {
+                try {
+                    body.put("ifVersion", cloudVersion);
+                } catch (Exception ignored) {
+                }
+            }
             setStatus("正在同步…");
             activity.api().post("/writing-drafts/opening", body, new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
+                    cloudVersion = data.optString("version", cloudVersion);
                     if (!submitted && sameActiveDraft(draft, snapshot())) {
                         JSONObject cloud = data.optJSONObject("draft");
                         if (cloud != null) {
@@ -687,6 +1029,20 @@ public final class NovelScreen implements AppScreen {
                 @Override
                 public void onError(String message, int statusCode) {
                     if (!submitted) setStatus("已保存在本机，联网后再同步");
+                    finishPost();
+                }
+
+                @Override
+                public void onError(String message, int statusCode, JSONObject data) {
+                    if (statusCode == 409 && "OPENING_DRAFT_CHANGED".equals(data.optString("code"))) {
+                        conflictPaused = true;
+                        if (!submitted) {
+                            setStatus("账号草稿已在其他设备更新，本机修改仅保存在本机");
+                            Ui.toast(activity, "账号草稿已在其他设备更新，已保留本机内容");
+                        }
+                    } else if (!submitted) {
+                        setStatus("已保存在本机，联网后再同步");
+                    }
                     finishPost();
                 }
             });
@@ -736,6 +1092,8 @@ public final class NovelScreen implements AppScreen {
         private boolean dismissed;
         private boolean postInFlight;
         private boolean postQueued;
+        private boolean conflictPaused;
+        private String cloudVersion = "";
         private Runnable afterDrain;
 
         ContinuationDraftSession(
@@ -762,6 +1120,7 @@ public final class NovelScreen implements AppScreen {
             activity.api().get("/projects/" + projectId + "/draft", new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
+                    cloudVersion = data.optString("version", "");
                     if (dismissed || submitted || edited) return;
                     JSONObject cloud = data.optJSONObject("draft");
                     if (hasContent(cloud) && (
@@ -804,11 +1163,20 @@ public final class NovelScreen implements AppScreen {
             submitted = false;
             afterDrain = null;
             setStatus("提交失败，草稿仍已保存");
-            handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
+            if (!conflictPaused) handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
         }
 
         void clearLocal() {
             writeLocalDraft(activity, localKey, null);
+        }
+
+        String version() {
+            return cloudVersion;
+        }
+
+        void noteConflict() {
+            conflictPaused = true;
+            setStatus("账号草稿已在其他设备更新，本次内容保留在本机");
         }
 
         void close() {
@@ -817,7 +1185,7 @@ public final class NovelScreen implements AppScreen {
             handler.removeCallbacks(cloudSave);
             if (!submitted) {
                 saveLocal();
-                syncCloud();
+                if (!conflictPaused) syncCloud();
             }
             dismissed = true;
         }
@@ -829,7 +1197,7 @@ public final class NovelScreen implements AppScreen {
             handler.removeCallbacks(localSave);
             handler.removeCallbacks(cloudSave);
             handler.postDelayed(localSave, LOCAL_DRAFT_DELAY_MS);
-            handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
+            if (!conflictPaused) handler.postDelayed(cloudSave, CLOUD_DRAFT_DELAY_MS);
         }
 
         private JSONObject snapshot() {
@@ -862,7 +1230,7 @@ public final class NovelScreen implements AppScreen {
 
         private void syncCloud() {
             handler.removeCallbacks(cloudSave);
-            if (submitted) return;
+            if (submitted || conflictPaused) return;
             saveLocal();
             if (postInFlight) {
                 postQueued = true;
@@ -870,12 +1238,20 @@ public final class NovelScreen implements AppScreen {
             }
             postInFlight = true;
             JSONObject draft = snapshot();
+            JSONObject body = ScreenTools.json("content", draft.optString("content"));
+            if (!cloudVersion.isEmpty()) {
+                try {
+                    body.put("ifVersion", cloudVersion);
+                } catch (Exception ignored) {
+                }
+            }
             activity.api().post(
                 "/projects/" + projectId + "/draft",
-                ScreenTools.json("content", draft.optString("content")),
+                body,
                 new ApiClient.JsonCallback() {
                     @Override
                     public void onSuccess(JSONObject data) {
+                        cloudVersion = data.optString("version", cloudVersion);
                         if (!submitted && fingerprint(draft).equals(fingerprint(snapshot()))) {
                             JSONObject cloud = data.optJSONObject("draft");
                             if (cloud != null) {
@@ -893,6 +1269,20 @@ public final class NovelScreen implements AppScreen {
                     @Override
                     public void onError(String message, int statusCode) {
                         if (!submitted) setStatus("已保存在本机，联网后再同步");
+                        finishPost();
+                    }
+
+                    @Override
+                    public void onError(String message, int statusCode, JSONObject data) {
+                        if (statusCode == 409 && "CONTINUATION_DRAFT_CHANGED".equals(data.optString("code"))) {
+                            conflictPaused = true;
+                            if (!submitted) {
+                                setStatus("账号草稿已在其他设备更新，本机修改仅保存在本机");
+                                Ui.toast(activity, "账号草稿已在其他设备更新，已保留本机内容");
+                            }
+                        } else if (!submitted) {
+                            setStatus("已保存在本机，联网后再同步");
+                        }
                         finishPost();
                     }
                 }
@@ -930,8 +1320,13 @@ public final class NovelScreen implements AppScreen {
         private JSONObject project;
         private boolean writerOpened;
         private boolean legacyNoteOpen;
+        private static final int DETAIL_GROUP_SIZE = 10;
         private String focusContinuationId = "";
         private boolean focusLastContinuation;
+        private boolean detailPreferLatest;
+        private boolean detailGroupInitialized;
+        private int detailGroupIndex;
+        private boolean detailScrollToLatest;
 
         NovelDetailScreen(MainActivity activity, String projectId) {
             this(activity, projectId, false);
@@ -998,8 +1393,26 @@ public final class NovelScreen implements AppScreen {
 
                 @Override
                 public void onError(String message, int status) {
+                    if (status == 404) {
+                        JSONObject last = readLastRead(activity);
+                        if (last != null && projectId.equals(last.optString("projectId"))) {
+                            clearLastRead(activity);
+                        }
+                    }
                     host.removeAllViews();
-                    host.addView(Ui.empty(activity, "小说读取失败", message));
+                    LinearLayout failure = Ui.column(activity);
+                    failure.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 34), Ui.dp(activity, 20), Ui.dp(activity, 20));
+                    failure.addView(Ui.empty(activity, "小说读取失败", message));
+                    Button retry = Ui.button(activity, "重新加载", true);
+                    retry.setOnClickListener(view -> {
+                        host.removeAllViews();
+                        host.addView(Ui.loading(activity));
+                        load();
+                    });
+                    failure.addView(retry, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                    ));
+                    host.addView(failure);
                 }
             });
         }
@@ -1104,9 +1517,39 @@ public final class NovelScreen implements AppScreen {
             page.addView(Ui.sectionTitle(activity, "正文"));
             JSONArray lines = ScreenTools.array(project, "continuations");
             String userId = activity.user() == null ? "" : activity.user().optString("id");
+            int groupCount = Math.max(1, (lines.length() + DETAIL_GROUP_SIZE - 1) / DETAIL_GROUP_SIZE);
+            if (!detailGroupInitialized) {
+                int targetIndex = 0;
+                if (!focusContinuationId.isEmpty()) {
+                    for (int idx = 0; idx < lines.length(); idx++) {
+                        JSONObject item = lines.optJSONObject(idx);
+                        if (item != null && focusContinuationId.equals(item.optString("id"))) {
+                            targetIndex = idx;
+                            break;
+                        }
+                    }
+                    detailGroupIndex = targetIndex / DETAIL_GROUP_SIZE;
+                } else if (focusLastContinuation || detailPreferLatest) {
+                    detailGroupIndex = groupCount - 1;
+                } else {
+                    detailGroupIndex = 0;
+                }
+                detailGroupInitialized = true;
+                detailPreferLatest = false;
+            }
+            detailGroupIndex = Math.max(0, Math.min(groupCount - 1, detailGroupIndex));
+            int groupStart = detailGroupIndex * DETAIL_GROUP_SIZE;
+            int groupEnd = Math.min(lines.length(), groupStart + DETAIL_GROUP_SIZE);
+            boolean grouped = lines.length() > DETAIL_GROUP_SIZE;
+            if (grouped) {
+                page.addView(buildDetailGroupNavigator(groupIndexChoice -> {
+                    detailGroupIndex = groupIndexChoice;
+                    render();
+                }, true));
+            }
             View focusTarget = null;
             View lastParagraph = null;
-            for (int i = 0; i < lines.length(); i++) {
+            for (int i = groupStart; i < groupEnd; i++) {
                 JSONObject line = lines.optJSONObject(i);
                 if (line == null) continue;
                 LinearLayout paragraph = Ui.panel(activity);
@@ -1140,15 +1583,27 @@ public final class NovelScreen implements AppScreen {
                 }
                 byline.addView(authorGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 boolean own = userId.equals(line.optString("authorId"));
-                if (own || activity.isAdmin()) {
+                boolean lastLine = i == lines.length() - 1;
+                // 与后端一致：管理员可删任意段；普通作者只能删除自己最后一段（首段不可删）。
+                boolean canDelete = activity.isAdmin()
+                    || (own && lastLine && i > 0 && !complete);
+                if (canDelete) {
                     Button delete = Ui.dangerButton(activity, "删除");
-                    delete.setOnClickListener(view -> Ui.confirm(
-                        activity,
-                        "删除这一段",
-                        "普通用户只能删除自己最后一次续写，删除后无法恢复。",
-                        "删除",
-                        () -> deleteContinuation(line.optString("id"))
-                    ));
+                    final int segmentSeq = i + 1;
+                    delete.setOnClickListener(view -> {
+                        String raw = line.optString("content").replace('\n', ' ').trim();
+                        String excerpt = raw.length() > 46 ? raw.substring(0, 46) + "…" : raw;
+                        String message = "《" + project.optString("name") + "》第 " + segmentSeq + " 段\n"
+                            + "作者：" + line.optString("authorName", "已删除用户") + "\n"
+                            + "节选：" + excerpt + "\n\n删除后无法恢复，确定删除这一段？";
+                        Ui.confirm(
+                            activity,
+                            "删除第 " + segmentSeq + " 段",
+                            message,
+                            "删除",
+                            () -> deleteContinuation(line.optString("id"), delete)
+                        );
+                    });
                     byline.addView(delete, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 38)
                     ));
@@ -1217,6 +1672,12 @@ public final class NovelScreen implements AppScreen {
                     focusTarget = paragraph;
                 }
             }
+            if (grouped) {
+                page.addView(buildDetailGroupNavigator(groupIndexChoice -> {
+                    detailGroupIndex = groupIndexChoice;
+                    render();
+                }, false));
+            }
             ScrollView scroll = Ui.scroll(activity, page);
             host.addView(scroll);
             View focusView = focusTarget != null
@@ -1230,6 +1691,12 @@ public final class NovelScreen implements AppScreen {
                     focus.setBackground(Ui.background(Ui.SOFT_GOLD, Ui.GOLD_LINE, 4, activity));
                     focus.postDelayed(() -> focus.setBackground(original), 2600L);
                 });
+            }
+            if (detailScrollToLatest && grouped) {
+                detailScrollToLatest = false;
+                scroll.post(() -> scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN)));
+            } else if (detailScrollToLatest) {
+                detailScrollToLatest = false;
             }
             // 只定位一次：评论 / 续写后刷新详情不再重复跳回并闪烁旧段落。
             focusContinuationId = "";
@@ -1351,8 +1818,9 @@ public final class NovelScreen implements AppScreen {
                 params.topMargin = Ui.dp(activity, 8);
                 actions.addView(delete, params);
                 delete.setOnClickListener(view -> Ui.confirm(
-                    activity, "删除项目", "整部小说及所有段落都会永久删除。", "删除",
-                    () -> action("DELETE", "/projects/" + projectId, null, "项目已删除")
+                    activity, "删除项目",
+                    "将永久删除《" + project.optString("name") + "》及其中所有段落，且无法恢复。", "删除",
+                    () -> action("DELETE", "/projects/" + projectId, new JSONObject(), "项目已删除")
                 ));
             }
         }
@@ -1441,6 +1909,8 @@ public final class NovelScreen implements AppScreen {
                 input,
                 draftStatus
             );
+            final String[] pendingReceipt = {""};
+            final String[] pendingReceiptContent = {""};
             AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("续写下一段")
                 .setView(Ui.scroll(activity, holder))
@@ -1459,24 +1929,45 @@ public final class NovelScreen implements AppScreen {
                 }
                 Button submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
                 Ui.setBusy(submit, true, "提交");
+                if (pendingReceipt[0].isEmpty() || !content.equals(pendingReceiptContent[0])) {
+                    pendingReceiptContent[0] = content;
+                    pendingReceipt[0] = ScreenTools.newRequestId();
+                }
+                final String receiptId = pendingReceipt[0];
                 draftSession.prepareSubmit(() -> {
+                    JSONObject body = ScreenTools.json("content", content, "requestId", receiptId);
+                    if (!draftSession.version().isEmpty()) {
+                        try {
+                            body.put("ifVersion", draftSession.version());
+                        } catch (Exception ignored2) {
+                        }
+                    }
                     activity.api().post(
                         "/projects/" + projectId + "/continue",
-                        ScreenTools.json("content", content),
+                        body,
                         new ApiClient.JsonCallback() {
                             @Override
                             public void onSuccess(JSONObject data) {
                                 draftSession.clearLocal();
                                 dialog.dismiss();
                                 WritingAwards.announceUnlocked(activity, data, "续写已提交");
+                                detailPreferLatest = true;
+                                detailGroupInitialized = false;
+                                detailScrollToLatest = true;
                                 load();
                             }
 
                             @Override
                             public void onError(String message, int status) {
-                                draftSession.resumeAfterSubmit();
-                                Ui.setBusy(submit, false, "提交");
-                                Ui.toast(activity, message);
+                                failContinuationSubmit(draftSession, submit, message);
+                            }
+
+                            @Override
+                            public void onError(String message, int status, JSONObject data) {
+                                if (status == 409 && "CONTINUATION_DRAFT_CHANGED".equals(data.optString("code"))) {
+                                    draftSession.noteConflict();
+                                }
+                                failContinuationSubmit(draftSession, submit, message);
                             }
                         }
                     );
@@ -1534,22 +2025,117 @@ public final class NovelScreen implements AppScreen {
                 .show();
         }
 
-        private void deleteContinuation(String id) {
+        private interface GroupChoice {
+            void choose(int groupIndex);
+        }
+
+        private View buildDetailGroupNavigator(GroupChoice onChoose, boolean top) {
+            JSONArray lines = ScreenTools.array(project, "continuations");
+            int groupCount = Math.max(1, (lines.length() + DETAIL_GROUP_SIZE - 1) / DETAIL_GROUP_SIZE);
+            int start = detailGroupIndex * DETAIL_GROUP_SIZE + 1;
+            int end = Math.min(lines.length(), (detailGroupIndex + 1) * DETAIL_GROUP_SIZE);
+            HorizontalScrollView hsv = new HorizontalScrollView(activity);
+            hsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout row = Ui.row(activity);
+            row.setPadding(0, top ? Ui.dp(activity, 2) : Ui.dp(activity, 10), 0, top ? Ui.dp(activity, 8) : Ui.dp(activity, 6));
+            Button prev = Ui.smallButton(activity, "↑ 上十段", false);
+            prev.setEnabled(detailGroupIndex > 0);
+            prev.setAlpha(detailGroupIndex > 0 ? 1f : 0.45f);
+            prev.setOnClickListener(view -> {
+                if (detailGroupIndex > 0) onChoose.choose(detailGroupIndex - 1);
+            });
+            row.addView(prev, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 36)
+            ));
+            TextView counter = Ui.text(
+                activity,
+                "第 " + start + "–" + end + " 段 / 共 " + lines.length() + " 段",
+                12,
+                Ui.MUTED
+            );
+            counter.setPadding(Ui.dp(activity, 10), 0, Ui.dp(activity, 10), 0);
+            counter.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(counter, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 36)
+            ));
+            Button next = Ui.smallButton(activity, "下十段 ↓", false);
+            next.setEnabled(detailGroupIndex < groupCount - 1);
+            next.setAlpha(detailGroupIndex < groupCount - 1 ? 1f : 0.45f);
+            next.setOnClickListener(view -> {
+                if (detailGroupIndex < groupCount - 1) onChoose.choose(detailGroupIndex + 1);
+            });
+            row.addView(next, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 36)
+            ));
+            Button pick = Ui.smallSoftButton(activity, "选段");
+            pick.setOnClickListener(view -> showGroupPickerDialog(onChoose));
+            LinearLayout.LayoutParams pickParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 36)
+            );
+            pickParams.leftMargin = Ui.dp(activity, 6);
+            row.addView(pick, pickParams);
+            Button latest = Ui.smallSoftButton(activity, "直达最新");
+            latest.setOnClickListener(view -> {
+                detailScrollToLatest = true;
+                onChoose.choose(groupCount - 1);
+            });
+            LinearLayout.LayoutParams latestParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 36)
+            );
+            latestParams.leftMargin = Ui.dp(activity, 6);
+            row.addView(latest, latestParams);
+            hsv.addView(row);
+            return hsv;
+        }
+
+        private void showGroupPickerDialog(GroupChoice onChoose) {
+            JSONArray lines = ScreenTools.array(project, "continuations");
+            int groupCount = Math.max(1, (lines.length() + DETAIL_GROUP_SIZE - 1) / DETAIL_GROUP_SIZE);
+            String[] labels = new String[groupCount];
+            for (int g = 0; g < groupCount; g++) {
+                int start = g * DETAIL_GROUP_SIZE + 1;
+                int end = Math.min(lines.length(), (g + 1) * DETAIL_GROUP_SIZE);
+                labels[g] = "第 " + start + "–" + end + " 段";
+            }
+            new AlertDialog.Builder(activity)
+                .setTitle("选择段落范围")
+                .setItems(labels, (dialog, which) -> onChoose.choose(which))
+                .setNegativeButton("取消", null)
+                .show();
+        }
+
+        private void deleteContinuation(String id, Button button) {
+            Ui.setBusy(button, true, "删除");
             activity.api().delete("/continuations/" + id, new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
                     Ui.toast(activity, "段落已删除");
+                    if (button != null) Ui.setBusy(button, false, "删除");
                     load();
                 }
 
                 @Override
                 public void onError(String message, int status) {
+                    if (button != null) Ui.setBusy(button, false, "删除");
                     Ui.toast(activity, message);
                 }
             });
         }
 
+        private JSONObject withLockVersion(JSONObject body) {
+            JSONObject payload = body == null ? new JSONObject() : body;
+            String lockVersion = ScreenTools.string(project, "lockVersion");
+            if (!lockVersion.isEmpty()) {
+                try {
+                    payload.put("ifLockVersion", lockVersion);
+                } catch (Exception ignored) {
+                }
+            }
+            return payload;
+        }
+
         private void action(String method, String path, JSONObject body, String success) {
+            JSONObject payload = withLockVersion(body);
             ApiClient.JsonCallback callback = new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
@@ -1564,10 +2150,15 @@ public final class NovelScreen implements AppScreen {
                 @Override
                 public void onError(String message, int status) {
                     Ui.toast(activity, message);
+                    if (status == 409) load();
                 }
             };
-            if ("DELETE".equals(method)) activity.api().delete(path, callback);
-            else activity.api().post(path, body == null ? new JSONObject() : body, callback);
+            if ("DELETE".equals(method)) {
+                if (body == null) activity.api().delete(path, callback);
+                else activity.api().delete(path, payload, callback);
+            } else {
+                activity.api().post(path, payload, callback);
+            }
         }
 
         private void exportProject() {
@@ -1883,11 +2474,23 @@ public final class NovelScreen implements AppScreen {
         private final String projectName;
         private FrameLayout host;
         private JSONObject collaboration;
+        private final String requestedRequestId;
+        private boolean targetNoticeShown;
 
         CollaborationScreen(MainActivity activity, String projectId, String projectName) {
+            this(activity, projectId, projectName, "");
+        }
+
+        CollaborationScreen(
+            MainActivity activity,
+            String projectId,
+            String projectName,
+            String requestedRequestId
+        ) {
             this.activity = activity;
             this.projectId = projectId;
             this.projectName = projectName;
+            this.requestedRequestId = requestedRequestId == null ? "" : requestedRequestId;
         }
 
         /** 保留历史入口参数以兼容既有调用，协作室现已收拢为创作团队。 */
@@ -1925,8 +2528,12 @@ public final class NovelScreen implements AppScreen {
         }
 
         private void load() {
+            String path = "/projects/" + projectId + "/collaboration";
+            if (!requestedRequestId.isEmpty()) {
+                path += "?requestId=" + ScreenTools.encode(requestedRequestId);
+            }
             activity.api().get(
-                "/projects/" + projectId + "/collaboration",
+                path,
                 new ApiClient.JsonCallback() {
                     @Override
                     public void onSuccess(JSONObject data) {
@@ -2124,11 +2731,19 @@ public final class NovelScreen implements AppScreen {
                 page.addView(Ui.empty(activity, "还没有合作请求", "申请与邀请会显示在这里"));
                 return;
             }
+            boolean targetFound = false;
             for (int i = 0; i < requests.length(); i++) {
                 JSONObject request = requests.optJSONObject(i);
                 if (request == null) continue;
                 if (i > 0) page.addView(Ui.space(activity, 8));
-                CollaborationUi.addRequest(activity, page, request, this::load);
+                boolean highlighted = !requestedRequestId.isEmpty()
+                    && requestedRequestId.equals(request.optString("id"));
+                if (highlighted) targetFound = true;
+                CollaborationUi.addRequest(activity, page, request, this::load, highlighted);
+            }
+            if (!requestedRequestId.isEmpty() && !targetFound && !targetNoticeShown) {
+                targetNoticeShown = true;
+                Ui.toast(activity, "该合作请求已处理或当前不可见");
             }
         }
 
@@ -2216,13 +2831,22 @@ public final class NovelScreen implements AppScreen {
     static final class ReaderScreen implements AppScreen {
         private final MainActivity activity;
         private final JSONObject project;
+        private final String projectId;
         private LinearLayout paragraphs;
+        private ScrollView scroll;
+        private final List<TextView> paragraphViews = new ArrayList<>();
+        private JSONArray lines = new JSONArray();
         private int textSize = 18;
         private boolean showAuthors = true;
+        private boolean restoringPosition = true;
+        private int savedParagraph = 0;
+        private int savedOffset = 0;
+        private Runnable saveTask;
 
         ReaderScreen(MainActivity activity, JSONObject project) {
             this.activity = activity;
             this.project = project;
+            this.projectId = project.optString("id");
         }
 
         @Override
@@ -2245,39 +2869,67 @@ public final class NovelScreen implements AppScreen {
             LinearLayout root = Ui.column(activity);
             root.setBackgroundColor(Ui.READER_BG);
 
+            HorizontalScrollView toolbarScroll = new HorizontalScrollView(activity);
+            toolbarScroll.setHorizontalScrollBarEnabled(false);
+            toolbarScroll.setBackgroundColor(Ui.PANEL);
             LinearLayout toolbar = Ui.row(activity);
             toolbar.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 8), Ui.dp(activity, 14), Ui.dp(activity, 8));
-            toolbar.setBackgroundColor(Ui.PANEL);
+            Button toc = Ui.button(activity, "目录", false);
             Button smaller = Ui.button(activity, "A−", false);
             Button larger = Ui.button(activity, "A+", false);
             Button authors = Ui.button(activity, "作者标记", false);
             Button copy = Ui.button(activity, "复制", false);
-            toolbar.addView(smaller);
+            toolbar.addView(toc);
+            addTool(toolbar, smaller);
             addTool(toolbar, larger);
             addTool(toolbar, authors);
             addTool(toolbar, copy);
-            root.addView(toolbar);
+            toolbarScroll.addView(toolbar);
+            root.addView(toolbarScroll);
             root.addView(Ui.divider(activity));
+
+            JSONObject position = readReaderPosition(activity, projectId);
+            if (position != null) {
+                savedParagraph = Math.max(0, position.optInt("paragraph", 0));
+                savedOffset = Math.max(0, position.optInt("offset", 0));
+            }
 
             paragraphs = Ui.column(activity);
             paragraphs.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 22), Ui.dp(activity, 24), Ui.dp(activity, 38));
             renderText();
-            root.addView(Ui.scroll(activity, paragraphs), new LinearLayout.LayoutParams(
+            scroll = Ui.scroll(activity, paragraphs);
+            root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1
             ));
+            scroll.post(() -> scroll.post(this::restorePosition));
+            scroll.setOnScrollChangeListener((view, scrollX, scrollY, oldX, oldY) -> {
+                if (restoringPosition || paragraphViews.isEmpty()) return;
+                if (saveTask != null) scroll.removeCallbacks(saveTask);
+                saveTask = this::persistCurrentPosition;
+                scroll.postDelayed(saveTask, 180L);
+            });
 
+            toc.setOnClickListener(view -> showDirectoryDialog());
             smaller.setOnClickListener(view -> {
-                textSize = Math.max(15, textSize - 1);
+                if (textSize <= 15) return;
+                captureCurrentPosition();
+                textSize -= 1;
                 renderText();
+                scroll.post(this::restorePosition);
             });
             larger.setOnClickListener(view -> {
-                textSize = Math.min(25, textSize + 1);
+                if (textSize >= 25) return;
+                captureCurrentPosition();
+                textSize += 1;
                 renderText();
+                scroll.post(this::restorePosition);
             });
             authors.setOnClickListener(view -> {
+                captureCurrentPosition();
                 showAuthors = !showAuthors;
                 authors.setText(showAuthors ? "隐藏作者" : "显示作者");
                 renderText();
+                scroll.post(this::restorePosition);
             });
             copy.setOnClickListener(view -> {
                 ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -2291,7 +2943,7 @@ public final class NovelScreen implements AppScreen {
 
         private void addTool(LinearLayout toolbar, Button button) {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 40)
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 36)
             );
             params.leftMargin = Ui.dp(activity, 7);
             toolbar.addView(button, params);
@@ -2299,14 +2951,15 @@ public final class NovelScreen implements AppScreen {
 
         private void renderText() {
             paragraphs.removeAllViews();
+            paragraphViews.clear();
             TextView title = Ui.heading(activity, project.optString("name"), textSize + 6);
             title.setGravity(Gravity.CENTER);
             title.setPadding(0, 0, 0, Ui.dp(activity, 28));
             paragraphs.addView(title);
-            JSONArray lines = ScreenTools.array(project, "continuations");
+            lines = ScreenTools.array(project, "continuations");
             for (int i = 0; i < lines.length(); i++) {
                 JSONObject line = lines.optJSONObject(i);
-                if (line == null) continue;
+                if (line == null) line = new JSONObject();
                 if (showAuthors) {
                     TextView author = Ui.text(activity, "·  " + line.optString("authorName") + " · " + (i + 1) + "  ·", 12, Ui.GOLD);
                     author.setGravity(Gravity.CENTER);
@@ -2317,7 +2970,83 @@ public final class NovelScreen implements AppScreen {
                 content.setTypeface(android.graphics.Typeface.SERIF);
                 content.setLineSpacing(Ui.dp(activity, 10), 1f);
                 paragraphs.addView(content);
+                paragraphViews.add(content);
             }
+        }
+
+        private void captureCurrentPosition() {
+            if (scroll == null) return;
+            int index = 0;
+            int top = 0;
+            int scrollY = scroll.getScrollY();
+            for (int i = 0; i < paragraphViews.size(); i++) {
+                View view = paragraphViews.get(i);
+                if (view.getTop() <= scrollY + Ui.dp(activity, 8)) {
+                    index = i;
+                    top = view.getTop();
+                } else {
+                    break;
+                }
+            }
+            savedParagraph = index;
+            savedOffset = Math.max(0, scrollY - top);
+        }
+
+        private void persistCurrentPosition() {
+            captureCurrentPosition();
+            JSONObject line = lines.optJSONObject(savedParagraph);
+            saveReaderPosition(
+                activity,
+                projectId,
+                project.optString("name"),
+                line == null ? "" : line.optString("id"),
+                savedParagraph,
+                savedOffset
+            );
+        }
+
+        private void restorePosition() {
+            if (scroll == null || paragraphViews.isEmpty()) {
+                restoringPosition = false;
+                return;
+            }
+            restoringPosition = true;
+            int index = Math.max(0, Math.min(paragraphViews.size() - 1, savedParagraph));
+            View anchor = paragraphViews.get(index);
+            int maxScroll = Math.max(0, paragraphs.getHeight() - scroll.getHeight());
+            int target = Math.max(0, Math.min(maxScroll, anchor.getTop() + savedOffset));
+            scroll.scrollTo(0, target);
+            persistCurrentPosition();
+            scroll.postDelayed(() -> restoringPosition = false, 60L);
+        }
+
+        private void jumpToParagraph(int index, int offset) {
+            if (paragraphViews.isEmpty()) return;
+            savedParagraph = Math.max(0, Math.min(paragraphViews.size() - 1, index));
+            savedOffset = Math.max(0, offset);
+            restorePosition();
+            persistCurrentPosition();
+        }
+
+        private void showDirectoryDialog() {
+            if (lines.length() == 0) {
+                Ui.toast(activity, "暂无正文目录");
+                return;
+            }
+            String[] labels = new String[lines.length()];
+            for (int i = 0; i < lines.length(); i++) {
+                JSONObject line = lines.optJSONObject(i);
+                String content = line == null ? "" : line.optString("content").replace('\n', ' ').trim();
+                if (content.length() > 26) content = content.substring(0, 26) + "…";
+                String author = line == null ? "已删除用户" : line.optString("authorName", "已删除用户");
+                labels[i] = "第 " + (i + 1) + " 段 · " + author + " · " + content;
+            }
+            new AlertDialog.Builder(activity)
+                .setTitle("段落目录（" + lines.length() + " 段）")
+                .setItems(labels, (dialog, which) -> jumpToParagraph(which, 0))
+                .setNegativeButton("从头读", (dialog, which) -> jumpToParagraph(0, 0))
+                .setPositiveButton("关闭", null)
+                .show();
         }
     }
 

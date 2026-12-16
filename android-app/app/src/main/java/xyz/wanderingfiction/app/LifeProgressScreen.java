@@ -30,8 +30,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
@@ -72,6 +74,7 @@ public final class LifeProgressScreen implements AppScreen {
     private JSONObject wallet = new JSONObject();
     private JSONObject day;
     private JSONObject shop;
+    private final Map<String, String> pendingRedeemKeys = new HashMap<>();
     private String dayError;
     private String shopError;
     private boolean initialLoad;
@@ -3947,15 +3950,41 @@ public final class LifeProgressScreen implements AppScreen {
     }
 
     private void redeemReward(JSONObject reward) {
-        activity.api().post("/life/rewards/" + ScreenTools.encode(reward.optString("id")) + "/redeem", new JSONObject(), new WriteCallback() {
+        String rewardId = reward.optString("id");
+        String key = pendingRedeemKeys.get(rewardId);
+        if (key == null || key.isEmpty()) {
+            key = ScreenTools.newRequestId();
+            pendingRedeemKeys.put(rewardId, key);
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put("requestKey", key);
+            String version = reward.optString("version", "");
+            if (!version.isEmpty()) body.put("ifVersion", version);
+        } catch (Exception ignored) {
+        }
+        final String requestKey = key;
+        activity.api().post("/life/rewards/" + ScreenTools.encode(rewardId) + "/redeem", body, new WriteCallback() {
             @Override
             public void onSuccess(JSONObject data) {
+                pendingRedeemKeys.remove(rewardId);
                 Ui.toast(activity, "已兑换：" + reward.optString("title"));
                 afterShopWrite(data, request);
             }
 
             @Override
             public void onError(String message, int status) {
+                if (status != 0) pendingRedeemKeys.remove(rewardId);
+                if (status == 409) loadShopOnly();
+                Ui.toast(activity, message);
+            }
+
+            @Override
+            public void onError(String message, int status, JSONObject data) {
+                if (status != 0 && requestKey.equals(pendingRedeemKeys.get(rewardId))) {
+                    pendingRedeemKeys.remove(rewardId);
+                }
+                if (status == 409) loadShopOnly();
                 Ui.toast(activity, message);
             }
         });
@@ -4044,8 +4073,16 @@ public final class LifeProgressScreen implements AppScreen {
                 del.setTextColor(Ui.RED);
                 del.setOnClickListener(v -> {
                     dialog.dismiss();
+                    JSONObject deleteBody = new JSONObject();
+                    String version = reward.optString("version", "");
+                    if (!version.isEmpty()) {
+                        try {
+                            deleteBody.put("ifVersion", version);
+                        } catch (Exception ignoredDelete) {
+                        }
+                    }
                     Ui.confirm(activity, "删除奖励", "确定删除「" + reward.optString("title") + "」？已有兑换记录保留。", "删除", () ->
-                        activity.api().delete("/life/rewards/" + ScreenTools.encode(reward.optString("id")), new WriteCallback() {
+                        activity.api().delete("/life/rewards/" + ScreenTools.encode(reward.optString("id")), deleteBody, new WriteCallback() {
                             @Override
                             public void onSuccess(JSONObject data) {
                                 Ui.toast(activity, "已删除");
@@ -4054,6 +4091,7 @@ public final class LifeProgressScreen implements AppScreen {
 
                             @Override
                             public void onError(String message, int status) {
+                                if (status == 409) loadShopOnly();
                                 Ui.toast(activity, message);
                             }
                         })
@@ -4076,6 +4114,9 @@ public final class LifeProgressScreen implements AppScreen {
                     body.put("stock", stockStr.isEmpty() ? JSONObject.NULL : stockStr);
                     if (isEdit) {
                         body.put("isActive", activeBox.isChecked());
+                        if (!reward.optString("version", "").isEmpty()) {
+                            body.put("ifVersion", reward.optString("version"));
+                        }
                     } else if (trackSpinnerRef[0] != null) {
                         body.put("track", TRACKS[trackSpinnerRef[0].getSelectedItemPosition()]);
                     }
@@ -4094,6 +4135,7 @@ public final class LifeProgressScreen implements AppScreen {
                     @Override
                     public void onError(String message, int status) {
                         Ui.setBusy(save, false, isEdit ? "保存" : "创建");
+                        if (status == 409) loadShopOnly();
                         Ui.toast(activity, message);
                     }
                 });
