@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 22:26:43 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "de4ac36"
 summary: "评论通知展开对应留言和回复，标注书名段号，回看原文并保留回复草稿"
 files_changed:
@@ -38,7 +38,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 隔离环境两账号跑通新开篇、追更、续写、未读定位、目录、评论、回复和跨书回看。320×568 上原先不可见的第八条留言，发布和打开通知后均聚焦且可见。20 段作品第 14 段含 29 条留言，覆盖三层回复、长标题、缺失与旧标识、503 后重试、跨组定位、保留回复对象和未发文字。旧版数据库重复启动两次，旧消息保留 NULL，外键和 quick_check 通过。同文评论分别撤回只改变对应的新通知。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `d67a676` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.adFLHwJp`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 发布后只读检查生产库，`messages.comment_id` 为可空 TEXT，`quick_check` 和外键检查通过。已登录 Chrome 验收页在第 17 轮验收及清理后持续连接超时，本轮重试仍未恢复。线上真实登录的通知、评论和跳转未验收，未在生产写入测试内容。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
