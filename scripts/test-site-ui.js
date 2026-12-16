@@ -113,6 +113,34 @@ async function exercise(today, admin) {
   check(theme() === 'paper' && q('.home-tools #assistantToggle'), '配色随导航保留，助手停靠在顶栏');
   q('#assistantToggle').click();
   await until(() => doc().activeElement === q('.wfai-input'), '助手打开后聚焦输入框');
+  frame.width = 320;
+  await tick();
+  for (const control of doc().querySelectorAll('.wfai-panel button, .wfai-input')) {
+    const rect = control.getBoundingClientRect();
+    check(rect.left >= 0 && rect.right <= 320, '首页标题不应挤走助手的关闭或发送按钮');
+  }
+  frame.width = 360;
+  const assistantInput = q('.wfai-input');
+  const ask = text => {
+    assistantInput.value = text;
+    q('.wfai-composer').requestSubmit();
+  };
+  const question = '如何恢复进度？';
+  ask(question);
+  await until(() => visible('.wfai-message-error'), '显示助手暂时无法连接');
+  check(assistantInput.value === question && !assistantInput.disabled, '失败应保留问题以便重试');
+  ask(question);
+  await until(() => q('.wfai-messages').textContent.includes('最后一行'), '原样重试成功且历史没有带上失败问题');
+  check(doc().querySelectorAll('.wfai-message-user').length === 1, '重试只有一个问题');
+  ask('暂不发送');
+  check(q('.wfai-send').getAttribute('aria-label') === '停止等待', '等待时发送按钮可以终止本次等待');
+  q('.wfai-send').click();
+  check(assistantInput.value === '暂不发送' && !visible('.wfai-typing'), '停止等待后恢复问题');
+  const conversationKey = Object.keys(localStorage).find(key => key.startsWith('wf_site_assistant_history_v2:'));
+  check(conversationKey && JSON.parse(localStorage.getItem(conversationKey)).length === 2, '本机只保存完整的一对问答');
+  localStorage.setItem(conversationKey, '[]');
+  await until(() => !q('.wfai-messages').textContent.includes(question), '另一窗口清空对话后本页同步清空');
+  check(assistantInput.value === '暂不发送', '另一页清空对话不丢弃尚未发送的输入');
   doc().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   check(doc().activeElement === q('#assistantToggle'), '关闭助手焦点回到入口');
 
@@ -363,6 +391,12 @@ async function main() {
       (${exercise})(${JSON.stringify(beijingDateKey())}, ${JSON.stringify(admin)}).then(() => ({ ok: true }), e => ({ error: e.stack }))
         .then(result => fetch('/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }));
     </script>`));
+    let attempts = 0;
+    app.post('/wf/api/assistant/chat', express.json(), (req, res) => {
+      if (!attempts++) return res.status(503).json({ error: '助手暂不可用' });
+      if (req.body.history.length) return res.status(400).json({ error: '历史包含未成功的提问' });
+      res.json({ answer: '进度说明'.repeat(350) + '最后一行' });
+    });
     const unavailable = new Set();
     for (const route of ['auth/me', 'worldbooks', 'messages', 'community/profile']) {
       app.post('/fail-once/' + route.split('/').pop(), (_, res) => {

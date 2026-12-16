@@ -7,7 +7,8 @@
   // Do not attribute unscoped v1 conversations to the next signed-in person.
   let account = window.WF_SITE_CONFIG?.currentAccount?.() || null;
   const storageKey = () => account && account !== 'guest' ? 'wf_site_assistant_history_v2:' + account : null;
-  let chatVersion = 0;
+  const REQUEST_TIMEOUT_MS = 40000; // Allow the server's 30s provider timeout and local fallback.
+  const MAX_ANSWER_LENGTH = 6000;
   const MAX_STORED_MESSAGES = 24;
   const MAX_HISTORY_MESSAGES = 8;
   const MAX_MESSAGE_LENGTH = 1200;
@@ -25,7 +26,8 @@
       })();
 
   let conversation = null;
-  let pending = false;
+  let savedHistory;
+  let pending = null;
   let conversationRendered = false;
 
   function safeStorageGet(key) {
@@ -39,25 +41,23 @@
   function saveConversation() {
     if (!storageKey()) return;
     try {
-      window.localStorage.setItem(
-        storageKey(),
-        JSON.stringify((conversation || []).slice(-MAX_STORED_MESSAGES))
-      );
+      const raw = JSON.stringify(conversation);
+      window.localStorage.setItem(storageKey(), raw);
+      savedHistory = raw;
     } catch {
       // The assistant remains usable when storage is unavailable.
     }
   }
 
-  function loadConversation() {
-    if (!storageKey()) return [];
+  function parseConversation(raw) {
     try {
-      const parsed = JSON.parse(window.localStorage.getItem(storageKey()) || '[]');
+      const parsed = JSON.parse(raw || '[]');
       if (!Array.isArray(parsed)) return [];
       return parsed
         .filter((message) => message && ['user', 'assistant'].includes(message.role))
         .map((message) => ({
           role: message.role,
-          content: String(message.content || '').slice(0, MAX_MESSAGE_LENGTH),
+          content: String(message.content || '').slice(0, message.role === 'assistant' ? MAX_ANSWER_LENGTH : MAX_MESSAGE_LENGTH),
         }))
         .filter((message) => message.content)
         .slice(-MAX_STORED_MESSAGES);
@@ -66,8 +66,27 @@
     }
   }
 
-  function ensureConversationLoaded() {
-    if (conversation === null) conversation = loadConversation();
+  // Storage events can arrive after a send or after a page has been frozen.
+  // Compare the current value before both sending and committing a reply.
+  function refreshConversation() {
+    if (conversation === null) conversation = [];
+    const key = storageKey();
+    if (!key) return;
+    let raw;
+    try { raw = window.localStorage.getItem(key); } catch { return; }
+    if (raw === savedHistory) return;
+    savedHistory = raw;
+    conversation = parseConversation(raw);
+    if (!conversation.length) discardRequest();
+    conversationRendered = false;
+  }
+
+  function requestHistory() {
+    // Old clients persisted questions before delivery. Only send complete turns.
+    return conversation.filter((message, i, list) => message.role === 'user'
+      ? list[i + 1]?.role === 'assistant' : list[i - 1]?.role === 'user')
+      .slice(-MAX_HISTORY_MESSAGES)
+      .map(({ role, content }) => ({ role, content: content.slice(0, MAX_MESSAGE_LENGTH) }));
   }
 
   function element(tagName, className, text) {
@@ -130,8 +149,11 @@
   if (!launcher.isConnected) root.append(launcher);
   document.body.append(root);
 
+  let scrollFrame;
   function scrollToLatest() {
-    window.requestAnimationFrame(() => {
+    if (scrollFrame) return;
+    scrollFrame = window.requestAnimationFrame(() => {
+      scrollFrame = null;
       messages.scrollTop = messages.scrollHeight;
     });
   }
@@ -147,6 +169,7 @@
 
   function renderTyping() {
     const row = element('div', 'wfai-message wfai-message-assistant');
+    row.setAttribute('role', 'status');
     row.setAttribute('aria-label', '助手正在回复');
     const bubble = element('div', 'wfai-bubble wfai-typing');
     bubble.append(element('span'), element('span'), element('span'));
@@ -157,7 +180,7 @@
   }
 
   function renderConversation() {
-    ensureConversationLoaded();
+    refreshConversation();
     messages.replaceChildren();
     if (!conversation.length) {
       renderMessage('assistant', '你好，我可以解答 WF 各项功能和操作问题。');
@@ -174,16 +197,6 @@
     if (!conversationRendered) renderConversation();
   }
 
-  function addMessage(role, content) {
-    ensureConversationLoaded();
-    const safeContent = String(content || '').trim().slice(0, MAX_MESSAGE_LENGTH * 5);
-    if (!safeContent) return;
-    conversation.push({ role, content: safeContent });
-    conversation = conversation.slice(-MAX_STORED_MESSAGES);
-    saveConversation();
-    renderMessage(role, safeContent);
-  }
-
   function setOpen(open) {
     if (!open && panel.open) panel.close();
     root.classList.toggle('wfai-open', open);
@@ -193,26 +206,52 @@
     launcher.setAttribute('aria-label', open ? '关闭 WF AI 助手' : '打开 WF AI 助手');
     launcher.title = open ? '关闭 WF AI 助手' : '打开 WF AI 助手';
     if (open) {
-      ensureConversationLoaded();
-      ensureConversationRendered();
+      refreshConversation();
+      if (!pending) ensureConversationRendered();
+      if (input.value) resizeInput();
       scrollToLatest();
-      if (input.disabled) closeButton.focus();
+      if (input.disabled) sendButton.focus();
       else input.focus();
     }
   }
 
-  function setPending(value) {
-    pending = value;
-    input.disabled = value;
-    sendButton.disabled = value;
+  function setPending(request) {
+    pending = request;
+    input.disabled = Boolean(request);
+    sendButton.type = request ? 'button' : 'submit';
+    sendButton.textContent = request ? '■' : '↑';
+    sendButton.title = request ? '停止等待' : '发送';
+    sendButton.setAttribute('aria-label', request ? '停止等待' : '发送问题');
   }
 
-  async function requestAnswer(question, history) {
+  function discardRequest() {
+    if (!pending) return;
+    const { timer, controller } = pending;
+    clearTimeout(timer);
+    setPending(null);
+    controller.abort();
+  }
+
+  function resizeInput() {
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 116)}px`;
+  }
+
+  function restoreQuestion(text, error) {
+    renderConversation();
+    if (error) renderMessage('assistant', error, { error: true });
+    input.value = text;
+    resizeInput();
+    if (panel.open) input.focus();
+  }
+
+  async function requestAnswer(question, history, signal) {
     let lastNetworkError = null;
     for (const base of apiBases) {
       try {
         const response = await (window.WF_SITE_CONFIG?.accountFetch || fetch)(`${base}/wf/api/assistant/chat`, {
           method: 'POST',
+          signal,
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -230,14 +269,14 @@
           error.isResponseError = true;
           throw error;
         }
-        if (!data.answer) {
+        if (typeof data.answer !== 'string' || !data.answer.trim()) {
           const error = new Error('AI 助手暂时没有返回内容');
           error.isResponseError = true;
           throw error;
         }
-        return String(data.answer);
+        return data.answer.trim().slice(0, MAX_ANSWER_LENGTH);
       } catch (error) {
-        if (error.accountMismatch) throw error;
+        if (signal.aborted || error.accountMismatch) throw error;
         if (error.isResponseError) throw error;
         lastNetworkError = error;
       }
@@ -249,8 +288,9 @@
     if (event.detail === account) return;
     const switching = account !== null;
     account = event.detail;
-    ++chatVersion;
-    setPending(false);
+    const interrupted = pending?.text;
+    discardRequest();
+    savedHistory = undefined;
     conversation = null;
     conversationRendered = false;
     messages.replaceChildren();
@@ -258,41 +298,81 @@
       input.value = '';
       input.style.height = '';
       if (root.classList.contains('wfai-open')) setOpen(false);
-    } else if (root.classList.contains('wfai-open')) renderConversation();
+    } else if (interrupted) {
+      restoreQuestion(interrupted, '登录状态已确认，请重新发送。');
+    } else if (panel.open) renderConversation();
   });
+
+  function syncHistory() {
+    if (conversation === null || !storageKey()) return;
+    refreshConversation();
+    if (panel.open && !pending) ensureConversationRendered();
+  }
+
+  window.addEventListener('storage', event => {
+    if (!storageKey() || (event.key !== null && event.key !== storageKey())) return;
+    if (!event.newValue || event.newValue === '[]') {
+      discardRequest();
+      conversationRendered = false;
+    }
+    syncHistory();
+  });
+  window.addEventListener('pageshow', syncHistory);
 
   async function submitQuestion() {
     if (pending) return;
-    const version = chatVersion;
-    const question = input.value.trim();
+    const text = input.value;
+    const question = text.trim();
     if (!question) return;
-    ensureConversationLoaded();
-    const history = conversation.slice(-MAX_HISTORY_MESSAGES);
+    refreshConversation();
+    ensureConversationRendered();
+    if (conversation.length) messages.querySelector('.wfai-message-error')?.remove();
+    else messages.replaceChildren();
     input.value = '';
     input.style.height = '';
-    addMessage('user', question);
-    setPending(true);
+    renderMessage('user', question);
     const typing = renderTyping();
+    const controller = new AbortController();
+    const request = { controller, text, timer: setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS) };
+    setPending(request);
     try {
-      const answer = await requestAnswer(question, history);
-      if (version !== chatVersion) return;
-      typing.remove();
-      addMessage('assistant', answer);
+      const answer = await requestAnswer(question, requestHistory(), controller.signal);
+      if (pending !== request) return;
+      refreshConversation();
+      if (pending !== request) {
+        ensureConversationRendered();
+        return;
+      }
+      conversation.push({ role: 'user', content: question }, { role: 'assistant', content: answer });
+      conversation = conversation.slice(-MAX_STORED_MESSAGES);
+      saveConversation();
+      if (conversationRendered) {
+        // Append just the new reply so screen readers don't repeat the entire chat.
+        typing.remove();
+        renderMessage('assistant', answer);
+        while (messages.childElementCount > MAX_STORED_MESSAGES) messages.firstElementChild.remove();
+      } else renderConversation();
     } catch (error) {
-      if (version !== chatVersion) return;
-      typing.remove();
-      renderMessage(
-        'assistant',
-        error?.message || '暂时无法连接助手，请稍后再试。',
-        { error: true }
-      );
+      if (pending !== request) return;
+      const message = controller.signal.aborted ? '等待回复超时，请重试。'
+        : error.isResponseError || error.accountMismatch ? error.message : '暂时无法连接助手，请检查网络后重试。';
+      restoreQuestion(text, message);
     } finally {
-      if (version !== chatVersion) return;
-      setPending(false);
-      if (root.classList.contains('wfai-open') && document.activeElement === document.body) input.focus();
+      clearTimeout(request.timer);
+      if (pending === request) {
+        setPending(null);
+        if (panel.open && [document.body, panel, sendButton].includes(document.activeElement)) input.focus();
+      }
     }
   }
 
+  sendButton.addEventListener('click', event => {
+    if (!pending) return;
+    event.preventDefault();
+    const { text } = pending;
+    discardRequest();
+    restoreQuestion(text);
+  });
   launcher.addEventListener('click', () => {
     setOpen(!root.classList.contains('wfai-open'));
   });
@@ -308,9 +388,9 @@
         event.clientY < bounds.top || event.clientY > bounds.bottom) setOpen(false);
   });
   clearButton.addEventListener('click', () => {
-    if (conversation.length && !confirm('清空当前助手对话？清空后无法恢复。')) return;
-    ++chatVersion;
-    setPending(false);
+    refreshConversation();
+    if ((conversation.length || pending) && !confirm('清空当前助手对话？清空后无法恢复。')) return;
+    discardRequest();
     conversation = [];
     saveConversation();
     renderConversation();
@@ -326,10 +406,7 @@
       submitQuestion();
     }
   });
-  input.addEventListener('input', () => {
-    input.style.height = 'auto';
-    input.style.height = `${Math.min(input.scrollHeight, 116)}px`;
-  });
+  input.addEventListener('input', resizeInput);
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !event.isComposing && panel.open &&
         (event.target === document || panel.contains(event.target))) {

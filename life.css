@@ -45,7 +45,7 @@ body[data-wf-page="life"] *::after { box-sizing: border-box; }
 
 /* ---------- 基础控件 ---------- */
 
-body[data-wf-page="life"] :where(button, .btn) {
+body[data-wf-page="life"] :where(button:not(.wfai-icon-button), .btn) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -59,7 +59,7 @@ body[data-wf-page="life"] :where(button, .btn) {
   cursor: pointer;
 }
 
-body[data-wf-page="life"] :where(button, .btn):hover:not(:disabled) {
+body[data-wf-page="life"] :where(button:not(.wfai-icon-button), .btn):hover:not(:disabled) {
   background: var(--wf-primary-hover);
   box-shadow: 0 8px 20px color-mix(in srgb, var(--wf-primary) 26%, transparent);
 }
@@ -116,7 +116,7 @@ body[data-wf-page="life"] :where(button, .btn).small {
 }
 
 body[data-wf-page="life"] :where(button, .btn).link {
-  min-height: 0;
+  min-height: 30px;
   padding: 3px 6px;
   border: 0;
   color: var(--life-muted);
@@ -163,7 +163,7 @@ body[data-wf-page="life"] :is(.wrap, .modal-mask) :is(input, select, textarea) {
   transition: border-color var(--wf-dur-base) ease, box-shadow var(--wf-dur-base) ease;
 }
 
-body[data-wf-page="life"] textarea { min-height: 82px; resize: vertical; }
+body[data-wf-page="life"] :is(.wrap, .modal-mask) textarea { min-height: 82px; resize: vertical; }
 
 body[data-wf-page="life"] :is(.wrap, .modal-mask) select {
   appearance: none;
