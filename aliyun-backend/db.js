@@ -409,6 +409,9 @@ function ensureMessageColumns(db) {
   if (!names.has('target_id')) {
     db.exec("ALTER TABLE messages ADD COLUMN target_id TEXT NOT NULL DEFAULT ''");
   }
+  if (!names.has('comment_id')) {
+    db.exec('ALTER TABLE messages ADD COLUMN comment_id TEXT');
+  }
 }
 
 function ensureProjectCollaborationTables(db) {

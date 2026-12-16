@@ -89,6 +89,9 @@ async function main() {
     ]);
     const inbox = await request({ user: 'bob', url: '/wf/api/messages' });
     assert.equal(inbox.messages.length, 1);
+    assert.equal(inbox.messages[0].commentId, grandchild);
+    assert.equal(inbox.messages[0].targetId, 'c');
+    assert.equal((await request()).continuationSeq, 1);
     assert.equal(inbox.unreadCount, 1);
     const unreadInbox = await request({ user: 'bob', url: '/wf/api/messages?unread=1' });
     assert.deepEqual(unreadInbox, inbox);
@@ -151,6 +154,19 @@ async function main() {
     await remove(legacyReply, 'bob');
     assert.ok(!(await get('legacy')));
 
+    // Identical comments can be withdrawn in any order. A notice targets
+    // one row, even when author, recipient, paragraph and timestamp match.
+    const sameText = '重复的留言';
+    const sameA = (await post('alice', { content: sameText })).id;
+    const sameB = (await post('alice', { content: sameText })).id;
+    const readNotice = db.prepare('SELECT content FROM messages WHERE comment_id = ?');
+    await remove(sameA);
+    assert.equal(readNotice.get(sameA).content, '这条段落评论已撤回。');
+    assert.ok(readNotice.get(sameB).content.includes(sameText));
+    db.prepare('UPDATE messages SET comment_id = NULL WHERE comment_id = ?').run(sameB);
+    await remove(sameB);
+    assert.ok(!JSON.stringify(await request({ url: '/wf/api/messages', user: 'writer' })).includes(sameText));
+
     const makeOld = content => {
       const id = require('node:crypto').randomUUID();
       addReview.run(id, 'c', t, t);
@@ -161,7 +177,7 @@ async function main() {
     };
     const oldLeaf = makeOld('old notification excerpt');
     const oldNotice = (await request({ url:'/wf/api/messages', user:'writer' })).messages.find(m => m.id === oldLeaf);
-    assert.deepEqual([oldNotice.action,oldNotice.targetId], ['comments','c']);
+    assert.deepEqual([oldNotice.action,oldNotice.targetId,oldNotice.commentId], ['comments','c',oldLeaf]);
     await remove(oldLeaf);
     assert.equal(db.prepare('SELECT id FROM continuation_reviews WHERE id=?').get(oldLeaf), undefined);
     assert.ok(!JSON.stringify(await request({ url: '/wf/api/messages', user: 'writer' })).includes('old notification excerpt'));

@@ -1154,9 +1154,9 @@ function createApp({
 
   const insertMessageStmt = db.prepare(
     `INSERT INTO messages
-     (id, user_id, from_admin_id, content, kind, title, project_id, action, target_id,
+     (id, user_id, from_admin_id, content, kind, title, project_id, action, target_id, comment_id,
       is_read, created_at, read_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, NULL)`
   );
 
   function notifyUser(userId, senderId, content, metadata = {}) {
@@ -1173,6 +1173,7 @@ function createApp({
       metadata.projectId || null,
       action,
       String(metadata.targetId || '').trim().slice(0, 120),
+      action === 'comments' ? metadata.commentId || null : null,
       nowIso()
     );
   }
@@ -1252,6 +1253,8 @@ function createApp({
       projectName: row.project_name || '',
       action,
       actionLabel: NOTIFICATION_ACTION_LABELS[action] || '',
+      // Keep targetId as the paragraph for older clients.
+      ...(action === 'comments' ? { commentId: legacyReview ? row.target_id : row.comment_id || '' } : {}),
       targetId: legacyReview && row.review_paragraph ? row.review_paragraph :
         NOTIFICATION_ACTIONS.has(row.action) ? row.target_id || '' : '',
       isRead: row.is_read === 1,
@@ -1267,7 +1270,7 @@ function createApp({
     return db
       .prepare(
         `SELECT m.id, m.from_admin_id, m.content, m.kind, m.title, m.project_id,
-                m.action, m.target_id, m.is_read, m.created_at, m.read_at,
+                m.action, m.target_id, m.comment_id, m.is_read, m.created_at, m.read_at,
                 u.username AS sender_username,
                 cp.display_name AS sender_display_name,
                 p.name AS project_name, review.continuation_id AS review_paragraph

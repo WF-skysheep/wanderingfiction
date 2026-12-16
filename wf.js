@@ -1039,7 +1039,7 @@ function renderLineGroup(container, p, requested) {
   });
   container.querySelectorAll('.js-comment-line').forEach((button) => {
     setDraftButton(button, pid, 'comment');
-    button.onclick = () => openComments(pid, button.dataset.lineId, `第 ${button.dataset.seq} 段`);
+    button.onclick = () => openComments(pid, button.dataset.lineId, { label: `第 ${button.dataset.seq} 段` });
   });
   container.querySelectorAll('.js-revise-line, .js-revision-history').forEach((button) => {
     if (button.classList.contains('js-revise-line')) setDraftButton(button, pid, 'revision');
@@ -1806,11 +1806,11 @@ el('projectDetail').addEventListener('click', event => {
   const {threadProject: pid, threadLine: cid} = panel.dataset;
   if (event.target.closest('[data-thread-retry]')) return refreshThread(pid, cid);
   const excerpt = event.target.closest('[data-comment-open]');
-  if (excerpt) return openComments(pid, cid, '', '', '', excerpt.dataset.commentOpen);
+  if (excerpt) return openComments(pid, cid, { revealId: excerpt.dataset.commentOpen });
   const del = event.target.closest('[data-comment-delete]');
   if (del) return deleteThreadComment(pid, cid, del, panel.querySelector('[data-thread-error]'));
   const reply = event.target.closest('[data-comment-reply]');
-  if (reply) openComments(pid, cid, '', '', reply.dataset.commentReply);
+  if (reply) openComments(pid, cid, { initialReplyId: reply.dataset.commentReply });
 });
 
 function setCommentReply(view, comment) {
@@ -1980,15 +1980,22 @@ function renderCommentTree(host, tree, revealId) {
 function renderComments(view, tree, count) {
   const {byId} = tree;
   renderCommentTree(el('continuationComments'), tree, view.initialReplyId || view.revealId);
-  if (view.revealId) {
-    el('continuationComments').querySelector(`[data-comment-id="${CSS.escape(view.revealId)}"]`)?.scrollIntoView({block:'nearest'});
-    view.revealId = '';
-  }
   if (!view.draftKey) restoreCommentDraft(view, byId);
   else if (view.parentId && !byId.get(view.parentId)?.content) markReplyUnavailable(view, view.parentId);
   el('continuationCommentsStatus').textContent = count ? `${count} 条评论` : '暂无评论，写下第一条吧。';
   el('retryContinuationComments').hidden = true;
   el('continuationCommentForm').hidden = false;
+  if (view.revealId) {
+    const target = el('continuationComments').querySelector(`[data-comment-id="${CSS.escape(view.revealId)}"]`);
+    view.revealId = '';
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: target.offsetHeight > target.closest('.revision-body').clientHeight ? 'start' : 'center' });
+    } else {
+      el('continuationCommentsStatus').textContent += ' · 对应评论已不可用';
+    }
+  }
 }
 
 const deletingComments = new Set();
@@ -2036,7 +2043,7 @@ function refreshThread(pid, cid, afterWrite = false) {
   const current = () => pendingThreads.get(url) === job && state.user?.id === user;
   const panels = () => el('projectDetail').querySelectorAll(`[data-thread-project="${CSS.escape(pid)}"][data-thread-line="${CSS.escape(cid)}"]`);
   const activeDialog = () => commentsDialog.open && commentView?.projectId === pid && commentView.continuationId === cid;
-  job.promise = api(url).then(({comments}) => {
+  job.promise = api(url).then(({comments, continuationSeq}) => {
     if (!current()) return;
     const tree = indexComments(comments);
     const summary = summarizeComments(tree);
@@ -2051,7 +2058,10 @@ function refreshThread(pid, cid, afterWrite = false) {
       renderCommentTree(panel.querySelector('[data-thread-tree]'), tree);
       panel.hidden = summary.commentCount === 0 && tree.roots.length === 0;
     }
-    if (activeDialog()) renderComments(commentView, tree, summary.commentCount);
+    if (activeDialog()) {
+      if (Number.isInteger(continuationSeq)) el('continuationCommentsTitle').textContent = `第 ${continuationSeq} 段 · 评论`;
+      renderComments(commentView, tree, summary.commentCount);
+    }
   }).catch(error => {
     if (!current()) return;
     for (const panel of panels()) {
@@ -2090,10 +2100,16 @@ async function loadComments(view) {
   }
 }
 
-function openComments(projectId, continuationId, label = '', legacyId = '', initialReplyId = '', revealId = '') {
+function openComments(projectId, continuationId, {
+  label = '', legacyId = '', initialReplyId = '', revealId = '', projectName = '',
+} = {}) {
   const view = { projectId, continuationId, legacyId, initialReplyId, revealId, parentId: '', saving: false };
   commentView = view;
   commentTrees.delete(el('continuationComments'));
+  const source = el('commentSource');
+  source.hidden = !projectName;
+  source.querySelector('span').textContent = projectName ? `《${projectName}》` : '';
+  source.title = projectName;
   el('continuationCommentsTitle').textContent = label ? label + ' · 评论' : '段落评论';
   el('continuationComments').replaceChildren();
   el('continuationCommentContent').value = '';
@@ -2107,6 +2123,13 @@ function openComments(projectId, continuationId, label = '', legacyId = '', init
   if (!commentsDialog.open) commentsDialog.showModal();
   return loadComments(view);
 }
+el('commentSource').onclick = async () => {
+  const view = commentView;
+  if (!view?.continuationId) return;
+  commentsDialog.close();
+  const { projectId, continuationId } = view;
+  if (await selectProjectById(projectId)) focusRelayTarget(projectId, continuationId);
+};
 commentsDialog.addEventListener('close', () => {
   if (commentsDialog.open) return;
   updateDraftButton(commentView, 'comment');
@@ -2141,13 +2164,14 @@ el('continuationCommentForm').onsubmit = async (event) => {
   try {
     const body = { content, requestId };
     if (view.parentId) body.parentId = view.parentId;
-    await api(continuationPath(view.projectId, view.continuationId) + '/comments', { method: 'POST', body });
+    const result = await api(continuationPath(view.projectId, view.continuationId) + '/comments', { method: 'POST', body });
     if (readParagraphDraft(view.draftKey)?.requestId === requestId) writeParagraphDraft(view.draftKey, null);
     updateDraftButton(view, 'comment');
     // A late acknowledgement may only clear that exact pending submission, even after reopen.
     if (commentsDialog.open && commentView?.draftKey === view.draftKey && commentView.requestId === requestId) {
       input.value = '';
       commentView.requestId = null;
+      commentView.revealId = result?.id || '';
       hint.textContent = '已发布';
       setCommentReply(commentView, null);
     }
@@ -2426,8 +2450,8 @@ async function openNotificationTarget(message) {
   if (action === 'comments' || action === 'reviews') {
     if (!message.targetId) throw new Error('通知缺少段落信息。');
     return action === 'comments'
-      ? openComments(projectId, message.targetId)
-      : openComments(projectId, '', '', message.targetId);
+      ? openComments(projectId, message.targetId, { revealId: message.commentId, projectName: message.projectName })
+      : openComments(projectId, '', { legacyId: message.targetId, projectName: message.projectName });
   }
   if (action === 'revisions' && message.targetId) {
     openRevision(projectId, message.targetId);

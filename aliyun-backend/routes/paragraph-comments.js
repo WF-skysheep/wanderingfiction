@@ -78,7 +78,7 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
     if (recipient && recipient !== user.id) {
       notifyUser(recipient, user.id,
         `${user.username} 在《${line.name}》第 ${line.seq} 段${parent ? '回复了你的评论' : '发表了评论'}：${compactTextPreview(content, 80)}`,
-        { kind: 'comments', title: parent ? '段落评论有新回复' : '段落有新评论', projectId: line.project_id, action: 'comments', targetId: line.id });
+        { kind: 'comments', title: parent ? '段落评论有新回复' : '段落有新评论', projectId: line.project_id, action: 'comments', targetId: line.id, commentId: id });
     }
     return { ok: true, id };
   });
@@ -93,14 +93,14 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
   const linked = db.prepare('SELECT 1 FROM continuation_revision_reviews WHERE review_id=? LIMIT 1');
   const redactReview = db.prepare(`UPDATE messages SET content='这条评审已撤回。'
     WHERE kind='review' AND action='reviews' AND project_id=? AND target_id=? AND from_admin_id=?`);
-  // Redact only the single matching notification for the specific recipient so identical comments aren't over-redacted.
+  // Prefer the exact notice. Only old rows without an id need the excerpt fallback.
   const redactCommentScoped = db.prepare(`UPDATE messages SET content='这条段落评论已撤回。'
     WHERE id = (
       SELECT id FROM messages
       WHERE kind='comments' AND action='comments' AND project_id=@project AND target_id=@paragraph
         AND from_admin_id=@author AND (@recipient IS NULL OR user_id=@recipient)
-        AND substr(CAST(content AS BLOB), -length(@ending))=@ending
-      ORDER BY created_at DESC, rowid DESC
+        AND (comment_id=@id OR (comment_id IS NULL AND substr(CAST(content AS BLOB), -length(@ending))=@ending))
+      ORDER BY (comment_id IS NOT NULL) DESC, created_at DESC, rowid DESC
       LIMIT 1
     )`);
   const withdraw = db.transaction((project, paragraphId, id, userId) => {
@@ -116,7 +116,7 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
       const parent = item.parentId ? lookup.get({ ...key, id: item.parentId }) : null;
       const recipient = parent ? parent.author_id : line.author_id;
       redactCommentScoped.run({
-        project,
+        id, project,
         paragraph: paragraphId,
         author: userId,
         recipient: recipient || null,
@@ -147,8 +147,9 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
 
   app.get(path, requireAuth, (req, res) => {
     const { id, continuationId } = req.params;
-    if (!paragraph.get(id, continuationId)) return fail(res, 404, '正文段落不存在');
-    return res.json({ comments: comments.all({ project: id, paragraph: continuationId }).map(row => ({
+    const line = paragraph.get(id, continuationId);
+    if (!line) return fail(res, 404, '正文段落不存在');
+    return res.json({ continuationSeq: line.seq, comments: comments.all({ project: id, paragraph: continuationId }).map(row => ({
       ...row, deleted: row.content === '', canDelete: row.content !== '' && row.authorId === req.user.id,
     })) });
   });

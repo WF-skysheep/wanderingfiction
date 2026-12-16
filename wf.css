@@ -1449,6 +1449,45 @@ button.ghost.root-disclosure:hover {
 #continuationCommentForm textarea { display: block; width: 100%; min-height: 82px; margin-block: 8px; }
 #continuationCommentForm label { font-weight: 700; color: var(--wf-gold); }
 #continuationCommentsStatus, #revisionLoading { overflow-wrap: anywhere; }
+.continuation-comments-modal .comment-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+#commentSource:not([hidden]) {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--wf-gold);
+  font-size: 13px;
+  white-space: nowrap;
+}
+#commentSource:hover { text-decoration: underline; }
+#commentSource span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--wf-text);
+  font-weight: 400;
+}
+#continuationComments article[tabindex="-1"] {
+  padding-inline: 8px;
+  margin-block: 4px;
+}
+#continuationComments article[tabindex="-1"]:focus {
+  background: color-mix(in srgb, var(--wf-gold) 9%, transparent);
+  outline: 2px solid var(--wf-gold);
+  outline-offset: -2px;
+  border-radius: var(--wf-radius-sm);
+}
 
 .revision-body {
   max-height: calc(88vh - 78px);

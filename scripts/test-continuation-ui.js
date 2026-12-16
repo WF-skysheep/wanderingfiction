@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=35','wf.js?v=40']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=36','wf.js?v=41']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -70,7 +70,7 @@ async function browserTest() {
         posts.push([url, body]); comments.push({id: 'new' + posts.length, authorName:'读者', canDelete:true, ...body});
         return {id: 'new' + posts.length};
       }
-      reads.push(url); return {comments: structuredClone(comments)};
+      reads.push(url); return {comments: structuredClone(comments), continuationSeq: url.includes('/b/') ? 2 : 1};
     }
     if (url.endsWith('/revisions')) {
       if (options.method === 'POST') { posts.push([url, options.body]); return {revisionId:'saved'}; }
@@ -293,6 +293,7 @@ async function browserTest() {
     await el('continuationCommentForm').onsubmit({preventDefault(){}});
   };
   await send('新评论');
+  ok(document.activeElement.dataset.commentId === 'new1', 'newly published row receives focus');
   ok(panel(card).innerText.includes('新评论') && panel(card).textContent.includes('5 条评论'), 'expanded detail refreshed after posting');
   toggle(card).click();
   eq(previews(card)[1].textContent,'读者：我写的旧评','new post does not displace early roots');
@@ -360,6 +361,13 @@ async function browserTest() {
   eq(posts.at(-1)[0], '/projects/p/continuations/a/comments', 'legacy review notification maps to its paragraph');
   await openNotificationTarget({isRead:true,projectId:'p',action:'comments',targetId:'b'}); await send('新通知');
   eq(posts.at(-1)[0], '/projects/p/continuations/b/comments', 'new notification uses paragraph ID');
+  const latest = threads.b.at(-1).id;
+  await openNotificationTarget({isRead:true,projectId:'p',projectName:'消息里的作品',action:'comments',targetId:'b',commentId:latest});
+  ok(document.activeElement.dataset.commentId === latest && modalList.innerText.includes('新通知'), 'expanded notification target beyond preview');
+  ok(el('continuationCommentsTitle').innerText.includes('第 2 段') &&
+    el('commentSource').innerText.includes('消息里的作品'), 'notice includes original title and paragraph');
+  await openComments('p','b');
+  ok(el('commentSource').hidden,'ordinary open clears the previous notice context');
   el('continuationCommentsModal').close();
   await openRevision('p','b');
   const entries = [...el('revisionHistory').querySelectorAll('details')];
