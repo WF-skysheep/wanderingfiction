@@ -63,8 +63,15 @@ async function main() {
     db.transaction(() => {
       for (let i = 1; i < MAX_CONTINUATION_REVIEWS; i++) addReview.run(`full-${i}`, 'sibling', t, t);
     })();
-    const root = (await post('alice', { content: '  Root  ' })).id;
-    const child = (await post('bob', { content: 'Child', parentId: root })).id;
+    const requestId = '1'.repeat(32);
+    await post('alice', { content: 'Root', requestId: 'bad' }, { status: 400 });
+    const root = (await post('alice', { content: '  Root  ', requestId })).id;
+    assert.equal((await post('alice', { content: 'Root', requestId })).id, root);
+    await post('alice', { content: 'Edited', requestId }, { status: 409 });
+    const child = (await post('bob', { content: 'Child', parentId: root, requestId })).id;
+    assert.notEqual(child, root, 'same key from another account is a distinct operation');
+    assert.equal((await post('bob', { content: 'Child', parentId: root, requestId })).id, child);
+    await post('bob', { content: 'Child', requestId }, { status: 409 });
     const grandchild = (await post('alice', { content: 'Grandchild', parentId: child })).id;
     const legacyReply = (await post('bob', { content: 'Reply to old review', parentId: 'legacy' })).id;
     for (const parentId of ['full-1', 'missing']) await post('bob', { content: 'Wrong parent', parentId }, { status: 404 });

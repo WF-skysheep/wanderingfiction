@@ -147,6 +147,38 @@ async function exercise(today, admin) {
   q('#readerClose').click();
   check(calls('projects/' + novel.projectId) === 1, '直接续读无需再次请求正文');
   q('#clearRecentRead').click();
+  // Each unfinished paragraph edit is scoped to this account, tab, story and paragraph.
+  const edit = (id, value) => {
+    q(id).value = value;
+    q(id).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  q('.js-comment-line').click();
+  await until(() => visible('#continuationCommentContent'), '段落评论可输入');
+  edit('#continuationCommentContent', '保留我的评论');
+  q('#continuationCommentsModal').close();
+  q('.js-revise-line').click();
+  await until(() => visible('#revisionContent'), '作者可修订');
+  edit('#revisionContent', '留下这一句');
+  edit('#revisionNote', '补充');
+  const revisionRoute = 'projects/' + novel.projectId + '/continuations/' + q('.js-revise-line').dataset.lineId + '/revisions';
+  await post(revisionRoute, { content: '新的线上版本', note: '另一台设备', baseRevisionCount: 0 });
+  q('#saveRevision').click();
+  await until(() => visible('#revisionConflict'), '旧版本不覆盖新稿');
+  check(q('#saveRevision').disabled && q('#revisionLatest').textContent === '新的线上版本', '更新基础版本前先对照全文');
+  await load('wf.html?project=' + novel.projectId, '.js-revise-line');
+  check(q('.js-comment-line').textContent === '继续评论' && q('.js-revise-line').textContent === '继续修订', '未提交的段落操作可辨认');
+  q('.js-comment-line').click();
+  await until(() => visible('#continuationCommentContent'), '重开评论');
+  check(q('#continuationCommentContent').value === '保留我的评论', '重开后未发评论保留');
+  edit('#continuationCommentContent', '');
+  q('#continuationCommentsModal').close();
+  q('.js-revise-line').click();
+  await until(() => visible('#revisionConflict'), '重开冲突未消失');
+  check(q('#revisionContent').value === '留下这一句' && q('#revisionNote').value === '补充', '未发修订和说明保留');
+  q('#keepRevision').click();
+  q('#saveRevision').click();
+  await until(() => q('#revisionMeta').textContent.includes('2 次修订') && !visible('#revisionEditor'), '核对后保存为新版本');
+  q('#revisionModal').close();
   frame.width = 1280;
   await load('wf.html', '.js-reader');
   check(!visible('.js-del-project'), '管理操作默认收起');

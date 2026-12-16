@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=31','wf.js?v=34']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=32','wf.js?v=35']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -65,7 +65,9 @@ async function browserTest() {
       if (fail) throw Error('网络异常');
       const comments = threads[url.split('/').at(-2)];
       if (options.method === 'POST') {
-        posts.push([url, options.body]); comments.push({id: 'new' + posts.length, authorName:'读者', canDelete:true, ...options.body});
+        const { requestId, ...body } = options.body;
+        ok(/^[a-f0-9]{32}$/.test(requestId), 'comment includes a replay identifier');
+        posts.push([url, body]); comments.push({id: 'new' + posts.length, authorName:'读者', canDelete:true, ...body});
         return {id: 'new' + posts.length};
       }
       reads.push(url); return {comments: structuredClone(comments)};

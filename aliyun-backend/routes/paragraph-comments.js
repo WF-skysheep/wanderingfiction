@@ -1,4 +1,4 @@
-const { v4: uuidv4 } = require('uuid');
+const { v4: uuidv4, v5: uuidv5 } = require('uuid');
 const {
   checkMaxLength,
   compactTextPreview,
@@ -35,9 +35,22 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
     (id, continuation_id, author_id, parent_comment_id, parent_review_id, content, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`);
 
-  const saveComment = db.transaction((projectId, continuationId, user, content, parentId) => {
+  const existingComment = db.prepare(`SELECT author_id, content, COALESCE(parent_comment_id, parent_review_id) AS parentId
+    FROM paragraph_comments WHERE id = ? AND continuation_id = ?`);
+  const saveComment = db.transaction((projectId, continuationId, user, content, parentId, requestId) => {
     const line = paragraph.get(projectId, continuationId);
     if (!line) return { ok: false, code: 404, error: '正文段落不存在' };
+    // A lost response and a retry must not insert a second row or notify the recipient twice.
+    const id = requestId
+      ? uuidv5(JSON.stringify(['wf-comment', user.id, projectId, continuationId, requestId]), uuidv5.URL)
+      : uuidv4();
+    if (requestId) {
+      const prior = existingComment.get(id, line.id);
+      if (prior) {
+        if (prior.author_id === user.id && prior.content === content && prior.parentId === parentId) return { ok: true, id };
+        return { ok: false, code: 409, error: '本次评论已处理，请核对评论区后再发布' };
+      }
+    }
     if (Number(countComments.get(line.id).c || 0) >= MAX_CONTINUATION_REVIEWS) {
       return { ok: false, code: 409, error: `单段最多保存 ${MAX_CONTINUATION_REVIEWS} 条评论` };
     }
@@ -59,7 +72,6 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
       }
     }
 
-    const id = uuidv4();
     insert.run(id, line.id, user.id, parent?.source === 1 ? parent.id : null,
       parent?.source === 0 ? parent.id : null, content, nowIso());
     const recipient = parent ? parent.author_id : line.author_id;
@@ -151,7 +163,11 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
       return fail(res, 400, '回复目标无效');
     }
     const parentId = rawParentId == null ? null : rawParentId.trim();
-    const result = saveComment.immediate(id, continuationId, req.user, content, parentId);
+    const requestId = req.body?.requestId;
+    if (requestId != null && (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/.test(requestId))) {
+      return fail(res, 400, '评论请求标识无效');
+    }
+    const result = saveComment.immediate(id, continuationId, req.user, content, parentId, requestId);
     if (!result.ok) return fail(res, result.code, result.error);
     return res.json({ ok: true, id: result.id });
   });

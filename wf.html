@@ -13,7 +13,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=31">
+  <link rel="stylesheet" href="./wf.css?v=32">
   <link rel="stylesheet" href="./site-tokens.css?v=20261216-paper1">
   <link rel="stylesheet" href="./site-ui.css?v=20261216-header1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-account1">
@@ -289,7 +289,10 @@
         <label id="continuationCommentLabel" for="continuationCommentContent">写评论</label>
         <button type="button" class="ghost" id="cancelCommentReply" hidden>取消回复</button>
         <textarea id="continuationCommentContent" maxlength="1200" required></textarea>
-        <button id="postContinuationComment" type="submit">发布评论</button>
+        <div class="comment-submit">
+          <span id="commentDraftHint" class="meta" role="status"></span>
+          <button id="postContinuationComment" type="submit">发布评论</button>
+        </div>
       </form>
     </div>
   </dialog>
@@ -306,20 +309,33 @@
       <p class="muted" role="status" id="revisionLoading">正在读取修订记录...</p>
       <button type="button" id="retryRevision" class="ghost" hidden>重新加载版本</button>
       <section class="revision-editor hidden" id="revisionEditor">
-        <h3>修订正文</h3>
+        <section id="revisionConflict" tabindex="-1" aria-labelledby="revisionChanged" hidden>
+          <h3 id="revisionChanged">这段正文有新版本</h3>
+          <p>下方编辑框保留着你的修改。请先对照新版本，再决定用哪一份继续编辑。</p>
+          <strong id="revisionLatestLabel">最新发布的正文</strong>
+          <p class="revision-snapshot" id="revisionLatest" tabindex="0" aria-labelledby="revisionLatestLabel"></p>
+          <div class="collaboration-actions">
+            <button type="button" id="keepRevision">继续我的修改</button>
+            <button type="button" id="useLatestRevision" class="ghost">改用最新正文</button>
+          </div>
+        </section>
+        <label for="revisionContent">修订后的正文</label>
         <textarea
           aria-label="修订后的正文" id="revisionContent"
           maxlength="24000"
           placeholder="修改当前正文"
         ></textarea>
         <p class="word-count" id="revisionContentCount">0 / 12000 字</p>
+        <label for="revisionNote">修改说明</label>
         <textarea
           aria-label="修改说明" id="revisionNote"
           class="revision-note"
           maxlength="500"
           placeholder="本次修改说明"
         ></textarea>
+        <p id="revisionDraftHint" role="status" class="meta"></p>
         <div class="collaboration-actions">
+          <button id="discardRevision" class="ghost" type="button" hidden>放弃修改</button>
           <button id="saveRevision" type="button">保存修订</button>
         </div>
       </section>
@@ -531,6 +547,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=34"></script>
+  <script defer src="./wf.js?v=35"></script>
 </body>
 </html>

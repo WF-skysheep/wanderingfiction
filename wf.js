@@ -202,6 +202,7 @@ function updateProjectUrl(projectId) {
 }
 
 function forgetProject(projectId) {
+  forgetParagraphDrafts(projectId);
   clearRecentRead(projectId);
   try { localStorage.removeItem(readerKey({ id: projectId })); } catch { /* Storage is optional. */ }
   if (state.selectedProjectId !== projectId) return;
@@ -991,9 +992,11 @@ function renderLineGroup(container, p, requested) {
     button.onclick = () => openCommunityCreator(button.dataset.creatorId);
   });
   container.querySelectorAll('.js-comment-line').forEach((button) => {
+    setDraftButton(button, pid, 'comment');
     button.onclick = () => openComments(pid, button.dataset.lineId, `第 ${button.dataset.seq} 段`);
   });
   container.querySelectorAll('.js-revise-line, .js-revision-history').forEach((button) => {
+    if (button.classList.contains('js-revise-line')) setDraftButton(button, pid, 'revision');
     button.onclick = () => openRevision(pid, button.dataset.lineId, button.classList.contains('js-revise-line'));
   });
   container.querySelectorAll('.js-del-line').forEach(button => {
@@ -1006,6 +1009,7 @@ function renderLineGroup(container, p, requested) {
       button.disabled = true;
       try {
         await api('/continuations/' + encodeURIComponent(line.id), { method: 'DELETE' });
+        forgetParagraphDrafts(pid, line.id);
         toast('正文段落已删除');
         await refreshProjectsAndWorkspace();
       } catch (error) {
@@ -1028,7 +1032,7 @@ function renderSelectedProjectDetail() {
     return;
   }
   box.innerHTML = renderProjectDetail(selected);
-  const start = detailGroup?.id === selected.id ? detailGroup.start : 0;
+  const start = detailGroup?.id === selected.id ? detailGroup.start : firstDraftIndex(selected);
   renderLineGroup(box.querySelector('.project-lines'), selected, start);
   bindProjectActions(selected.id);
 }
@@ -1605,6 +1609,124 @@ function continuationPath(projectId, continuationId) {
   return '/projects/' + encodeURIComponent(projectId) + '/continuations/' + encodeURIComponent(continuationId);
 }
 
+// Keep unpublished comments and revisions in this tab, never in another account's workspace.
+const paragraphFallback = new Map();
+function paragraphDraftPrefix(projectId, continuationId) {
+  const project = `wf_paragraph_v1:${state.user.id}:${projectId}:`;
+  return continuationId ? project + continuationId + ':' : project;
+}
+
+function readParagraphDraft(key) {
+  if (paragraphFallback.has(key)) return paragraphFallback.get(key);
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    return typeof saved?.content === 'string' ? saved : null;
+  } catch { return null; }
+}
+
+function writeParagraphDraft(key, value) {
+  try {
+    if (value) sessionStorage.setItem(key, JSON.stringify(value));
+    else sessionStorage.removeItem(key);
+    paragraphFallback.delete(key);
+    return true;
+  } catch {
+    paragraphFallback.set(key, value);
+    return false;
+  }
+}
+
+function paragraphDraftKeys(prefix) {
+  const keys = new Set();
+  try {
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (key?.startsWith(prefix)) keys.add(key);
+    }
+  } catch { /* Storage may be disabled. */ }
+  for (const [key, value] of paragraphFallback) {
+    if (key.startsWith(prefix)) value ? keys.add(key) : keys.delete(key);
+  }
+  return keys;
+}
+
+function firstDraftIndex(project) {
+  if (!state.user || project.continuations.length <= LINES_PER_GROUP) return 0;
+  const prefix = paragraphDraftPrefix(project.id);
+  const keys = paragraphDraftKeys(prefix);
+  if (!keys.size) return 0;
+  const ids = new Set(Array.from(keys, key => key.slice(prefix.length).split(':')[0]));
+  return Math.max(0, project.continuations.findIndex(line => ids.has(line.id)));
+}
+
+function forgetParagraphDrafts(projectId, continuationId) {
+  if (!state.user) return;
+  const prefix = paragraphDraftPrefix(projectId, continuationId);
+  for (const key of paragraphDraftKeys(prefix)) writeParagraphDraft(key, null);
+}
+
+function setDraftButton(button, projectId, type) {
+  if (!state.user) return;
+  const saved = readParagraphDraft(paragraphDraftPrefix(projectId, button.dataset.lineId) + type);
+  button.textContent = type === 'revision'
+    ? (saved ? '继续修订' : '修订本段') : (saved ? '继续评论' : '写评论');
+}
+
+function updateDraftButton(view, type) {
+  if (!view?.draftKey || state.selectedProjectId !== view.projectId) return;
+  const cls = type === 'revision' ? '.js-revise-line' : '.js-comment-line';
+  for (const button of el('projectDetail').querySelectorAll(cls)) {
+    if (button.dataset.lineId === view.continuationId) setDraftButton(button, view.projectId, type);
+  }
+}
+
+function rememberDraftProject(view) {
+  // The default selection can change when another writer updates the lobby before a reload.
+  if (!view.linked && state.selectedProjectId === view.projectId) {
+    updateProjectUrl(view.projectId);
+    view.linked = true;
+  }
+}
+
+function keepCommentDraft(view) {
+  if (!currentComments(view) || !view.draftKey || view.saving) return;
+  const content = el('continuationCommentContent').value;
+  const draft = content ? { content, parentId: view.parentId, requestId: view.requestId } : null;
+  if (draft) rememberDraftProject(view);
+  const stored = writeParagraphDraft(view.draftKey, draft);
+  const hint = el('commentDraftHint');
+  hint.textContent = !draft ? '' : stored ? '暂存在此标签页' : '仅本页保留，刷新会丢失';
+}
+
+function restoreCommentDraft(view, byId) {
+  view.draftKey = paragraphDraftPrefix(view.projectId, view.continuationId) + 'comment';
+  const draft = readParagraphDraft(view.draftKey);
+  const replyId = draft ? draft.parentId : view.initialReplyId;
+  const parent = byId.get(replyId);
+  setCommentReply(view, parent?.deleted ? null : parent);
+  if (draft) {
+    el('continuationCommentContent').value = draft.content;
+    view.requestId = draft.requestId;
+    el('commentDraftHint').textContent = paragraphFallback.has(view.draftKey)
+      ? '已恢复，刷新会丢失' : '已恢复未发内容';
+    if (view.initialReplyId && replyId !== view.initialReplyId) {
+      el('commentDraftHint').textContent = '已恢复上次输入，请确认回复对象';
+    }
+  }
+  view.initialReplyId = '';
+  if (replyId && !view.parentId) markReplyUnavailable(view, replyId);
+}
+
+function markReplyUnavailable(view, parentId) {
+  // Never turn a reply to a removed comment into a top-level post without a choice.
+  view.parentId = parentId;
+  view.missingParent = true;
+  el('continuationCommentLabel').textContent = '原评论已删除，请重选回复对象';
+  el('cancelCommentReply').hidden = false;
+  el('cancelCommentReply').textContent = '改为评论';
+  el('postContinuationComment').disabled = true;
+}
+
 let commentView = null;
 const commentsDialog = el('continuationCommentsModal');
 function currentComments(view) { return view === commentView && commentsDialog.open; }
@@ -1646,7 +1768,12 @@ el('projectDetail').addEventListener('click', event => {
 });
 
 function setCommentReply(view, comment) {
-  view.parentId = comment?.id || '';
+  const parentId = comment?.id || '';
+  if (parentId !== view.parentId) view.requestId = null;
+  view.parentId = parentId;
+  view.missingParent = false;
+  el('postContinuationComment').disabled = Boolean(view.saving);
+  el('cancelCommentReply').textContent = '取消回复';
   el('continuationCommentLabel').textContent = comment ? '回复 ' + comment.authorName : '写评论';
   el('cancelCommentReply').hidden = !comment;
 }
@@ -1811,13 +1938,8 @@ function renderComments(view, tree, count) {
     el('continuationComments').querySelector(`[data-comment-id="${CSS.escape(view.revealId)}"]`)?.scrollIntoView({block:'nearest'});
     view.revealId = '';
   }
-  if (view.parentId && (!byId.has(view.parentId) || byId.get(view.parentId).deleted)) setCommentReply(view, null);
-  if (view.initialReplyId) {
-    const reply = byId.get(view.initialReplyId);
-    setCommentReply(view, reply?.deleted ? null : reply);
-    view.initialReplyId = '';
-  }
-
+  if (!view.draftKey) restoreCommentDraft(view, byId);
+  else if (view.parentId && !byId.get(view.parentId)?.content) markReplyUnavailable(view, view.parentId);
   el('continuationCommentsStatus').textContent = count ? `${count} 条评论` : '暂无评论，写下第一条吧。';
   el('retryContinuationComments').hidden = true;
   el('continuationCommentForm').hidden = false;
@@ -1846,6 +1968,7 @@ el('continuationComments').addEventListener('click', event => {
   const reply = event.target.closest('[data-comment-reply]');
   if (reply) {
     setCommentReply(commentView, commentTrees.get(event.currentTarget)?.tree.byId.get(reply.dataset.commentReply));
+    keepCommentDraft(commentView);
     el('continuationCommentContent').focus();
     return;
   }
@@ -1929,39 +2052,70 @@ function openComments(projectId, continuationId, label = '', legacyId = '', init
   el('continuationComments').replaceChildren();
   el('continuationCommentContent').value = '';
   el('continuationCommentContent').disabled = false;
+  el('commentDraftHint').textContent = '';
+  el('cancelCommentReply').disabled = false;
+  el('continuationCommentsStatus').parentElement.scrollTop = 0;
   el('continuationCommentForm').hidden = true;
   setButtonBusy(el('postContinuationComment'), false);
   setCommentReply(view, null);
   if (!commentsDialog.open) commentsDialog.showModal();
   return loadComments(view);
 }
-commentsDialog.addEventListener('close', () => { if (!commentsDialog.open) commentView = null; });
+commentsDialog.addEventListener('close', () => {
+  if (commentsDialog.open) return;
+  updateDraftButton(commentView, 'comment');
+  commentView = null;
+});
 el('retryContinuationComments').onclick = () => commentView && loadComments(commentView);
-el('cancelCommentReply').onclick = () => { if (commentView && !commentView.saving) setCommentReply(commentView, null); };
+el('cancelCommentReply').onclick = () => {
+  if (!commentView || commentView.saving) return;
+  setCommentReply(commentView, null);
+  keepCommentDraft(commentView);
+  el('continuationCommentContent').focus();
+};
+el('continuationCommentContent').addEventListener('input', () => {
+  if (!commentView || commentView.saving) return;
+  commentView.requestId = null;
+  keepCommentDraft(commentView);
+});
 el('continuationCommentForm').onsubmit = async (event) => {
   event.preventDefault();
   const view = commentView;
   const input = el('continuationCommentContent');
   const content = input.value.trim();
-  if (!view || !currentComments(view) || view.saving || !view.continuationId) return;
+  if (!view || !currentComments(view) || view.saving || view.missingParent || !view.draftKey) return;
   if (!content) { input.focus(); el('continuationCommentsStatus').textContent = '请先填写评论内容。'; return; }
   const button = el('postContinuationComment');
-  view.saving = input.disabled = true;
+  const hint = el('commentDraftHint');
+  view.requestId ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+  keepCommentDraft(view);
+  const requestId = view.requestId;
+  view.saving = input.disabled = el('cancelCommentReply').disabled = true;
   setButtonBusy(button, true, '发布中…');
   try {
-    const body = view.parentId ? { content, parentId: view.parentId } : { content };
+    const body = { content, requestId };
+    if (view.parentId) body.parentId = view.parentId;
     await api(continuationPath(view.projectId, view.continuationId) + '/comments', { method: 'POST', body });
-    if (currentComments(view)) {
+    if (readParagraphDraft(view.draftKey)?.requestId === requestId) writeParagraphDraft(view.draftKey, null);
+    updateDraftButton(view, 'comment');
+    // A late acknowledgement may only clear that exact pending submission, even after reopen.
+    if (commentsDialog.open && commentView?.draftKey === view.draftKey && commentView.requestId === requestId) {
       input.value = '';
-      setCommentReply(view, null);
+      commentView.requestId = null;
+      hint.textContent = '已发布';
+      setCommentReply(commentView, null);
     }
     await refreshThread(view.projectId, view.continuationId, true);
   } catch (error) {
-    if (currentComments(view)) el('continuationCommentsStatus').textContent = '评论发布失败：' + userErrorMessage(error);
+    if (currentComments(view)) {
+      hint.textContent = (error.responseReceived ? '发布失败，' : '未确认发布结果，') + userErrorMessage(error);
+      if (view.parentId && error.status === 404) markReplyUnavailable(view, view.parentId);
+    }
   } finally {
     if (currentComments(view)) {
-      view.saving = input.disabled = false;
+      view.saving = input.disabled = el('cancelCommentReply').disabled = false;
       setButtonBusy(button, false);
+      button.disabled = Boolean(view.missingParent);
     }
   }
 };
@@ -2019,15 +2173,54 @@ function renderRevisionHistory(view, data) {
   });
 }
 
+function updateRevisionEditor(view, hint = '') {
+  const content = el('revisionContent').value;
+  const note = el('revisionNote').value;
+  const length = countEffectiveChars(content);
+  const node = el('revisionContentCount');
+  node.textContent = length + ' / 12000 字';
+  node.classList.toggle('warn', length > 10000 && length <= 12000);
+  node.classList.toggle('over', length > 12000);
+  const conflict = view.base !== view.data.revisionCount;
+  const changed = content !== view.data.currentContent.replace(/\r\n?/g, '\n') || note !== '' || conflict;
+  const draft = changed ? { content, note, base: view.base } : null;
+  if (draft) rememberDraftProject(view);
+  const stored = writeParagraphDraft(view.draftKey, draft);
+  el('revisionConflict').hidden = !conflict;
+  el('discardRevision').hidden = !changed || conflict;
+  el('saveRevision').disabled = conflict || view.saving || length > 12000;
+  el('revisionDraftHint').textContent = !stored && changed ? '临时保留在本页，刷新会丢失'
+    : hint || (changed ? '修改暂存在此标签页，尚未发布' : '');
+}
+
+function fillRevisionEditor(view) {
+  const data = view.data;
+  view.draftKey = paragraphDraftPrefix(view.projectId, view.continuationId) + 'revision';
+  let saved = readParagraphDraft(view.draftKey);
+  if (!Number.isSafeInteger(saved?.base) || typeof saved?.note !== 'string') saved = null;
+  // A previous POST may have completed even when the response was lost.
+  const acknowledged = saved && saved.base + 1 === data.revisionCount &&
+    saved.content.trim() === data.currentContent && saved.note.trim() === data.revisions[0]?.note;
+  if (acknowledged) saved = null;
+  view.base = saved?.base ?? data.revisionCount;
+  el('revisionContent').value = saved?.content ?? data.currentContent;
+  el('revisionNote').value = saved?.note ?? '';
+  el('revisionLatest').textContent = saved && view.base !== data.revisionCount ? data.currentContent : '';
+  updateRevisionEditor(view, acknowledged ? '上次修订已经保存' : saved ? '已恢复未发布的修改' : '');
+}
+
 async function openRevision(projectId, continuationId, editing = false) {
-  const view = { path: continuationPath(projectId, continuationId) + '/revisions', projectId, continuationId, editing };
+  const view = { path: continuationPath(projectId, continuationId) + '/revisions', projectId, continuationId, editing, saving: false };
   revisionView = view;
   el('revisionEditor').classList.add('hidden');
   el('revisionContent').value = el('revisionNote').value = '';
+  el('revisionContent').disabled = el('revisionNote').disabled = false;
+  el('discardRevision').disabled = false;
   el('revisionHistory').replaceChildren();
   el('revisionTitle').textContent = editing ? '修订正文' : '版本历史';
   el('revisionMeta').textContent = '';
   el('revisionLoading').textContent = '正在读取版本…';
+  el('revisionLoading').parentElement.scrollTop = 0;
   el('retryRevision').hidden = true;
   setButtonBusy(el('saveRevision'), false);
   if (!revisionDialog.open) revisionDialog.showModal();
@@ -2039,13 +2232,7 @@ async function openRevision(projectId, continuationId, editing = false) {
     const canEdit = editing && data.canEdit && data.authorId === state.user?.id;
     el('revisionLoading').textContent = editing && !canEdit ? '只有本段作者可以修订。' : '';
     el('revisionEditor').classList.toggle('hidden', !canEdit);
-    if (canEdit) {
-      el('revisionContent').value = data.currentContent;
-      const revLen = countEffectiveChars(data.currentContent);
-      el('revisionContentCount').textContent = revLen + ' / 12000 字';
-      el('revisionContentCount').classList.toggle('warn', revLen > 10000 && revLen <= 12000);
-      el('revisionContentCount').classList.toggle('over', revLen > 12000);
-    }
+    if (canEdit) fillRevisionEditor(view);
     renderRevisionHistory(view, data);
   } catch (error) {
     if (!currentRevision(view)) return;
@@ -2055,34 +2242,61 @@ async function openRevision(projectId, continuationId, editing = false) {
 }
 
 el('closeRevision').onclick = () => revisionDialog.close();
-revisionDialog.addEventListener('close', () => { if (!revisionDialog.open) revisionView = null; });
+revisionDialog.addEventListener('close', () => {
+  if (revisionDialog.open) return;
+  updateDraftButton(revisionView, 'revision');
+  revisionView = null;
+});
 el('retryRevision').onclick = () => {
   const view = revisionView;
-  if (view && (!view.data || confirm('重新加载将替换编辑框中的内容，是否继续？'))) {
-    openRevision(view.projectId, view.continuationId, view.editing);
-  }
+  if (view && !view.saving) openRevision(view.projectId, view.continuationId, view.editing);
 };
-el('revisionContent').addEventListener('input', () => {
-  const revLen = countEffectiveChars(el('revisionContent').value);
-  const node = el('revisionContentCount');
-  node.textContent = revLen + ' / 12000 字';
-  node.classList.toggle('warn', revLen > 10000 && revLen <= 12000);
-  node.classList.toggle('over', revLen > 12000);
-});
+for (const input of [el('revisionContent'), el('revisionNote')]) {
+  input.addEventListener('input', () => {
+    if (revisionView?.draftKey && !revisionView.saving) updateRevisionEditor(revisionView);
+  });
+}
+el('keepRevision').onclick = () => {
+  const view = revisionView;
+  if (!view?.draftKey || view.saving) return;
+  view.base = view.data.revisionCount;
+  updateRevisionEditor(view, '请核对正文，点击保存修订后才会发布');
+  el('revisionContent').focus();
+};
+el('discardRevision').onclick = el('useLatestRevision').onclick = () => {
+  const view = revisionView;
+  if (!view?.draftKey || view.saving || !confirm('放弃本次未发布的正文和修改说明，恢复已发布的版本？')) return;
+  view.base = view.data.revisionCount;
+  el('revisionContent').value = view.data.currentContent;
+  el('revisionNote').value = '';
+  updateRevisionEditor(view, '已恢复发布版本');
+  el('revisionContent').focus();
+};
+
 el('saveRevision').onclick = async () => {
   const view = revisionView;
-  if (!view?.editing || !currentRevision(view) || !view.data?.canEdit || view.data.authorId !== state.user?.id || view.saving) return;
+  if (!view?.draftKey || !currentRevision(view) || view.saving || view.base !== view.data.revisionCount) return;
   const content = el('revisionContent').value.trim();
   const note = el('revisionNote').value.trim();
-  if (!content || !note) {
-    el('revisionLoading').textContent = !content ? '修订后的正文不能为空。' : '请填写本次修改说明。';
+  const hint = el('revisionDraftHint');
+  updateRevisionEditor(view);
+  const unchanged = content === view.data.currentContent.replace(/\r\n?/g, '\n').trim();
+  if (!content || !note || unchanged || countEffectiveChars(content) > 12000) {
+    hint.textContent = !content ? '修订后的正文不能为空' : !note ? '请填写本次修改说明'
+      : unchanged ? '正文还没有改动' : '正文不能超过 12000 字';
+    el(!note && content ? 'revisionNote' : 'revisionContent').focus();
     return;
   }
-  view.saving = true;
+  const snapshot = readParagraphDraft(view.draftKey);
+  view.saving = el('revisionContent').disabled = el('revisionNote').disabled = el('discardRevision').disabled = true;
   const button = el('saveRevision');
   setButtonBusy(button, true, '保存中…');
   try {
-    const revRes = await api(view.path, { method: 'POST', body: { content, note, baseRevisionCount: view.data.revisionCount } });
+    const revRes = await api(view.path, { method: 'POST', body: { content, note, baseRevisionCount: view.base } });
+    const saved = readParagraphDraft(view.draftKey);
+    if (saved && snapshot && saved.base === snapshot.base && saved.content === snapshot.content && saved.note === snapshot.note) {
+      writeParagraphDraft(view.draftKey, null);
+    }
     if (Array.isArray(revRes?.newlyUnlockedAwards) && revRes.newlyUnlockedAwards.length) {
       announceUnlockedAwards(revRes.newlyUnlockedAwards);
     }
@@ -2097,10 +2311,16 @@ el('saveRevision').onclick = async () => {
     if (currentRevision(view)) await openRevision(view.projectId, view.continuationId);
   } catch (error) {
     if (!currentRevision(view)) return;
-    el('revisionLoading').textContent = '保存失败：' + userErrorMessage(error);
-    el('retryRevision').hidden = false;
+    if (error.status === 409) {
+      await openRevision(view.projectId, view.continuationId, true);
+      return;
+    }
+    hint.textContent = '保存失败，修改已保留。' + userErrorMessage(error);
   } finally {
-    if (currentRevision(view)) { view.saving = false; setButtonBusy(button, false); }
+    if (currentRevision(view)) {
+      view.saving = el('revisionContent').disabled = el('revisionNote').disabled = el('discardRevision').disabled = false;
+      setButtonBusy(button, false);
+    }
   }
 };
 
