@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 19:17:40 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "72818ff"
 summary: "清单挑选分清空结果与空目标，防止重复排期，收紧弹窗焦点，网页排期只返回当天清单，修正恢复已跳过事项的容量检查"
 files_changed:
@@ -36,7 +36,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - 20 件任务快速双击从 2 写 2 读降为 1 写，成功响应 12,228→2,175 字节。模拟 503、延迟后换日、Esc 清空再返回通过。320–1280px 视口无横向溢出，320/1280 双主题 axe 通过，满额 409 及有空位后恢复原记录通过。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `177412a` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.uvBOcNWV`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 真实登录，新建独立临时支线及一条无重复事项。空匹配提示和清空通过，按上级找到该项，1 可加入变为 1 已加入，关闭后焦点返回入口。刷新只见一条排期。删除本轮独立支线后刷新，未完成数 5、目标数 3，三类积分保持原值。未完成、修改或删除原有任务。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
