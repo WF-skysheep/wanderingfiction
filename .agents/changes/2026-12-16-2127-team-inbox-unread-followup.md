@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-16 21:27:14 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "cb12cf3"
 summary: "合作通知定位对应团队请求，入口按未读分页，保留翻页和重试位置，横屏可操作"
 files_changed:
@@ -43,7 +43,8 @@ files_changed:
 
 - 本地通过 `git diff --check`、`npm run check`、`npm test`，以及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组 Chrome 回归。
 - `scripts/test-relay-plaza.js` 用 101 项核对发起人、申请人、旁观者及不同作品的可见范围，`scripts/test-site-ui.js` 在 225 条中找回最早 21 条未读并从通知打开目标。额外双账号隔离 Chrome 从清单登录、追更、申请、跨书点通知、同意、续写、评论、回复、取消追更均通过。独立 208 条通知验证旧版漏掉的单条、分页失败 503 后重试、切换 320 和 667×375、首页刷新保留 40 条及滚动位置、208 条无重无漏，只有明确操作才清零。
-- 发布状态为 `committed-local`。完成 GitHub 推送后再发布到阿里云和验收。
+- `deployed-aliyun`，代码 `2e947aa` 已先推送 GitHub main，再比对阿里云 `39.97.40.93:/var/www/wanderingfiction` 上线前后 SHA-256，回滚副本 `/home/tianyang/backups/wf-review.qQNC1PdW`。含 SQLite 在线备份与 quick_check，重载 PM2 后本机健康检查通过。公网首页、四个 HTML、所有带版本的脚本与样式匹配 Git，健康、绑定配置和助手状态正常。
+- 正式站 Chrome 真实登录，消息中心共两页，前后两页计数一致，0 未读且未改动历史消息。本轮独立临时作品打开创作团队，标题、单成员、未招募、0 项合作请求正确，临时段落评论发布后回读，删除后确认为空，再仅删除本轮作品，刷新后精确检索为零。真实账号未制造他人申请或批量标记，双账号处理入队和大量未读仅在隔离环境验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
