@@ -38,7 +38,9 @@ function observeNetwork() {
     if (!gate) return response;
     const body = await response.text();
     gate.arrived();
-    if (await gate.release === 'fail') {
+    const result = await gate.release;
+    if (result === 'drop') throw new TypeError('Network error after commit');
+    if (result === 'fail') {
       return Response.json({ error: '测试用读取失败' }, { status: 503 });
     }
     return new Response(body, { status: response.status, headers: response.headers });
@@ -536,6 +538,24 @@ async function runBrowser(width, today) {
     await until(() => !hasItem('待改期日常') && q('#rescheduleModal').classList.contains('hidden'), '快捷改期失败');
     click('#toast button');
     await until(() => hasItem('待改期日常'), '弹层改期撤销失败');
+    fits();
+  });
+
+  await test('日常已写入但丢失回执，原样重试只记一次，成功后仍可另加同名事项', async () => {
+    const title = '检查添加重试';
+    const submit = '.daily-quick-form button[type="submit"]';
+    const matches = () => qa('.day-item strong').filter(n => n.textContent === title).length;
+    const gate = network().hold(`POST ${dayPath(today)}/daily`);
+    input('.daily-quick-title', title);
+    click(submit);
+    await release(gate, 'drop');
+    await until(() => !q(submit).disabled && q('.daily-quick-title').value === title, '未保留失败的输入');
+    click(submit);
+    await until(() => hasItem(title) && !q(submit).disabled, '重试失败');
+    check(matches() === 1, '一个日常生成了多条');
+    input('.daily-quick-title', title);
+    click(submit);
+    await until(() => matches() === 2, '主动新增的同名事项被吞掉');
     fits();
   });
 

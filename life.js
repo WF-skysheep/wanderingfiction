@@ -59,15 +59,37 @@
   let lifeRevision = 0;
   const lifeChangeKey = 'wf_life_change_v1';
   let saving = 0;
+  // Retain only unanswered creations. An intentional second add after success gets a fresh key.
+  const pendingCreates = new Map();
+  function creationKey(path, options) {
+    if (options.method !== 'POST' || !/^\/life\/(?:nodes(?:\/[^/]+\/wrap)?|day\/[^/]+\/daily|rewards)$/.test(path)) return null;
+    const signature = JSON.stringify([state.user?.id, path, options.body]);
+    const pending = pendingCreates.get(signature);
+    if (pending && pending.until > Date.now()) return pending;
+    for (const [sig, item] of pendingCreates) if (item.until <= Date.now()) pendingCreates.delete(sig);
+    const value = { signature, key: crypto.randomUUID(), until: Date.now() + 30 * 60000 };
+    pendingCreates.set(signature, value);
+    return value;
+  }
+
   async function api(path, options = {}) {
     if (!path.startsWith('/life/') || !options.method || options.method === 'GET') return request(path, options);
+    const create = creationKey(path, options);
+    if (create) {
+      options = { ...options, body: { ...options.body, createKey: create.key } };
+      if (typeof AbortSignal.timeout === 'function') options.signal = AbortSignal.timeout(20000);
+    }
     saving++;
     try {
       const data = await request(path, options);
+      if (create) pendingCreates.delete(create.signature);
       lifeRevision++;
       // Notify other tabs after confirmed writes. Share no titles, IDs or balances.
       try { localStorage.setItem(lifeChangeKey, String(Date.now()) + Math.random()); } catch { /* Storage optional. */ }
       return data;
+    } catch (error) {
+      if (create && error.status >= 400 && error.status < 500) pendingCreates.delete(create.signature);
+      throw error;
     } finally {
       saving--;
       if (syncNeeded && !saving) queueSync();
@@ -75,7 +97,7 @@
   }
 
   async function request(path, options) {
-    const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method);
+    const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method, options.readGroup);
     let lastError = null;
     for (const base of API_BASES) {
       try {
@@ -97,6 +119,9 @@
         return data;
       } catch (error) {
         if (error.accountMismatch) throw error;
+        if (options.body?.createKey && !error.responseReceived) {
+          throw new Error('未收到添加结果，请在本页保留原内容重试');
+        }
         if (signal?.aborted) throw new Error('读取超时，请重试');
         if (error.responseReceived) throw error;
         if (options.method && options.method !== 'GET' && !options.body?.requestKey) {
@@ -443,7 +468,7 @@
     const date = state.date;
     const request = ++dayRequest;
     try {
-      const data = await api(`/life/day/${date}`);
+      const data = await api(`/life/day/${date}`, { readGroup: 'day' });
       if (request !== dayRequest) return false;
       if (data.day?.date !== date) throw new Error('清单日期不符，请重试');
       state.day = data.day;
@@ -490,7 +515,7 @@
 
   async function writeDay(date, path, method, body) {
     const request = ++dayRequest;
-    const data = await api(`/life/day/${date}${path}`, { method, body });
+    const data = await api(`/life/day/${date}${path}`, { method, body: path === '/daily' ? { ...body, includeTree: false } : body });
     if (request === dayRequest && data.day?.date === state.date) {
       state.day = data.day;
       applyTree(data);
@@ -539,7 +564,7 @@
       updateHeatmapPreview();
     }
     try {
-      const data = await api(`/life/day/${dateKey}`);
+      const data = await api(`/life/day/${dateKey}`, { readGroup: 'review-day' });
       if (request !== reviewDayRequest || state.reviewSelectedDate !== dateKey) return;
       state.reviewDayDetail = { date: dateKey, loading: false, error: '', day: data.day || null };
       updateHeatmapPreview();

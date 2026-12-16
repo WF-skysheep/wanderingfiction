@@ -1,4 +1,4 @@
-const { v4: uuidv4 } = require('uuid');
+const { v4: uuidv4, v5: uuidv5 } = require('uuid');
 const {
   LIFE_TRACKS,
   LIFE_TRACK_LABELS,
@@ -155,6 +155,35 @@ function registerLifeRoutes(app, ctx) {
     return db
       .prepare('SELECT * FROM life_nodes WHERE id = ? AND owner_id = ?')
       .get(String(id || ''), userId);
+  }
+
+  // Each form submission has its own optional ID. Check it inside the same write transaction,
+  // before capacity checks, sibling moves, or recurring day entries can run a second time.
+  function createTransaction(req, scope, create) {
+    const key = req.body?.createKey;
+    return db.transaction(() => {
+      if (key == null) return create(uuidv4());
+      if (typeof key !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(key)) {
+        return { ok: false, code: 400, error: '添加请求标识无效' };
+      }
+      const userId = req.user.id;
+      const id = uuidv5(JSON.stringify(['life-create', userId, scope, key]), uuidv5.URL);
+      const row = scope === 'reward'
+        ? db.prepare('SELECT * FROM life_rewards WHERE id = ? AND owner_id = ?').get(id, userId)
+        : getOwnedNode(id, userId);
+      if (!row) return create(id);
+      const body = req.body;
+      if (row.title !== String(body.title || '').trim() || row.description !== String(body.description || '').trim() ||
+          (scope === 'node' && row.kind !== body.kind) ||
+          (scope === 'reward' && (row.track !== body.track || row.cost !== Number(body.cost)))) {
+        return { ok: false, code: 409, error: '这次添加已处理，内容有变化，请刷新核对' };
+      }
+      const item = scope === 'node' && row.kind === 'task' && (body.planDate || body.schedule === true)
+        ? db.prepare(`SELECT plan_date FROM life_day_items WHERE node_id = ? AND owner_id = ?
+            AND source = 'manual' AND is_skipped = 0 ORDER BY created_at LIMIT 1`).get(id, userId)
+        : null;
+      return { ok: true, id, scheduled: Boolean(item), planDate: item?.plan_date || '' };
+    });
   }
 
   function nodeDepth(node) {
@@ -1288,7 +1317,7 @@ function registerLifeRoutes(app, ctx) {
     if (beforeId && afterId) return fail(res, 400, '只能指定一个参照节点');
     if (requestedPlanDate && !isValidLifeDate(requestedPlanDate)) return fail(res, 400, '日期格式应为 YYYY-MM-DD');
 
-    const tx = db.transaction(() => {
+    const tx = createTransaction(req, 'node', (id) => {
       let parent = null;
       let track = requestedTrack;
       let depth = 0;
@@ -1363,7 +1392,6 @@ function registerLifeRoutes(app, ctx) {
         return { ok: false, code: 409, error: `节点总数不能超过 ${MAX_LIFE_NODES_PER_USER} 个` };
       }
 
-      const id = uuidv4();
       const t = nowIso();
       // 有参照节点时插在它的上方 / 下方并重排同级；否则追加到这一层的末尾
       const orderedIds = anchor ? loadSiblings(userId, anchor.parent_id, anchor.track).map((row) => row.id) : null;
@@ -1477,7 +1505,7 @@ function registerLifeRoutes(app, ctx) {
       return fail(res, 400, `说明不能超过 ${MAX_LIFE_DESCRIPTION_LENGTH} 个字符`);
     }
 
-    const tx = db.transaction(() => {
+    const tx = createTransaction(req, 'wrap/' + nodeId, (id) => {
       const node = getOwnedNode(nodeId, userId);
       if (!node) return { ok: false, code: 404, error: '节点不存在' };
       if (node.track === 'daily') return { ok: false, code: 409, error: '日常只在每天的清单里新建' };
@@ -1508,7 +1536,6 @@ function registerLifeRoutes(app, ctx) {
 
       const siblings = loadSiblings(userId, node.parent_id, node.track).map((row) => row.id);
       const index = Math.max(0, siblings.indexOf(node.id));
-      const id = uuidv4();
       const t = nowIso();
       const insert = db.prepare(
         `INSERT INTO life_nodes
@@ -1824,7 +1851,7 @@ function registerLifeRoutes(app, ctx) {
     const points = parsePoints(req.body?.points, DEFAULT_POINTS);
     if (points === null) return fail(res, 400, `积分应为 0 到 ${MAX_LIFE_POINTS} 的整数`);
 
-    const tx = db.transaction(() => {
+    const tx = createTransaction(req, 'daily/' + date, (id) => {
       const count = Number(
         db
           .prepare('SELECT COUNT(*) AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ? AND is_skipped = 0')
@@ -1845,7 +1872,6 @@ function registerLifeRoutes(app, ctx) {
           .prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM life_day_items WHERE owner_id = ? AND plan_date = ?')
           .get(userId, date).n || 0
       );
-      const id = uuidv4();
       const t = nowIso();
       db.prepare(
         `INSERT INTO life_nodes
@@ -1863,7 +1889,10 @@ function registerLifeRoutes(app, ctx) {
 
     const result = tx.immediate();
     if (!result.ok) return fail(res, result.code, result.error);
-    res.json({ ok: true, id: result.id, day: buildDay(userId, date), tree: buildTree(userId), wallet: getWallet(userId) });
+    const day = buildDay(userId, date);
+    // Daily entries are not part of the goal tree and adding one never awards points.
+    if (req.body?.includeTree === false) return res.json({ ok: true, id: result.id, day });
+    res.json({ ok: true, id: result.id, day, tree: buildTree(userId), wallet: getWallet(userId) });
   });
 
   app.post('/wf/api/life/day/:date/items', requireAuth, (req, res) => {
@@ -2222,14 +2251,13 @@ function registerLifeRoutes(app, ctx) {
     if (cost === null) return fail(res, 400, `兑换积分应为 1 到 ${MAX_LIFE_REWARD_COST} 的整数`);
     if (Number.isNaN(stock)) return fail(res, 400, `库存应为 0 到 ${MAX_LIFE_REWARD_STOCK} 的整数，或留空表示不限`);
 
-    const tx = db.transaction(() => {
+    const tx = createTransaction(req, 'reward', (id) => {
       const count = Number(
         db.prepare('SELECT COUNT(*) AS n FROM life_rewards WHERE owner_id = ?').get(userId).n || 0
       );
       if (count >= MAX_LIFE_REWARDS_PER_USER) {
         return { ok: false, code: 409, error: `奖励总数不能超过 ${MAX_LIFE_REWARDS_PER_USER} 个` };
       }
-      const id = uuidv4();
       const t = nowIso();
       db.prepare(
         `INSERT INTO life_rewards

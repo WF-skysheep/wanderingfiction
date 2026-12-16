@@ -1203,6 +1203,32 @@ async function run() {
     assert.equal(legacy.response.status, 200);
     assert.ok(legacy.data.day);
 
+    // A response lost after commit must not duplicate a task, day entry, wrapper or reward.
+    const createKey = require('node:crypto').randomUUID();
+    const replay = async (path, payload) => {
+      const send = body => call('/wf/api/life/' + path, { method: 'POST', cookie: bob, body });
+      const body = { ...payload, createKey };
+      const first = await send(body);
+      const retry = await send(body);
+      assert.equal(first.response.status, 200, JSON.stringify(first.data.error));
+      assert.equal(retry.response.status, 200, JSON.stringify(retry.data.error));
+      assert.equal(first.data.id, retry.data.id);
+      assert.equal((await send({ ...body, title: '不同的请求' })).response.status, 409);
+      assert.equal((await send({ ...body, createKey: 'bad' })).response.status, 400);
+      return retry.data;
+    };
+    const replayDaily = await replay('day/' + today + '/daily', {
+      title: '重试日常', repeat: 'daily', points: 0, includeTree: false,
+    });
+    assert.equal(replayDaily.day.items.filter(i => i.title === '重试日常').length, 1);
+    assert(!replayDaily.tree && !replayDaily.wallet);
+    const replayCreated = await replay('nodes', { track: 'side', kind: 'task', title: '重试任务', planDate: today });
+    assert(replayCreated.scheduled);
+    assert.equal(replayCreated.tree.nodes.filter(n => n.title === '重试任务').length, 1);
+    const replayWrapper = await replay('nodes/' + replayCreated.id + '/wrap', { title: '重试上层目标' });
+    assert.equal(replayWrapper.tree.nodes.filter(n => n.title === '重试上层目标').length, 1);
+    const rewardReplay = await replay('rewards', { track: 'side', title: '重试奖励', cost: 1 });
+    assert(rewardReplay.id);
     console.log('life progress test passed');
   } finally {
     await new Promise((resolve) => server.close(resolve));

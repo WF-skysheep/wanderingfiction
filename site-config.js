@@ -57,13 +57,25 @@
     });
   });
 
-  // Bound the entire read, including the response body. Never replay writes on reconnection.
-  function readSignal(path, method = 'GET') {
+  // Only opt in where a newer view supersedes the previous GET and the caller checks a generation.
+  const currentReads = new Map();
+  function cancelRead(group) {
+    currentReads.get(group)?.abort();
+    currentReads.delete(group);
+  }
+
+  function readSignal(path, method = 'GET', group) {
     if (method !== 'GET') return undefined;
     const ms = /^\/?auth\/me(?:\?|$)/.test(path) ? 8000 : 15000;
-    if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+    if (!group && typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+    if (group) cancelRead(group);
     const controller = new AbortController();
-    setTimeout(() => controller.abort(), ms);
+    if (group) currentReads.set(group, controller);
+    const timer = setTimeout(() => controller.abort(), ms);
+    controller.signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      if (group && currentReads.get(group) === controller) currentReads.delete(group);
+    }, { once: true });
     return controller.signal;
   }
 
@@ -143,6 +155,7 @@
     setAccount,
     notifyAccountChange,
     readSignal,
+    cancelRead,
     sessionUnavailable,
     announceSession,
     safeStorageGet,

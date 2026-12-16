@@ -40,7 +40,7 @@ const userErrorMessage = (error) => {
 };
 
 async function api(path, options = {}) {
-  const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method);
+  const signal = options.signal || window.WF_SITE_CONFIG?.readSignal?.(path, options.method, options.readGroup);
   let lastError = null;
   for (const base of API_CANDIDATES) {
     const endpoint = base + '/wf/api' + path;
@@ -514,7 +514,7 @@ async function refreshLobby() {
   syncLobbyStatus();
   let data;
   try {
-    data = await api(lobbyPath(1));
+    data = await api(lobbyPath(1), { readGroup: 'lobby' });
   } catch {
     if (generation !== lobbyGeneration) return;
     lobbyLoading = false;
@@ -545,6 +545,7 @@ async function refreshProjects(resumeId = null) {
 function searchLobby(scope, delay = 0) {
   const field = el('projectSearch');
   clearTimeout(lobbyTimer);
+  window.WF_SITE_CONFIG?.cancelRead?.('lobby');
   ++lobbyGeneration; // Invalidate even during debounce, including old page-two responses.
   lobbyQuery = field.value.trim();
   lobbyScope = scope;
@@ -593,7 +594,7 @@ async function loadRemainingProjects() {
     const ids = new Set(state.projects.map(p => p.id));
     while (state.projectsHasMore && lobbyExpanded) {
       const page = state.projectsPage + 1;
-      const data = await api(lobbyPath(page));
+      const data = await api(lobbyPath(page), { readGroup: 'lobby' });
       if (generation !== lobbyGeneration) return;
       for (const project of data.projects || []) {
         if (!ids.has(project.id)) { state.projects.push(project); ids.add(project.id); }
@@ -633,7 +634,7 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
   const current = () => requestId === state.projectDetailRequest && state.selectedProjectId === projectId;
   let data;
   try {
-    data = await api('/projects/' + encodeURIComponent(projectId));
+    data = await api('/projects/' + encodeURIComponent(projectId), { readGroup: 'story' });
     if (!data.project) throw Error('未找到作品');
   } catch (error) {
     if (!current()) return;
@@ -717,6 +718,10 @@ function renderProjectBriefList() {
     btn.onclick = () => {
       const projectId = btn.dataset.projectBriefId;
       focusProjectPanel();
+      if (state.selectedProjectId === projectId && loadingDetail?.projectId === projectId) {
+        updateProjectUrl(projectId);
+        return;
+      }
       if (state.selectedProjectId === projectId && state.detail?.id === projectId && !loadingDetail) {
         const summary = state.projects.find(p => p.id === projectId);
         if (!summary || ['updatedAt', 'status', 'currentWriterId', 'isSubscribed'].every(key => summary[key] === state.detail[key])) {

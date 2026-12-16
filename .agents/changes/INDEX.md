@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-16 20:44 | `fullstack` | `committed-local` | 快速换书、搜索和切日取消已过时读取，日常与目标等新增支持原样重试，日常响应不再附带无关目标树 | [2026-12-16-2044-navigation-cancel-life-create.md](./2026-12-16-2044-navigation-cancel-life-create.md) |
 | 2026-12-16 20:36 | `fullstack` | `deployed-aliyun` | 按标签页和段落恢复评论与修订，支持对照修订新版本，保护失效回复目标，评论重试不再重复发布 | [2026-12-16-2036-paragraph-edit-recovery.md](./2026-12-16-2036-paragraph-edit-recovery.md) |
 | 2026-12-16 20:26 | `fullstack` | `deployed-aliyun` | 广场、团队、通知与助手使用原生弹窗并修复横屏，资料和消息失败可重试，通知按页查看与筛选未读 | [2026-12-16-2026-dialog-focus-inbox-pages.md](./2026-12-16-2026-dialog-focus-inbox-pages.md) |
 | 2026-12-16 20:12 | `fullstack` | `deployed-aliyun` | 长篇详情按十段切换与直达最新，大厅只保留摘要，沉浸和上文保持全文，删除前核对段落 | [2026-12-16-2012-long-story-navigation-and-delete-check.md](./2026-12-16-2012-long-story-navigation-and-delete-check.md) |
