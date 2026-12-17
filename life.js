@@ -984,9 +984,9 @@
   function renderDailyQuickForm() {
     const q = state.dailyQuick;
     return `
-      <form class="quick-add-form daily-quick-form" data-track="daily">
+      <form class="quick-add-form daily-quick-form${q.busy || q.repeat || q.points !== '10' ? ' expanded' : ''}" data-track="daily">
         <input class="quick-title daily-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="快速添加日常"
-          placeholder="写一件日常，回车添加" enterkeyhint="done" value="${escapeHtml(q.title)}">
+          placeholder="写一件日常" enterkeyhint="done" value="${escapeHtml(q.title)}">
         <input class="quick-points daily-quick-points" type="number" min="0" max="100000" step="1" aria-label="日常积分"
           title="完成积分" value="${escapeHtml(q.points)}">
         <span class="quick-unit">分</span>
@@ -1008,8 +1008,7 @@
     if (!day.items.length) {
       el('dayGroups').innerHTML = `
         <div class="empty" role="status">
-          <span>这一天还是空的，可以从目标里挑选要做的事，或直接在上方记一条日常。</span>
-          <button class="soft small" type="button" data-action="open-picker">从目标挑选</button>
+          <span>这一天还没有安排。在上方记一条日常，或从目标挑选。</span>
         </div>`;
       return;
     }
@@ -3342,6 +3341,12 @@
       event.preventDefault();
       submitSubgoalInline(subgoalForm).catch((error) => toast(userErrorMessage(error), true));
     }
+  });
+
+  // Keep the controls in place until the next render. Collapsing on blur can move
+  // the task the user is tapping between pointerdown and click.
+  el('quickAdd').addEventListener('focusin', event => {
+    event.target.closest('.daily-quick-form')?.classList.add('expanded');
   });
 
   function captureQuickInput(target) {

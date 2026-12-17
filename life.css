@@ -2066,32 +2066,44 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
 @media (max-width: 720px) {
   .form-grid { grid-template-columns: 1fr; }
   .day-review { grid-template-columns: minmax(0, 1fr); }
-  .day-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+  .day-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
   .day-toolbar-right { display: contents; }
   .date-title { grid-column: 1; grid-row: 1; }
-  #openPickerBtn { grid-column: 2; grid-row: 1; white-space: nowrap; padding-inline: 12px; }
+  #openPickerBtn { grid-column: 3; grid-row: 1; white-space: nowrap; padding-inline: 10px; }
+  #goTodayBtn { grid-column: 2; grid-row: 1; min-height: 44px; }
+  #goTodayBtn.hidden + #openPickerBtn { grid-column: 2 / -1; }
   .date-controls { grid-column: 1 / -1; }
   body[data-wf-page="life"] .date-controls input { flex: 1; min-width: 0; padding: 8px 6px; font-size: 16px; }
-  body[data-wf-page="life"] .date-step { min-height: 40px; }
   .date-title h2 { font-size: clamp(15px, 4.55vw, 18px); }
   body[data-wf-page="life"] .date-controls .date-step { width: 44px; min-height: 44px; }
   body[data-wf-page="life"] .date-controls input { min-height: 44px; }
-  #goTodayBtn { min-height: 44px; }
   .goal-hero-side { justify-items: start; width: 100%; }
   .goal-hero-actions { justify-content: flex-start; }
 }
 
 @media (max-width: 660px) {
-  #lifeApp, .agenda, body[data-wf-page="life"] .wrap { gap: 12px; }
+  #lifeApp, .agenda, body[data-wf-page="life"] .wrap { gap: 10px; }
+  .day-toolbar .date-title { column-gap: 3px; }
+  #dayProgressLink:not([hidden]) { padding-inline: 0; }
   body[data-wf-page="life"] :where(button, .btn).small { min-height: 36px; padding: 6px 10px; }
-  body.life-ready .topbar.writing-page-banner { padding: 0; gap: 10px; }
+  body.life-ready .topbar.writing-page-banner { padding: 0; gap: 8px; }
   .life-ready .brand { gap: 6px 10px; }
   .line-card { gap: 6px; }
   .line-title strong { font-size: 13px; }
   .wallet-item small, .wallet-label svg { display: none; }
-  body[data-wf-page="life"] .wallet-item { padding: 8px; gap: 3px; }
-  .wallet-label { font-size: 11px; color: var(--track); }
-  .wallet-item strong { font-size: 19px; }
+  body[data-wf-page="life"] .wallet-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    justify-content: center;
+    gap: 2px 6px;
+    padding: 5px 4px;
+    min-height: 44px;
+  }
+  .wallet-num-row { width: auto; min-width: 0; }
+  .wallet-label { font-size: 11px; white-space: nowrap; color: var(--track); }
+  .wallet-item strong { font-size: 17px; }
 
   .tabs { gap: 3px; }
   body[data-wf-page="life"] .tab {
@@ -2124,7 +2136,8 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .intro-grid .intro-card strong { font-size: 14px; }
   .intro-grid .intro-card i { display: none; }
   #authGateLoginLink { width: 100%; }
-  .agenda, .day-summary, .day-credits, .goal-nav, .goal-detail, .shop-panel, .review-head, .review-card { padding: 14px; }
+  .day-summary, .day-credits, .goal-nav, .goal-detail, .shop-panel, .review-head, .review-card { padding: 14px; }
+  .agenda { padding: 10px; row-gap: 8px; }
   .subgoal-mini-meter { display: none; }
   .goal-spark-wrap { justify-items: start; margin-left: 0; }
   .kpi-card { padding: 12px 13px; }
@@ -2144,6 +2157,27 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   body[data-wf-page="life"] .quick-add-form .quick-points { flex: 0 0 64px; font-size: 16px; }
   .quick-add-form button[type="submit"] { flex: 1 1 auto; }
 
+  /* Leave room for tasks on a small screen. Restored drafts stay fully visible. */
+  .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown) {
+    position: relative;
+    padding: 0;
+  }
+  .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown)::before {
+    content: '＋';
+    position: absolute;
+    left: 12px;
+    font-size: 19px;
+    color: var(--wf-primary-ink);
+    pointer-events: none;
+  }
+  body[data-wf-page="life"] .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown) .quick-title {
+    min-height: 44px;
+    padding-left: 40px;
+  }
+  body[data-wf-page="life"] .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown) > :not(.quick-title) {
+    display: none;
+  }
+
   .subgoal-inline-form { padding: 8px; gap: 6px; }
   body[data-wf-page="life"] .subgoal-inline-form .subgoal-title-input { flex: 1 1 100%; font-size: 16px; }
   body[data-wf-page="life"] .subgoal-inline-form .subgoal-points-input { font-size: 16px; }
@@ -2151,6 +2185,8 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .day-item, .goal-task-row { gap: 8px; padding: 10px 4px; }
   body[data-wf-page="life"] .day-check,
   body[data-wf-page="life"] .task-check { width: 32px; min-width: 32px; height: 32px; min-height: 32px; }
+  .day-check { position: relative; }
+  .day-check::after { content: ''; position: absolute; inset: -7px; }
   .repeat-glyph { width: 32px; height: 32px; }
 
   .modal-mask { align-items: flex-end; padding: 0; }

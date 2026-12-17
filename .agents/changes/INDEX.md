@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-17 22:17 | `fullstack` | `committed-local` | 手机清单首屏可直接勾选，点入展开日常选项，切换日期不再截断日历 | [2026-12-17-2217-mobile-task-first-view.md](./2026-12-17-2217-mobile-task-first-view.md) |
 | 2026-12-17 22:11 | `fullstack` | `deployed-aliyun` | 快速添加日常与目标事项可在同一标签页刷新后找回，丢失回执原样重试不重复添加 | [2026-12-17-2211-life-quick-session-drafts.md](./2026-12-17-2211-life-quick-session-drafts.md) |
 | 2026-12-17 22:01 | `fullstack` | `deployed-aliyun` | 沉浸阅读目录支持查找正文和直达段号，定位到准确字句，按需展开大量匹配 | [2026-12-17-2201-reader-find-text-and-jump.md](./2026-12-17-2201-reader-find-text-and-jump.md) |
 | 2026-12-17 21:53 | `fullstack` | `deployed-aliyun` | 一屏短篇退出保留阅读进度，标记已读至最新，收到新续写时从新增内容定位 | [2026-12-17-2153-short-story-resume.md](./2026-12-17-2153-short-story-resume.md) |

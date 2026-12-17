@@ -142,6 +142,25 @@ async function runBrowser(width, today) {
     fits();
   });
 
+  await test('小屏首屏可点首项，点输入框展开快加，切日后完整显示原生日期', async () => {
+    const title = q('.daily-quick-title');
+    const points = q('.daily-quick-points');
+    const firstCheck = q('.day-check');
+    if (width <= 660) {
+      check(firstCheck.getBoundingClientRect().bottom <= 568, '首项在小屏首屏外');
+      check(!points.getClientRects().length && title.getBoundingClientRect().height >= 44, '快加未收拢或输入太小');
+    }
+    title.focus();
+    check(points.getClientRects().length && q('.daily-quick-repeat').getClientRects().length, '输入时未展开积分与每天');
+    const y = firstCheck.getBoundingClientRect().top;
+    firstCheck.focus();
+    check(Math.abs(y - firstCheck.getBoundingClientRect().top) <= 1, '移开输入焦点时任务行跳动');
+    date(first);
+    await until(() => hasItem('甲日清单'), '未读取目标日期');
+    check(q('#dateInput').getBoundingClientRect().width >= 138 && q('#goTodayBtn').getClientRects().length, '日期挤压或无法回到今天');
+    fits();
+  });
+
   function nextMorning() {
     const win = frame.contentWindow;
     const Clock = win.Date;
