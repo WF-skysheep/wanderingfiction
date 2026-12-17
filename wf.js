@@ -4135,7 +4135,9 @@ function closeReader() {
   readerToc.close();
   el('readerMask').close();
   el('readerBody').replaceChildren();
-  el('readerTocList').replaceChildren();
+  readerMatches = null;
+  readerSearch.value = '';
+  tocList.replaceChildren();
 }
 
 function changeReaderStyle(step) {
@@ -4154,30 +4156,148 @@ function changeReaderStyle(step) {
   } catch { /* Keep in-memory preferences. */ }
 }
 
+const readerSearch = el('readerSearch');
+const tocList = el('readerTocList');
+let readerMatches = null;
+
+function tocEntry(line, index, current = -1) {
+  const preview = String(line.content || '').trim().slice(0, 90).replace(/\s+/g, ' ');
+  return `<button type="button" data-jump="${index}" ${index === current ? 'aria-current="location"' : ''}>
+    <strong>第 ${index + 1} 段</strong><span>${escapeHtml(preview)}</span>
+  </button>`;
+}
+
+// Iterate over the displayed paragraphs, including text beyond the short directory excerpt.
+// Keep only the requested page of matches. Offsets address text nodes, not HTML markup.
+function* findInReader(query) {
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+  for (let i = 0; i < readerParagraphs.length; i++) {
+    const node = readerParagraphs[i];
+    const text = node.textContent;
+    for (const match of text.matchAll(pattern)) {
+      const start = match.index;
+      const end = start + match[0].length;
+      const before = Array.from(text.slice(Math.max(0, start - 16), start)).slice(-7).join('');
+      const after = Array.from(text.slice(end, end + 96)).slice(0, 46).join('');
+      const segment = Number(node.dataset.segment);
+      yield `<button type="button" data-jump="${segment}" data-match="${i}" data-start="${start}" data-end="${end}">
+        <strong>第 ${segment + 1} 段</strong>
+        <span>${start > before.length ? '…' : ''}${escapeHtml(before)}<mark>${escapeHtml(match[0])}</mark>${escapeHtml(after)}${end + after.length < text.length ? '…' : ''}</span>
+      </button>`;
+    }
+  }
+}
+
+function appendReaderMatches(more = false) {
+  const previous = tocList.childElementCount;
+  const rows = [];
+  while (rows.length < 40 && !readerMatches.next.done) {
+    rows.push(readerMatches.next.value);
+    readerMatches.next = readerMatches.iterator.next();
+  }
+  tocList.insertAdjacentHTML('beforeend', rows.join(''));
+  const count = tocList.childElementCount;
+  el('readerFindMore').hidden = readerMatches.next.done;
+  el('readerFindStatus').textContent = !count ? '未找到匹配的正文' :
+    readerMatches.next.done ? `找到 ${count} 处` : `已显示 ${count} 处`;
+  if (more) tocList.children[previous]?.focus();
+}
+
+function showReaderContents() {
+  if (!readerProject || !readerToc.open) return;
+  const query = readerSearch.value.trim();
+  const lines = readerProject.continuations;
+  const status = el('readerFindStatus');
+  readerMatches = null;
+  readerToc.querySelector('.reader-toc-jumps').hidden = Boolean(query);
+  status.parentElement.hidden = !query;
+  status.textContent = '';
+  el('readerFindMore').hidden = true;
+  el('readerFindClear').hidden = !readerSearch.value;
+  tocList.scrollTop = 0;
+  if (!query) {
+    const current = updateReaderProgress();
+    tocList.innerHTML = lines.map((line, index) => tocEntry(line, index, current)).join('');
+    tocList.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+    return;
+  }
+  const number = /^(?:第\s*)?([0-9０-９]+)\s*段?$/.exec(query);
+  const index = number ? Number(number[1].normalize('NFKC')) - 1 : -1;
+  if (number && (lines[index] || /第|段/.test(query))) {
+    status.textContent = lines[index] ? `跳至第 ${index + 1} 段 · 共 ${lines.length} 段` : `本书共 ${lines.length} 段，请核对段号`;
+    tocList.innerHTML = lines[index] ? tocEntry(lines[index], index) : '';
+    return;
+  }
+  tocList.replaceChildren();
+  const iterator = findInReader(query);
+  readerMatches = { iterator, next: iterator.next() };
+  appendReaderMatches();
+}
+
 el('readerTocButton').onclick = () => {
-  const current = updateReaderProgress();
-  const list = el('readerTocList');
-  list.innerHTML = readerProject.continuations.map((line, index) => {
-    const preview = String(line.content || '').trim().slice(0, 90).replace(/\s+/g, ' ');
-    return `<button type="button" data-jump="${index}" ${index === current ? 'aria-current="location"' : ''}>
-      <strong>第 ${index + 1} 段</strong><span>${escapeHtml(preview)}</span>
-    </button>`;
-  }).join('');
+  readerToc.classList.toggle('many-segments', readerProject.continuations.length > 5);
   readerToc.showModal();
-  list.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+  // Keep later pages available when returning to a search in the same book.
+  if (readerSearch.value.trim() && tocList.childElementCount) {
+    tocList.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
+  } else showReaderContents();
 };
 
-function jumpInReader(index) {
+function jumpInReader(index, result) {
   readerFromStart = index < 0;
   readerToc.close();
-  const line = readerProject.continuations[index];
-  restorePosition(line ? {id: line.id, paragraph: 0, offset: 0} : null);
+  const old = el('readerBody').querySelector('mark');
+  if (old) {
+    const parent = old.parentElement;
+    old.replaceWith(old.textContent);
+    parent.normalize();
+  }
+  const match = result?.dataset.match;
+  if (match !== undefined) {
+    const node = readerParagraphs[Number(match)];
+    const range = document.createRange();
+    range.setStart(node.firstChild, Number(result.dataset.start));
+    range.setEnd(node.firstChild, Number(result.dataset.end));
+    const mark = document.createElement('mark');
+    range.surroundContents(mark);
+    const top = mark.getBoundingClientRect().top;
+    const lead = Math.min(top - node.getBoundingClientRect().top, readerShell.clientHeight * 0.2);
+    readerShell.scrollTop += top - lead - readerShell.getBoundingClientRect().top - 12;
+    updateReaderProgress();
+  } else {
+    const line = readerProject.continuations[index];
+    restorePosition(line ? {id: line.id, paragraph: 0, offset: 0} : null);
+  }
+  readerShell.focus({ preventScroll: true });
   saveReaderPosition();
 }
 
-el('readerTocList').onclick = event => {
+readerSearch.addEventListener('input', event => {
+  if (!event.isComposing) showReaderContents();
+});
+readerSearch.addEventListener('compositionend', showReaderContents);
+readerSearch.addEventListener('keydown', event => {
+  if (event.isComposing || event.keyCode === 229 || !readerSearch.value.trim()) return;
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    tocList.querySelector('[data-jump]')?.click();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    el('readerFindClear').click();
+  }
+});
+el('readerFindClear').onclick = () => {
+  readerSearch.value = '';
+  showReaderContents();
+  readerSearch.focus();
+};
+el('readerFindMore').onclick = () => appendReaderMatches(true);
+tocList.onclick = event => {
   const target = event.target.closest('[data-jump]');
-  if (target) jumpInReader(Number(target.dataset.jump));
+  if (!target) return;
+  tocList.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  target.setAttribute('aria-current', 'location');
+  jumpInReader(Number(target.dataset.jump), target);
 };
 el('readerStart').onclick = () => jumpInReader(-1);
 el('readerLatest').onclick = () => jumpInReader(readerProject.continuations.length - 1);

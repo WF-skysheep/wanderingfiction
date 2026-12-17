@@ -552,8 +552,8 @@ body #main:has(.account-panel:not(.hidden)) {
   font: 700 16px/1.4 var(--wf-font-serif);
 }
 #clearRecentRead { flex: 0 0 44px; padding: 0; font-size: 21px; }
-#projectSearchForm { position: relative; }
-#projectSearchForm svg {
+#projectSearchForm, .reader-find { position: relative; }
+#projectSearchForm svg, .reader-find svg {
   position: absolute;
   top: 50%;
   left: 11px;
@@ -561,10 +561,10 @@ body #main:has(.account-panel:not(.hidden)) {
   color: var(--wf-muted);
   pointer-events: none;
 }
-#projectSearch { min-width: 0; height: 44px; padding: 0 42px 0 36px; }
-#projectSearch::-webkit-search-cancel-button { display: none; }
-#projectSearch::placeholder { color: var(--wf-muted); }
-#clearProjectSearch {
+#projectSearch, #readerSearch { min-width: 0; height: 44px; padding: 0 42px 0 36px; }
+#projectSearch::-webkit-search-cancel-button, #readerSearch::-webkit-search-cancel-button { display: none; }
+#projectSearch::placeholder, #readerSearch::placeholder { color: var(--wf-muted); }
+#clearProjectSearch, #readerFindClear {
   position: absolute;
   inset: 0 0 0 auto;
   width: 44px;
@@ -2406,6 +2406,48 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 #readerTocList button:hover { background: var(--wf-surface-2); }
 #readerTocList button[aria-current] { box-shadow: inset 3px 0 var(--wf-gold); background: var(--wf-gold-soft); }
 #readerTocList button[aria-current] strong { color: var(--wf-gold); }
+#readerToc { max-height: min(88dvh, 680px); }
+#readerToc.many-segments { height: min(88dvh, 680px); }
+#readerToc .reader-toc-jumps[hidden] { display: none; }
+#readerToc .reader-find { flex-shrink: 0; }
+#readerSearch { font-size: var(--wf-text-lg); }
+.reader-find-summary:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wf-space-2);
+  min-height: 44px;
+  color: var(--wf-muted);
+  font-size: var(--wf-text-md);
+}
+#readerFindMore { min-height: 44px; }
+#readerTocList [data-match] {
+  align-items: baseline;
+  gap: var(--wf-space-3);
+  line-height: 1.6;
+}
+#readerTocList [data-match] span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#readerMask mark {
+  color: var(--wf-text);
+  background: var(--wf-gold-soft);
+  box-shadow: inset 0 -2px var(--wf-gold);
+  border-radius: var(--wf-radius-sm);
+}
+@media (max-height: 660px) {
+  #readerToc[open] {
+    margin-block-start: var(--wf-space-2);
+    gap: var(--wf-space-1);
+    padding: var(--wf-space-2) var(--wf-space-3);
+    max-height: calc(100dvh - var(--wf-space-4));
+  }
+  #readerToc.many-segments { height: calc(100dvh - var(--wf-space-4)); }
+}
 #readerShell .reader-paper, #projectDetail .line-content { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
   #readerMask .reader-bar { flex-wrap: wrap; gap: 5px; padding: 4px 12px 9px; }

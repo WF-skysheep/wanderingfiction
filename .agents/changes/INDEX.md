@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-17 22:01 | `fullstack` | `committed-local` | 沉浸阅读目录支持查找正文和直达段号，定位到准确字句，按需展开大量匹配 | [2026-12-17-2201-reader-find-text-and-jump.md](./2026-12-17-2201-reader-find-text-and-jump.md) |
 | 2026-12-17 21:53 | `fullstack` | `deployed-aliyun` | 一屏短篇退出保留阅读进度，标记已读至最新，收到新续写时从新增内容定位 | [2026-12-17-2153-short-story-resume.md](./2026-12-17-2153-short-story-resume.md) |
 | 2026-12-16 23:19 | `android` | `deployed-aliyun` | 同步网站最新能力至 Android v1.1.29（versionCode 31）：首页只读今日进度、大厅搜索筛选分页与最近阅读、长篇十段分组与段落目录/本机进度、草稿与商店版本冲突保护/幂等回执、通知未读分页与精确定位、助手失败保留与停止等待 | [2026-12-16-2319-android-v1-1-29-web-sync-reading-notices-conflicts.md](./2026-12-16-2319-android-v1-1-29-web-sync-reading-notices-conflicts.md) |
 | 2026-12-16 23:07 | `android` | `committed-local` | 删除 Android 协作室不可达的大纲/讨论/评审/任务旧代码及死辅助方法与冗余构造器，收拢为创作团队，净减约 1935 行，无接口与行为变更 | [2026-12-16-2307-android-remove-unreachable-collaboration-code.md](./2026-12-16-2307-android-remove-unreachable-collaboration-code.md) |
