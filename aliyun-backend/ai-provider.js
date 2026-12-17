@@ -1,4 +1,9 @@
-const AI_REQUEST_TIMEOUT_MS = 30 * 1000;
+const AI_REQUEST_TIMEOUT_MS = 55 * 1000;
+const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+const DEFAULT_DEEPSEEK_REASONING_EFFORT = 'high';
+const DEEPSEEK_REASONING_EFFORTS = new Set(['none', 'low', 'high', 'max']);
+const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
+const DEFAULT_DEEPSEEK_THINKING_BUDGET = 4096;
 const WORLD_CATEGORIES = new Set(['character', 'location', 'faction', 'timeline', 'rule']);
 const MAX_OPENING_CHARS = 12000;
 const MAX_ENTRY_CONTENT_CHARS = 8000;
@@ -67,17 +72,43 @@ function extractOpenAIResponseText(data) {
   return typeof data.output_text === 'string' ? data.output_text.trim() : '';
 }
 
-async function callDeepSeekChat(apiKey, { messages, temperature = 0.7, maxTokens = 850, jsonMode = false }) {
+function resolveDeepSeekReasoningEffort(raw) {
+  const normalized = String(raw || '').trim().toLowerCase();
+  return DEEPSEEK_REASONING_EFFORTS.has(normalized) ? normalized : DEFAULT_DEEPSEEK_REASONING_EFFORT;
+}
+
+async function callDeepSeekChat(apiKey, {
+  messages,
+  temperature = 0.7,
+  maxTokens = 850,
+  jsonMode = false,
+  model = DEFAULT_DEEPSEEK_MODEL,
+  reasoningEffort = DEFAULT_DEEPSEEK_REASONING_EFFORT,
+  baseUrl = DEFAULT_DEEPSEEK_BASE_URL,
+}) {
+  const resolvedModel = String(model || DEFAULT_DEEPSEEK_MODEL).trim() || DEFAULT_DEEPSEEK_MODEL;
+  const resolvedEffort = resolveDeepSeekReasoningEffort(reasoningEffort);
+  const thinkingEnabled = resolvedEffort !== 'none';
+  const baseTokens = Math.max(1, Math.trunc(Number(maxTokens || 850)));
+  // DeepSeek thinking 模式下 max_tokens 同时涵盖 reasoning_content 与最终 content，需为推理链预留充足预算。
+  const effectiveMaxTokens = thinkingEnabled
+    ? Math.max(4096, baseTokens + DEFAULT_DEEPSEEK_THINKING_BUDGET)
+    : baseTokens;
   const payload = {
-    model: 'deepseek-chat',
-    temperature,
-    max_tokens: maxTokens,
+    model: resolvedModel,
+    max_tokens: effectiveMaxTokens,
     messages,
+    reasoning_effort: resolvedEffort,
+    thinking: { type: thinkingEnabled ? 'enabled' : 'disabled' },
   };
+  if (!thinkingEnabled) {
+    payload.temperature = temperature;
+  }
   if (jsonMode) {
     payload.response_format = { type: 'json_object' };
   }
-  const res = await aiFetch('https://api.deepseek.com/chat/completions', {
+  const endpoint = String(baseUrl || DEFAULT_DEEPSEEK_BASE_URL).trim().replace(/\/+$/, '') + '/chat/completions';
+  const res = await aiFetch(endpoint, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1097,6 +1128,18 @@ function buildPracticeGradeMessages(input) {
 function createAIProvider(env) {
   const runtimeEnv = env || process.env;
   const providerName = String(runtimeEnv.WF_AI_PROVIDER || 'mock').toLowerCase();
+  const deepseekModel = String(runtimeEnv.DEEPSEEK_MODEL || DEFAULT_DEEPSEEK_MODEL).trim() || DEFAULT_DEEPSEEK_MODEL;
+  const deepseekReasoningEffort = resolveDeepSeekReasoningEffort(runtimeEnv.DEEPSEEK_REASONING_EFFORT);
+  const deepseekBaseUrl = String(runtimeEnv.DEEPSEEK_BASE_URL || DEFAULT_DEEPSEEK_BASE_URL).trim().replace(/\/+$/, '') || DEFAULT_DEEPSEEK_BASE_URL;
+
+  function invokeDeepSeek(options) {
+    return callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+      ...options,
+      model: deepseekModel,
+      reasoningEffort: deepseekReasoningEffort,
+      baseUrl: deepseekBaseUrl,
+    });
+  }
 
   async function answerSiteAssistantWithMeta(input) {
     const safeInput = {
@@ -1118,7 +1161,7 @@ function createAIProvider(env) {
       (providerName === 'openai' && Boolean(runtimeEnv.OPENAI_API_KEY));
     try {
       if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-        const answer = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+        const answer = await invokeDeepSeek({
           messages: buildSiteAssistantMessages(safeInput),
           temperature: 0.25,
           maxTokens: 850,
@@ -1141,11 +1184,13 @@ function createAIProvider(env) {
 
   return {
     name: providerName,
+    model: providerName === 'deepseek' ? deepseekModel : (providerName === 'openai' ? 'gpt-4.1-mini' : 'mock'),
+    reasoningEffort: providerName === 'deepseek' ? deepseekReasoningEffort : '',
     async generateOpening(projectName) {
       const safeName = String(projectName || '流浪小说').trim() || '流浪小说';
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+          return await invokeDeepSeek({
             messages: buildOpeningMessages(safeName),
             temperature: 0.9,
             maxTokens: 400,
@@ -1166,7 +1211,7 @@ function createAIProvider(env) {
       const safeRequirement = String(requirement || '').trim() || '一次意外的接力写作';
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          const text = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+          const text = await invokeDeepSeek({
             messages: buildProjectDraftMessages(safeRequirement),
             temperature: 0.85,
             maxTokens: 600,
@@ -1195,7 +1240,7 @@ function createAIProvider(env) {
       };
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          const text = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+          const text = await invokeDeepSeek({
             messages: buildWorldbookMessages(safeInput),
             temperature: safeInput.mode === 'review' ? 0.35 : 0.75,
             maxTokens: 900,
@@ -1224,7 +1269,7 @@ function createAIProvider(env) {
       };
       try {
         if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
-          return await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+          return await invokeDeepSeek({
             messages: buildPacaReportMessages(safeInput),
             temperature: 0.55,
             maxTokens: 1200,
@@ -1251,7 +1296,7 @@ function createAIProvider(env) {
       const safe = normalizePracticePromptInput(input);
       if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
         try {
-          const text = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+          const text = await invokeDeepSeek({
             messages: buildPracticePromptMessages(safe),
             temperature: 0.9,
             maxTokens: 750,
@@ -1287,7 +1332,7 @@ function createAIProvider(env) {
       const safe = normalizePracticeGradeInput(input);
       if (providerName === 'deepseek' && runtimeEnv.DEEPSEEK_API_KEY) {
         try {
-          const text = await callDeepSeekChat(runtimeEnv.DEEPSEEK_API_KEY, {
+          const text = await invokeDeepSeek({
             messages: buildPracticeGradeMessages(safe),
             temperature: 0.35,
             maxTokens: 1300,
@@ -1323,6 +1368,10 @@ function createAIProvider(env) {
 
 module.exports = {
   createAIProvider,
+  DEFAULT_DEEPSEEK_MODEL,
+  DEFAULT_DEEPSEEK_REASONING_EFFORT,
+  DEFAULT_DEEPSEEK_BASE_URL,
+  resolveDeepSeekReasoningEffort,
   extractOpenAIResponseText,
   parseProjectDraft,
   parseWorldbookAssist,

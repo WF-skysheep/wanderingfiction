@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18 01:02 | `backend` | `deployed-aliyun` | 将全站后端 DeepSeek AI 调用统一切换至 deepseek-flash（最新 Flash 快照）并开启 high 推理档位，扩展 thinking token 预算与 55s 超时 | [2026-12-18-0102-deepseek-flash-high-reasoning.md](./2026-12-18-0102-deepseek-flash-high-reasoning.md) |
 | 2026-12-18 00:40 | `fullstack` | `deployed-aliyun` | 上线练笔工坊与墨滴独立积分体系、四大站内权益（限时置顶/段落文房赠礼/双称号与名片装扮/全站6套跨设备同步主题）并同步发布 Android v1.1.30 | [2026-12-18-0040-writing-practice-ink-perks-fullstack-android.md](./2026-12-18-0040-writing-practice-ink-perks-fullstack-android.md) |
 | 2026-12-17 22:31 | `fullstack` | `deployed-aliyun` | 原页刷新回到清单日期、目标或复盘和商店筛选，首页新进入仍打开今天 | [2026-12-17-2231-life-reload-context.md](./2026-12-17-2231-life-reload-context.md) |
 | 2026-12-17 22:25 | `fullstack` | `deployed-aliyun` | 阅读进度可直达本段详情，从操作区返回原句和高亮，正文保留纯阅读 | [2026-12-17-2225-reader-segment-detail-return.md](./2026-12-17-2225-reader-segment-detail-return.md) |

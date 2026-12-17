@@ -193,6 +193,8 @@ function registerAuthAssistantRoutes(app, ctx) {
       ok: true,
       service: 'wf-server',
       aiProvider: provider.name,
+      aiModel: provider.model || '',
+      aiReasoningEffort: provider.reasoningEffort || '',
       worldbooks: false,
       worldbookArchiveOnly: true,
       paca: true,

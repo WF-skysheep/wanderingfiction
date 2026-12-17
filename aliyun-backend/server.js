@@ -6,7 +6,12 @@ require('dotenv').config({
 });
 const { createApp } = require('./wf-app');
 const { openDatabase, runMigrations } = require('./db');
-const { createAIProvider } = require('./ai-provider');
+const {
+  createAIProvider,
+  DEFAULT_DEEPSEEK_MODEL,
+  DEFAULT_DEEPSEEK_BASE_URL,
+  resolveDeepSeekReasoningEffort,
+} = require('./ai-provider');
 const { createRateLimiter } = require('./rate-limit');
 const { createTradeRouter } = require('./trade-app');
 
@@ -17,7 +22,10 @@ const DB_PATH = process.env.WF_DB_PATH || path.join(process.cwd(), 'aliyun-backe
 const CORS_ORIGIN = process.env.CORS_ORIGIN || process.env.WF_CORS_ORIGIN || '';
 const MAX_CITY_NAME_LENGTH = 80;
 const CITY_INTRO_CACHE_VERSION = 'v2';
-const AI_REQUEST_TIMEOUT_MS = 30 * 1000;
+const AI_REQUEST_TIMEOUT_MS = 55 * 1000;
+const DEEPSEEK_MODEL = String(process.env.DEEPSEEK_MODEL || DEFAULT_DEEPSEEK_MODEL).trim() || DEFAULT_DEEPSEEK_MODEL;
+const DEEPSEEK_REASONING_EFFORT = resolveDeepSeekReasoningEffort(process.env.DEEPSEEK_REASONING_EFFORT);
+const DEEPSEEK_BASE_URL = String(process.env.DEEPSEEK_BASE_URL || DEFAULT_DEEPSEEK_BASE_URL).trim().replace(/\/+$/, '') || DEFAULT_DEEPSEEK_BASE_URL;
 const SHANGHAI_DATE_FORMATTER = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -93,6 +101,8 @@ app.get('/health', (_req, res) => {
     emailAuth: true,
     writingPractice: true,
     inkPerks: true,
+    aiModel: DEEPSEEK_MODEL,
+    aiReasoningEffort: DEEPSEEK_REASONING_EFFORT,
   });
 });
 
@@ -233,7 +243,19 @@ async function generateCityIntro({ city, country, cycleKey, storageCycle, model 
     let upstream;
     let raw = '';
     try {
-      upstream = await fetch('https://api.deepseek.com/chat/completions', {
+      const thinkingEnabled = DEEPSEEK_REASONING_EFFORT !== 'none';
+      const upstreamPayload = {
+        model: DEEPSEEK_MODEL,
+        max_tokens: 4096,
+        reasoning_effort: DEEPSEEK_REASONING_EFFORT,
+        thinking: { type: thinkingEnabled ? 'enabled' : 'disabled' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+      };
+      if (!thinkingEnabled) upstreamPayload.temperature = 0.7;
+      upstream = await fetch(`${DEEPSEEK_BASE_URL}/chat/completions`, {
         method: 'POST',
         redirect: 'error',
         signal: aiRequestSignal(),
@@ -241,14 +263,7 @@ async function generateCityIntro({ city, country, cycleKey, storageCycle, model 
           'Content-Type': 'application/json',
           Authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`,
         },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          temperature: 0.7,
-        }),
+        body: JSON.stringify(upstreamPayload),
       });
       raw = await upstream.text();
     } catch (err) {
@@ -285,7 +300,7 @@ async function generateCityIntro({ city, country, cycleKey, storageCycle, model 
   }
 
   const intro = content ? normalizeCityIntro(content) : buildCityIntroFallback(city, country);
-  const finalModel = content ? model : 'fallback';
+  const finalModel = content ? DEEPSEEK_MODEL : 'fallback';
   // Another request may have advanced the cache to the next day while this one was pending.
   if (cleanedCityCacheCycle === cycleKey) {
     const now = new Date().toISOString();
@@ -296,10 +311,10 @@ async function generateCityIntro({ city, country, cycleKey, storageCycle, model 
 
 function normalizeModel(input) {
   const raw = typeof input === 'string' ? input.trim().toLowerCase() : '';
-  if (!raw) return 'deepseek-chat';
+  if (!raw || raw === 'flash' || raw === 'deepseek-flash') return DEEPSEEK_MODEL;
   if (raw === 'chat' || raw === 'deepseek-chat') return 'deepseek-chat';
   if (raw === 'reasoner' || raw === 'resoner' || raw === 'deepseek-reasoner') return 'deepseek-reasoner';
-  return 'deepseek-chat';
+  return DEEPSEEK_MODEL;
 }
 
 function buildCityIntroFallback(city, country) {

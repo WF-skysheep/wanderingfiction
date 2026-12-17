@@ -304,11 +304,17 @@ async function main() {
     assert.equal(res.data.inkBalance, 0, 'AI 报错绝不发假墨滴');
     assert.equal(db.prepare('SELECT COUNT(*) AS c FROM ink_ledger').get().c, 0);
 
-    // 真实远程 provider（deepseek）不得回落 mock：上游 500 或返回不可解析内容都必须抛 503 语义错误
+    // 真实远程 provider（deepseek）默认使用 deepseek-flash + reasoning_effort=high，且不得回落 mock
     const originalFetch = global.fetch;
     try {
-      global.fetch = async () => new Response('upstream boom', { status: 500 });
+      const capturedBodies = [];
+      global.fetch = async (url, init) => {
+        capturedBodies.push({ url, body: JSON.parse(String(init?.body || '{}')) });
+        return new Response('upstream boom', { status: 500 });
+      };
       const remote = createAIProvider({ WF_AI_PROVIDER: 'deepseek', DEEPSEEK_API_KEY: 'test-key' });
+      assert.equal(remote.model, 'deepseek-flash');
+      assert.equal(remote.reasoningEffort, 'high');
       await assert.rejects(
         () => remote.generatePracticePrompt({ genre: 'urban', skill: 'general', difficulty: 'beginner', dateKey: '2026-12-17', slot: 1, isDaily: true }),
         (error) => error.name === 'PracticeAIUnavailableError' && error.statusCode === 503
@@ -317,6 +323,16 @@ async function main() {
         () => remote.gradePracticeSubmission({ prompt: { title: 't', passage: 'p', focusTip: 'f' }, content: 'c', attemptNo: 1 }),
         (error) => error.name === 'PracticeAIUnavailableError' && error.statusCode === 503
       );
+      assert.equal(capturedBodies.length, 2);
+      for (const reqInfo of capturedBodies) {
+        assert.equal(reqInfo.url, 'https://api.deepseek.com/chat/completions');
+        assert.equal(reqInfo.body.model, 'deepseek-flash');
+        assert.equal(reqInfo.body.reasoning_effort, 'high');
+        assert.deepEqual(reqInfo.body.thinking, { type: 'enabled' });
+        assert.equal(reqInfo.body.temperature, undefined, 'thinking 模式不传 temperature');
+        assert.ok(reqInfo.body.max_tokens >= 4096, 'thinking 模式需为推理链预留足够 max_tokens');
+        assert.deepEqual(reqInfo.body.response_format, { type: 'json_object' });
+      }
       global.fetch = async () => new Response(
         JSON.stringify({ choices: [{ message: { content: '这不是 JSON' } }] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
