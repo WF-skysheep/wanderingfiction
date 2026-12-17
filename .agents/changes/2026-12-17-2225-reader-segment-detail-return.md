@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-17 22:25:38 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "76af348"
 summary: "阅读进度可直达本段详情，从操作区返回原句和高亮，正文保留纯阅读"
 files_changed:
@@ -33,7 +33,8 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组独立 Chrome 测试通过。
 - 隔离 Chrome 320×568，240 段搜索命中 173，原 1–10 → 操作区 171–180 精确聚焦 173，点击写评论才请求相应 ID。保留未发草稿，返回搜索命中 y=211，滚到末尾跳 240。短篇同屏指定 2/3 正确。普通和管理账号各 14 组视口，原 721–768 管理工具挤掉关闭的问题消失。复测 500 命中搜索及输入法。
-- `committed-local`。先推送 GitHub，再部署阿里云并验收。
+- `deployed-aliyun`，代码 `7fa4793` 先推送 GitHub main，再核对并发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-site.KrlhRrK1`。后端发布前完成 SQLite 在线备份与 quick_check，重载 API 并确认服务健康。公网页面及带版本的资源逐字节核对通过，站点与 API 健康、邮箱绑定配置、助手状态正常。
+- 真实 Chrome 320×568 登录验收专属临时作品 196 字，目录搜索「白鹭」唯一命中，详情聚焦对应的「写评论」。发布本人测试留言后焦点在新评论，删除后回读无评论，返回阅读高亮坐标从 (128,261) 还原到 (128,261)。恢复窗口，删临时作品并刷新核对无同名和残留最近阅读。跨 24 组与多用户行为仅在隔离库验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
