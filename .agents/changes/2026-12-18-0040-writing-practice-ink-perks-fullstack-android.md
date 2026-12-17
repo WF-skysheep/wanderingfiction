@@ -143,9 +143,18 @@ files_changed:
   - `npm run apk:build`：BUILD SUCCESSFUL（clean → assembleRelease → lintRelease，R8 + 资源压缩 + 正式签名）。
   - Stage B 浏览器回归（`test-site-ui.js` / `test-continuation-ui.js` / `test-life-ui.js` / `test-writing-guide.js` / `test-practice-ui.js`）在 320px~1440px 多视口全部通过。
 - **Android APK**：`android-app/release/WanderingFiction-v1.1.30.apk`，versionCode 32，176580 字节，SHA-256 `c793cfae3a36c0bc1607dc7ec276c3945df398ad85138ec8ce76e2dd95db26a6`。
-- **Git 状态**：基准提交 `e72ed04`；本轮改动已精准 `git add`（不含 `.workbuddy/`、`a-share-daily-review-20261208.html`、`android-app/signing/`、`android-app/release/`）后提交并 `git push origin main`。
-- **线上部署状态**：`deployed-aliyun`。远端 `tianyang@39.97.40.93:/var/www/wanderingfiction` 先执行数据库热备，再 rsync 仅本轮改动文件（无 `--delete`），随后 `node aliyun-backend/migrate.js` 与 `pm2 reload`；APK 经 `npm run apk:deploy` 发布到 `downloads/`。
-- **公网核验**：`/health` 与 `/wf/api/health` 返回 `writingPractice: true` / `inkPerks: true`；静态资源与 `downloads/android-release.json` 逐字节 SHA-256 比对；`downloads/WanderingFiction-v1.1.30.apk` HTTP 200 且 `Content-Length` 与本地一致。具体核验摘要见本轮收尾提交。
+- **Git 状态**：基准提交 `e72ed04`；本轮 53 个文件精准 `git add`（不含 `.workbuddy/`、`a-share-daily-review-20261208.html`、`android-app/signing/`、`android-app/release/`、`aliyun-backend/.env`、`.db`）后提交为 `381a1ad`（`Launch writing practice workshop, ink perks and Android v1.1.30`），`git push origin main` 成功（`e72ed04..381a1ad`）。本节部署结果回填另起一个收尾提交。
+- **线上部署状态**：`deployed-aliyun`（`tianyang@39.97.40.93:/var/www/wanderingfiction`，2026-12-18 00:44~00:47 +08:00）：
+  - **生产库热备**：`node aliyun-backend/backup-db.js` 退出码 0，备份文件 `/var/www/wanderingfiction/backups/auto/wf-20261218-004431.db`（1372160 字节，better-sqlite3 在线热备 + `quick_check` 通过，保留最近 14 份）。
+  - **代码同步**：`rsync -azR` 仅同步本轮 38 个文件（后端 12 + 前端/根 17 + `scripts/` 7 + `.agents/changes/` 2），**未使用 `--delete`**；同步后本地与远端 38 个文件 SHA-256 逐个一致；远端 `package.json` 依赖未变，无需 `npm install`。
+  - **数据库迁移**：`node aliyun-backend/migrate.js` 退出码 0（输出 `[ALIYUN BACKEND] migrations completed`，db 为 `/var/www/wanderingfiction/aliyun-backend/data/wf.db`）。
+  - **PM2**：`pm2 reload wanderingfiction-api`（cluster，id 0）退出码 0；重载后 `pm2 list` 为 `online`（pid 1096398，uptime 8s，重启计数 66）。`pm2 logs --err` 尾部 30 行只有部署前（2026-12-17）的 `[trade] news source cls failed` 旧报错，本次重载后无新增错误；`out.log` 末尾为 2026-12-18T00:45:37 的正常启动行。
+  - **APK 发布**：`npm run apk:deploy` 成功，`WanderingFiction-v1.1.30.apk` 与 `WanderingFiction-latest.apk` 两次 `sha256sum -c` 均为 `OK`，发布地址 `https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.30.apk`。
+- **公网核验（2026-12-18，全部通过）**：
+  - `https://api.wanderingfiction.xyz/health` → HTTP 200，含 `"writingPractice":true,"inkPerks":true`；`https://api.wanderingfiction.xyz/wf/api/health` → HTTP 200，同样含两个标志。
+  - 静态资源逐字节 SHA-256 与本地一致（均 HTTP 200，`Accept-Encoding: identity`）：`practice.html` `3ee702e24cc89609048646b4cfdc48ee08c8098b61eebb7ee64305223e13e1a4`、`practice.css?v=1` `b642a0fb6af044d0f5919609935c3778b0a882c3915d50776e8cbdd87031a426`、`practice.js?v=1` `d0ca760508570150a73d4e1b6b0a360b1e37d7fb1ab6195f465eaf4d2b521ede`、`index.html` `322ee354929b943d31ab8a6fc4bb8c54b6121611421280001f823578691eea66`、`wf.html` `c8d95d06f43d7e78dd3ca5742ff98bba223821a78e5419549eaddc06b168bd09`、`wf.js?v=47` `e08c4318f5d3ce76cb98755252dab0fd86a64aeaabe79b6b943dccab27986118`、`site-tokens.css?v=20261217-skins1` `60875e4bb4ecb037d3b6720af2a5e0e1b4e07b5b1eb02f32e3ca997efcb2f7db`、`site-config.js?v=6` `6fd8dad551d7968759807d80e3ff519b222786007f0c359687ad8e05cb20928c`、`site-notices.js?v=entry9` `7e4ec21bb77f816ba1dfe57ba8d23028b2efac99313e0d8956fab8c5bfb29ff1`、`downloads/android-release.json` `1bbfc7a231dedb25eb482e67a7c1f46c1228d07e6bb71e0d57880f0a5b58f7ef`。
+  - APK：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.30.apk` → HTTP 200，`Content-Length: 176580`（与本地一致），下载全文 SHA-256 `c793cfae3a36c0bc1607dc7ec276c3945df398ad85138ec8ce76e2dd95db26a6` 与本地完全相同；`WanderingFiction-latest.apk` HTTP 200，176580 字节。
+  - 路由挂载探测（**仅证明路由已注册，不等同于登录态验收**）：`/wf/api/practice/home`、`/wf/api/ink/store`、`/wf/api/ink/ledger`、`/wf/api/practice/history` 匿名访问均返回 HTTP 401（而非 404）。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
@@ -158,4 +167,4 @@ files_changed:
 - **Android 本机草稿 key 必须是 `{userId}:{promptId}`**（`PracticeScreen.draftStorageKey()`），每日精选三题为全站共享 `promptId`，直接用 `promptId` 会导致切换账号时草稿串号。
 - **缓存号联动**：再改 `site-tokens.css` / `site-ui.css` / `site-config.js` / `site-notices.js` / `wf.css` / `wf.js` / `practice.css` / `practice.js` 时，必须同步升级**所有引用该文件的 HTML** 的 `?v=`（线上 Nginx 对 `.css/.js` 缓存 7 天）。
 - **签名连续性**：后续 APK 必须继续使用 `android-app/signing/` 同一签名才能覆盖安装；签名文件永不提交。
-- **遗留待办**：本轮未执行公网**真实登录态**验收（无线上测试账号凭据），按 `AGENTS.md` 不以匿名 401 或模拟会话替代；如需验收请使用专属临时测试作品与测试评论，勿操作既有用户作品。
+- **遗留待办**：本轮未执行公网**真实登录态**验收（无线上测试账号凭据），按 `AGENTS.md` 不以匿名 401 或模拟会话替代；上文的匿名 401 探测只证明路由已注册，不构成登录态验收。如需验收请使用专属临时测试作品与测试评论，勿操作既有用户作品（`.agents/changes/2026-12-08-2204-*.md` 记录的 `ui-verify-214911` 账号已由用户自行处理，后续 Agent 不得对其执行任何写操作）。
