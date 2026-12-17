@@ -2333,7 +2333,7 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
-#readerMask > .reader-bar { position: relative; min-width: 0; }
+#readerMask > .reader-bar { position: relative; min-width: 0; flex-wrap: wrap; }
 #readerShell {
   position: relative;
   inset: auto;
@@ -2342,15 +2342,34 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   overscroll-behavior: contain;
 }
 #readerShell:focus-visible { outline: 1px solid var(--wf-gold-line); outline-offset: -1px; }
-#readerTitle { flex: 1 1 auto; }
-#readerLocation {
+#readerTitle { flex: 1 1 96px; }
+#readerDetail {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
   white-space: nowrap;
+  min-height: 44px;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--wf-muted);
+  font: inherit;
   font-size: 12px;
-  color: var(--wf-gold);
   font-variant-numeric: tabular-nums;
-  margin-right: 8px;
+  box-shadow: none;
 }
-#readerMask .reader-tools { flex-shrink: 0; }
+#readerDetail[hidden] { display: none; }
+#readerLocation, #readerDetail:hover { color: var(--wf-gold); }
+#projectDetail .reader-return {
+  display: block;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 4px 10px;
+  color: var(--wf-gold);
+  font-size: 13px;
+}
+#readerMask .reader-tools { flex-shrink: 0; margin-left: auto; max-width: 100%; }
 #readerTocButton {
   display: inline-flex;
   align-items: center;
@@ -2450,9 +2469,9 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 }
 #readerShell .reader-paper, #projectDetail .line-content { overflow-wrap: anywhere; }
 @media (max-width: 720px) {
-  #readerMask .reader-bar { flex-wrap: wrap; gap: 5px; padding: 4px 12px 9px; }
+  #readerMask .reader-bar { gap: 5px; padding: 4px 12px 9px; }
   #readerTitle { flex: 1 1 0; }
-  #readerLocation { margin-right: 0; }
+  #readerDetail { gap: 4px; padding-inline: 2px; }
   #readerMask .reader-tools { width: 100%; justify-content: space-between; gap: 5px; }
   #readerMask .reader-tools button { min-width: 44px; min-height: 44px; padding: 6px 8px; }
   #readerClose { order: 1; }

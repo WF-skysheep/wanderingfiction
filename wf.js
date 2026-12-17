@@ -3882,6 +3882,7 @@ let readerProgressFrame = 0;
 let readerSaveTimer;
 let readerParagraphs = [];
 let readerAnchor = null;
+let readerJump = null;
 let readerFromStart = false;
 let readerWidth = 0;
 let readerFont = 1;
@@ -4090,7 +4091,11 @@ function updateReaderProgress() {
   const lines = readerProject.continuations;
   readerAnchor = mark;
   readerWidth = readerShell.clientWidth;
-  const current = mark?.endId ? lines.length : (mark?.segment ?? 0) + 1;
+  // Several short segments can fit on one screen or share the same bottom scroll
+  // position. Respect an explicit directory choice until the reader scrolls away.
+  if (readerJump && Math.abs(readerJump.top - readerShell.scrollTop) > 1) readerJump = null;
+  const index = readerJump?.index ?? (mark?.endId ? lines.length - 1 : mark?.segment ?? 0);
+  const current = index + 1;
   const location = lines.length ? `第 ${current} / ${lines.length} 段 · ${Math.round(ratio * 100)}%` : '';
   if (el('readerLocation').textContent !== location) el('readerLocation').textContent = location;
   return current - 1;
@@ -4111,6 +4116,7 @@ function openReader(pid) {
   el('readerCopy').style.display = canExport ? '' : 'none';
   el('readerExport').style.display = canExport ? '' : 'none';
   el('readerTocButton').disabled = !st.segs;
+  el('readerDetail').hidden = !st.segs;
   try {
     const n = Number(localStorage.getItem(READER_FONT_KEY) ?? 1);
     readerFont = READER_FONTS[n] ? n : 1;
@@ -4132,6 +4138,7 @@ function closeReader() {
   readerProject = null;
   readerParagraphs = [];
   readerAnchor = null;
+  readerJump = null;
   readerToc.close();
   el('readerMask').close();
   el('readerBody').replaceChildren();
@@ -4243,7 +4250,7 @@ el('readerTocButton').onclick = () => {
   } else showReaderContents();
 };
 
-function jumpInReader(index, result) {
+function jumpInReader(index, hit) {
   readerFromStart = index < 0;
   readerToc.close();
   const old = el('readerBody').querySelector('mark');
@@ -4252,25 +4259,62 @@ function jumpInReader(index, result) {
     old.replaceWith(old.textContent);
     parent.normalize();
   }
-  const match = result?.dataset.match;
+  const match = hit?.match;
   if (match !== undefined) {
     const node = readerParagraphs[Number(match)];
     const range = document.createRange();
-    range.setStart(node.firstChild, Number(result.dataset.start));
-    range.setEnd(node.firstChild, Number(result.dataset.end));
+    range.setStart(node.firstChild, Number(hit.start));
+    range.setEnd(node.firstChild, Number(hit.end));
     const mark = document.createElement('mark');
     range.surroundContents(mark);
     const top = mark.getBoundingClientRect().top;
     const lead = Math.min(top - node.getBoundingClientRect().top, readerShell.clientHeight * 0.2);
     readerShell.scrollTop += top - lead - readerShell.getBoundingClientRect().top - 12;
-    updateReaderProgress();
   } else {
     const line = readerProject.continuations[index];
     restorePosition(line ? {id: line.id, paragraph: 0, offset: 0} : null);
   }
+  readerJump = index < 0 ? null : { index, hit, top: readerShell.scrollTop };
+  updateReaderProgress();
   readerShell.focus({ preventScroll: true });
   saveReaderPosition();
 }
+
+// Only the explicit detail action leaves reading for a particular discussion.
+// The normal close path never moves the underlying page or loads comments.
+el('readerDetail').onclick = () => {
+  const project = readerProject;
+  if (!project || state.selectedProjectId !== project.id) return;
+  const index = updateReaderProgress();
+  const line = project.continuations[index];
+  const container = el('projectDetail').querySelector('.project-lines');
+  if (!line || !container || projectById(project.id) !== project) {
+    toast('作品已更新，请重新打开阅读');
+    return;
+  }
+  const position = readerAnchor;
+  const jump = readerJump;
+  const content = line.content;
+  closeReader();
+  const selector = `.js-comment-line[data-line-id="${CSS.escape(line.id)}"]`;
+  if (!container.querySelector(selector)) renderLineGroup(container, project, index);
+  const target = container.querySelector(selector);
+  if (!target) return;
+  container.querySelector('.reader-return')?.remove();
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'ghost reader-return';
+  back.textContent = `← 返回阅读 · 第 ${index + 1} 段`;
+  back.onclick = () => {
+    if (projectById(project.id) !== project || state.selectedProjectId !== project.id) return;
+    openReader(project.id);
+    if (jump && line.content === content) jumpInReader(jump.index, jump.hit);
+    else restorePosition(position);
+  };
+  target.closest('.line-menu').prepend(back);
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center', behavior: 'instant' });
+};
 
 readerSearch.addEventListener('input', event => {
   if (!event.isComposing) showReaderContents();
@@ -4297,7 +4341,7 @@ tocList.onclick = event => {
   if (!target) return;
   tocList.querySelector('[aria-current]')?.removeAttribute('aria-current');
   target.setAttribute('aria-current', 'location');
-  jumpInReader(Number(target.dataset.jump), target);
+  jumpInReader(Number(target.dataset.jump), { ...target.dataset });
 };
 el('readerStart').onclick = () => jumpInReader(-1);
 el('readerLatest').onclick = () => jumpInReader(readerProject.continuations.length - 1);
