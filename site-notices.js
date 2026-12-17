@@ -69,13 +69,31 @@
   const isHome = document.body.dataset.wfPage === 'home';
   const writing = document.getElementById('homeWriting');
   const tasks = document.getElementById('homeTasks');
+  const practice = document.getElementById('homePractice');
   const writingDefault = writing?.textContent;
   const tasksDefault = tasks?.textContent;
+  const practiceDefault = practice?.textContent;
   let midnight;
   let overviewFailed = false;
 
+  function renderPractice(overview) {
+    if (!practice) return;
+    const stats = overview?.practice;
+    const balance = Number(stats?.inkBalance);
+    if (!stats || !Number.isFinite(balance)) {
+      practice.textContent = practiceDefault;
+      return;
+    }
+    const total = Number(stats.todayDailyTotal) > 0 ? Number(stats.todayDailyTotal) : 3;
+    const done = Math.max(0, Number(stats.todayCompletedCount) || 0);
+    practice.textContent = (done > 0
+      ? '今日已练 ' + done + ' / ' + total + ' 题 · '
+      : '今日 ' + total + ' 道新题待续写 · ') + balance.toLocaleString('zh-CN') + ' 墨滴';
+  }
+
   function renderOverview(overview) {
     clearTimeout(midnight);
+    renderPractice(overview);
     if (!writing || !tasks) return;
     const { todayWords, day } = overview || {};
     if (!Number.isFinite(todayWords) || !day) {
@@ -199,7 +217,11 @@
         for (const message of data.messages) {
           if (message.isRead || seen.has(message.id)) continue;
           seen.add(message.id);
-          const title = document.createElement('strong');
+          // 赞赏赠礼 / 作品置顶等作品类通知，点击可跳回对应作品。
+          const title = message.action === 'project' && message.projectId
+            ? document.createElement('a')
+            : document.createElement('strong');
+          if (title.tagName === 'A') title.href = 'wf.html?project=' + encodeURIComponent(message.projectId);
           title.textContent = message.title || '站内消息';
           const body = document.createElement('p');
           body.textContent = message.content;
@@ -240,7 +262,11 @@
       if (id !== generation) return;
       if (!session && !verifyAccount(me)) return;
       overviewFailed = false;
-      if (isHome) renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
+      if (isHome) {
+        // 首页没有自己的账号客户端，这里顺带同步会话与跨设备主题，不额外发起请求。
+        window.WF_SITE_CONFIG?.announceSession?.(me);
+        renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
+      }
       // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
       if (!me.loggedIn || me.emailBindRequired || !me.unreadCount) { dialog.close(); return; }
       // Refreshing the home summary should preserve an open list's page and scroll position.

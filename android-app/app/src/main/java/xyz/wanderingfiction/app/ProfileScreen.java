@@ -87,6 +87,8 @@ public final class ProfileScreen implements AppScreen {
         }
         page.addView(account);
 
+        addInkPanel(page);
+
         page.addView(Ui.sectionTitle(activity, "创作通知"));
         LinearLayout messages = Ui.panel(activity);
         LinearLayout messageRow = Ui.row(activity);
@@ -131,6 +133,94 @@ public final class ProfileScreen implements AppScreen {
         ));
         addVersion(page);
         return Ui.scroll(activity, page);
+    }
+
+    /** 墨滴余额、已佩戴限定称号与名片装扮、快捷主题切换与练笔工坊 / 墨滴权益商城入口。 */
+    private void addInkPanel(LinearLayout page) {
+        page.addView(Ui.sectionTitle(activity, "墨滴与权益"));
+        LinearLayout panel = Ui.panel(activity);
+        panel.setBackground(Ui.topAccentCard(Ui.SURFACE, Ui.GOLD_LINE, Ui.GOLD, activity));
+
+        LinearLayout balanceRow = Ui.row(activity);
+        LinearLayout balanceInfo = Ui.column(activity);
+        balanceInfo.addView(Ui.text(activity, "墨滴余额", 12, Ui.MUTED));
+        TextView balanceValue = Ui.heading(activity, Ui.formatNumber(activity.inkBalance()), 20);
+        balanceValue.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        balanceInfo.addView(balanceValue);
+        balanceRow.addView(balanceInfo, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+        ));
+        balanceRow.addView(Ui.badge(activity, "墨滴", Ui.GOLD, Ui.SOFT_GOLD));
+        panel.addView(balanceRow);
+
+        JSONObject prefs = activity.preferences();
+        if (prefs == null) prefs = new JSONObject();
+
+        panel.addView(Ui.label(activity, "已佩戴限定称号"));
+        JSONObject practiceTitle = prefs.optJSONObject("equippedPracticeTitle");
+        if (practiceTitle != null && !practiceTitle.optString("title").trim().isEmpty()) {
+            panel.addView(Ui.practiceTitleBadge(activity, practiceTitle), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        } else {
+            panel.addView(Ui.text(activity, "尚未佩戴限定称号", 12, Ui.MUTED));
+        }
+
+        panel.addView(Ui.label(activity, "已佩戴名片装扮"));
+        JSONObject namecard = prefs.optJSONObject("equippedNamecard");
+        if (namecard != null && !namecard.optString("title").trim().isEmpty()) {
+            panel.addView(
+                Ui.badge(activity, namecard.optString("title"), Ui.GOLD, Ui.SOFT_GOLD),
+                new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            );
+        } else {
+            panel.addView(Ui.text(activity, "尚未佩戴名片装扮", 12, Ui.MUTED));
+        }
+
+        panel.addView(Ui.label(activity, "外观主题"));
+        LinearLayout themeRow = Ui.row(activity);
+        LinearLayout themeInfo = Ui.column(activity);
+        themeInfo.addView(Ui.heading(
+            activity,
+            "当前主题：" + Ui.themeName(Ui.currentTheme()),
+            15
+        ));
+        TextView skinCount = Ui.text(
+            activity,
+            "已解锁限定皮肤 " + activity.unlockedThemes().size() + " 套",
+            12,
+            Ui.MUTED
+        );
+        skinCount.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        themeInfo.addView(skinCount);
+        themeRow.addView(themeInfo, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+        ));
+        Button switchTheme = Ui.button(activity, "切换主题", false);
+        switchTheme.setOnClickListener(view -> activity.cycleTheme());
+        themeRow.addView(switchTheme);
+        panel.addView(themeRow);
+
+        LinearLayout actions = Ui.row(activity);
+        Button workshop = Ui.button(activity, "练笔工坊", true);
+        workshop.setOnClickListener(view -> activity.navigate(new PracticeScreen(activity)));
+        actions.addView(workshop, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1));
+        Button store = Ui.button(activity, "墨滴权益商城", false);
+        store.setOnClickListener(view -> activity.openPracticeStore());
+        LinearLayout.LayoutParams storeParams = new LinearLayout.LayoutParams(
+            0, Ui.dp(activity, 44), 1
+        );
+        storeParams.leftMargin = Ui.dp(activity, 8);
+        actions.addView(store, storeParams);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        actionsParams.topMargin = Ui.dp(activity, 14);
+        panel.addView(actions, actionsParams);
+
+        page.addView(panel);
     }
 
     /** 仅当本人名下有存量历史世界书时，展示只读归档入口（与网页端个人主页规则一致）。 */

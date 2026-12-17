@@ -67,6 +67,7 @@ function registerCommunityRoutes(app, ctx) {
     getCollaborationCenter,
     syncUserWritingAwards,
     getUserWritingAwardsPayload,
+    getCreatorPerkFields,
   } = ctx;
 
   app.get('/wf/api/writing-awards/me', requireAuth, (req, res) => {
@@ -312,6 +313,26 @@ function registerCommunityRoutes(app, ctx) {
         createdAt: row.created_at,
         isOpenForRelay: row.is_open_for_relay === 1,
       }));
+
+    // 作者装扮增量字段：限定练笔称号与名片装扮（批量查询，避免 N+1）。
+    const authorIds = [];
+    for (const item of openRelayProjects) {
+      if (item.lastAuthorId) authorIds.push(item.lastAuthorId);
+    }
+    for (const item of recentRelays) {
+      if (item.authorId) authorIds.push(item.authorId);
+    }
+    const perkMap = getCreatorPerkFields(authorIds);
+    for (const item of openRelayProjects) {
+      const fields = perkMap.get(item.lastAuthorId) || {};
+      item.lastAuthorPracticeTitle = fields.equippedPracticeTitle || null;
+      item.lastAuthorNamecard = fields.equippedNamecard || null;
+    }
+    for (const item of recentRelays) {
+      const fields = perkMap.get(item.authorId) || {};
+      item.authorPracticeTitle = fields.equippedPracticeTitle || null;
+      item.authorNamecard = fields.equippedNamecard || null;
+    }
 
     res.json({ openRelayProjects, recentRelays });
   });

@@ -31,29 +31,129 @@
   const appearanceKey = 'wf_appearance_v1';
   const root = document.documentElement;
   root.dataset.sessionState = 'pending';
-  function setAppearance(value) {
-    const paper = value === 'paper';
-    root.dataset.appearance = paper ? 'paper' : 'night';
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = paper ? '#f5f1e8' : '#101216';
-    const toggle = document.getElementById('appearanceToggle');
-    if (!toggle) return;
-    toggle.title = paper ? '切换到夜间模式' : '切换到日间纸色';
-    toggle.setAttribute('aria-label', toggle.title);
-    toggle.hidden = false;
+
+  // 全站 6 套合法外观：2 套内置免费 + 4 套墨滴限定皮肤。
+  const THEME_META = Object.freeze({
+    night: Object.freeze({ name: '暗夜活字', mode: 'dark', themeColor: '#101216', limited: false }),
+    paper: Object.freeze({ name: '日间纸色', mode: 'light', themeColor: '#f5f1e8', limited: false }),
+    celadon: Object.freeze({ name: '青玉宣纸', mode: 'light', themeColor: '#eef4f0', limited: true }),
+    parchment: Object.freeze({ name: '古籍羊皮', mode: 'light', themeColor: '#f3ead8', limited: true }),
+    pine: Object.freeze({ name: '松烟墨绿', mode: 'dark', themeColor: '#0e1714', limited: true }),
+    indigo: Object.freeze({ name: '靛蓝夜航', mode: 'dark', themeColor: '#0d1320', limited: true }),
+  });
+  const THEME_KEYS = new Set(Object.keys(THEME_META));
+  const LIMITED_SET = new Set(Object.keys(THEME_META).filter((key) => THEME_META[key].limited));
+
+  let unlockedThemes = [];
+  let session = null;
+
+  function normalizeTheme(value) {
+    const key = String(value || '');
+    return THEME_KEYS.has(key) ? key : 'night';
   }
-  setAppearance(safeStorageGet(appearanceKey));
+
+  function themeCycle() {
+    return ['night', 'paper'].concat(unlockedThemes);
+  }
+
+  function nextTheme(current) {
+    const cycle = themeCycle();
+    const index = cycle.indexOf(current);
+    return cycle[(index + 1) % cycle.length];
+  }
+
+  function persistTheme(key) {
+    try { localStorage.setItem(appearanceKey, key); } catch { /* 本页生效 */ }
+  }
+
+  function applyAppearance(value) {
+    const key = normalizeTheme(value);
+    root.dataset.appearance = key;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = THEME_META[key].themeColor;
+    const label = '当前「' + THEME_META[key].name + '」，点击切换到「' + THEME_META[nextTheme(key)].name + '」';
+    for (const toggle of document.querySelectorAll('#appearanceToggle, [data-appearance-toggle]')) {
+      toggle.title = label;
+      toggle.setAttribute('aria-label', label);
+      toggle.hidden = false;
+    }
+    return key;
+  }
+
+  // 静默把主题同步到云端，实现跨设备一致；失败时本机设置仍然生效。
+  let themeSyncToken = 0;
+  async function syncTheme(key) {
+    if (!session || !session.loggedIn || session.emailBindRequired) return;
+    const token = ++themeSyncToken;
+    for (const base of getApiBases()) {
+      try {
+        const response = await accountFetch(base + '/wf/api/ink/perks/equip', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ type: 'theme', key }),
+        });
+        if (token !== themeSyncToken) return;
+        if (response.ok || response.status === 400 || response.status === 403 || response.status === 404) return;
+      } catch (error) {
+        if (error && error.accountMismatch) return;
+      }
+    }
+  }
+
+  // options.sync：用户主动切换，写本机缓存并同步云端。
+  function setAppearance(value, options) {
+    const previous = root.dataset.appearance;
+    const next = applyAppearance(value);
+    if (options && options.sync) {
+      persistTheme(next);
+      if (next !== previous) syncTheme(next);
+    }
+    return next;
+  }
+
+  function setUnlockedThemes(list) {
+    unlockedThemes = Array.isArray(list)
+      ? Array.from(new Set(list.map(String).filter((key) => LIMITED_SET.has(key))))
+      : [];
+    if (unlockedThemes.length) applyAppearance(root.dataset.appearance);
+    return unlockedThemes.slice();
+  }
+
+  function adoptSessionTheme(preferences, signedIn) {
+    if (!signedIn) {
+      setUnlockedThemes([]);
+      if (LIMITED_SET.has(root.dataset.appearance)) {
+        persistTheme(setAppearance('night'));
+      }
+      return;
+    }
+    setUnlockedThemes(preferences && preferences.unlockedThemes);
+    const serverTheme = String((preferences && preferences.activeTheme) || '');
+    if (THEME_KEYS.has(serverTheme) && (!LIMITED_SET.has(serverTheme) || unlockedThemes.includes(serverTheme))) {
+      persistTheme(setAppearance(serverTheme));
+      return;
+    }
+    const current = root.dataset.appearance;
+    if (LIMITED_SET.has(current) && !unlockedThemes.includes(current)) {
+      persistTheme(setAppearance('night'));
+    }
+  }
+
+  applyAppearance(safeStorageGet(appearanceKey));
   window.addEventListener('storage', event => {
-    if (event.key === appearanceKey || event.key === null) setAppearance(event.newValue);
+    if (event.key !== appearanceKey && event.key !== null) return;
+    const incoming = normalizeTheme(event.newValue);
+    // 访客不能沿用上一个账号留下的限定皮肤。
+    if (LIMITED_SET.has(incoming) && session && (!session.loggedIn || session.emailBindRequired)) return;
+    setAppearance(incoming);
   });
   document.addEventListener('DOMContentLoaded', () => {
     if (document.body.dataset.wfPage === 'home') delete root.dataset.sessionState;
-    if (!document.getElementById('appearanceToggle')) return;
-    setAppearance(root.dataset.appearance);
+    applyAppearance(root.dataset.appearance);
     document.addEventListener('click', event => {
       if (!event.target.closest('#appearanceToggle, [data-appearance-toggle]')) return;
-      setAppearance(root.dataset.appearance === 'paper' ? 'night' : 'paper');
-      try { localStorage.setItem(appearanceKey, root.dataset.appearance); } catch { /* 本页生效 */ }
+      setAppearance(nextTheme(root.dataset.appearance), { sync: true });
     });
   });
 
@@ -121,12 +221,14 @@
 
   // 各页通过自己的 API 客户端校验一次会话，消息组件只接收必要的状态。
   function announceSession(me) {
-    const { loggedIn, emailBindRequired, unreadCount } = me;
+    const { loggedIn, emailBindRequired, unreadCount, inkBalance, preferences } = me;
     setAccount(me);
     reconnect = null;
     delete root.dataset.sessionState;
+    session = { loggedIn: Boolean(loggedIn), emailBindRequired: Boolean(emailBindRequired) };
+    adoptSessionTheme(preferences, session.loggedIn && !session.emailBindRequired);
     window.dispatchEvent(new CustomEvent('wf-session', {
-      detail: { loggedIn, emailBindRequired, unreadCount },
+      detail: { loggedIn, emailBindRequired, unreadCount, inkBalance, preferences: preferences || null },
     }));
   }
 
@@ -160,5 +262,10 @@
     announceSession,
     safeStorageGet,
     getApiBases,
+    THEME_META,
+    getAppearance: () => root.dataset.appearance || 'night',
+    setAppearance,
+    setUnlockedThemes,
+    getUnlockedThemes: () => unlockedThemes.slice(),
   });
 })();

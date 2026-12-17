@@ -69,6 +69,7 @@ function runMigrations(db) {
   ensurePacaTables(db);
   ensureLifeTables(db);
   ensureEmailAuthTables(db);
+  ensurePracticeAndPerksTables(db);
   ensureOperationalIndexes(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
@@ -1004,6 +1005,170 @@ function ensureEmailAuthTables(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_auth_registration_ips_ip_created
       ON auth_registration_ips(ip_hash, created_at DESC);
+  `);
+}
+
+// 练笔工坊与墨滴权益体系：9 张新表 + creator_profiles 三列，全部幂等，重复执行安全。
+function ensurePracticeAndPerksTables(db) {
+  const profileColumns = new Set(
+    db.prepare('PRAGMA table_info(creator_profiles)').all().map((row) => row.name)
+  );
+  const profileAdditions = {
+    equipped_practice_title_key: "TEXT NOT NULL DEFAULT ''",
+    equipped_namecard_key: "TEXT NOT NULL DEFAULT ''",
+    active_theme_key: "TEXT NOT NULL DEFAULT ''",
+  };
+  for (const [name, definition] of Object.entries(profileAdditions)) {
+    if (!profileColumns.has(name)) {
+      db.exec(`ALTER TABLE creator_profiles ADD COLUMN ${name} ${definition}`);
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS practice_prompts (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL CHECK (source IN ('daily', 'custom')),
+      date_key TEXT NOT NULL DEFAULT '',
+      slot INTEGER NOT NULL DEFAULT 0,
+      owner_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      genre TEXT NOT NULL DEFAULT 'any',
+      skill TEXT NOT NULL DEFAULT 'general',
+      difficulty TEXT NOT NULL CHECK (difficulty IN ('beginner', 'intermediate', 'challenge')),
+      inspiration TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL DEFAULT '',
+      passage TEXT NOT NULL DEFAULT '',
+      focus_tip TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_practice_prompts_daily_slot
+      ON practice_prompts(date_key, slot) WHERE source = 'daily';
+    CREATE INDEX IF NOT EXISTS idx_practice_prompts_owner
+      ON practice_prompts(owner_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS practice_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      prompt_id TEXT NOT NULL REFERENCES practice_prompts(id) ON DELETE CASCADE,
+      draft_content TEXT NOT NULL DEFAULT '',
+      attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count BETWEEN 0 AND 3),
+      best_score INTEGER,
+      total_ink_awarded INTEGER NOT NULL DEFAULT 0,
+      latest_score INTEGER,
+      latest_grade TEXT NOT NULL DEFAULT '',
+      transferred_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, prompt_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_practice_sessions_user_updated
+      ON practice_sessions(user_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS practice_attempts (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES practice_sessions(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      prompt_id TEXT NOT NULL REFERENCES practice_prompts(id) ON DELETE CASCADE,
+      attempt_no INTEGER NOT NULL CHECK (attempt_no BETWEEN 1 AND 3),
+      content TEXT NOT NULL,
+      effective_chars INTEGER NOT NULL DEFAULT 0,
+      score INTEGER NOT NULL,
+      grade TEXT NOT NULL,
+      dim_coherence INTEGER NOT NULL DEFAULT 0,
+      dim_focus INTEGER NOT NULL DEFAULT 0,
+      dim_imagery INTEGER NOT NULL DEFAULT 0,
+      dim_emotion INTEGER NOT NULL DEFAULT 0,
+      dim_pacing INTEGER NOT NULL DEFAULT 0,
+      summary TEXT NOT NULL DEFAULT '',
+      highlights_json TEXT NOT NULL DEFAULT '[]',
+      suggestions_json TEXT NOT NULL DEFAULT '[]',
+      rewrites_json TEXT NOT NULL DEFAULT '[]',
+      progress_note TEXT NOT NULL DEFAULT '',
+      earned_ink INTEGER NOT NULL DEFAULT 0,
+      target_ink INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE(session_id, attempt_no)
+    );
+    CREATE INDEX IF NOT EXISTS idx_practice_attempts_user_created
+      ON practice_attempts(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS practice_ai_usage (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      date_key TEXT NOT NULL,
+      action TEXT NOT NULL CHECK (action IN ('grade', 'custom_prompt')),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_practice_ai_usage_user_date
+      ON practice_ai_usage(user_id, date_key, action);
+
+    CREATE TABLE IF NOT EXISTS ink_accounts (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+      total_earned INTEGER NOT NULL DEFAULT 0,
+      total_spent INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS ink_ledger (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      delta INTEGER NOT NULL,
+      balance_after INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('practice_reward', 'perk_purchase', 'project_boost', 'gift_sent', 'gift_received', 'admin_adjust')),
+      ref_type TEXT NOT NULL DEFAULT '',
+      ref_id TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ink_ledger_user_created
+      ON ink_ledger(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS user_unlocked_perks (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      perk_key TEXT NOT NULL,
+      perk_type TEXT NOT NULL CHECK (perk_type IN ('theme', 'title', 'namecard')),
+      cost_ink INTEGER NOT NULL DEFAULT 0,
+      unlocked_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, perk_key)
+    );
+
+    CREATE TABLE IF NOT EXISTS project_boosts (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      booster_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      tier_key TEXT NOT NULL CHECK (tier_key IN ('boost_24h', 'boost_72h')),
+      cost_ink INTEGER NOT NULL DEFAULT 0,
+      started_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT,
+      revoked_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_project_boosts_project_expires
+      ON project_boosts(project_id, expires_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_project_boosts_expires
+      ON project_boosts(expires_at DESC);
+
+    CREATE TABLE IF NOT EXISTS continuation_gifts (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      continuation_id TEXT NOT NULL REFERENCES continuations(id) ON DELETE CASCADE,
+      sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      gift_key TEXT NOT NULL,
+      cost_ink INTEGER NOT NULL DEFAULT 0,
+      author_return_ink INTEGER NOT NULL DEFAULT 0,
+      message TEXT NOT NULL DEFAULT '',
+      date_key TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      CHECK (sender_id <> recipient_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_continuation_gifts_cont
+      ON continuation_gifts(continuation_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuation_gifts_recipient
+      ON continuation_gifts(recipient_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_continuation_gifts_daily_pair
+      ON continuation_gifts(sender_id, recipient_id, date_key);
   `);
 }
 

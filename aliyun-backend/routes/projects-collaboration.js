@@ -22,6 +22,8 @@ const {
   normalizeRecruitmentRoles,
 } = require('../wf-shared');
 
+const { describeTitlePerk, describeNamecardPerk } = require('../practice-catalog');
+
 const { registerParagraphCommentsRoutes } = require('./paragraph-comments');
 
 function httpError(statusCode, message) {
@@ -50,10 +52,15 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     projectHasOtherAuthors,
     getProjectLegacyWorldbookNote,
     syncUserWritingAwards,
+    getProjectBoostFields,
+    getContinuationGiftSummaries,
   } = ctx;
 
-  function mapContinuationRow(line) {
+  function mapContinuationRow(line, giftSummaries) {
     const awardMeta = line.author_award_key ? getWritingAwardMeta(line.author_award_key) : null;
+    const giftSummary = giftSummaries && typeof giftSummaries.get === 'function'
+      ? giftSummaries.get(line.id)
+      : null;
     return {
       id: line.id,
       authorId: line.author_id,
@@ -61,6 +68,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       authorAward: awardMeta
         ? { key: awardMeta.key, title: awardMeta.title, tier: awardMeta.tier }
         : null,
+      authorPracticeTitle: describeTitlePerk(line.author_practice_title_key),
+      authorNamecard: describeNamecardPerk(line.author_namecard_key),
+      giftSummary: giftSummary || { totalCount: 0, totalInk: 0, items: [] },
       content: line.content,
       seq: line.seq,
       revisionCount: Number(line.revision_count || 0),
@@ -69,14 +79,18 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     };
   }
 
-  function mapProjectPayload(project, continuations) {
+  function mapProjectPayload(project, continuations, extras = {}) {
     const lockInfo = computeLockExpiresAt(project);
+    const boostFields = extras.boostFields || {};
+    const giftSummaries = extras.giftSummaries || null;
     const payload = {
       id: project.id,
       name: project.name,
       status: project.status,
       isPinned: Number(project.is_pinned) === 1,
       pinnedAt: project.pinned_at || null,
+      activeBoost: boostFields.activeBoost || null,
+      boostCooldownUntil: boostFields.boostCooldownUntil || null,
       creatorId: project.creator_id,
       creatorName: project.creator_name || '已删除用户',
       currentWriterId: project.current_writer_id,
@@ -93,7 +107,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       updatedAt: project.updated_at,
     };
     if (Array.isArray(continuations)) {
-      payload.continuations = continuations.map(mapContinuationRow);
+      payload.continuations = continuations.map((line) => mapContinuationRow(line, giftSummaries));
     } else {
       payload.continuationCount = Number(project.continuation_count || 0);
       payload.characterCount = Number(project.character_count || 0);
@@ -161,7 +175,15 @@ function registerProjectsCollaborationRoutes(app, ctx) {
              LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
              WHERE (? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0)
              ${scopeSql}
-             ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC
+             ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+                      (EXISTS(SELECT 1 FROM project_boosts b
+                               WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                                 AND b.expires_at > datetime('now', '+8 hours'))) DESC,
+                      (SELECT b.started_at FROM project_boosts b
+                        WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                          AND b.expires_at > datetime('now', '+8 hours')
+                        ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
+                      p.updated_at DESC, p.id DESC
              LIMIT ? OFFSET ?
            )
            SELECT p.*,
@@ -183,11 +205,22 @@ function registerProjectsCollaborationRoutes(app, ctx) {
            FROM paged p
            LEFT JOIN continuations c ON c.project_id = p.id
            GROUP BY p.id
-           ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC`
+           ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+                    (EXISTS(SELECT 1 FROM project_boosts b
+                             WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                               AND b.expires_at > datetime('now', '+8 hours'))) DESC,
+                    (SELECT b.started_at FROM project_boosts b
+                      WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                        AND b.expires_at > datetime('now', '+8 hours')
+                      ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
+                    p.updated_at DESC, p.id DESC`
         )
         .all(query, query, query, ...scopeParams, limit + 1, offset, req.user.id);
       const hasMore = rows.length > limit;
-      const summaries = rows.slice(0, limit).map((project) => mapProjectPayload(project));
+      const boostMap = getProjectBoostFields(rows.map((project) => project.id));
+      const summaries = rows.slice(0, limit).map((project) =>
+        mapProjectPayload(project, undefined, { boostFields: boostMap.get(project.id) })
+      );
       return res.json({ projects: summaries, page, limit, hasMore });
     }
 
@@ -209,7 +242,15 @@ function registerProjectsCollaborationRoutes(app, ctx) {
          LEFT JOIN users wu ON wu.id = p.current_writer_id
          LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
          WHERE ? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0
-         ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id DESC
+         ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+                  (EXISTS(SELECT 1 FROM project_boosts b
+                           WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                             AND b.expires_at > datetime('now', '+8 hours'))) DESC,
+                  (SELECT b.started_at FROM project_boosts b
+                    WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                      AND b.expires_at > datetime('now', '+8 hours')
+                    ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
+                  p.updated_at DESC, p.id DESC
          LIMIT ? OFFSET ?`
       )
       .all(req.user.id, query, query, query, limit + 1, offset);
@@ -233,7 +274,27 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                     )
                   THEN cp.equipped_award_key
                   ELSE ''
-                END AS author_award_key
+                END AS author_award_key,
+                CASE
+                  WHEN COALESCE(cp.equipped_practice_title_key, '') <> ''
+                    AND EXISTS(
+                      SELECT 1 FROM user_unlocked_perks up
+                      WHERE up.user_id = c.author_id AND up.perk_key = cp.equipped_practice_title_key
+                        AND up.perk_type = 'title'
+                    )
+                  THEN cp.equipped_practice_title_key
+                  ELSE ''
+                END AS author_practice_title_key,
+                CASE
+                  WHEN COALESCE(cp.equipped_namecard_key, '') <> ''
+                    AND EXISTS(
+                      SELECT 1 FROM user_unlocked_perks up
+                      WHERE up.user_id = c.author_id AND up.perk_key = cp.equipped_namecard_key
+                        AND up.perk_type = 'namecard'
+                    )
+                  THEN cp.equipped_namecard_key
+                  ELSE ''
+                END AS author_namecard_key
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id
          LEFT JOIN creator_profiles cp ON cp.user_id = c.author_id
@@ -253,8 +314,13 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       continuationsByProject.get(line.project_id).push(line);
     }
 
+    const boostMap = getProjectBoostFields(projects.map((project) => project.id));
+    const giftSummaries = getContinuationGiftSummaries(allLines.map((line) => line.id));
     const formatted = projects.map((project) =>
-      mapProjectPayload(project, continuationsByProject.get(project.id) || [])
+      mapProjectPayload(project, continuationsByProject.get(project.id) || [], {
+        boostFields: boostMap.get(project.id),
+        giftSummaries,
+      })
     );
 
     res.json({ projects: formatted, page, limit, hasMore });
@@ -347,7 +413,27 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                     )
                   THEN cp.equipped_award_key
                   ELSE ''
-                END AS author_award_key
+                END AS author_award_key,
+                CASE
+                  WHEN COALESCE(cp.equipped_practice_title_key, '') <> ''
+                    AND EXISTS(
+                      SELECT 1 FROM user_unlocked_perks up
+                      WHERE up.user_id = c.author_id AND up.perk_key = cp.equipped_practice_title_key
+                        AND up.perk_type = 'title'
+                    )
+                  THEN cp.equipped_practice_title_key
+                  ELSE ''
+                END AS author_practice_title_key,
+                CASE
+                  WHEN COALESCE(cp.equipped_namecard_key, '') <> ''
+                    AND EXISTS(
+                      SELECT 1 FROM user_unlocked_perks up
+                      WHERE up.user_id = c.author_id AND up.perk_key = cp.equipped_namecard_key
+                        AND up.perk_type = 'namecard'
+                    )
+                  THEN cp.equipped_namecard_key
+                  ELSE ''
+                END AS author_namecard_key
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id
          LEFT JOIN creator_profiles cp ON cp.user_id = c.author_id
@@ -361,7 +447,12 @@ function registerProjectsCollaborationRoutes(app, ctx) {
          ORDER BY c.seq ASC`
       )
       .all(project.id, project.id);
-    const payload = mapProjectPayload(project, continuations);
+    const boostMap = getProjectBoostFields([project.id]);
+    const giftSummaries = getContinuationGiftSummaries(continuations.map((line) => line.id));
+    const payload = mapProjectPayload(project, continuations, {
+      boostFields: boostMap.get(project.id),
+      giftSummaries,
+    });
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
     payload.hasMyContinuationDraft = Boolean(project.my_draft);
     if (req.user.id === project.creator_id || req.user.role === 'admin') payload.lockVersion = project.lock_version;

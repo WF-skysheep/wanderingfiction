@@ -109,6 +109,8 @@ function registerAuthAssistantRoutes(app, ctx) {
     getHomeOverview,
     getFlowSummary,
     writerLockTimeoutHours,
+    getInkBalance,
+    getUserPreferences,
   } = ctx;
 
   const timeAgo = (ms) => formatBeijingTime(new Date(Date.now() - ms));
@@ -207,6 +209,8 @@ function registerAuthAssistantRoutes(app, ctx) {
       projectSubscriptions: true,
       writingAwards: true,
       emailAuth: true,
+      writingPractice: true,
+      inkPerks: true,
       writerLockTimeoutHours,
     });
   });
@@ -647,7 +651,14 @@ function registerAuthAssistantRoutes(app, ctx) {
     }
     cleanMessageData(db);
     const unread = db.prepare('SELECT COUNT(*) AS c FROM messages WHERE user_id = ? AND is_read = 0').get(req.user.id).c;
-    const payload = { loggedIn: true, user: req.user, unreadCount: unread, emailBindRequired: false };
+    const payload = {
+      loggedIn: true,
+      user: req.user,
+      unreadCount: unread,
+      emailBindRequired: false,
+      inkBalance: getInkBalance(req.user.id),
+      preferences: getUserPreferences(req.user.id),
+    };
     if (req.query.overview === '1') payload.overview = getHomeOverview(req.user.id);
     return res.json(payload);
   });

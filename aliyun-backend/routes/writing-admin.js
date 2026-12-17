@@ -39,6 +39,7 @@ function registerWritingAdminRoutes(app, ctx) {
     projectHasOtherAuthors,
     snapshotProjectLegacyWorldbookNotesByOwner,
     syncWorldbookLegacyLinkedProject,
+    getProjectBoostFields,
   } = ctx;
 
   function changedWriter(req, project) {
@@ -507,11 +508,29 @@ function registerWritingAdminRoutes(app, ctx) {
          WHERE @query = '' OR instr(lower(p.name), lower(@query)) > 0
             OR instr(lower(u.username), lower(@query)) > 0
             OR instr(lower(w.username), lower(@query)) > 0
-         ORDER BY p.is_pinned DESC, p.pinned_at ASC, p.updated_at DESC, p.id
+         ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+                  (EXISTS(SELECT 1 FROM project_boosts b
+                           WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                             AND b.expires_at > datetime('now', '+8 hours'))) DESC,
+                  (SELECT b.started_at FROM project_boosts b
+                    WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                      AND b.expires_at > datetime('now', '+8 hours')
+                    ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
+                  p.updated_at DESC, p.id
          LIMIT @limit OFFSET @offset`
       )
       .all(page);
-    res.json({ projects: rows });
+    const boostMap = getProjectBoostFields(rows.map((row) => row.id));
+    res.json({
+      projects: rows.map((row) => {
+        const fields = boostMap.get(row.id) || {};
+        return {
+          ...row,
+          activeBoost: fields.activeBoost || null,
+          boostCooldownUntil: fields.boostCooldownUntil || null,
+        };
+      }),
+    });
   });
 
   app.delete('/wf/api/admin/projects/:id', requireAdmin, (req, res) => {

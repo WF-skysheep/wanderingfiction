@@ -23,11 +23,11 @@ public final class WritingAwards {
         int fg;
         int bg;
         if ("bronze".equals(tier)) {
-            fg = Color.rgb(218, 160, 114);
-            bg = Color.argb(42, 200, 128, 72);
+            fg = Ui.BRONZE;
+            bg = Ui.withAlpha(Ui.BRONZE, 0.16);
         } else if ("silver".equals(tier)) {
-            fg = Color.rgb(192, 206, 224);
-            bg = Color.argb(38, 160, 180, 204);
+            fg = Ui.SILVER;
+            bg = Ui.withAlpha(Ui.SILVER, 0.16);
         } else if ("vermilion".equals(tier)) {
             fg = Ui.PRIMARY_INK;
             bg = Ui.PRIMARY_SOFT;

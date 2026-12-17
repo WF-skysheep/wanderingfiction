@@ -58,7 +58,7 @@ async function main() {
   assert.ok(!newKnowledge.text.includes('已删除功能的系统元数据'));
 
   const siteRoot = path.resolve(__dirname, '..');
-  const mainPages = ['index.html', 'wf.html', 'life.html'];
+  const mainPages = ['index.html', 'wf.html', 'practice.html', 'life.html'];
   for (const fileName of mainPages) {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
     assert.ok(html.includes('site-assistant.css') && html.includes('site-assistant.js'), `${fileName} 缺少 AI 助手`);
@@ -80,7 +80,7 @@ async function main() {
   assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');
   assert.doesNotMatch(archiveHtml, /<nav class="home-nav"[\s\S]*?worldbook\.html[\s\S]*?<\/nav>/i, 'worldbook.html 顶部导航不应再列出流浪世界书');
   const siteKnowledge = getSiteKnowledge(siteRoot, { forceRefresh: true });
-  assert.equal(siteKnowledge.pageCount, 3, '全站主站扫描页数应为 3（index/wf/life）');
+  assert.equal(siteKnowledge.pageCount, 4, '全站主站扫描页数应为 4（index/wf/practice/life）');
   assert.doesNotMatch(siteKnowledge.text, /A\s*股模拟盘|->\s*trade\//i, '全站 AI 助手扫描知识不应暴露 A 股模拟盘入口');
   assert.doesNotMatch(siteKnowledge.text, /->\s*worldbook\.html/i, '全站 AI 助手扫描知识不应暴露世界书导航链接');
   const writingTheme = fs.readFileSync(path.join(siteRoot, 'site-writing.css'), 'utf8');

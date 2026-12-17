@@ -76,7 +76,7 @@ public final class NovelScreen implements AppScreen {
 
     @Override
     public String navSection() {
-        return AppScreen.NAV_FEATURES;
+        return AppScreen.NAV_NOVEL;
     }
 
     @Override
@@ -454,9 +454,18 @@ public final class NovelScreen implements AppScreen {
         addStat(stats, String.valueOf(project.optInt("continuationCount")), "段落");
         addStat(stats, String.valueOf(project.optInt("authorCount")), "作者");
         addStat(stats, compactCount(project.optInt("characterCount")), "字数");
-        if (project.optBoolean("isPinned")) {
+        boolean pinnedProject = project.optBoolean("isPinned");
+        if (pinnedProject) {
             TextView pinned = Ui.badge(activity, "置顶", Ui.GOLD, Ui.SOFT_GOLD);
             stats.addView(pinned);
+        }
+        if (project.optJSONObject("activeBoost") != null) {
+            TextView boosted = Ui.badge(activity, "限时置顶", Ui.PRIMARY_INK, Ui.PRIMARY_SOFT);
+            LinearLayout.LayoutParams boostParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            if (pinnedProject) boostParams.leftMargin = Ui.dp(activity, 6);
+            stats.addView(boosted, boostParams);
         }
         panel.addView(stats);
         return panel;
@@ -564,7 +573,14 @@ public final class NovelScreen implements AppScreen {
         EditText requirement = Ui.input(activity, "描述题材、人物、气质和希望的开场", true);
         Button generate = Ui.button(activity, "生成标题与开头", false);
         TextView aiHint = Ui.text(activity, "AI 生成后仍可修改标题和开头，再正式创建。", 12, Ui.MUTED);
-        TextView draftStatus = Ui.text(activity, "账号草稿会自动同步，离线时保存在本机。", 12, Ui.MUTED);
+        TextView draftStatus = Ui.text(
+            activity,
+            openComposerOnLoad
+                ? "正在读取带入的开篇草稿，账号草稿会自动同步，离线时保存在本机。"
+                : "账号草稿会自动同步，离线时保存在本机。",
+            12,
+            Ui.MUTED
+        );
 
         form.addView(Ui.label(activity, "标题"));
         form.addView(title);
@@ -1367,7 +1383,7 @@ public final class NovelScreen implements AppScreen {
 
         @Override
         public String navSection() {
-            return AppScreen.NAV_FEATURES;
+            return AppScreen.NAV_NOVEL;
         }
 
         @Override
@@ -1447,6 +1463,7 @@ public final class NovelScreen implements AppScreen {
             );
             subscriptionMeta.setPadding(0, 0, 0, Ui.dp(activity, 10));
             header.addView(subscriptionMeta);
+            addBoostSection(header);
             if (!creatorId.isEmpty()) {
                 Button creatorProfile = Ui.button(activity, "查看创建者主页", false);
                 LinearLayout.LayoutParams creatorParams = new LinearLayout.LayoutParams(
@@ -1573,13 +1590,34 @@ public final class NovelScreen implements AppScreen {
                 }
                 authorGroup.addView(author);
                 JSONObject authorAward = line.optJSONObject("authorAward");
-                if (authorAward != null && !authorAward.optString("title").isEmpty()) {
-                    TextView pill = WritingAwards.awardBadge(activity, authorAward);
-                    LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                JSONObject authorPracticeTitle = line.optJSONObject("authorPracticeTitle");
+                boolean hasAward = authorAward != null && !authorAward.optString("title").isEmpty();
+                boolean hasPracticeTitle = authorPracticeTitle != null
+                    && !authorPracticeTitle.optString("title").trim().isEmpty();
+                if (hasAward || hasPracticeTitle) {
+                    LinearLayout pillRow = Ui.row(activity);
+                    if (hasAward) {
+                        pillRow.addView(WritingAwards.awardBadge(activity, authorAward));
+                    }
+                    if (hasPracticeTitle) {
+                        TextView practicePill = Ui.practiceTitleBadge(activity, authorPracticeTitle);
+                        LinearLayout.LayoutParams practiceParams = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                        );
+                        if (hasAward) practiceParams.leftMargin = Ui.dp(activity, 6);
+                        pillRow.addView(practicePill, practiceParams);
+                    }
+                    HorizontalScrollView pillScroll = new HorizontalScrollView(activity);
+                    pillScroll.setHorizontalScrollBarEnabled(false);
+                    pillScroll.setFillViewport(true);
+                    pillScroll.addView(pillRow, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ));
+                    LinearLayout.LayoutParams pillScrollParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                     );
-                    pillParams.topMargin = Ui.dp(activity, 4);
-                    authorGroup.addView(pill, pillParams);
+                    pillScrollParams.topMargin = Ui.dp(activity, 4);
+                    authorGroup.addView(pillScroll, pillScrollParams);
                 }
                 byline.addView(authorGroup, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 boolean own = userId.equals(line.optString("authorId"));
@@ -1615,6 +1653,39 @@ public final class NovelScreen implements AppScreen {
                 content.setLineSpacing(Ui.dp(activity, 7), 1f);
                 content.setPadding(0, Ui.dp(activity, 12), 0, 0);
                 paragraph.addView(content);
+
+                JSONObject giftSummary = line.optJSONObject("giftSummary");
+                int giftTotalCount = giftSummary == null ? 0 : giftSummary.optInt("totalCount");
+                if (giftSummary != null && giftTotalCount > 0) {
+                    final String giftContinuationId = line.optString("id");
+                    LinearLayout giftBar = Ui.row(activity);
+                    giftBar.setBackground(Ui.background(Ui.SURFACE_2, Ui.BORDER, 3, activity));
+                    int giftPad = Ui.dp(activity, 10);
+                    giftBar.setPadding(giftPad, Ui.dp(activity, 8), giftPad, Ui.dp(activity, 8));
+                    giftBar.setClickable(true);
+                    giftBar.setFocusable(true);
+                    giftBar.addView(Ui.badge(activity, "文房赞赏", Ui.GOLD, Ui.SOFT_GOLD));
+                    TextView giftSummaryText = Ui.text(
+                        activity,
+                        giftSummaryLine(giftSummary, giftTotalCount),
+                        12,
+                        Ui.TEXT
+                    );
+                    LinearLayout.LayoutParams giftSummaryParams = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+                    );
+                    giftSummaryParams.leftMargin = Ui.dp(activity, 8);
+                    giftBar.addView(giftSummaryText, giftSummaryParams);
+                    TextView giftMore = Ui.text(activity, "明细 ▸", 12, Ui.GOLD);
+                    giftMore.setPadding(Ui.dp(activity, 8), 0, 0, 0);
+                    giftBar.addView(giftMore);
+                    LinearLayout.LayoutParams giftBarParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    );
+                    giftBarParams.topMargin = Ui.dp(activity, 12);
+                    giftBar.setOnClickListener(view -> showGiftDetailDialog(giftContinuationId));
+                    paragraph.addView(giftBar, giftBarParams);
+                }
 
                 LinearLayout lineActions = Ui.row(activity);
                 LinearLayout.LayoutParams lineActionsParams = new LinearLayout.LayoutParams(
@@ -1659,6 +1730,18 @@ public final class NovelScreen implements AppScreen {
                             line.optString("id"),
                             project.optString("name")
                         )
+                    ));
+                }
+                if (!own && activity.isLoggedIn()) {
+                    final String giftTargetId = line.optString("id");
+                    Button gift = Ui.button(activity, "赠礼", false);
+                    LinearLayout.LayoutParams giftParams = new LinearLayout.LayoutParams(
+                        0, Ui.dp(activity, 40), 1
+                    );
+                    giftParams.leftMargin = Ui.dp(activity, 8);
+                    lineActions.addView(gift, giftParams);
+                    gift.setOnClickListener(view -> activity.requireLogin(
+                        () -> showGiftSendDialog(giftTargetId)
                     ));
                 }
                 paragraph.addView(lineActions, lineActionsParams);
@@ -1713,6 +1796,416 @@ public final class NovelScreen implements AppScreen {
                 writerOpened = true;
                 host.post(this::showContinueDialog);
             }
+        }
+
+        private void addBoostSection(LinearLayout header) {
+            if (project == null) return;
+            JSONObject activeBoost = project.optJSONObject("activeBoost");
+            String cooldownUntil = ScreenTools.string(project, "boostCooldownUntil");
+            if (activeBoost != null) {
+                String boosterName = activeBoost.optString("boosterName", "").trim();
+                if (boosterName.isEmpty()) boosterName = "书友";
+                String expiresAt = ScreenTools.shortDate(activeBoost.optString("expiresAt"));
+                LinearLayout info = Ui.column(activity);
+                info.setBackground(Ui.leftAccentCard(Ui.SURFACE, Ui.PRIMARY_LINE, Ui.PRIMARY, activity));
+                info.setPadding(Ui.dp(activity, 10), Ui.dp(activity, 8), Ui.dp(activity, 10), Ui.dp(activity, 8));
+                LinearLayout infoRow = Ui.row(activity);
+                infoRow.addView(Ui.badge(activity, "限时置顶中", Ui.PRIMARY_INK, Ui.PRIMARY_SOFT));
+                TextView boostText = Ui.text(
+                    activity,
+                    "由 " + boosterName + " 助力" + (expiresAt.isEmpty() ? "" : " · 至 " + expiresAt),
+                    12,
+                    Ui.TEXT
+                );
+                LinearLayout.LayoutParams boostTextParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+                );
+                boostTextParams.leftMargin = Ui.dp(activity, 8);
+                infoRow.addView(boostText, boostTextParams);
+                info.addView(infoRow);
+                LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                infoParams.bottomMargin = Ui.dp(activity, 8);
+                header.addView(info, infoParams);
+            } else if (!cooldownUntil.isEmpty()) {
+                TextView cooldown = Ui.text(
+                    activity,
+                    "上次限时置顶刚结束，冷却至 " + ScreenTools.shortDate(cooldownUntil) + "，暂不可再次置顶",
+                    12,
+                    Ui.MUTED
+                );
+                cooldown.setPadding(0, 0, 0, Ui.dp(activity, 8));
+                header.addView(cooldown);
+            }
+            if ("in_progress".equals(project.optString("status")) && activeBoost == null) {
+                Button boost = Ui.button(activity, "墨滴置顶", false);
+                LinearLayout.LayoutParams boostParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                );
+                boostParams.bottomMargin = Ui.dp(activity, 8);
+                header.addView(boost, boostParams);
+                boost.setOnClickListener(view -> activity.requireLogin(this::showBoostDialog));
+            }
+        }
+
+        private void showBoostDialog() {
+            LinearLayout holder = Ui.column(activity);
+            int pad = Ui.dp(activity, 20);
+            holder.setPadding(pad, Ui.dp(activity, 12), pad, 0);
+            holder.addView(Ui.text(activity, "当前墨滴：" + activity.inkBalance(), 14, Ui.TEXT));
+
+            JSONObject activeBoost = project == null ? null : project.optJSONObject("activeBoost");
+            String cooldownUntil = ScreenTools.string(project, "boostCooldownUntil");
+            String blockedReason = "";
+            if (activeBoost != null) {
+                blockedReason = "该作品当前正在限时置顶中，暂不可叠加续期。";
+            } else if (!cooldownUntil.isEmpty()) {
+                blockedReason = "该作品刚结束限时置顶，冷却至 "
+                    + ScreenTools.shortDate(cooldownUntil) + "，暂不可再次置顶。";
+            }
+            if (!blockedReason.isEmpty()) {
+                TextView reason = Ui.text(activity, blockedReason, 12, Ui.MUTED);
+                reason.setPadding(0, Ui.dp(activity, 8), 0, 0);
+                holder.addView(reason);
+            }
+            TextView hint = Ui.text(
+                activity,
+                "置顶期间作品会优先展示在项目大厅，消耗的墨滴不会退还。",
+                12,
+                Ui.MUTED
+            );
+            hint.setPadding(0, Ui.dp(activity, 8), 0, 0);
+            holder.addView(hint);
+
+            final String[] tierKeys = {"boost_24h", "boost_72h"};
+            final String[] tierLabels = {
+                "限时置顶 · 24 小时（80 墨滴）",
+                "限时置顶 · 72 小时（200 墨滴）"
+            };
+            final boolean canBoost = blockedReason.isEmpty();
+            final Button[] tierButtons = new Button[tierKeys.length];
+
+            AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("墨滴置顶")
+                .setView(Ui.scroll(activity, holder))
+                .setNegativeButton("关闭", null)
+                .create();
+
+            for (int i = 0; i < tierKeys.length; i++) {
+                final String tierKey = tierKeys[i];
+                final String label = tierLabels[i];
+                Button tier = Ui.button(activity, label, i == 0);
+                tier.setEnabled(canBoost);
+                tier.setAlpha(canBoost ? 1f : 0.56f);
+                LinearLayout.LayoutParams tierParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                );
+                tierParams.topMargin = Ui.dp(activity, 10);
+                tier.setOnClickListener(view -> {
+                    Ui.setBusy(tier, true, label);
+                    for (int j = 0; j < tierButtons.length; j++) {
+                        Button other = tierButtons[j];
+                        if (other != null && other != tier) {
+                            other.setEnabled(false);
+                            other.setAlpha(0.56f);
+                        }
+                    }
+                    activity.api().boostProject(projectId, tierKey, new ApiClient.JsonCallback() {
+                        @Override
+                        public void onSuccess(JSONObject data) {
+                            dialog.dismiss();
+                            Ui.toast(activity, "限时置顶已开启");
+                            load();
+                            activity.setInkBalance(data.optInt("inkBalance", activity.inkBalance()));
+                        }
+
+                        @Override
+                        public void onError(String message, int status) {
+                            restoreBoostButtons(tierButtons, tier, label, canBoost);
+                            Ui.toast(activity, message);
+                        }
+
+                        @Override
+                        public void onError(String message, int status, JSONObject data) {
+                            restoreBoostButtons(tierButtons, tier, label, canBoost);
+                            String text = message == null ? "" : message;
+                            if (status == 409 && data != null) {
+                                String until = ScreenTools.shortDate(ScreenTools.string(data, "cooldownUntil"));
+                                if (!until.isEmpty()) text = text + "（冷却至 " + until + "）";
+                            }
+                            Ui.toast(activity, text);
+                        }
+                    });
+                });
+                tierButtons[i] = tier;
+                holder.addView(tier, tierParams);
+            }
+            dialog.show();
+        }
+
+        private static void restoreBoostButtons(Button[] buttons, Button clicked, String label, boolean enabled) {
+            Ui.setBusy(clicked, false, label);
+            for (int i = 0; i < buttons.length; i++) {
+                Button button = buttons[i];
+                if (button == null) continue;
+                button.setEnabled(enabled);
+                button.setAlpha(enabled ? 1f : 0.56f);
+            }
+        }
+
+        private void showGiftSendDialog(String continuationId) {
+            final int balance = activity.inkBalance();
+            LinearLayout holder = Ui.column(activity);
+            int pad = Ui.dp(activity, 20);
+            holder.setPadding(pad, Ui.dp(activity, 12), pad, 0);
+            holder.addView(Ui.text(activity, "当前墨滴：" + balance, 14, Ui.TEXT));
+
+            final String[] giftKeys = {
+                "gift_ink_drop", "gift_green_lamp", "gift_vermilion_seal", "gift_pine_inkstone"
+            };
+            final String[] giftLabels = {"一滴墨", "青灯伴读", "朱砂嘉印", "松烟古砚"};
+            final String[] giftBadges = {"墨", "灯", "印", "砚"};
+            final int[] giftCosts = {10, 30, 60, 120};
+            final int[] giftReturns = {5, 15, 30, 60};
+            final int[] selected = {balance >= giftCosts[0] ? 0 : -1};
+            final LinearLayout[] cardViews = new LinearLayout[giftKeys.length];
+            Runnable renderSelection = () -> {
+                for (int i = 0; i < cardViews.length; i++) {
+                    LinearLayout card = cardViews[i];
+                    if (card == null) continue;
+                    boolean active = selected[0] == i;
+                    card.setBackground(Ui.background(
+                        active ? Ui.PRIMARY_SOFT : Ui.FIELD,
+                        active ? Ui.PRIMARY_LINE : Ui.BORDER,
+                        3,
+                        activity
+                    ));
+                }
+            };
+
+            LinearLayout cards = Ui.column(activity);
+            for (int i = 0; i < giftKeys.length; i++) {
+                final int index = i;
+                boolean affordable = balance >= giftCosts[i];
+                LinearLayout card = Ui.column(activity);
+                int cardPad = Ui.dp(activity, 10);
+                card.setPadding(cardPad, Ui.dp(activity, 8), cardPad, Ui.dp(activity, 8));
+                LinearLayout top = Ui.row(activity);
+                top.addView(Ui.badge(activity, giftBadges[i], Ui.GOLD, Ui.SOFT_GOLD));
+                TextView name = Ui.heading(activity, giftLabels[i], 14);
+                LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+                );
+                nameParams.leftMargin = Ui.dp(activity, 8);
+                top.addView(name, nameParams);
+                top.addView(Ui.text(
+                    activity,
+                    affordable ? "选择" : "墨滴不足",
+                    12,
+                    affordable ? Ui.PRIMARY_INK : Ui.RED
+                ));
+                card.addView(top);
+                TextView cost = Ui.text(
+                    activity,
+                    "消耗 " + giftCosts[i] + " 墨滴 · 作者获赠 " + giftReturns[i] + " 墨滴（50% 回馈）",
+                    12,
+                    Ui.MUTED
+                );
+                cost.setPadding(0, Ui.dp(activity, 6), 0, 0);
+                card.addView(cost);
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setEnabled(affordable);
+                card.setAlpha(affordable ? 1f : 0.56f);
+                if (affordable) {
+                    card.setOnClickListener(view -> {
+                        selected[0] = index;
+                        renderSelection.run();
+                    });
+                }
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                cardParams.topMargin = Ui.dp(activity, 8);
+                cards.addView(card, cardParams);
+                cardViews[i] = card;
+            }
+            renderSelection.run();
+            holder.addView(cards);
+
+            holder.addView(Ui.label(activity, "赠言（可选）"));
+            EditText messageInput = Ui.input(activity, "写一句想对作者说的话（120 字内）", true);
+            messageInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(120)});
+            messageInput.setMinLines(2);
+            holder.addView(messageInput);
+
+            AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("赠予文房礼物")
+                .setView(Ui.scroll(activity, holder))
+                .setNegativeButton("取消", null)
+                .setPositiveButton("赠送", null)
+                .create();
+            dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+                Button submit = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                if (selected[0] < 0) {
+                    Ui.toast(activity, "墨滴不足，暂无可赠送的礼物");
+                    return;
+                }
+                final String giftKey = giftKeys[selected[0]];
+                final String giftLabel = giftLabels[selected[0]];
+                final String giftMessage = messageInput.getText().toString().trim();
+                Ui.setBusy(submit, true, "赠送");
+                activity.api().sendContinuationGift(
+                    continuationId,
+                    giftKey,
+                    giftMessage,
+                    new ApiClient.JsonCallback() {
+                        @Override
+                        public void onSuccess(JSONObject data) {
+                            dialog.dismiss();
+                            Ui.toast(activity, "已赠予「" + giftLabel + "」");
+                            load();
+                            activity.setInkBalance(data.optInt("inkBalance", activity.inkBalance()));
+                        }
+
+                        @Override
+                        public void onError(String message, int status) {
+                            Ui.setBusy(submit, false, "赠送");
+                            Ui.toast(activity, message);
+                        }
+                    }
+                );
+            }));
+            dialog.show();
+        }
+
+        private void showGiftDetailDialog(String continuationId) {
+            LinearLayout holder = Ui.column(activity);
+            int pad = Ui.dp(activity, 20);
+            holder.setPadding(pad, Ui.dp(activity, 12), pad, 0);
+            AlertDialog dialog = new AlertDialog.Builder(activity)
+                .setTitle("文房赞赏明细")
+                .setView(Ui.scroll(activity, holder))
+                .setNegativeButton("关闭", null)
+                .create();
+            loadGiftDetail(holder, continuationId, dialog);
+            dialog.show();
+        }
+
+        private void loadGiftDetail(LinearLayout holder, String continuationId, AlertDialog dialog) {
+            holder.removeAllViews();
+            View loading = Ui.loading(activity);
+            holder.addView(loading, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 120)
+            ));
+            activity.api().getContinuationGifts(continuationId, new ApiClient.JsonCallback() {
+                @Override
+                public void onSuccess(JSONObject data) {
+                    if (dialog != null && !dialog.isShowing()) return;
+                    renderGiftDetail(holder, ScreenTools.array(data, "items"));
+                }
+
+                @Override
+                public void onError(String message, int status) {
+                    if (dialog != null && !dialog.isShowing()) return;
+                    holder.removeAllViews();
+                    holder.addView(Ui.empty(activity, "赞赏明细读取失败", message));
+                    Button retry = Ui.button(activity, "重试", true);
+                    LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 44)
+                    );
+                    retryParams.bottomMargin = Ui.dp(activity, 12);
+                    holder.addView(retry, retryParams);
+                    retry.setOnClickListener(view -> loadGiftDetail(holder, continuationId, dialog));
+                }
+            });
+        }
+
+        private void renderGiftDetail(LinearLayout holder, JSONArray items) {
+            holder.removeAllViews();
+            if (items.length() == 0) {
+                holder.addView(Ui.empty(activity, "暂无赞赏记录", ""));
+                return;
+            }
+            int count = Math.min(30, items.length());
+            boolean any = false;
+            for (int i = 0; i < count; i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                LinearLayout card = Ui.column(activity);
+                card.setBackground(Ui.background(Ui.SURFACE_2, Ui.BORDER, 3, activity));
+                int cardPad = Ui.dp(activity, 10);
+                card.setPadding(cardPad, Ui.dp(activity, 8), cardPad, Ui.dp(activity, 8));
+
+                LinearLayout top = Ui.row(activity);
+                TextView sender = Ui.heading(activity, item.optString("senderName", "已删除用户"), 13);
+                top.addView(sender, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                String label = item.optString("label", "");
+                if (!label.isEmpty()) {
+                    top.addView(Ui.badge(activity, label, Ui.GOLD, Ui.SOFT_GOLD));
+                }
+                card.addView(top);
+
+                String meta = "消耗 " + item.optInt("costInk") + " 墨滴 · "
+                    + ScreenTools.shortDate(item.optString("createdAt"));
+                TextView metaText = Ui.text(activity, meta, 11, Ui.MUTED);
+                metaText.setPadding(0, Ui.dp(activity, 4), 0, 0);
+                card.addView(metaText);
+
+                String message = item.optString("message", "").trim();
+                if (!message.isEmpty()) {
+                    TextView messageText = Ui.text(activity, "「" + message + "」", 13, Ui.TEXT);
+                    messageText.setPadding(0, Ui.dp(activity, 6), 0, 0);
+                    card.addView(messageText);
+                }
+
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                if (any) cardParams.topMargin = Ui.dp(activity, 8);
+                holder.addView(card, cardParams);
+                any = true;
+            }
+            if (!any) {
+                holder.addView(Ui.empty(activity, "暂无赞赏记录", ""));
+                return;
+            }
+            holder.addView(Ui.space(activity, 12));
+        }
+
+        private static String giftSummaryLine(JSONObject giftSummary, int totalCount) {
+            JSONArray items = giftSummary == null ? null : giftSummary.optJSONArray("items");
+            if (items != null && items.length() > 0) {
+                java.util.LinkedHashMap<String, Integer> counts = new java.util.LinkedHashMap<>();
+                for (int i = 0; i < items.length(); i++) {
+                    JSONObject item = items.optJSONObject(i);
+                    if (item == null) continue;
+                    String badge = item.optString("badge", "").trim();
+                    if (badge.isEmpty()) badge = item.optString("label", "").trim();
+                    if (badge.isEmpty()) badge = item.optString("giftKey", "").trim();
+                    if (badge.isEmpty()) continue;
+                    int count = item.has("count") ? item.optInt("count", 0) : 1;
+                    if (count <= 0) count = 1;
+                    Integer previous = counts.get(badge);
+                    counts.put(badge, (previous == null ? 0 : previous) + count);
+                }
+                if (!counts.isEmpty()) {
+                    List<String> badges = new ArrayList<>(counts.keySet());
+                    java.util.Collections.sort(
+                        badges,
+                        (left, right) -> Integer.compare(counts.get(right), counts.get(left))
+                    );
+                    StringBuilder builder = new StringBuilder();
+                    for (int i = 0; i < badges.size(); i++) {
+                        if (i > 0) builder.append(" · ");
+                        String badge = badges.get(i);
+                        builder.append(badge).append("×").append(counts.get(badge));
+                    }
+                    return builder.toString();
+                }
+            }
+            return "共 " + totalCount + " 份文房赞赏";
         }
 
         private void toggleSubscription(Button button, boolean subscribed) {
@@ -2195,7 +2688,7 @@ public final class NovelScreen implements AppScreen {
 
         @Override
         public String navSection() {
-            return AppScreen.NAV_FEATURES;
+            return AppScreen.NAV_NOVEL;
         }
 
         @Override
@@ -2511,7 +3004,7 @@ public final class NovelScreen implements AppScreen {
 
         @Override
         public String navSection() {
-            return AppScreen.NAV_FEATURES;
+            return AppScreen.NAV_NOVEL;
         }
 
         @Override
@@ -2856,7 +3349,7 @@ public final class NovelScreen implements AppScreen {
 
         @Override
         public String navSection() {
-            return AppScreen.NAV_FEATURES;
+            return AppScreen.NAV_NOVEL;
         }
 
         @Override

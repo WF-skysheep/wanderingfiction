@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="zh-CN" data-appearance="night">
+<head>
+  <meta charset="UTF-8" />
+  <link rel="preconnect" href="https://api.wanderingfiction.xyz">
+  <link rel="stylesheet" href="./scroll-hint.css?v=2">
+  <script defer src="./scroll-hint.js?v=2"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>练笔工坊 · 每日练笔与墨滴权益 | 流浪地</title>
+  <meta name="description" content="练笔工坊：每日三题与自选出题，AI 五维批改与改稿复评，赚取墨滴解锁全站限定主题皮肤、练笔称号、作者名片与作品限时置顶。">
+  <meta name="theme-color" content="#101216">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="练笔工坊 · 每日练笔与墨滴权益 | 流浪地">
+  <meta property="og:description" content="每日三题 · AI 五维批改 · 墨滴独立积分 · 四大站内权益">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 21.5 13 11l4 10.5M10.6 18h4.8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261217-nav3">
+  <link rel="stylesheet" href="./site-writing.css?v=20261216-stable1">
+  <link rel="stylesheet" href="./site-assistant.css?v=20261216-reply1">
+  <link rel="stylesheet" href="./practice.css?v=1">
+  <script src="./site-config.js?v=6"></script>
+  <script defer src="./site-assistant.js?v=reply1"></script>
+  <script defer src="./site-notices.js?v=entry9"></script>
+  <script defer src="./practice.js?v=1"></script>
+</head>
+<body data-wf-page="practice" class="writing-page">
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="home-header">
+    <a class="home-brand" href="./" title="流浪地首页">
+      <span class="home-brand-mark" aria-hidden="true">WF</span>
+      <span><strong>流浪地</strong><small>WanderingFiction</small></span><span class="visually-hidden">首页</span>
+    </a>
+    <nav class="home-nav" aria-label="主导航">
+      <a href="wf.html">流浪小说</a>
+      <a href="practice.html" aria-current="page">练笔工坊</a>
+      <a href="life.html">人生进度条</a>
+    </nav>
+    <div class="home-tools">
+      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
+        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      </button>
+      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
+        AI 助手
+      </button>
+      <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>下载安卓版</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <header class="topbar panel writing-page-banner practice-banner">
+      <div class="brand">
+        <h1 class="title">练笔工坊</h1>
+        <p class="banner-pitch">每日三题 · AI 五维批改 · 墨滴独立积分 · 四大站内权益</p>
+        <p class="muted" id="whoami" role="status">正在检查登录状态…</p>
+        <div class="banner-meta" id="bannerMeta" hidden>
+          <button type="button" class="ink-pill" id="inkPill" data-goto-tab="store" title="前往墨滴权益商城">
+            <span aria-hidden="true">◈</span> 墨滴 <strong id="inkBalanceValue">0</strong>
+          </button>
+          <span class="quota-note" id="gradeQuota" role="status"></span>
+        </div>
+      </div>
+    </header>
+
+    <section id="authGate" class="auth-gate panel hidden" aria-labelledby="authGateTitle">
+      <h2 id="authGateTitle">把每一段练笔，写成看得见的成长</h2>
+      <p class="muted" id="authGateHint">登录后即可开始今日三题或自选出题，AI 五维批改、赚取墨滴兑换全站限定权益。</p>
+      <a class="btn" id="authGateLoginLink" href="wf.html?next=practice.html">登录或注册</a>
+      <div class="intro-grid" id="authGateIntro">
+        <div class="intro-card">
+          <strong><i>01</i>每日三题 · 自选出题</strong>
+          <p>每天三道轮换精选，也可按题材流派、训练专项与难度让 AI 生成专属练习题。</p>
+        </div>
+        <div class="intro-card">
+          <strong><i>02</i>AI 五维批改 · 改稿复评</strong>
+          <p>每道题可提交初稿与两次修订稿，五维评分、修改意见、示范改写与进步对比。</p>
+        </div>
+        <div class="intro-card">
+          <strong><i>03</i>墨滴独立积分无上限</strong>
+          <p>60 分及格起按得分与难度倍率获得墨滴，修订提分补差额，多练多得。</p>
+        </div>
+        <div class="intro-card">
+          <strong><i>04</i>四大站内权益</strong>
+          <p>兑换全站限定主题皮肤、练笔称号、作者名片装扮与流浪小说作品限时置顶。</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="practiceApp" class="hidden">
+      <nav id="tabBar" class="tabs" role="tablist" aria-label="练笔工坊分区">
+        <button type="button" class="tab" id="tab-write" role="tab" aria-selected="true" aria-controls="panel-write" data-tab="write">今日练笔</button>
+        <button type="button" class="tab" id="tab-history" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-history" data-tab="history">练笔档案与成长</button>
+        <button type="button" class="tab" id="tab-store" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-store" data-tab="store">墨滴权益商城</button>
+        <button type="button" class="tab" id="tab-ledger" role="tab" aria-selected="false" tabindex="-1" aria-controls="panel-ledger" data-tab="ledger">墨滴流水</button>
+      </nav>
+
+      <section id="panel-write" class="tab-panel" role="tabpanel" aria-labelledby="tab-write">
+        <section class="panel practice-section" id="dailySection" aria-labelledby="dailyTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">DAILY PROMPTS</p>
+              <h2 id="dailyTitle">每日精选</h2>
+            </div>
+            <span class="section-note" id="dailyDateNote"></span>
+          </div>
+          <div id="dailyUnavailable" class="notice-box hidden" role="status">
+            <p id="dailyUnavailableText">今日题目暂时无法生成，AI 出题服务可能正忙，请稍后重试。</p>
+            <button type="button" class="soft" id="dailyRetryBtn">重新加载今日题目</button>
+          </div>
+          <div id="dailyList" class="prompt-grid" aria-live="polite"></div>
+        </section>
+
+        <section class="panel practice-section" id="customSection" aria-labelledby="customTitle">
+          <div class="custom-details" id="customDetails">
+            <div class="custom-summary">
+              <span class="custom-summary-main">
+                <span class="section-kicker">CUSTOM PROMPT</span>
+                <strong id="customTitle">自由自选出题</strong>
+              </span>
+              <span class="muted summary-hint">按薄弱项定制一道专属题</span>
+            </div>
+            <form id="customForm" class="custom-form" novalidate>
+              <label>题材流派
+                <select id="customGenre" name="genre"></select>
+              </label>
+              <label>训练专项
+                <select id="customSkill" name="skill"></select>
+              </label>
+              <label>难度
+                <select id="customDifficulty" name="difficulty"></select>
+              </label>
+              <label class="wide">一句话灵感（选填，最多 120 字）
+                <input id="customInspiration" type="text" maxlength="120" autocomplete="off" placeholder="例如：雨夜的旧书店里，一本会自己翻页的账本">
+              </label>
+              <div class="custom-actions">
+                <button type="submit" id="customGenerateBtn">AI 生成专属题</button>
+                <span class="muted" id="customQuota"></span>
+              </div>
+              <p class="muted custom-status" id="customStatus" role="status"></p>
+            </form>
+          </div>
+          <div class="sub-head">
+            <h3>最近自选题</h3>
+            <span class="muted">最多展示 12 条</span>
+          </div>
+          <div id="customList" class="prompt-grid" aria-live="polite"></div>
+        </section>
+
+        <section class="panel practice-section workbench hidden" id="workbench" aria-labelledby="workbenchTitle" tabindex="-1">
+          <div id="workbenchPrompt"></div>
+          <div class="editor-block" id="editorBlock">
+            <div class="editor-head">
+              <label for="draftEditor" class="editor-label">续写正文</label>
+              <span class="muted" id="attemptHint"></span>
+            </div>
+            <textarea id="draftEditor" class="draft-editor" maxlength="4000" spellcheck="false" placeholder="承接引文继续写下去……先想好这一段的画面与转折，再落笔。" aria-describedby="charCounter charHint"></textarea>
+            <div class="editor-meta">
+              <span id="charCounter" class="char-counter" role="status"></span>
+              <span id="charHint" class="char-hint"></span>
+            </div>
+            <div class="editor-actions">
+              <button type="button" class="ghost" id="saveDraftBtn">保存草稿</button>
+              <button type="button" id="submitBtn">提交给 AI 批改</button>
+              <span class="muted" id="draftStatus" role="status"></span>
+            </div>
+            <div id="submitMessage" class="notice-box hidden" role="alert" tabindex="-1"></div>
+          </div>
+          <div class="report-block hidden" id="reportBlock">
+            <div class="report-head">
+              <h3 id="reportTitle">AI 批改报告</h3>
+              <div id="reportTabs" class="report-tabs" role="tablist" aria-label="历次稿件批改报告"></div>
+            </div>
+            <div id="reportBody" class="report-body"></div>
+            <div id="reportActions" class="report-actions"></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-history" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-history">
+        <section class="panel practice-section" aria-labelledby="growthTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">GROWTH</p>
+              <h2 id="growthTitle">成长总览</h2>
+            </div>
+          </div>
+          <div id="growthStats" class="stat-grid"></div>
+          <div id="dimensionChart" class="dimension-chart"></div>
+        </section>
+        <section class="panel practice-section" aria-labelledby="trendTitle">
+          <div class="section-head">
+            <h2 id="trendTitle">近期得分趋势</h2>
+            <span class="muted">最近 15 稿</span>
+          </div>
+          <div id="trendList"></div>
+        </section>
+        <section class="panel practice-section" aria-labelledby="historyTitle">
+          <div class="section-head">
+            <h2 id="historyTitle">个人练笔档案</h2>
+            <span class="muted" id="historyMeta"></span>
+          </div>
+          <div id="historyList" class="history-list"></div>
+          <div class="section-foot">
+            <button type="button" class="ghost" id="loadMoreHistoryBtn" hidden>加载更多</button>
+            <span class="muted" id="historyStatus" role="status"></span>
+          </div>
+        </section>
+      </section>
+
+      <section id="panel-store" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-store">
+        <div id="storeNotice" class="notice-box hidden" role="alert" tabindex="-1"></div>
+        <section class="panel practice-section" aria-labelledby="inkAccountTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">INK WALLET</p>
+              <h2 id="inkAccountTitle">墨滴账户</h2>
+            </div>
+            <span class="muted">练笔独立积分，无上限、不涉及现金</span>
+          </div>
+          <div id="inkAccountCard" class="stat-grid"></div>
+        </section>
+        <section class="panel practice-section" aria-labelledby="themeStoreTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">THEMES</p>
+              <h2 id="themeStoreTitle">全站限定主题皮肤</h2>
+            </div>
+            <span class="muted">解锁后永久拥有，全站即时换肤并同步云端</span>
+          </div>
+          <div id="themeStore" class="perk-grid"></div>
+        </section>
+        <section class="panel practice-section" aria-labelledby="titleStoreTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">TITLES</p>
+              <h2 id="titleStoreTitle">限定练笔称号（双称号槽位）</h2>
+            </div>
+            <span class="muted">可与流浪小说字数/连更勋章并列展示</span>
+          </div>
+          <div id="titleSlotPreview" class="title-slot-preview"></div>
+          <div id="titleStore" class="perk-grid"></div>
+        </section>
+        <section class="panel practice-section" aria-labelledby="namecardStoreTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">NAMECARD</p>
+              <h2 id="namecardStoreTitle">作者名片装扮</h2>
+            </div>
+            <span class="muted">社区作者卡与段落署名展示</span>
+          </div>
+          <div id="namecardStore" class="perk-grid"></div>
+        </section>
+        <section class="panel practice-section" aria-labelledby="boostStoreTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">BOOST</p>
+              <h2 id="boostStoreTitle">流浪小说作品限时置顶</h2>
+            </div>
+            <span class="muted">为连载中的作品助力，获得更久曝光</span>
+          </div>
+          <div class="boost-controls">
+            <label>选择连载中作品
+              <select id="boostProject"></select>
+            </label>
+            <div id="boostStatus" class="boost-status muted" role="status"></div>
+          </div>
+          <div id="boostTiers" class="boost-tiers"></div>
+        </section>
+      </section>
+
+      <section id="panel-ledger" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-ledger">
+        <section class="panel practice-section" aria-labelledby="ledgerTitle">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">LEDGER</p>
+              <h2 id="ledgerTitle">墨滴流水</h2>
+            </div>
+            <span class="muted" id="ledgerMeta"></span>
+          </div>
+          <ul id="ledgerList" class="ledger-list"></ul>
+          <div class="section-foot">
+            <button type="button" class="ghost" id="ledgerMoreBtn" hidden>加载更多</button>
+            <span class="muted" id="ledgerStatus" role="status"></span>
+          </div>
+        </section>
+      </section>
+    </section>
+
+    <footer class="site-footer" aria-label="站点说明">
+      <h2>关于练笔工坊</h2>
+      <p>每日三题或自选出题，完成 100~1500 有效字的续写，AI 会从衔接与逻辑、专项达成、画面细节、人物情绪、语言节奏五个维度批改打分；每道题可提交初稿与两次修订稿，60 分及格即可按得分与难度倍率获得墨滴，用于解锁全站限定主题皮肤、练笔称号、作者名片与作品限时置顶。</p>
+      <div class="site-footer-links">
+        <a href="wf.html">前往流浪小说</a>
+        <a href="life.html">前往人生进度条</a>
+      </div>
+    </footer>
+  </main>
+
+  <dialog id="transferDialog" class="practice-dialog" aria-labelledby="transferTitle">
+    <div class="dialog-head">
+      <div>
+        <h2 id="transferTitle">转入流浪小说新开篇</h2>
+        <p class="muted" id="transferSummary"></p>
+      </div>
+      <button type="button" class="icon-btn" id="transferCloseBtn" aria-label="关闭">×</button>
+    </div>
+    <form id="transferForm" class="dialog-form" novalidate>
+      <label>新开篇书名
+        <input id="transferTitleInput" type="text" maxlength="80" autocomplete="off" placeholder="留空则沿用练笔题目标题">
+      </label>
+      <label class="check"><input type="checkbox" id="transferIncludePrompt" checked> 附带 AI 引文段（默认勾选）</label>
+      <p class="muted dialog-hint">转入内容以最新一稿正文为准（尚未提交时取当前草稿）；转入后可在流浪小说继续编辑并发布。</p>
+      <div id="transferStatus" class="notice-box hidden" role="alert" tabindex="-1"></div>
+      <div id="transferConflict" class="notice-box is-error hidden" role="alert">
+        <p id="transferConflictText"></p>
+        <button type="button" class="danger" id="transferForceBtn" hidden>确认覆盖并转入</button>
+      </div>
+      <div id="transferSuccess" class="notice-box is-success hidden" role="status">
+        <p>已成功转入流浪小说开篇草稿<strong id="transferSuccessTitle"></strong>。</p>
+        <a class="btn" id="transferGoLink" href="wf.html?openOpening=1">前往流浪小说继续编辑</a>
+      </div>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="transferCancelBtn">取消</button>
+        <button type="submit" id="transferConfirmBtn">确认转入</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmDialog" class="practice-dialog practice-dialog-compact" aria-labelledby="confirmTitle">
+    <div class="dialog-head">
+      <h2 id="confirmTitle">请确认</h2>
+      <button type="button" class="icon-btn" id="confirmCloseBtn" aria-label="关闭">×</button>
+    </div>
+    <p id="confirmText" class="confirm-text"></p>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button type="button" class="ghost" id="confirmCancelBtn">取消</button>
+      <button type="button" id="confirmOkBtn">确认</button>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

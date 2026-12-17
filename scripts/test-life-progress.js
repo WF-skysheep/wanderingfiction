@@ -395,7 +395,12 @@ async function run() {
 
     const afterSkip = (await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day;
     assert.deepEqual((await homeOverview(alice)).day, counts(afterSkip), '首页排除跳过的重复项，保留零分完成项');
-    assert.deepEqual(await homeOverview(bob), { date: today, todayWords: 0, day: { total: 0, done: 0 } });
+    const bobHome = await homeOverview(bob);
+    assert.equal(bobHome.date, today);
+    assert.equal(bobHome.todayWords, 0);
+    assert.deepEqual(bobHome.day, { total: 0, done: 0 });
+    // 练笔工坊概览为纯增量字段：首页进度原有字段不变。
+    assert.deepEqual(bobHome.practice, { todayCompletedCount: 0, todayDailyTotal: 3, inkBalance: 0 });
 
     // 11. 生命商店：三种积分与三种奖励互不通用
     const reward = async (body) => {

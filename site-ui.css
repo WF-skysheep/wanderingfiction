@@ -243,3 +243,19 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
   white-space: nowrap;
   clip-path: inset(50%);
 }
+
+/* 限定主题皮肤下的外观切换图标：浅色皮肤提示切到夜间，深色皮肤提示切到纸色。 */
+:root[data-appearance="celadon"] .to-paper,
+:root[data-appearance="parchment"] .to-paper,
+:root[data-appearance="pine"] .to-night,
+:root[data-appearance="indigo"] .to-night { display: none; }
+
+/* 未读消息里可跳回对应作品的条目（赞赏赠礼 / 作品置顶等）。 */
+.entry-notices-list a {
+  display: block;
+  color: var(--wf-ui-gold);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.entry-notices-list a:hover { color: var(--wf-ui-primary-ink); }

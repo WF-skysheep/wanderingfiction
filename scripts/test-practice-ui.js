@@ -1,0 +1,334 @@
+'use strict';
+
+// node scripts/test-practice-ui.js — 练笔工坊 & 墨滴权益 端到端浏览器回归（手机 390×844 + 桌面 1440×900）。
+// 本地静态站点 + 隔离 SQLite + 确定性 AI Provider，不触碰线上数据。
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const { openDatabase, runMigrations } = require('../aliyun-backend/db');
+const { createApp } = require('../aliyun-backend/wf-app');
+
+const PASSAGE = '巷子尽头的旧书店还亮着灯。她推门进去，风铃响了两声。柜台后没有人，只有一本摊开的账本，纸页自己翻了一页。她停住脚步。';
+const FOCUS_TIP = '让环境细节与人物动作互相咬合，用一个具体物件承接情绪。';
+const DRAFT_ONE = '她没有出声，只是把伞收起来靠在门边。账本上的字迹很淡，像是被水泡过。她伸手去翻，指尖刚碰到纸面，风铃又响了一声。这一次她没有回头，只是把呼吸放得很轻。柜台后面的帘子动了一下，露出一只旧式的铜铃铛，铃舌还在微微晃动。她把手缩回来，指节抵着柜沿。';
+const DRAFT_TWO = DRAFT_ONE + '她忽然明白，这本账本记的不是账，而是每一个推门进来的人。';
+const LONG_OPENING = '旧书店的账本记着每一个推门进来的人。'.repeat(30);
+
+// 确定性 AI Provider：初稿 72 分、修订稿 88 分，保证「修订只补差额墨滴」可被精确断言。
+const aiProvider = {
+  name: 'test',
+  async generatePracticePrompt(input) {
+    return {
+      title: (input.isDaily ? '每日精选' : '自选专属') + ' · ' + input.genre + ' / ' + input.skill,
+      passage: PASSAGE,
+      focusTip: FOCUS_TIP,
+    };
+  },
+  async gradePracticeSubmission(input) {
+    const attemptNo = Number(input.attemptNo) || 1;
+    const score = attemptNo === 1 ? 72 : 88;
+    return {
+      score,
+      grade: attemptNo === 1 ? 'B' : 'A',
+      dimensions: {
+        coherence: score,
+        focus: score - 4,
+        imagery: score + 2,
+        emotion: score - 2,
+        pacing: score + 1,
+      },
+      summary: '整体点评：承接自然，细节密度尚可，节奏可以再收。',
+      highlights: ['「风铃又响了一声」——用声音把紧张感落到实处。'],
+      suggestions: [
+        { quote: '她没有出声', issue: '情绪偏平', advice: '补一个细微的手部动作' },
+        { quote: '账本上的字迹很淡', issue: '信息略空', advice: '点出字迹的具体形状' },
+      ],
+      rewrites: [{ original: '她没有出声', improved: '她没有出声，指节却抵紧了柜沿。', reason: '用动作代替情绪说明。' }],
+      progressNote: attemptNo > 1 ? '相较上一稿：细节密度明显提升，节奏仍可再收。' : '',
+    };
+  },
+};
+
+async function exercise(account, other, texts) {
+  const { PASSAGE, DRAFT_ONE, DRAFT_TWO, LONG_OPENING } = texts;
+  const check = (value, label) => { if (!value) throw Error(label); };
+  const tick = () => new Promise(resolve => setTimeout(resolve, 25));
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const doc = () => frame.contentDocument;
+  const q = selector => doc().querySelector(selector);
+  const qa = selector => [...doc().querySelectorAll(selector)];
+  const visible = selector => Boolean(q(selector)?.getClientRects().length);
+  const text = selector => q(selector)?.textContent || '';
+  const theme = () => doc().documentElement.dataset.appearance;
+  const ink = () => Number(text('#inkBalanceValue').replace(/[^\d]/g, '') || 0);
+  const buttonByText = (root, label) => {
+    const buttons = [...root.querySelectorAll('button')];
+    return buttons.find(item => item.textContent.trim() === label)
+      || buttons.find(item => item.textContent.includes(label));
+  };
+  async function until(test, label) {
+    const end = performance.now() + 10000;
+    while (!test()) {
+      if (performance.now() > end) throw Error(label);
+      await tick();
+    }
+  }
+  async function load(url, ready, width, height) {
+    frame.width = width;
+    frame.height = height;
+    await new Promise(resolve => { frame.onload = resolve; frame.src = '/' + url; });
+    await until(() => visible(ready), url + ' 未就绪');
+    await tick();
+    check(doc().documentElement.scrollWidth <= Number(frame.width), url + ' 横向溢出');
+  }
+  async function api(route, method = 'GET', data) {
+    const response = await fetch('/wf/api/' + route, {
+      method,
+      headers: data ? { 'Content-Type': 'application/json' } : undefined,
+      body: data ? JSON.stringify(data) : undefined,
+      credentials: 'include',
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(route + ' 请求失败：' + (payload.error || response.status));
+    return payload;
+  }
+  const type = (selector, value) => {
+    const field = q(selector);
+    field.value = value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  // ── 1. 未登录门禁 ──
+  await load('practice.html', '#authGate', 390, 844);
+  check(!visible('#practiceApp'), '未登录不应展示练笔应用');
+  check(q('#authGateLoginLink').getAttribute('href') === 'wf.html?next=practice.html', '门禁按钮应跳登录并回跳');
+  check(qa('.home-nav a').length === 3, '主导航应为三个一级入口');
+
+  // ── 2. 登录后进入练笔工坊 ──
+  await api('auth/login', 'POST', account);
+  await load('practice.html', '#tabBar', 390, 844);
+  check(!visible('#authGate'), '登录后应隐藏门禁');
+  check(qa('#tabBar .tab').length === 4, '应有四个主标签');
+  await until(() => qa('#dailyList .prompt-card').length === 3, '每日三题应加载完成');
+  check(!visible('#dailyUnavailable'), 'AI 出题可用时不应显示重试提示');
+
+  // ── 3. 自选出题 ──
+  q('#customGenre').value = 'urban';
+  q('#customSkill').value = 'sensory';
+  q('#customDifficulty').value = 'intermediate';
+  type('#customInspiration', '雨夜的旧书店');
+  q('#customGenerateBtn').click();
+  await until(() => qa('#customList .prompt-card').length === 1, '自选题应生成');
+  check(text('#customStatus').includes('专属题已生成'), '应提示专属题已生成');
+
+  // ── 4. 打开题目并提交初稿 ──
+  qa('#dailyList .prompt-card .prompt-link')[0].click();
+  await until(() => visible('#workbench'), '工作台应打开');
+  await until(() => text('#workbenchTitle').includes('每日精选'), '工作台应切换到每日精选题目');
+  const inkBefore = ink();
+  type('#draftEditor', DRAFT_ONE);
+  await until(() => !q('#submitBtn').disabled, '有效字数达标后应可提交');
+  check(text('#submitBtn') === '提交给 AI 批改', '初稿按钮文案');
+  q('#submitBtn').click();
+  await until(() => visible('#reportBlock') || visible('#submitMessage'), '提交后应有批改报告或明确提示');
+  if (!visible('#reportBlock')) throw Error('提交未成功：' + text('#submitMessage') + '｜' + text('#draftStatus'));
+  check(text('#reportBody .score-value') === '72', '初稿总分应为 72');
+  check(text('#reportBody .grade-badge') === 'B', '初稿等级应为 B');
+  check(qa('#reportBody .dim-row').length === 5, '应展示五维评分条');
+  const sections = qa('#reportBody .report-section h4').map(node => node.textContent);
+  for (const label of ['五维细分评分', '整体点评', '亮点原句', '具体修改意见', '关键句示范改写']) {
+    check(sections.some(item => item.includes(label)), '报告缺少「' + label + '」');
+  }
+  check(qa('#reportBody .suggestion-item').length >= 2, '应展示具体修改意见');
+  check(qa('#reportBody .rewrite-item').length >= 1, '应展示示范改写');
+  check(text('#reportBody .ink-award').includes('本次获得 +'), '初稿应展示获得墨滴');
+  const inkAfterFirst = ink();
+  check(inkAfterFirst > inkBefore, '提交初稿后墨滴余额应增加');
+
+  // ── 5. 修订再评，只补差额墨滴 ──
+  const revise = buttonByText(q('#reportActions'), '按意见继续修订');
+  check(revise, '应提供「按意见继续修订」');
+  revise.click();
+  await until(() => q('#draftEditor').value.length >= DRAFT_ONE.length, '应带入最新稿正文');
+  type('#draftEditor', DRAFT_TWO);
+  check(text('#submitBtn').includes('提交修订稿复评（第 2/3 稿）'), '修订时按钮文案应更新');
+  q('#submitBtn').click();
+  await until(() => text('#reportBody .score-value') === '88', '修订稿总分应为 88');
+  await until(() => qa('#reportTabs > *').length === 2, '应可在两稿报告间切换');
+  check(visible('#reportBody .progress-note'), '修订稿应展示进步与遗留');
+  check(text('#reportBody .ink-award').includes('补差墨滴'), '修订提分应补发差额墨滴');
+  const inkAfterSecond = ink();
+  check(inkAfterSecond > inkAfterFirst, '修订提分后余额应再增加');
+
+  // ── 6. 一键转入流浪小说开篇 ──
+  const transfer = buttonByText(q('#reportActions'), '一键转入流浪小说新开篇');
+  check(transfer, '应提供「一键转入流浪小说新开篇」');
+  transfer.click();
+  await until(() => q('#transferDialog').open, '转开篇弹窗应打开');
+  type('#transferTitleInput', '账本里的名字');
+  q('#transferConfirmBtn').click();
+  await until(() => visible('#transferSuccess'), '转入应成功');
+  check(q('#transferGoLink').getAttribute('href') === 'wf.html?openOpening=1', '应提供直达编辑链接');
+  const draft = await api('writing-drafts/opening');
+  check(draft.draft && draft.draft.title === '账本里的名字', '开篇草稿应写入账号');
+  check(String(draft.draft.content || '').includes(PASSAGE), '默认应附带 AI 引文段');
+  q('#transferConfirmBtn').click();
+  await until(() => visible('#transferConflict'), '已有草稿时应提示冲突');
+  check(text('#transferConflictText').includes('账本里的名字'), '冲突提示应展示已有草稿书名');
+  q('#transferForceBtn').click();
+  await until(() => visible('#transferSuccess'), '确认覆盖后应成功');
+  q('#transferCloseBtn').click();
+
+  // ── 7. 档案与流水 ──
+  q('#tab-history').click();
+  await until(() => qa('#growthStats .stat-card').length >= 5, '成长总览应展示');
+  await until(() => text('#dimensionChart').includes('衔接'), '五维均分图应展示');
+  check(qa('#trendList .trend-row').length >= 2, '近期趋势应展示两稿');
+  check(Boolean(q('#weaknessPracticeBtn')), '应提供针对薄弱项出题入口');
+  q('#tab-ledger').click();
+  await until(() => qa('#ledgerList li').length >= 2, '墨滴流水应有记录');
+
+  // ── 8. 墨滴商城：解锁限定皮肤并跨页同步 ──
+  q('#tab-store').click();
+  await until(() => qa('#themeStore .perk-card').length === 6, '应展示 2 套内置 + 4 套限定皮肤');
+  buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '解锁').click();
+  await until(() => q('#confirmDialog').open, '解锁应弹出确认');
+  q('#confirmOkBtn').click();
+  await until(() => !q('#confirmDialog').open, '确认后弹窗应关闭');
+  await until(() => buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '立即应用'), '解锁后应可应用');
+  buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '立即应用').click();
+  await until(() => theme() === 'celadon', '应即时换肤');
+  check(doc().documentElement.scrollWidth <= 390, '换肤后不应横向溢出');
+  await load('index.html', '.home-button', 390, 844);
+  check(theme() === 'celadon', '首页应同步限定皮肤');
+  check(qa('.home-button').length === 3, '首页应有三个入口');
+  await load('practice.html', '#tabBar', 390, 844);
+  check(theme() === 'celadon', '返回练笔工坊应保持皮肤');
+
+  // ── 9. 解锁并佩戴限定称号与名片装扮 ──
+  q('#tab-store').click();
+  await until(() => qa('#titleStore .perk-card').length === 5, '应展示 5 档限定称号');
+  buttonByText(q('#titleStore .perk-card[data-perk-key="title_ink_apprentice"]'), '解锁').click();
+  await until(() => q('#confirmDialog').open, '称号解锁应确认');
+  q('#confirmOkBtn').click();
+  await until(() => !q('#confirmDialog').open, '确认后弹窗应关闭');
+  await until(() => buttonByText(q('#titleStore .perk-card[data-perk-key="title_ink_apprentice"]'), '佩戴'), '解锁后应可佩戴');
+  buttonByText(q('#titleStore .perk-card[data-perk-key="title_ink_apprentice"]'), '佩戴').click();
+  await until(() => visible('#titleStore .perk-card[data-perk-key="title_ink_apprentice"] .perk-state'), '应显示佩戴中');
+  await until(() => qa('#namecardStore .perk-card').length === 3, '应展示 3 款名片装扮');
+  buttonByText(q('#namecardStore .perk-card[data-perk-key="card_vermilion_seal"]'), '解锁').click();
+  await until(() => q('#confirmDialog').open, '名片解锁应确认');
+  q('#confirmOkBtn').click();
+  await until(() => !q('#confirmDialog').open, '确认后弹窗应关闭');
+  await until(() => buttonByText(q('#namecardStore .perk-card[data-perk-key="card_vermilion_seal"]'), '佩戴'), '名片解锁后应可佩戴');
+  buttonByText(q('#namecardStore .perk-card[data-perk-key="card_vermilion_seal"]'), '佩戴').click();
+  await until(() => visible('#namecardStore .perk-card[data-perk-key="card_vermilion_seal"] .perk-state'), '名片应显示佩戴中');
+  const me = await api('auth/me');
+  check(me.preferences && me.preferences.equippedPracticeTitleKey === 'title_ink_apprentice', '称号应同步到账号');
+  check(me.preferences && me.preferences.equippedNamecardKey === 'card_vermilion_seal', '名片应同步到账号');
+  check(me.preferences && me.preferences.activeTheme === 'celadon', '主题应同步到账号');
+
+  // ── 10. 流浪小说：双称号并列 + 墨滴置顶 ──
+  const novel = await api('projects', 'POST', { name: '练笔转来的开篇', openingMode: 'manual', openingText: LONG_OPENING });
+  const awards = await api('writing-awards/me');
+  const unlocked = (awards.awards || []).find(item => item.unlocked);
+  check(unlocked, '发布长文后应解锁写作勋章');
+  await api('writing-awards/equip', 'POST', { awardKey: unlocked.key });
+  await load('wf.html?project=' + novel.projectId, '.js-reader', 390, 844);
+  await until(() => qa('#projectDetail .practice-title-pill').length > 0, '段落头应展示墨滴限定称号');
+  check(qa('#projectDetail .award-pill').length > 0, '段落头应同时展示写作勋章');
+  check(doc().documentElement.scrollWidth <= 390, '双称号并列不应横向溢出');
+  await until(() => Boolean(q('.js-boost-project')), '连载中作品应提供墨滴置顶按钮');
+  q('.js-boost-project').click();
+  await until(() => q('#boostDialog') && q('#boostDialog').open, '置顶弹窗应打开');
+  await until(() => qa('#boostTierGrid [data-boost-tier]').length === 2, '应展示两档置顶时长');
+  q('#boostTierGrid [data-boost-tier="boost_24h"]').click();
+  await until(() => !q('#confirmBoostBtn').disabled, '选择档位后应可确认');
+  q('#confirmBoostBtn').click();
+  await until(() => !q('#boostDialog').open, '置顶成功后弹窗应关闭');
+  await until(() => qa('.boost-badge').length > 0 || visible('.boost-banner.active'), '作品应显示限时置顶状态');
+
+  // ── 11. 段落文房赠礼 ──
+  await api('auth/logout', 'POST', {});
+  await api('auth/login', 'POST', other);
+  const otherNovel = await api('projects', 'POST', { name: '别人的连载', openingMode: 'manual', openingText: '这是一段由另一位作者写下的开篇，足够让页面渲染出段落操作区。' });
+  await api('auth/logout', 'POST', {});
+  await api('auth/login', 'POST', account);
+  await load('wf.html?project=' + otherNovel.projectId, '.js-gift-line', 390, 844);
+  const giftButton = q('.js-gift-line');
+  check(giftButton, '非本人段落应提供赠礼按钮');
+  giftButton.click();
+  await until(() => q('#giftSendDialog') && q('#giftSendDialog').open, '赠礼弹窗应打开');
+  await until(() => qa('#giftOptions [data-gift-key]').length === 4, '应展示四档文房礼物');
+  await until(() => !q('#confirmGiftSend').disabled, '默认选中礼物后应可赠送');
+  type('#giftMessage', '这一段写得真好。');
+  q('#confirmGiftSend').click();
+  await until(() => !q('#giftSendDialog').open, '赠送成功后弹窗应关闭');
+  await until(() => qa('.gift-summary').length > 0, '段落应显示礼物汇总条');
+  check(text('.gift-summary').includes('墨'), '礼物汇总应展示礼物徽记');
+
+  // ── 12. 桌面视口无横向溢出 ──
+  await load('index.html', '.home-button', 1440, 900);
+  check(qa('.home-button').length === 3, '桌面首页应有三个入口');
+  await load('practice.html', '#tabBar', 1440, 900);
+  check(qa('#tabBar .tab').length === 4, '桌面应有四个主标签');
+  await load('wf.html?project=' + novel.projectId, '.js-reader', 1440, 900);
+  await until(() => qa('#projectDetail .practice-title-pill').length > 0, '桌面应展示双称号');
+}
+
+async function main() {
+  const root = path.resolve(__dirname, '..');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-practice-ui-'));
+  const db = openDatabase(path.join(dir, 'test.db'));
+  let server, chrome, exited, timer;
+  try {
+    runMigrations(db);
+    const account = { username: 'practice_ui', password: crypto.randomUUID() };
+    const other = { username: 'practice_other', password: crypto.randomUUID() };
+    const stamp = new Date().toISOString();
+    const insertUser = db.prepare("INSERT INTO users (id,username,password_hash,role,created_at) VALUES (?,?,?,'user',?)");
+    insertUser.run('practice_ui_id', account.username, bcrypt.hashSync(account.password, 4), stamp);
+    insertUser.run('practice_other_id', other.username, bcrypt.hashSync(other.password, 4), stamp);
+    db.prepare('INSERT INTO ink_accounts (user_id, balance, total_earned, total_spent, updated_at) VALUES (?, ?, ?, 0, ?)')
+      .run('practice_ui_id', 3000, 3000, stamp);
+
+    const app = express();
+    app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
+    for (const name of ['index', 'wf', 'life', 'worldbook', 'practice']) {
+      const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
+      app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
+    }
+    app.get(/^\/(?:site-[a-z-]+|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-bg(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
+    let finish;
+    const done = new Promise(resolve => { finish = resolve; });
+    app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });
+    app.get('/test', (_, res) => res.type('html').send('<!doctype html><meta charset="utf-8"><body><script>\n'
+      + '(' + exercise.toString() + ')(' + JSON.stringify(account) + ', ' + JSON.stringify(other) + ', ' + JSON.stringify({ PASSAGE, DRAFT_ONE, DRAFT_TWO, LONG_OPENING }) + ')'
+      + '.then(() => ({ ok: true }), e => ({ error: e.stack }))'
+      + '.then(result => fetch("/result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(result) }))\n'
+      + '</script>'));
+    app.use(createApp({ db, siteRoot: root, aiProvider, requireRegisterEmail: false, requireEmailBinding: false }));
+    server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const bin = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
+    chrome = spawn(bin, ['--headless', '--disable-background-networking', '--no-first-run', '--window-size=1440,1000',
+      '--user-data-dir=' + dir + '/profile', 'http://127.0.0.1:' + server.address().port + '/test'], { stdio: 'ignore' });
+    exited = once(chrome, 'exit');
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('Chrome 测试超时')), 90000); });
+    const result = await Promise.race([done, timeout, exited.then(() => { throw Error('Chrome 提前退出'); })]);
+    if (!result.ok) throw Error(result.error);
+    console.log('practice UI browser test passed (390px + 1440px)');
+  } finally {
+    clearTimeout(timer);
+    if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }
+    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    db.close();
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* 临时目录清理失败不影响结论 */ }
+  }
+}
+
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

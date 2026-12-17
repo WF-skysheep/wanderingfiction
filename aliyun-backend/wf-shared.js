@@ -92,6 +92,8 @@ const NOTIFICATION_KINDS = new Set([
   'worldbook',
   'worldbook_proposal',
   'award',
+  'gift',
+  'boost',
 ]);
 const NOTIFICATION_KIND_LABELS = {
   system: '系统通知',
@@ -103,6 +105,8 @@ const NOTIFICATION_KIND_LABELS = {
   worldbook: '历史世界书',
   worldbook_proposal: '历史世界书',
   award: '写作勋章',
+  gift: '赞赏赠礼',
+  boost: '作品置顶',
 };
 const NOTIFICATION_ACTIONS = new Set([
   '',

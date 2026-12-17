@@ -48,6 +48,21 @@ const { registerPacaRoutes } = require('./routes/paca');
 const { registerLifeRoutes, getTodayCounts } = require('./routes/life');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
+const {
+  DEFAULT_MAX_DAILY_PRACTICE_GRADES,
+  DEFAULT_MAX_DAILY_CUSTOM_PROMPTS,
+  PROJECT_BOOST_COOLDOWN_HOURS,
+  MAX_DAILY_GIFT_INK_TO_SAME_AUTHOR,
+} = require('./practice-catalog');
+const {
+  registerPracticeRoutes,
+  getInkBalance,
+  getUserPreferences,
+  getCreatorPerkFields,
+  getProjectBoostFields,
+  getContinuationGiftSummaries,
+  getPracticeOverview,
+} = require('./routes/practice');
 
 function createApp({
   db,
@@ -59,6 +74,10 @@ function createApp({
   corsOrigin,
   siteRoot,
   writerLockTimeoutMs,
+  maxDailyPracticeGrades,
+  maxDailyCustomPrompts,
+  projectBoostCooldownHours,
+  maxDailyGiftInkToSameAuthor,
 } = {}) {
   if (!db) throw new Error('db is required');
   if (typeof db.function === 'function') {
@@ -101,6 +120,23 @@ function createApp({
     1,
     Math.round((resolvedWriterLockTimeoutMs / (60 * 60 * 1000)) * 10) / 10
   );
+  // 练笔工坊与墨滴权益的可测试安全阀：显式参数 > 领域默认值。
+  const resolvedMaxDailyPracticeGrades =
+    Number.isFinite(Number(maxDailyPracticeGrades)) && Number(maxDailyPracticeGrades) > 0
+      ? Math.trunc(Number(maxDailyPracticeGrades))
+      : DEFAULT_MAX_DAILY_PRACTICE_GRADES;
+  const resolvedMaxDailyCustomPrompts =
+    Number.isFinite(Number(maxDailyCustomPrompts)) && Number(maxDailyCustomPrompts) > 0
+      ? Math.trunc(Number(maxDailyCustomPrompts))
+      : DEFAULT_MAX_DAILY_CUSTOM_PROMPTS;
+  const resolvedProjectBoostCooldownHours =
+    Number.isFinite(Number(projectBoostCooldownHours)) && Number(projectBoostCooldownHours) >= 0
+      ? Number(projectBoostCooldownHours)
+      : PROJECT_BOOST_COOLDOWN_HOURS;
+  const resolvedMaxDailyGiftInkToSameAuthor =
+    Number.isFinite(Number(maxDailyGiftInkToSameAuthor)) && Number(maxDailyGiftInkToSameAuthor) > 0
+      ? Math.trunc(Number(maxDailyGiftInkToSameAuthor))
+      : MAX_DAILY_GIFT_INK_TO_SAME_AUTHOR;
 
   // 限流：认证接口按 IP 防暴力破解；登录后写接口与 AI 接口优先按用户 ID 限流避免共享 NAT 误伤。
   const userOrIpKey = (req) => (req.user?.id ? `u:${req.user.id}` : '');
@@ -588,6 +624,10 @@ function createApp({
       collaborationStatus,
       collaborationStatusLabel: CREATOR_COLLABORATION_LABELS[collaborationStatus],
       equippedAward,
+      equippedPracticeTitle: extra.equippedPracticeTitle || null,
+      equippedNamecard: extra.equippedNamecard || null,
+      receivedGiftsCount: Number(extra.receivedGiftsCount || 0),
+      receivedGiftsInk: Number(extra.receivedGiftsInk || 0),
       unlockedAwardCount: extra.unlockedAwardCount !== undefined
         ? extra.unlockedAwardCount
         : Number(row.unlocked_award_count || 0),
@@ -609,6 +649,9 @@ function createApp({
     };
     if (Array.isArray(extra.awards)) {
       profile.awards = extra.awards;
+    }
+    if (extra.inkBalance !== undefined) {
+      profile.inkBalance = Number(extra.inkBalance || 0);
     }
     if (extra.archivedWorldbookCount !== undefined) {
       profile.archivedWorldbookCount = Number(extra.archivedWorldbookCount || 0);
@@ -644,12 +687,18 @@ function createApp({
     const archivedWorldbookCount = row.id === viewerId
       ? Number(db.prepare('SELECT COUNT(*) AS c FROM worldbooks WHERE owner_id = ?').get(row.id)?.c || 0)
       : undefined;
+    const perkFields = getCreatorPerkFields(db, [row.id]).get(row.id) || {};
     return mapCreatorProfile(row, viewerId, {
       metrics: awardData.summary,
       equippedAward: awardData.summary.equippedAward,
       unlockedAwardCount: unlockedAwards.length,
       awards: unlockedAwards,
       archivedWorldbookCount,
+      equippedPracticeTitle: perkFields.equippedPracticeTitle,
+      equippedNamecard: perkFields.equippedNamecard,
+      receivedGiftsCount: perkFields.receivedGiftsCount,
+      receivedGiftsInk: perkFields.receivedGiftsInk,
+      inkBalance: row.id === viewerId ? getInkBalance(db, row.id) : undefined,
     });
   }
 
@@ -824,8 +873,18 @@ function createApp({
              cp.specialties LIKE ? ESCAPE '\\')`
       )
       .get(...searchArgs).count;
+    const perkMap = getCreatorPerkFields(db, rows.map((row) => row.id));
     return {
-      creators: rows.map((row) => mapCreatorProfile(row, viewerId)),
+      creators: rows.map((row) => {
+        const fields = perkMap.get(row.id) || {};
+        return mapCreatorProfile(row, viewerId, {
+          equippedPracticeTitle: fields.equippedPracticeTitle,
+          equippedNamecard: fields.equippedNamecard,
+          receivedGiftsCount: fields.receivedGiftsCount,
+          receivedGiftsInk: fields.receivedGiftsInk,
+          inkBalance: row.id === viewerId ? getInkBalance(db, row.id) : undefined,
+        });
+      }),
       total: Number(total || 0),
       limit,
       offset,
@@ -2309,7 +2368,12 @@ function createApp({
     for (const row of recent.iterate(userId, date, date)) {
       if (beijingDateKeyFromTimestamp(row.created_at) === date) todayWords += Number(row.words || 0);
     }
-    return { date, todayWords, day: getTodayCounts(db, userId, date) };
+    return {
+      date,
+      todayWords,
+      day: getTodayCounts(db, userId, date),
+      practice: getPracticeOverview(db, userId),
+    };
   }
 
   function getCreatorWorkspace(user) {
@@ -2771,6 +2835,18 @@ function createApp({
     releaseExpiredWriterLocks,
     computeLockExpiresAt,
     writerLockTimeoutHours,
+    maxDailyPracticeGrades: resolvedMaxDailyPracticeGrades,
+    maxDailyCustomPrompts: resolvedMaxDailyCustomPrompts,
+    projectBoostCooldownHours: resolvedProjectBoostCooldownHours,
+    maxDailyGiftInkToSameAuthor: resolvedMaxDailyGiftInkToSameAuthor,
+    getInkBalance: (userId) => getInkBalance(db, userId),
+    getUserPreferences: (userId) => getUserPreferences(db, userId),
+    getCreatorPerkFields: (userIds) => getCreatorPerkFields(db, userIds),
+    getProjectBoostFields: (projectIds) =>
+      getProjectBoostFields(db, projectIds, resolvedProjectBoostCooldownHours),
+    getContinuationGiftSummaries: (continuationIds) =>
+      getContinuationGiftSummaries(db, continuationIds),
+    getPracticeOverview: (userId) => getPracticeOverview(db, userId),
   };
 
   registerAuthAssistantRoutes(app, routeContext);
@@ -2780,6 +2856,7 @@ function createApp({
   registerLifeRoutes(app, routeContext);
   registerProjectsCollaborationRoutes(app, routeContext);
   registerWritingAdminRoutes(app, routeContext);
+  registerPracticeRoutes(app, routeContext);
 
   app.use((err, _req, res, next) => {
     if (res.headersSent) return next(err);

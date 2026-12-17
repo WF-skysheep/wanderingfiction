@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
@@ -34,6 +35,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -59,6 +61,12 @@ public final class MainActivity extends Activity {
     private boolean emailBindRequired;
     private boolean bindGateShown;
 
+    private static final String APPEARANCE_PREFERENCES = "wf_appearance";
+    private static final String APPEARANCE_THEME_KEY = "active_theme";
+    private final List<String> unlockedThemes = new ArrayList<>();
+    private JSONObject preferences = new JSONObject();
+    private int inkBalance;
+
     private static final class NavItem {
         final String section;
         final LinearLayout root;
@@ -79,6 +87,7 @@ public final class MainActivity extends Activity {
         api = new ApiClient(this);
         api.setEmailBindRequiredListener(this::onEmailBindRequired);
         updateManager = new AppUpdateManager(this);
+        applyCachedTheme();
         setContentView(buildShell());
         configureSystemBars();
         configureInsets();
@@ -134,6 +143,152 @@ public final class MainActivity extends Activity {
 
     public void setUnreadCount(int value) {
         unreadCount = Math.max(0, value);
+    }
+
+    // ── 全端动态主题与墨滴权益 ──
+
+    public int inkBalance() {
+        return inkBalance;
+    }
+
+    /** 业务接口返回最新余额时回写，避免其它入口展示陈旧墨滴数。 */
+    public void setInkBalance(int value) {
+        inkBalance = Math.max(0, value);
+    }
+
+    public JSONObject preferences() {
+        return preferences;
+    }
+
+    public List<String> unlockedThemes() {
+        return unlockedThemes;
+    }
+
+    /** 限定皮肤需账号已解锁；内置的 night / paper 始终可用。 */
+    public boolean isThemeUnlocked(String themeKey) {
+        if (!Ui.isLimitedTheme(themeKey)) return true;
+        return unlockedThemes.contains(themeKey);
+    }
+
+    /** 顶栏快捷切换顺序：night → paper → 已解锁的限定皮肤（按全站固定顺序）。 */
+    public List<String> themeCycle() {
+        List<String> cycle = new ArrayList<>();
+        cycle.add(Ui.THEME_NIGHT);
+        cycle.add(Ui.THEME_PAPER);
+        for (String key : Ui.THEME_KEYS) {
+            if (Ui.isLimitedTheme(key) && unlockedThemes.contains(key)) cycle.add(key);
+        }
+        return cycle;
+    }
+
+    public void cycleTheme() {
+        List<String> cycle = themeCycle();
+        int index = cycle.indexOf(Ui.currentTheme());
+        String next = cycle.get((index + 1) % cycle.size());
+        switchTheme(next, true);
+        Ui.toast(this, "已切换主题：" + Ui.themeName(next));
+    }
+
+    /** 切换全端主题：更新色板、写本机缓存、重建外壳与当前屏幕，并按需同步云端。 */
+    public void switchTheme(String themeKey, boolean syncServer) {
+        String resolved = themeKey == null ? "" : themeKey.trim();
+        if (!isThemeUnlocked(resolved)) resolved = Ui.THEME_NIGHT;
+        if (!Ui.applyTheme(resolved)) return;
+        cacheTheme(resolved);
+        rebuildShell();
+        if (!syncServer || !isLoggedIn() || isEmailBindRequired()) return;
+        api.equipInkPerk("theme", resolved, new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                JSONObject prefs = data.optJSONObject("preferences");
+                if (prefs == null) return;
+                preferences = prefs;
+                syncUnlockedThemes();
+            }
+
+            @Override
+            public void onError(String message, int status) {
+            }
+        });
+    }
+
+    /** 练笔工坊「一键转开篇」成功后：直达流浪小说并打开开篇草稿编辑框。 */
+    public void openNovelOpeningDraft() {
+        requireLogin(() -> navigate(new NovelScreen(this, true)));
+    }
+
+    public void openPracticeStore() {
+        requireLogin(() -> navigate(new PracticeScreen(this, PracticeScreen.TAB_STORE)));
+    }
+
+    private void cacheTheme(String themeKey) {
+        getSharedPreferences(APPEARANCE_PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putString(APPEARANCE_THEME_KEY, themeKey)
+            .apply();
+    }
+
+    private void applyCachedTheme() {
+        String cached = getSharedPreferences(APPEARANCE_PREFERENCES, Context.MODE_PRIVATE)
+            .getString(APPEARANCE_THEME_KEY, Ui.THEME_NIGHT);
+        if (!Ui.applyTheme(cached)) Ui.applyTheme(Ui.THEME_NIGHT);
+    }
+
+    private boolean applyLocalTheme(String themeKey) {
+        if (!Ui.applyTheme(themeKey)) return false;
+        cacheTheme(themeKey);
+        return true;
+    }
+
+    private void syncUnlockedThemes() {
+        unlockedThemes.clear();
+        JSONArray unlocked = preferences.optJSONArray("unlockedThemes");
+        if (unlocked == null) return;
+        for (int i = 0; i < unlocked.length(); i++) {
+            String key = unlocked.optString(i, "");
+            if (Ui.isLimitedTheme(key) && !unlockedThemes.contains(key)) unlockedThemes.add(key);
+        }
+    }
+
+    /** 消费 /auth/me 的墨滴余额与外观偏好，返回本次是否发生了主题变化。 */
+    private boolean applySessionAppearance(JSONObject data) {
+        if (data == null) return false;
+        if (!data.optBoolean("loggedIn", user != null)) return resetAppearanceForGuest();
+        inkBalance = data.optInt("inkBalance", inkBalance);
+        JSONObject prefs = data.optJSONObject("preferences");
+        if (prefs != null) preferences = prefs;
+        syncUnlockedThemes();
+        String serverTheme = preferences.optString("activeTheme", "");
+        String localTheme = Ui.currentTheme();
+        if (!serverTheme.isEmpty() && isThemeUnlocked(serverTheme)) {
+            return serverTheme.equals(localTheme) ? false : applyLocalTheme(serverTheme);
+        }
+        if (Ui.isLimitedTheme(localTheme) && !unlockedThemes.contains(localTheme)) {
+            return applyLocalTheme(Ui.THEME_NIGHT);
+        }
+        return false;
+    }
+
+    /** 未登录 / 退出登录：清空解锁记录，限定皮肤回落暗夜活字。 */
+    private boolean resetAppearanceForGuest() {
+        unlockedThemes.clear();
+        preferences = new JSONObject();
+        inkBalance = 0;
+        if (Ui.isLimitedTheme(Ui.currentTheme())) return applyLocalTheme(Ui.THEME_NIGHT);
+        return false;
+    }
+
+    /** 主题变化后重建外壳（顶栏 / 底部导航 / 系统栏）与当前屏幕视图。 */
+    private void rebuildShell() {
+        AppScreen visibleScreen = currentScreen;
+        setContentView(buildShell());
+        configureSystemBars();
+        configureInsets();
+        if (visibleScreen == null) {
+            content.addView(Ui.loading(this));
+        } else {
+            display(visibleScreen);
+        }
     }
 
     public void openNotification(JSONObject notification) {
@@ -208,6 +363,8 @@ public final class MainActivity extends Activity {
                 targetId,
                 projectName
             ));
+        // 墨滴权益通知（kind = gift / boost）由后端统一带 action = "project"，
+        // 因此与作品类通知一样直达对应作品详情，无需额外分支。
         } else if (!projectId.isEmpty() && (
             "project".equals(action) ||
             "tasks".equals(action) ||
@@ -258,7 +415,10 @@ public final class MainActivity extends Activity {
         user = userData;
         unreadCount = 0;
         emailBindRequired = user != null && bindRequired;
+        applySessionAppearance(userData);
         refreshCurrent();
+        // 登录响应不含墨滴余额与装扮偏好，登录后立刻拉取会话补齐跨设备外观。
+        refreshSession(null);
     }
 
     /** 业务接口返回 403 + EMAIL_BIND_REQUIRED：立刻把主内容区换成不可绕过的绑定界面。 */
@@ -294,8 +454,10 @@ public final class MainActivity extends Activity {
         unreadCount = 0;
         emailBindRequired = false;
         bindGateShown = false;
+        resetAppearanceForGuest();
         Ui.toast(this, "已退出登录");
         showRoot(new HomeScreen(this));
+        rebuildShell();
     }
 
     public void refreshSession(Runnable finished) {
@@ -307,21 +469,32 @@ public final class MainActivity extends Activity {
                 unreadCount = data.optInt("unreadCount", 0);
                 emailBindRequired = user != null && data.optBoolean("emailBindRequired", false);
                 if (user == null && api.hasSession()) api.clearSession();
+                boolean themeChanged = applySessionAppearance(data);
                 if (finished != null) finished.run();
-                if (refreshVisibleScreen && currentScreen != null) refreshCurrent();
+                if (themeChanged) {
+                    rebuildShell();
+                } else if (refreshVisibleScreen && currentScreen != null) {
+                    refreshCurrent();
+                }
             }
 
             @Override
             public void onError(String message, int status) {
                 boolean refreshVisibleScreen = currentScreen != null;
+                boolean themeChanged = false;
                 if (status == 401) {
                     user = null;
                     unreadCount = 0;
                     emailBindRequired = false;
                     api.clearSession();
+                    themeChanged = resetAppearanceForGuest();
                 }
                 if (finished != null) finished.run();
-                if (refreshVisibleScreen && currentScreen != null) refreshCurrent();
+                if (themeChanged) {
+                    rebuildShell();
+                } else if (refreshVisibleScreen && currentScreen != null) {
+                    refreshCurrent();
+                }
             }
         });
     }
@@ -413,6 +586,11 @@ public final class MainActivity extends Activity {
         title.setEllipsize(TextUtils.TruncateAt.END);
         top.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
+        ImageButton themeButton = Ui.iconButton(this, R.drawable.ic_theme, "切换主题");
+        themeButton.setImageTintList(ColorStateList.valueOf(Ui.GOLD));
+        themeButton.setOnClickListener(view -> cycleTheme());
+        top.addView(themeButton);
+
         ImageButton assistant = Ui.iconButton(this, R.drawable.ic_assistant, "AI 助手");
         assistant.setImageTintList(ColorStateList.valueOf(Ui.GOLD));
         assistant.setOnClickListener(view -> AssistantDialog.show(this));
@@ -444,7 +622,7 @@ public final class MainActivity extends Activity {
         bottomBar.setGravity(Gravity.CENTER);
         int bottomPadding = Ui.dp(this, compact ? 2 : 4);
         bottomBar.setPadding(bottomPadding, bottomPadding, bottomPadding, bottomPadding);
-        bottomBar.setBackgroundColor(Ui.PANEL);
+        bottomBar.setBackgroundColor(Ui.NAV);
         shell.addView(bottomBar, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, compact ? 58 : 64)
         ));
@@ -455,10 +633,16 @@ public final class MainActivity extends Activity {
             () -> showRoot(new HomeScreen(this))
         );
         addNavItem(
-            "功能",
-            R.drawable.ic_grid,
-            AppScreen.NAV_FEATURES,
-            () -> showRoot(new FeaturesScreen(this))
+            "小说",
+            R.drawable.ic_story,
+            AppScreen.NAV_NOVEL,
+            () -> showRoot(new NovelScreen(this))
+        );
+        addNavItem(
+            "练笔",
+            R.drawable.ic_pen,
+            AppScreen.NAV_PRACTICE,
+            () -> requireLogin(() -> showRoot(new PracticeScreen(this)))
         );
         addNavItem(
             "进度",
@@ -526,7 +710,7 @@ public final class MainActivity extends Activity {
 
     private RippleDrawable navBackground(boolean selected) {
         return new RippleDrawable(
-            ColorStateList.valueOf(Color.argb(46, 201, 70, 40)),
+            ColorStateList.valueOf(Ui.PRIMARY_SOFT),
             Ui.background(
                 selected ? Ui.PRIMARY_SOFT : Color.TRANSPARENT,
                 selected ? Ui.PRIMARY_LINE : Color.TRANSPARENT,
@@ -601,20 +785,26 @@ public final class MainActivity extends Activity {
 
     private void configureSystemBars() {
         Window window = getWindow();
+        // 浅色主题下系统栏图标改用深色前景，保证状态栏与导航栏文字可读。
+        boolean light = Ui.isLightTheme();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.setDecorFitsSystemWindows(false);
             window.setStatusBarColor(Color.TRANSPARENT);
-            window.setNavigationBarColor(Ui.PANEL);
+            window.setNavigationBarColor(Ui.NAV);
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
                 int flags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(0, flags);
+                controller.setSystemBarsAppearance(light ? flags : 0, flags);
             }
         } else {
             window.setStatusBarColor(Ui.PANEL);
-            window.setNavigationBarColor(Ui.PANEL);
-            window.getDecorView().setSystemUiVisibility(0);
+            window.setNavigationBarColor(Ui.NAV);
+            int visibility = light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
+            if (light && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                visibility |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            window.getDecorView().setSystemUiVisibility(visibility);
         }
     }
 
@@ -642,15 +832,7 @@ public final class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        AppScreen visibleScreen = currentScreen;
-        setContentView(buildShell());
-        configureSystemBars();
-        configureInsets();
-        if (visibleScreen == null) {
-            content.addView(Ui.loading(this));
-        } else {
-            display(visibleScreen);
-        }
+        rebuildShell();
     }
 
     private void handleBackNavigation() {

@@ -105,19 +105,13 @@ public final class HomeScreen implements AppScreen {
             Button login = Ui.button(activity, "登录或注册", true);
             login.setOnClickListener(view -> activity.showAuthDialog(null));
             heroActions.addView(login, new LinearLayout.LayoutParams(0, Ui.dp(activity, 42), 1));
-        } else {
-            Button novelBtn = Ui.button(activity, "流浪小说", true);
-            novelBtn.setOnClickListener(view -> activity.navigate(new NovelScreen(activity)));
-            heroActions.addView(novelBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
-
-            Button lifeBtn = Ui.softButton(activity, "人生进度条");
-            lifeBtn.setOnClickListener(view -> activity.navigate(new LifeProgressScreen(activity)));
-            LinearLayout.LayoutParams lifeParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1);
-            lifeParams.leftMargin = Ui.dp(activity, 8);
-            heroActions.addView(lifeBtn, lifeParams);
         }
         hero.addView(heroActions);
         page.addView(hero);
+
+        // 与网页端首页一致：三大核心入口卡片。
+        page.addView(Ui.sectionTitle(activity, "创作入口"));
+        page.addView(buildEntryCards());
 
         if (activity.isLoggedIn()) {
             page.addView(Ui.sectionTitle(activity, "创作工作台"));
@@ -131,6 +125,96 @@ public final class HomeScreen implements AppScreen {
         page.addView(FeaturesScreen.moduleGrid(activity, true));
 
         return Ui.scroll(activity, page);
+    }
+
+    /** 首页三大入口：流浪小说 / 练笔工坊 / 人生进度条。 */
+    private View buildEntryCards() {
+        LinearLayout column = Ui.column(activity);
+        entryCard(
+            column,
+            "流浪小说",
+            "接力续写已有的故事，或写一个新开篇",
+            Ui.PRIMARY,
+            () -> activity.navigate(new NovelScreen(activity))
+        );
+        column.addView(Ui.space(activity, 8));
+        TextView practiceMeta = entryCardWithMeta(
+            column,
+            "练笔工坊",
+            defaultPracticeMeta(),
+            Ui.GOLD,
+            () -> activity.navigate(new PracticeScreen(activity))
+        );
+        column.addView(Ui.space(activity, 8));
+        entryCard(
+            column,
+            "人生进度条",
+            "主线、支线、日常与生命商店",
+            Ui.BLUE,
+            () -> activity.requireLogin(() -> activity.navigate(new LifeProgressScreen(activity)))
+        );
+        loadPracticeOverview(practiceMeta);
+        return column;
+    }
+
+    private String defaultPracticeMeta() {
+        return "AI 出题续写，赚墨滴换站内权益";
+    }
+
+    /** 只读聚合 /auth/me?overview=1 的 overview.practice，展示今日练笔进度与墨滴余额。 */
+    private void loadPracticeOverview(TextView meta) {
+        activity.api().get("/auth/me?overview=1", new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                JSONObject overview = data.optJSONObject("overview");
+                JSONObject practice = overview == null ? null : overview.optJSONObject("practice");
+                if (practice == null) {
+                    meta.setText(defaultPracticeMeta());
+                    return;
+                }
+                int done = practice.optInt("todayCompletedCount", 0);
+                int total = practice.optInt("todayDailyTotal", 3);
+                String ink = Ui.formatNumber(practice.optInt("inkBalance", 0)) + " 墨滴";
+                meta.setText(done > 0
+                    ? "今日已练 " + done + " / " + total + " 题 · " + ink
+                    : "今日 " + total + " 道新题待续写 · " + ink);
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                meta.setText(defaultPracticeMeta());
+            }
+        });
+    }
+
+    private void entryCard(
+        LinearLayout parent,
+        String title,
+        String detail,
+        int accent,
+        Runnable action
+    ) {
+        entryCardWithMeta(parent, title, detail, accent, action);
+    }
+
+    private TextView entryCardWithMeta(
+        LinearLayout parent,
+        String title,
+        String detail,
+        int accent,
+        Runnable action
+    ) {
+        LinearLayout card = Ui.panel(activity);
+        card.setBackground(Ui.leftAccentCard(Ui.SURFACE, Ui.BORDER_STRONG, accent, activity));
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(view -> action.run());
+        card.addView(Ui.heading(activity, title, 16));
+        TextView meta = Ui.text(activity, detail, 12, Ui.MUTED);
+        meta.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        card.addView(meta);
+        parent.addView(card);
+        return meta;
     }
 
     private View buildCreatorWorkspace() {

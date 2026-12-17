@@ -112,7 +112,7 @@ npm test
 
 ## Android APK
 
-Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`。采用与网站一致的暗夜活字（墨玉与朱砂）深色风格，主要功能为流浪小说与人生进度条（今日清单 / 目标 / 复盘 / 生命商店）双入口，并同步接力广场（等你接力 / 全站新鲜接力流 / 追更与动态 / 写作勋章墙）、项目大厅搜索筛选与最近阅读、长篇十段分组导航、段落目录与本机阅读进度、通知未读分页与精准定位、草稿/商店冲突保护、全员强制绑定邮箱门禁、主流邮箱唯一认证、账号找回与历史世界书只读归档，数据与网页端实时同步。正式版本以下载清单为准。
+Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`。默认采用与网站一致的暗夜活字（墨玉与朱砂）深色风格，并支持暗夜活字 / 日间纸色 / 青玉宣纸 / 古籍羊皮 / 松烟墨绿 / 靛蓝夜航共 6 套主题皮肤随账号跨设备同步。主要功能为流浪小说、练笔工坊与人生进度条（今日清单 / 目标 / 复盘 / 生命商店）三大入口，并同步墨滴权益商城（限定主题皮肤 / 限定练笔称号 / 作者名片装扮 / 作品限时置顶）、墨滴流水、AI 五维批改与改稿复评、一键转开篇、双称号并列与段落文房赠礼、接力广场（等你接力 / 全站新鲜接力流 / 追更与动态 / 写作勋章墙）、项目大厅搜索筛选与最近阅读、长篇十段分组导航、段落目录与本机阅读进度、通知未读分页与精准定位、草稿/商店冲突保护、全员强制绑定邮箱门禁、主流邮箱唯一认证、账号找回与历史世界书只读归档，数据与网页端实时同步。正式版本以下载清单为准。
 
 应用启动时最多每 6 小时自动读取一次 `downloads/android-release.json` 检查更新，并展示版本号、发布日期和更新说明；“我的”页面也可手动检查。每次发布必须同步更新 `android-app/version.properties` 和 `android-app/release-notes.json`，再运行构建与发布脚本。
 
@@ -120,7 +120,9 @@ Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`�
 
 最新版安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-latest.apk`
 
-V1.1.29 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.29.apk`
+V1.1.30 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.30.apk`
+
+V1.1.29 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.29.apk`
 
 V1.1.28 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.28.apk`
 

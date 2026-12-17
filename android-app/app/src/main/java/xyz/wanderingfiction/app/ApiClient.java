@@ -99,6 +99,133 @@ public final class ApiClient {
         request("DELETE", path, body, callback);
     }
 
+    // ── 练笔工坊与墨滴权益体系（对齐 Stage A 全部路由） ──
+
+    public void getPracticeHome(JsonCallback callback) {
+        get("/practice/home", callback);
+    }
+
+    public void createCustomPracticePrompt(
+        String genre,
+        String skill,
+        String difficulty,
+        String inspiration,
+        JsonCallback callback
+    ) {
+        post("/practice/prompts/custom", ScreenTools.json(
+            "genre", genre == null ? "" : genre,
+            "skill", skill == null ? "" : skill,
+            "difficulty", difficulty == null ? "" : difficulty,
+            "inspiration", inspiration == null ? "" : inspiration
+        ), callback);
+    }
+
+    public void getPracticePromptDetail(String promptId, JsonCallback callback) {
+        get("/practice/prompts/" + ScreenTools.encode(promptId), callback);
+    }
+
+    public void savePracticeDraft(String promptId, String content, JsonCallback callback) {
+        request(
+            "PUT",
+            "/practice/prompts/" + ScreenTools.encode(promptId) + "/draft",
+            ScreenTools.json("content", content == null ? "" : content),
+            callback
+        );
+    }
+
+    public void submitPracticeAttempt(String promptId, String content, JsonCallback callback) {
+        post(
+            "/practice/prompts/" + ScreenTools.encode(promptId) + "/submit",
+            ScreenTools.json("content", content == null ? "" : content),
+            callback
+        );
+    }
+
+    /** 409 冲突时 onError(message, 409, data) 可读取 data.conflict / data.existingTitle。 */
+    public void transferPracticeToOpening(
+        String promptId,
+        boolean includePrompt,
+        String title,
+        boolean force,
+        JsonCallback callback
+    ) {
+        post(
+            "/practice/prompts/" + ScreenTools.encode(promptId) + "/transfer-opening",
+            ScreenTools.json(
+                "includePrompt", includePrompt,
+                "title", title == null ? "" : title,
+                "force", force
+            ),
+            callback
+        );
+    }
+
+    public void getPracticeHistory(int limit, int offset, JsonCallback callback) {
+        get(
+            "/practice/history?limit=" + Math.max(1, Math.min(50, limit))
+                + "&offset=" + Math.max(0, offset),
+            callback
+        );
+    }
+
+    public void getInkStore(String projectId, JsonCallback callback) {
+        String query = projectId == null || projectId.trim().isEmpty()
+            ? ""
+            : "?projectId=" + ScreenTools.encode(projectId.trim());
+        get("/ink/store" + query, callback);
+    }
+
+    public void getInkLedger(int limit, int offset, JsonCallback callback) {
+        get(
+            "/ink/ledger?limit=" + Math.max(1, Math.min(100, limit))
+                + "&offset=" + Math.max(0, offset),
+            callback
+        );
+    }
+
+    public void unlockInkPerk(String perkKey, JsonCallback callback) {
+        post("/ink/perks/unlock", ScreenTools.json("perkKey", perkKey == null ? "" : perkKey), callback);
+    }
+
+    public void equipInkPerk(String type, String key, JsonCallback callback) {
+        post("/ink/perks/equip", ScreenTools.json(
+            "type", type == null ? "" : type,
+            "key", key == null ? "" : key
+        ), callback);
+    }
+
+    public void boostProject(String projectId, String tierKey, JsonCallback callback) {
+        post(
+            "/projects/" + ScreenTools.encode(projectId) + "/boost",
+            ScreenTools.json("tierKey", tierKey == null ? "" : tierKey),
+            callback
+        );
+    }
+
+    public void adminRevokeProjectBoost(String projectId, JsonCallback callback) {
+        post("/admin/projects/" + ScreenTools.encode(projectId) + "/boost/revoke", new JSONObject(), callback);
+    }
+
+    public void sendContinuationGift(
+        String continuationId,
+        String giftKey,
+        String message,
+        JsonCallback callback
+    ) {
+        post(
+            "/continuations/" + ScreenTools.encode(continuationId) + "/gifts",
+            ScreenTools.json(
+                "giftKey", giftKey == null ? "" : giftKey,
+                "message", message == null ? "" : message
+            ),
+            callback
+        );
+    }
+
+    public void getContinuationGifts(String continuationId, JsonCallback callback) {
+        get("/continuations/" + ScreenTools.encode(continuationId) + "/gifts", callback);
+    }
+
     public void request(String method, String path, JSONObject body, JsonCallback callback) {
         execute(() -> {
             HttpURLConnection connection = null;

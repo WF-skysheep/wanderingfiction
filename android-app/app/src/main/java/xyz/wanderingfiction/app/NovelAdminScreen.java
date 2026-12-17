@@ -134,6 +134,55 @@ public final class NovelAdminScreen implements AppScreen {
                 12,
                 Ui.MUTED
             ));
+            JSONObject activeBoost = project.optJSONObject("activeBoost");
+            String boostCooldownUntil = ScreenTools.string(project, "boostCooldownUntil");
+            if (activeBoost != null) {
+                String boosterName = activeBoost.optString("boosterName", "").trim();
+                if (boosterName.isEmpty()) boosterName = "书友";
+                String expiresAt = ScreenTools.shortDate(activeBoost.optString("expiresAt"));
+                LinearLayout boostRow = Ui.row(activity);
+                boostRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
+                boostRow.addView(Ui.badge(activity, "限时置顶中", Ui.PRIMARY_INK, Ui.PRIMARY_SOFT));
+                TextView boostText = Ui.text(
+                    activity,
+                    "由 " + boosterName + " 助力" + (expiresAt.isEmpty() ? "" : " · 至 " + expiresAt),
+                    12,
+                    Ui.TEXT
+                );
+                LinearLayout.LayoutParams boostTextParams = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+                );
+                boostTextParams.leftMargin = Ui.dp(activity, 8);
+                boostRow.addView(boostText, boostTextParams);
+                panel.addView(boostRow);
+
+                LinearLayout revokeRow = Ui.row(activity);
+                revokeRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
+                Button revoke = Ui.dangerButton(activity, "撤回限时置顶");
+                final String boostProjectId = project.optString("id");
+                final String boostProjectName = project.optString("name", "");
+                final String boosterLabel = boosterName;
+                revoke.setOnClickListener(view -> Ui.confirm(
+                    activity,
+                    "撤回限时置顶",
+                    "将立即撤回《" + boostProjectName + "》当前生效的限时置顶（由 "
+                        + boosterLabel + " 助力）。",
+                    "撤回",
+                    () -> revokeBoost(boostProjectId)
+                ));
+                revokeRow.addView(revoke);
+                panel.addView(revokeRow);
+            } else if (!boostCooldownUntil.isEmpty()) {
+                TextView cooldown = Ui.text(
+                    activity,
+                    "上次限时置顶刚结束，冷却至 " + ScreenTools.shortDate(boostCooldownUntil) + "，暂不可再次置顶",
+                    12,
+                    Ui.MUTED
+                );
+                cooldown.setPadding(0, Ui.dp(activity, 8), 0, 0);
+                panel.addView(cooldown);
+            }
+
             LinearLayout first = Ui.row(activity);
             first.setPadding(0, Ui.dp(activity, 10), 0, 0);
             boolean complete = "completed".equals(project.optString("status"));
@@ -243,6 +292,23 @@ public final class NovelAdminScreen implements AppScreen {
             );
         }));
         dialog.show();
+    }
+
+    private void revokeBoost(String projectId) {
+        activity.api().adminRevokeProjectBoost(projectId, new ApiClient.JsonCallback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                Ui.toast(activity, "已撤回限时置顶");
+                host.removeAllViews();
+                host.addView(Ui.loading(activity));
+                loadAll();
+            }
+
+            @Override
+            public void onError(String message, int status) {
+                Ui.toast(activity, message);
+            }
+        });
     }
 
     private void request(String method, String path, JSONObject body) {

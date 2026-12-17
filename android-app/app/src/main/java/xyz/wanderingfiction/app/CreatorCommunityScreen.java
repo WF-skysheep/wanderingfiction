@@ -8,6 +8,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -359,13 +360,17 @@ public final class CreatorCommunityScreen implements AppScreen {
             ScreenTools.string(item, "lastAuthorId"),
             item.optString("lastAuthorName", "已删除用户")
         ));
-        JSONObject award = item.optJSONObject("lastAuthorAward");
-        if (award != null && !award.optString("title").isEmpty()) {
-            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        View badges = badgeStrip(
+            activity,
+            item.optJSONObject("lastAuthorAward"),
+            item.optJSONObject("lastAuthorPracticeTitle")
+        );
+        if (badges != null) {
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
             );
-            pillParams.leftMargin = Ui.dp(activity, 8);
-            byline.addView(WritingAwards.awardBadge(activity, award), pillParams);
+            badgeParams.leftMargin = Ui.dp(activity, 8);
+            byline.addView(badges, badgeParams);
         }
         panel.addView(byline);
 
@@ -413,13 +418,17 @@ public final class CreatorCommunityScreen implements AppScreen {
             ScreenTools.string(item, "authorId"),
             item.optString("authorName", "已删除用户")
         ));
-        JSONObject award = item.optJSONObject("authorAward");
-        if (award != null && !award.optString("title").isEmpty()) {
-            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        View badges = badgeStrip(
+            activity,
+            item.optJSONObject("authorAward"),
+            item.optJSONObject("authorPracticeTitle")
+        );
+        if (badges != null) {
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
             );
-            pillParams.leftMargin = Ui.dp(activity, 8);
-            authorRow.addView(WritingAwards.awardBadge(activity, award), pillParams);
+            badgeParams.leftMargin = Ui.dp(activity, 8);
+            authorRow.addView(badges, badgeParams);
         }
         identity.addView(authorRow);
         identity.addView(Ui.text(
@@ -488,6 +497,34 @@ public final class CreatorCommunityScreen implements AppScreen {
         params.bottomMargin = Ui.dp(activity, 12);
         box.setLayoutParams(params);
         return box;
+    }
+
+    /**
+     * 双称号并列：写作勋章与墨滴限定称号并排放进可横向滚动的行内，窄屏不溢出。
+     * 任一为 null 或 title 为空时不渲染对应徽章；两枚都没有时返回 null（不占位）。
+     */
+    private static View badgeStrip(MainActivity activity, JSONObject award, JSONObject practiceTitle) {
+        boolean hasAward = award != null && !award.optString("title").isEmpty();
+        boolean hasTitle = practiceTitle != null && !practiceTitle.optString("title").trim().isEmpty();
+        if (!hasAward && !hasTitle) return null;
+        LinearLayout badges = Ui.row(activity);
+        if (hasAward) {
+            badges.addView(WritingAwards.awardBadge(activity, award));
+        }
+        if (hasTitle) {
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            if (hasAward) titleParams.leftMargin = Ui.dp(activity, 6);
+            badges.addView(Ui.practiceTitleBadge(activity, practiceTitle), titleParams);
+        }
+        HorizontalScrollView scroll = new HorizontalScrollView(activity);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.addView(badges, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        return scroll;
     }
 
     // ---------- 标签 2：追更与动态 ----------
@@ -618,10 +655,108 @@ public final class CreatorCommunityScreen implements AppScreen {
             page.addView(Ui.empty(activity, "资料暂不可用", "请稍后重试"));
             return;
         }
+        renderInkPanel(page);
         renderProfileForm(page);
         renderAwardsWall(page);
         renderMyProjects(page);
         renderArchiveEntry(page);
+    }
+
+    /** 本人墨滴余额、已佩戴限定装扮、收到文房赞赏与快捷主题切换。 */
+    private void renderInkPanel(LinearLayout page) {
+        page.addView(Ui.sectionTitle(activity, "墨滴与装扮"));
+        LinearLayout panel = Ui.panel(activity);
+
+        LinearLayout balanceRow = Ui.row(activity);
+        LinearLayout balanceInfo = Ui.column(activity);
+        balanceInfo.addView(Ui.text(activity, "本人墨滴余额", 12, Ui.MUTED));
+        TextView balanceValue = Ui.heading(
+            activity,
+            Ui.formatNumber(profile.optInt("inkBalance", activity.inkBalance())),
+            20
+        );
+        balanceValue.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        balanceInfo.addView(balanceValue);
+        balanceRow.addView(balanceInfo, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+        ));
+        balanceRow.addView(Ui.badge(activity, "墨滴", Ui.GOLD, Ui.SOFT_GOLD));
+        panel.addView(balanceRow);
+
+        panel.addView(Ui.label(activity, "已佩戴限定称号"));
+        JSONObject practiceTitle = profile.optJSONObject("equippedPracticeTitle");
+        if (practiceTitle != null && !practiceTitle.optString("title").trim().isEmpty()) {
+            panel.addView(Ui.practiceTitleBadge(activity, practiceTitle), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+        } else {
+            panel.addView(Ui.text(activity, "尚未佩戴限定称号", 12, Ui.MUTED));
+        }
+
+        panel.addView(Ui.label(activity, "已佩戴名片装扮"));
+        JSONObject namecard = profile.optJSONObject("equippedNamecard");
+        if (namecard != null && !namecard.optString("title").trim().isEmpty()) {
+            panel.addView(
+                Ui.badge(activity, namecard.optString("title"), Ui.GOLD, Ui.SOFT_GOLD),
+                new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            );
+        } else {
+            panel.addView(Ui.text(activity, "尚未佩戴名片装扮", 12, Ui.MUTED));
+        }
+
+        panel.addView(Ui.label(activity, "收到的文房赞赏"));
+        panel.addView(Ui.text(
+            activity,
+            Ui.formatNumber(profile.optInt("receivedGiftsCount", 0)) + " 份 · 共 "
+                + Ui.formatNumber(profile.optInt("receivedGiftsInk", 0)) + " 墨滴",
+            13,
+            Ui.TEXT
+        ));
+
+        panel.addView(Ui.label(activity, "外观主题"));
+        LinearLayout themeRow = Ui.row(activity);
+        LinearLayout themeInfo = Ui.column(activity);
+        themeInfo.addView(Ui.heading(
+            activity,
+            "当前主题：" + Ui.themeName(Ui.currentTheme()),
+            15
+        ));
+        TextView skinCount = Ui.text(
+            activity,
+            "已解锁限定皮肤 " + activity.unlockedThemes().size() + " 套",
+            12,
+            Ui.MUTED
+        );
+        skinCount.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        themeInfo.addView(skinCount);
+        themeRow.addView(themeInfo, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
+        ));
+        Button switchTheme = Ui.button(activity, "切换主题", false);
+        switchTheme.setOnClickListener(view -> activity.cycleTheme());
+        themeRow.addView(switchTheme);
+        panel.addView(themeRow);
+
+        LinearLayout actions = Ui.row(activity);
+        Button workshop = Ui.button(activity, "前往练笔工坊", true);
+        workshop.setOnClickListener(view -> activity.navigate(new PracticeScreen(activity)));
+        actions.addView(workshop, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1));
+        Button store = Ui.button(activity, "墨滴权益商城", false);
+        store.setOnClickListener(view -> activity.openPracticeStore());
+        LinearLayout.LayoutParams storeParams = new LinearLayout.LayoutParams(
+            0, Ui.dp(activity, 44), 1
+        );
+        storeParams.leftMargin = Ui.dp(activity, 8);
+        actions.addView(store, storeParams);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        actionsParams.topMargin = Ui.dp(activity, 14);
+        panel.addView(actions, actionsParams);
+
+        page.addView(panel);
     }
 
     private void renderProfileForm(LinearLayout page) {
@@ -1144,6 +1279,9 @@ public final class CreatorCommunityScreen implements AppScreen {
 
         private View summaryPanel(JSONObject creator) {
             LinearLayout panel = Ui.panel(activity);
+            // 名片装扮：覆盖 Ui.panel 默认背景；未佩戴时传 null 回落为普通卡片。
+            JSONObject namecard = creator.optJSONObject("equippedNamecard");
+            Ui.applyNamecardStyle(panel, namecard == null ? null : namecard.optString("style"));
             LinearLayout top = Ui.row(activity);
 
             TextView avatar = Ui.heading(activity, initial(creator), 18);
@@ -1162,14 +1300,17 @@ public final class CreatorCommunityScreen implements AppScreen {
             );
             name.setMaxLines(2);
             identity.addView(name);
-            JSONObject equipped = creator.optJSONObject("equippedAward");
-            if (equipped != null && !equipped.optString("title").isEmpty()) {
-                TextView pill = WritingAwards.awardBadge(activity, equipped);
-                LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            View badges = badgeStrip(
+                activity,
+                creator.optJSONObject("equippedAward"),
+                creator.optJSONObject("equippedPracticeTitle")
+            );
+            if (badges != null) {
+                LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 );
-                pillParams.topMargin = Ui.dp(activity, 4);
-                identity.addView(pill, pillParams);
+                badgeParams.topMargin = Ui.dp(activity, 4);
+                identity.addView(badges, badgeParams);
             }
             identity.addView(Ui.text(activity, "@" + creator.optString("username"), 12, Ui.MUTED));
             LinearLayout.LayoutParams identityParams = new LinearLayout.LayoutParams(
@@ -1197,6 +1338,18 @@ public final class CreatorCommunityScreen implements AppScreen {
             addStat(statRow, String.valueOf(stats.optInt("currentStreak")), "天连更");
             addStat(statRow, String.valueOf(stats.optInt("followers")), "关注者");
             panel.addView(statRow);
+
+            int giftsCount = creator.optInt("receivedGiftsCount", 0);
+            int giftsInk = creator.optInt("receivedGiftsInk", 0);
+            TextView giftsText = Ui.text(
+                activity,
+                "收到文房赞赏 " + Ui.formatNumber(giftsCount) + " 份 · 共 "
+                    + Ui.formatNumber(giftsInk) + " 墨滴",
+                12,
+                Ui.MUTED
+            );
+            giftsText.setPadding(0, Ui.dp(activity, 8), 0, 0);
+            panel.addView(giftsText);
 
             JSONArray awards = ScreenTools.array(creator, "awards");
             if (awards.length() > 0) {

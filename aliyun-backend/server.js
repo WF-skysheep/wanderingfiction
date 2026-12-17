@@ -91,6 +91,8 @@ app.get('/health', (_req, res) => {
     worldbookCanonLock: false,
     writingAwards: true,
     emailAuth: true,
+    writingPractice: true,
+    inkPerks: true,
   });
 });
 

@@ -180,3 +180,176 @@
   --wf-shadow-lg: 0 24px 80px rgb(58 41 22 / 25%);
   --wf-backdrop: rgb(43 34 22 / 38%);
 }
+
+/* ────────────────────────────────────────────────────────────
+   墨滴限定主题皮肤（永久买断）。与 night / paper 同级，
+   必须覆盖全站所有 --wf-* 变量，避免任何页面回落到默认值。
+   ──────────────────────────────────────────────────────────── */
+
+/* 青玉宣纸 · 浅色 */
+:root[data-appearance="celadon"] {
+  color-scheme: light;
+  --wf-bg: #eef4f0;
+  --wf-bg-elevated: #f5faf7;
+  --wf-panel: #fbfefb;
+  --wf-surface: #e6efe9;
+  --wf-surface-2: #dbe7e0;
+  --wf-nav: #f7fbf8;
+  --wf-field: #fdfefd;
+  --wf-text: #1e2b26;
+  --wf-muted: #4b5d55;
+  --wf-faint: #5b6d65;
+  --wf-border: rgb(28 58 46 / 17%);
+  --wf-border-strong: rgb(28 58 46 / 32%);
+  --wf-primary: #1c6a5a;
+  --wf-primary-hover: #15594b;
+  --wf-primary-ink: #145648;
+  --wf-primary-soft: rgb(28 106 90 / 9%);
+  --wf-primary-line: rgb(28 106 90 / 38%);
+  --wf-on-primary: #f6fbf8;
+  --wf-gold: #866319;
+  --wf-gold-soft: rgb(134 99 25 / 10%);
+  --wf-gold-line: rgb(134 99 25 / 33%);
+  --wf-ok: #156746;
+  --wf-danger: #a8322a;
+  --wf-danger-soft: rgb(168 50 42 / 9%);
+  --wf-bronze: #85491d;
+  --wf-silver: #47536a;
+  --wf-rim: #8a6629;
+  --wf-paca-action: #245b9a;
+  --wf-paca-action-soft: rgb(51 107 169 / 10%);
+  --wf-paca-check: #9c3b58;
+  --wf-paca-check-soft: rgb(156 59 88 / 10%);
+  --wf-paca-award: #866319;
+  --wf-paca-award-soft: rgb(134 99 25 / 10%);
+  --wf-focus: rgb(28 106 90 / 20%);
+  --wf-radius-sm: 7px;
+  --wf-radius-md: 12px;
+  --wf-shadow-sm: 0 3px 12px rgb(24 48 40 / 5%);
+  --wf-shadow-md: 0 12px 32px rgb(24 48 40 / 9%);
+  --wf-shadow-lg: 0 24px 80px rgb(18 38 31 / 26%);
+  --wf-backdrop: rgb(20 34 28 / 38%);
+}
+
+/* 古籍羊皮 · 浅色 */
+:root[data-appearance="parchment"] {
+  color-scheme: light;
+  --wf-bg: #f3ead8;
+  --wf-bg-elevated: #f8f1e2;
+  --wf-panel: #fcf6ea;
+  --wf-surface: #efe5d1;
+  --wf-surface-2: #e6d9c1;
+  --wf-nav: #f9f2e4;
+  --wf-field: #fdf8ee;
+  --wf-text: #2d2318;
+  --wf-muted: #5d4f3f;
+  --wf-faint: #6c5d4a;
+  --wf-border: rgb(92 66 36 / 18%);
+  --wf-border-strong: rgb(92 66 36 / 33%);
+  --wf-primary: #a3381f;
+  --wf-primary-hover: #8a2d18;
+  --wf-primary-ink: #93301a;
+  --wf-primary-soft: rgb(163 56 31 / 9%);
+  --wf-primary-line: rgb(163 56 31 / 38%);
+  --wf-on-primary: #fffaf0;
+  --wf-gold: #7a5715;
+  --wf-gold-soft: rgb(122 87 21 / 10%);
+  --wf-gold-line: rgb(122 87 21 / 34%);
+  --wf-ok: #1d6540;
+  --wf-danger: #a32e2a;
+  --wf-danger-soft: rgb(163 46 42 / 9%);
+  --wf-bronze: #7d4a1c;
+  --wf-silver: #4b5568;
+  --wf-rim: #86622a;
+  --wf-paca-action: #245b9a;
+  --wf-paca-action-soft: rgb(51 107 169 / 10%);
+  --wf-paca-check: #9c3b58;
+  --wf-paca-check-soft: rgb(156 59 88 / 10%);
+  --wf-paca-award: #7a5715;
+  --wf-paca-award-soft: rgb(122 87 21 / 10%);
+  --wf-focus: rgb(163 56 31 / 18%);
+  --wf-radius-sm: 7px;
+  --wf-radius-md: 12px;
+  --wf-shadow-sm: 0 3px 12px rgb(72 51 30 / 5%);
+  --wf-shadow-md: 0 12px 32px rgb(72 51 30 / 9%);
+  --wf-shadow-lg: 0 24px 80px rgb(58 41 22 / 26%);
+  --wf-backdrop: rgb(45 32 16 / 40%);
+}
+
+/* 松烟墨绿 · 深色 */
+:root[data-appearance="pine"] {
+  color-scheme: dark;
+  --wf-bg: #0e1714;
+  --wf-bg-elevated: #121d19;
+  --wf-panel: #16231e;
+  --wf-surface: #1c2b25;
+  --wf-surface-2: #24352e;
+  --wf-nav: #111c18;
+  --wf-field: #121d19;
+  --wf-text: #edf2ec;
+  --wf-muted: #b3c2b6;
+  --wf-faint: #94a598;
+  --wf-border: rgb(214 232 218 / 15%);
+  --wf-border-strong: rgb(214 232 218 / 28%);
+  --wf-primary: #c0532f;
+  --wf-primary-hover: #a8431f;
+  --wf-primary-ink: #ffa07e;
+  --wf-primary-soft: rgb(224 96 56 / 14%);
+  --wf-primary-line: rgb(243 133 91 / 45%);
+  --wf-on-primary: #fffbf5;
+  --wf-gold: #d8c486;
+  --wf-gold-soft: rgb(216 196 134 / 12%);
+  --wf-gold-line: rgb(216 196 134 / 36%);
+  --wf-ok: #6fd3a4;
+  --wf-danger: #ff9c9c;
+  --wf-danger-soft: rgb(184 50 50 / 22%);
+  --wf-bronze: #edc099;
+  --wf-silver: #dce4f0;
+  --wf-rim: #d8c486;
+  --wf-focus: rgb(224 96 56 / 28%);
+  --wf-radius-sm: 7px;
+  --wf-radius-md: 12px;
+  --wf-shadow-sm: 0 3px 12px rgb(0 0 0 / 10%);
+  --wf-shadow-md: 0 12px 32px rgb(0 0 0 / 22%);
+  --wf-shadow-lg: 0 24px 80px rgb(0 0 0 / 46%);
+  --wf-backdrop: rgb(4 9 7 / 74%);
+}
+
+/* 靛蓝夜航 · 深色 */
+:root[data-appearance="indigo"] {
+  color-scheme: dark;
+  --wf-bg: #0d1320;
+  --wf-bg-elevated: #111827;
+  --wf-panel: #151d2e;
+  --wf-surface: #1b2436;
+  --wf-surface-2: #232e44;
+  --wf-nav: #101725;
+  --wf-field: #111827;
+  --wf-text: #eef1f8;
+  --wf-muted: #b6bfd2;
+  --wf-faint: #99a3b9;
+  --wf-border: rgb(210 222 246 / 15%);
+  --wf-border-strong: rgb(210 222 246 / 28%);
+  --wf-primary: #c25230;
+  --wf-primary-hover: #aa4324;
+  --wf-primary-ink: #ffa485;
+  --wf-primary-soft: rgb(226 98 58 / 14%);
+  --wf-primary-line: rgb(245 140 100 / 45%);
+  --wf-on-primary: #fdfbff;
+  --wf-gold: #e6c97f;
+  --wf-gold-soft: rgb(230 201 127 / 12%);
+  --wf-gold-line: rgb(230 201 127 / 36%);
+  --wf-ok: #6fd6ac;
+  --wf-danger: #ffa0a0;
+  --wf-danger-soft: rgb(184 50 50 / 22%);
+  --wf-bronze: #edc099;
+  --wf-silver: #dbe4f5;
+  --wf-rim: #e6c97f;
+  --wf-focus: rgb(226 98 58 / 28%);
+  --wf-radius-sm: 7px;
+  --wf-radius-md: 12px;
+  --wf-shadow-sm: 0 3px 12px rgb(0 0 0 / 10%);
+  --wf-shadow-md: 0 12px 32px rgb(0 0 0 / 22%);
+  --wf-shadow-lg: 0 24px 80px rgb(0 0 0 / 46%);
+  --wf-backdrop: rgb(4 7 14 / 74%);
+}

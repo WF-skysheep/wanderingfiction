@@ -169,7 +169,12 @@ async function main() {
 
     const home = async () => (await request(baseUrl, '/wf/api/auth/me?overview=1', { headers: { Cookie: cookie } })).data.overview;
     assert.equal((await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: cookie } })).data.overview, undefined);
-    assert.deepEqual(await home(), { date: today, todayWords: 450, day: { total: 0, done: 0 } });
+    const initialHome = await home();
+    assert.equal(initialHome.date, today);
+    assert.equal(initialHome.todayWords, 450);
+    assert.deepEqual(initialHome.day, { total: 0, done: 0 });
+    // 练笔工坊概览为纯增量字段：首页进度原有字段不变。
+    assert.deepEqual(initialHome.practice, { todayCompletedCount: 0, todayDailyTotal: 3, inkBalance: 0 });
     const originalTime = db.prepare('SELECT created_at FROM continuations WHERE project_id = ?').get(liveProjId).created_at;
     const changeTime = db.prepare('UPDATE continuations SET created_at = ? WHERE project_id = ?');
     changeTime.run(shiftDateKey(today, -1) + 'T16:00:00Z', liveProjId);

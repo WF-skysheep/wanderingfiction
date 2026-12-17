@@ -16,6 +16,7 @@ let state = {
   workspace: null,
   workspaceRequest: 0,
   messages: [],
+  inkBalance: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -158,6 +159,7 @@ async function bootstrap() {
   renderWhoami();
   if (!me.loggedIn) return;
   el('msgDot').classList.toggle('show', me.unreadCount > 0);
+  const openOpeningRequested = consumeOpenOpeningParam();
 
   const params = new URLSearchParams(location.search);
   const requestedProjectId = params.get('project') || '';
@@ -181,6 +183,7 @@ async function bootstrap() {
     awards.textContent = '正在读取写作进度…';
   }
   const loading = Promise.all([refreshProjects(resumeId), refreshCreatorWorkspace()]);
+  if (openOpeningRequested) openComposer();
   if (!direct) return loading;
   el('returnProjectList').hidden = false;
   focusProjectPanel();
@@ -227,6 +230,16 @@ async function selectProjectById(projectId) {
   renderProjectBriefList();
   if (!await loadProjectDetail(projectId)) return false;
   updateProjectUrl(projectId);
+  return true;
+}
+
+function consumeOpenOpeningParam() {
+  const url = new URL(location.href);
+  if (url.searchParams.get('openOpening') !== '1') return false;
+  url.searchParams.delete('openOpening');
+  if (url.href !== location.href) {
+    try { history.replaceState(history.state, '', url); } catch { /* Navigation still works in restricted frames. */ }
+  }
   return true;
 }
 
@@ -277,6 +290,41 @@ function awardPillHtml(award, extraClass = '') {
   if (!award || !award.title) return '';
   const cls = ['award-pill', awardTierClass(award.tier), extraClass].filter(Boolean).join(' ');
   return `<span class="${cls}" title="${escapeHtml(award.description || award.title)}">${escapeHtml(award.title)}</span>`;
+}
+
+const PRACTICE_TITLE_TIERS = new Set(['bronze', 'silver', 'gold', 'vermilion', 'obsidian']);
+const NAMECARD_STYLES = new Set(['vermilion', 'gilded', 'jade']);
+
+// 墨滴限定称号：与字数/连更勋章并列展示，但用圆角虚线和墨点视觉区分。
+function practiceTitlePillHtml(title, extraClass = '') {
+  if (!title || !title.title) return '';
+  const tier = PRACTICE_TITLE_TIERS.has(title.tier) ? title.tier : 'gold';
+  const cls = ['practice-title-pill', `title-tier-${tier}`, extraClass].filter(Boolean).join(' ');
+  return `<span class="${cls}" title="墨滴限定称号 · ${escapeHtml(title.title)}">${escapeHtml(title.title)}</span>`;
+}
+
+function namecardStyleClass(namecard) {
+  if (!namecard || !NAMECARD_STYLES.has(namecard.style)) return '';
+  return `namecard-${namecard.style}`;
+}
+
+function giftSummaryText(summary) {
+  const items = Array.isArray(summary?.items) ? summary.items : [];
+  return items.map((item) => {
+    const badge = item.badge || item.label || '礼';
+    return `${escapeHtml(badge)}×${Number(item.count || 0)}`;
+  }).join(' · ');
+}
+
+function giftSummaryHtml(line, seq) {
+  const summary = line?.giftSummary;
+  const items = Array.isArray(summary?.items) ? summary.items : [];
+  if (!items.length) return '';
+  const label = seq ? `第 ${seq} 段` : '本段';
+  return `<button class="gift-summary js-gift-summary" type="button" data-line-id="${escapeHtml(line.id)}" data-line-seq="${Number(seq) || 0}" aria-label="查看${escapeHtml(label)}文房赠礼明细">
+    <span class="gift-summary-items">${giftSummaryText(summary)}</span>
+    <span class="gift-summary-total">共 ${Number(summary.totalCount || 0)} 份 · ${Number(summary.totalInk || 0)} 墨滴</span>
+  </button>`;
 }
 
 function announceUnlockedAwards(awards) {
@@ -747,6 +795,7 @@ function renderProjectBriefList() {
       p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
     return `
       <button class="project-brief ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-project-brief-id="${escapeHtml(p.id)}">
+        ${p.activeBoost ? '<span class="boost-badge project-brief-boost">限时置顶</span>' : ''}
         <span class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
         ${lobbyQuery ? `<span class="project-brief-byline">创建者 · ${escapeHtml(p.creatorName)}</span>` : ''}
         <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
@@ -765,7 +814,11 @@ function renderProjectBriefList() {
       }
       if (state.selectedProjectId === projectId && state.detail?.id === projectId && !loadingDetail) {
         const summary = state.projects.find(p => p.id === projectId);
-        if (!summary || ['updatedAt', 'status', 'currentWriterId', 'isSubscribed'].every(key => summary[key] === state.detail[key])) {
+        if (!summary || (
+          ['updatedAt', 'status', 'currentWriterId', 'isSubscribed'].every(key => summary[key] === state.detail[key]) &&
+          (summary.activeBoost?.id || '') === (state.detail.activeBoost?.id || '') &&
+          (summary.boostCooldownUntil || '') === (state.detail.boostCooldownUntil || '')
+        )) {
           updateProjectUrl(projectId);
           return;
         }
@@ -866,6 +919,15 @@ function renderProjectDetail(p) {
       ? `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（若无更新最晚 ${escapeHtml(lockDeadline)} 自动释放）。</p>`
       : `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（超时无编辑将自动释放）。</p>`;
   }
+  const activeBoost = p.activeBoost || null;
+  const boostCooldownUntil = p.boostCooldownUntil || '';
+  let boostBanner = '';
+  if (activeBoost) {
+    boostBanner = `<p class="boost-banner active">限时置顶中 · 助力人 ${escapeHtml(activeBoost.boosterName || '读者')} · 到期 ${escapeHtml(fmtTime(activeBoost.expiresAt))}</p>`;
+  } else if (boostCooldownUntil) {
+    boostBanner = `<p class="boost-banner cooldown">限时置顶冷却中，${escapeHtml(fmtTime(boostCooldownUntil))} 后可再次置顶。</p>`;
+  }
+  const canBoostProject = p.status === 'in_progress' && !activeBoost && !boostCooldownUntil;
 
   return `
   <article class="project" data-id="${p.id}">
@@ -879,10 +941,12 @@ function renderProjectDetail(p) {
     </div>
     ${renderLegacyWorldbookNote(p)}
     ${penBanner}
+    ${boostBanner}
 
     <div class="row project-reading-actions">
       ${canWrite ? '<button class="js-focus-write" type="button">继续写作</button>' : ''}
       ${canClaim ? '<button class="js-claim" type="button">接力续写</button>' : ''}
+      ${canBoostProject ? '<button class="soft js-boost-project" type="button">墨滴置顶</button>' : ''}
       <button class="ghost js-reader" type="button" title="沉浸阅读">${readerLabel(p)}</button>
       ${!isCreator ? `<button class="ghost js-project-subscription" type="button">${p.isSubscribed ? '取消追更' : '追更作品'}</button>` : ''}
       <button class="ghost js-collaboration" type="button">创作团队</button>
@@ -987,6 +1051,7 @@ function renderLineGroup(container, p, requested) {
             ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(line.authorId)}">${escapeHtml(line.authorName)}</button>`
             : escapeHtml(line.authorName)}
           ${line.authorAward ? awardPillHtml(line.authorAward, 'author-award-pill') : ''}
+          ${line.authorPracticeTitle ? practiceTitlePillHtml(line.authorPracticeTitle, 'author-practice-pill') : ''}
           · ${fmtTime(line.createdAt)}
           ${revisionCount ? ` · 已修订 ${revisionCount} 次` : ''}
         </div>
@@ -1002,12 +1067,16 @@ function renderLineGroup(container, p, requested) {
               >修订本段</button>`
             : ''}
           <button class="ghost js-revision-history" type="button" data-line-id="${escapeHtml(line.id)}">版本历史</button>
+          ${line.authorId && line.authorId !== state.user.id
+            ? `<button class="ghost js-gift-line" type="button" data-line-id="${escapeHtml(line.id)}" data-line-seq="${i + 1}">赠礼</button>`
+            : ''}
 
           ${canDeleteLine
             ? `<button class="ghost js-del-line" type="button" data-line-id="${escapeHtml(line.id)}">删除本段</button>`
             : ''}
           </div>
         </section>
+        <div class="line-gifts" data-gift-row="${escapeHtml(line.id)}">${giftSummaryHtml(line, i + 1)}</div>
         ${paragraphDiscussion(p.id, line, i + 1)}
       </div>
     `;
@@ -1757,6 +1826,9 @@ function bindProjectActions(pid) {
       } catch (e) { toast(userErrorMessage(e), true); }
     };
 
+    const boostBtn = card.querySelector('.js-boost-project');
+    if (boostBtn) boostBtn.onclick = () => openBoostDialog(pid);
+
     const readerBtn = card.querySelector('.js-reader');
     if (readerBtn) readerBtn.onclick = () => openReader(pid);
 }
@@ -1911,6 +1983,10 @@ function mountParagraphTrees(container, lines) {
 }
 
 el('projectDetail').addEventListener('click', event => {
+  const giftSummary = event.target.closest('.js-gift-summary');
+  if (giftSummary) return openGiftHistory(giftSummary.dataset.lineId, giftSummary.dataset.lineSeq);
+  const giftButton = event.target.closest('.js-gift-line');
+  if (giftButton) return openGiftSend(giftButton.dataset.lineId, giftButton.dataset.lineSeq);
   const panel = event.target.closest('[data-thread-line]');
   if (!panel) return;
   const {threadProject: pid, threadLine: cid} = panel.dataset;
@@ -2698,18 +2774,22 @@ const adminCommands = {
   'release-writer': { label: '释放续写权', result: '已释放续写权，并通知对应用户' },
   pin: { label: '置顶', result: '项目已置顶' },
   unpin: { label: '取消置顶', result: '项目已取消置顶' },
+  'revoke-boost': { label: '撤回限时置顶', result: '已撤回限时置顶' },
 };
 
 function adminRow(row, index) {
   const users = adminList.view === 'users';
   const title = users ? row.username : row.name;
   const tag = users ? (row.role === 'admin' ? '管理员' : '用户')
-    : (row.is_pinned ? '已置顶 · ' : '') + (row.status === 'completed' ? '已完成' : '进行中');
+    : (row.is_pinned ? '已置顶 · ' : '') +
+      (row.activeBoost ? '限时置顶 · ' : '') +
+      (row.status === 'completed' ? '已完成' : '进行中');
   const date = fmtTime(row.created_at).slice(0, 10);
   const note = users ? `项目数 ${row.project_count} · 注册于 ${date}`
     : `${row.creator_name || '已删除用户'} 创建于 ${date}${row.writer_name ? ' · 执笔中 ' + row.writer_name : ''}`;
   const commands = users ? (row.role === 'admin' ? [] : ['message', 'del-user']) : [
     row.is_pinned ? 'unpin' : 'pin', row.status === 'completed' ? 'reopen' : 'complete',
+    ...(row.activeBoost ? ['revoke-boost'] : []),
     ...(row.current_writer_id ? ['release-writer'] : []), 'del-project',
   ];
   const heading = `<span><strong>${escapeHtml(title)}</strong><small>${escapeHtml(note)}</small></span><span class="meta">${tag}</span>`;
@@ -2798,6 +2878,22 @@ el('adminResults').onclick = async event => {
     el('msgContent').value = '';
     el('adminMessageStatus').textContent = '';
     messageDialog.showModal();
+    return;
+  }
+  if (key === 'revoke-boost') {
+    if (!confirm(`确认撤回《${row.name}》的限时置顶？`)) return;
+    adminList.busy = true;
+    setButtonBusy(button, true, '处理中…');
+    try {
+      await api(`/admin/projects/${encodeURIComponent(row.id)}/boost/revoke`, { method: 'POST' });
+      toast('已撤回限时置顶');
+      await Promise.all([refreshAdminData(), refreshProjectsAndWorkspace()]);
+    } catch (error) {
+      toast(userErrorMessage(error), true);
+    } finally {
+      adminList.busy = false;
+      setButtonBusy(button, false);
+    }
     return;
   }
   const command = adminCommands[key];
@@ -3027,6 +3123,7 @@ function openRelayCardHtml(item) {
       <p class="meta relay-card-byline">
         上一棒：${creatorNameButton(item.lastAuthorId, item.lastAuthorName)}
         ${item.lastAuthorAward ? awardPillHtml(item.lastAuthorAward) : ''}
+        ${item.lastAuthorPracticeTitle ? practiceTitlePillHtml(item.lastAuthorPracticeTitle) : ''}
         · ${fmtTime(item.lastUpdatedAt)}
       </p>
       ${item.endingSnippet
@@ -3049,6 +3146,7 @@ function recentRelayCardHtml(item) {
         <div class="relay-card-byline">
           ${creatorNameButton(item.authorId, item.authorName)}
           ${item.authorAward ? awardPillHtml(item.authorAward) : ''}
+          ${item.authorPracticeTitle ? practiceTitlePillHtml(item.authorPracticeTitle) : ''}
           <span class="meta"> · ${fmtTime(item.createdAt)}</span>
         </div>
         ${item.isOpenForRelay ? '<span class="relay-flag open">空笔待续</span>' : ''}
@@ -3239,6 +3337,10 @@ function fillCommunityProfile() {
       archiveBox.classList.add('hidden');
     }
   }
+  if (profile && profile.inkBalance !== undefined && profile.inkBalance !== null) {
+    state.inkBalance = Number(profile.inkBalance || 0);
+  }
+  renderCommunityMyPerks();
   renderCommunityMyProjects();
 }
 
@@ -3281,7 +3383,7 @@ function renderCommunityCreatorDetail() {
     <div class="creator-detail-top">
       <button class="ghost" id="backToCommunityCreators" type="button">← 返回</button>
     </div>
-    <article class="creator-card creator-card-minimal">
+    <article class="creator-card creator-card-minimal ${namecardStyleClass(profile.equippedNamecard)}">
       <div class="creator-card-head">
         <div class="creator-identity">
           <span class="creator-avatar" aria-hidden="true">${escapeHtml(creatorInitial(profile))}</span>
@@ -3289,6 +3391,10 @@ function renderCommunityCreatorDetail() {
             <div class="creator-name-row">
               <h3 class="creator-name">${escapeHtml(profile.displayName || profile.username)}</h3>
               ${profile.equippedAward ? awardPillHtml(profile.equippedAward) : ''}
+              ${profile.equippedPracticeTitle ? practiceTitlePillHtml(profile.equippedPracticeTitle) : ''}
+              ${profile.equippedNamecard && profile.equippedNamecard.title
+                ? `<span class="namecard-tag">${escapeHtml(profile.equippedNamecard.title)}</span>`
+                : ''}
             </div>
             <p class="meta creator-handle">@${escapeHtml(profile.username)}</p>
           </div>
@@ -3301,6 +3407,7 @@ function renderCommunityCreatorDetail() {
       </div>
       <p class="creator-bio">${escapeHtml(profile.bio || '这位作者还没有写签名。')}</p>
       ${creatorStatsHtml(profile)}
+      <p class="creator-gift-stats meta">收到文房赞赏 ${Number(profile.receivedGiftsCount || 0)} 次 · 共 ${Number(profile.receivedGiftsInk || 0)} 墨滴</p>
       ${awards.length
         ? `<div class="community-awards-wall compact">${awards.map((award) => awardPillHtml(award)).join('')}</div>`
         : ''}
@@ -4405,6 +4512,465 @@ el('readerExport').onclick = () => {
   toast('已导出 TXT');
 };
 
+// ===== 墨滴权益联动：置顶 / 文房赠礼 =====
+const GIFT_FALLBACK_CATALOG = [
+  { key: 'gift_ink_drop', title: '一滴墨', costInk: 10, returnInk: 5, badge: '墨' },
+  { key: 'gift_green_lamp', title: '青灯伴读', costInk: 30, returnInk: 15, badge: '灯' },
+  { key: 'gift_vermilion_seal', title: '朱砂嘉印', costInk: 60, returnInk: 30, badge: '印' },
+  { key: 'gift_pine_inkstone', title: '松烟古砚', costInk: 120, returnInk: 60, badge: '砚' },
+];
+const BOOST_FALLBACK_TIERS = [
+  { key: 'boost_24h', title: '限时置顶 · 24 小时', costInk: 80, hours: 24 },
+  { key: 'boost_72h', title: '限时置顶 · 72 小时', costInk: 200, hours: 72 },
+];
+
+function rememberInkBalance(value) {
+  const balance = Number(value);
+  if (!Number.isFinite(balance)) return;
+  state.inkBalance = Math.max(0, Math.trunc(balance));
+  if (communityProfile && communityProfile.isSelf) {
+    communityProfile.inkBalance = state.inkBalance;
+    if (el('communityProfilePerks')) renderCommunityMyPerks();
+  }
+}
+
+function renderCommunityMyPerks() {
+  const profile = communityProfile;
+  const panel = el('communityProfilePanel');
+  if (!panel || !profile) return;
+  let section = el('communityProfilePerks');
+  if (!section) {
+    section = document.createElement('section');
+    section.id = 'communityProfilePerks';
+    const anchor = el('communityProfileAwards');
+    if (anchor && anchor.parentNode === panel) panel.insertBefore(section, anchor);
+    else panel.insertBefore(section, panel.firstChild);
+  }
+  const cardClass = namecardStyleClass(profile.equippedNamecard);
+  section.className = ['community-profile-card', 'community-my-perks', cardClass].filter(Boolean).join(' ');
+  const namecard = profile.equippedNamecard;
+  const namecardHtml = namecard && namecard.title
+    ? `<span class="namecard-tag">${escapeHtml(namecard.title)}</span>`
+    : '<span class="meta">尚未佩戴名片装扮</span>';
+  const titleHtml = practiceTitlePillHtml(profile.equippedPracticeTitle);
+  const giftsCount = Number(profile.receivedGiftsCount || 0);
+  const giftsInk = Number(profile.receivedGiftsInk || 0);
+  const inkBalance = profile.inkBalance !== undefined && profile.inkBalance !== null
+    ? Number(profile.inkBalance || 0)
+    : state.inkBalance;
+  section.innerHTML = `
+    <h3>我的墨滴名片</h3>
+    <div class="my-perks-badges">
+      ${titleHtml || '<span class="meta">尚未佩戴限定称号</span>'}
+      ${namecardHtml}
+    </div>
+    <div class="my-perks-stats">
+      <span class="my-perk-stat"><strong>${giftsCount}</strong>收到文房赞赏</span>
+      <span class="my-perk-stat"><strong>${giftsInk}</strong>赞赏墨滴总额</span>
+      <span class="my-perk-stat"><strong>${inkBalance === null || inkBalance === undefined ? '—' : Number(inkBalance)}</strong>当前墨滴余额</span>
+    </div>
+    <div class="my-perks-actions">
+      <a class="practice-link" href="practice.html#write">去练笔工坊</a>
+      <a class="practice-link" href="practice.html#store">墨滴商城</a>
+    </div>
+  `;
+}
+
+// Only static markup enters these templates; all user text is set via textContent or escapeHtml.
+function ensureStaticDialog(id, template) {
+  let dialog = el(id);
+  if (dialog) return dialog;
+  const holder = document.createElement('div');
+  holder.innerHTML = template.trim();
+  dialog = holder.firstElementChild;
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog && dialog.open) dialog.close();
+  });
+  document.body.appendChild(dialog);
+  return dialog;
+}
+
+let boostDialogState = { projectId: '', tiers: BOOST_FALLBACK_TIERS, selected: '', request: 0, busy: false };
+
+function ensureBoostDialog() {
+  let dialog = el('boostDialog');
+  if (dialog) return dialog;
+  dialog = ensureStaticDialog('boostDialog', `
+    <dialog id="boostDialog" class="modal-mask" aria-labelledby="boostDialogTitle">
+      <div class="modal boost-modal">
+        <div class="collaboration-head">
+          <div>
+            <h2 id="boostDialogTitle">墨滴置顶</h2>
+            <p class="meta" id="boostDialogMeta">为连载中的作品开启限时置顶</p>
+          </div>
+          <button type="button" class="ghost" id="closeBoostDialog">关闭</button>
+        </div>
+        <div class="collaboration-body">
+          <p class="boost-balance" id="boostBalance">正在读取墨滴余额…</p>
+          <div class="boost-tier-grid" id="boostTierGrid" role="group" aria-label="选择置顶时长"></div>
+          <p class="boost-dialog-status" id="boostDialogStatus" role="status"></p>
+          <div class="row boost-dialog-actions">
+            <button type="button" class="ghost" id="cancelBoostBtn">取消</button>
+            <button type="button" id="confirmBoostBtn" disabled>确认置顶</button>
+          </div>
+        </div>
+      </div>
+      <div class="toast" role="status"></div>
+    </dialog>
+  `);
+  el('closeBoostDialog').onclick = () => dialog.close();
+  el('cancelBoostBtn').onclick = () => dialog.close();
+  el('confirmBoostBtn').onclick = submitBoost;
+  return dialog;
+}
+
+function renderBoostTiers() {
+  const grid = el('boostTierGrid');
+  if (!grid) return;
+  grid.innerHTML = boostDialogState.tiers.map((tier) => `
+    <button type="button" class="boost-tier" data-boost-tier="${escapeHtml(tier.key)}" aria-pressed="${tier.key === boostDialogState.selected}">
+      <span class="option-title">${escapeHtml(tier.title)}</span>
+      <span class="option-meta">消耗 ${Number(tier.costInk || 0)} 墨滴 · 置顶 ${Number(tier.hours || 0)} 小时</span>
+    </button>
+  `).join('');
+  grid.querySelectorAll('[data-boost-tier]').forEach((button) => {
+    button.onclick = () => {
+      boostDialogState.selected = button.dataset.boostTier;
+      grid.querySelectorAll('[data-boost-tier]').forEach((item) => {
+        item.setAttribute('aria-pressed', String(item === button));
+      });
+      const confirm = el('confirmBoostBtn');
+      if (confirm) confirm.disabled = boostDialogState.busy || !boostDialogState.selected;
+    };
+  });
+  const confirm = el('confirmBoostBtn');
+  if (confirm) confirm.disabled = boostDialogState.busy || !boostDialogState.selected;
+}
+
+async function openBoostDialog(pid) {
+  const dialog = ensureBoostDialog();
+  const project = projectById(pid);
+  const request = ++boostDialogState.request;
+  boostDialogState.projectId = pid;
+  boostDialogState.tiers = BOOST_FALLBACK_TIERS;
+  boostDialogState.selected = BOOST_FALLBACK_TIERS[0].key;
+  boostDialogState.busy = false;
+  el('boostDialogMeta').textContent = project?.name ? `《${project.name}》 · 选择置顶时长` : '选择置顶时长';
+  el('boostBalance').textContent = '正在读取墨滴余额…';
+  el('boostDialogStatus').textContent = '';
+  el('boostDialogStatus').classList.remove('err');
+  setButtonBusy(el('confirmBoostBtn'), false);
+  el('confirmBoostBtn').disabled = true;
+  renderBoostTiers();
+  if (!dialog.open) dialog.showModal();
+  try {
+    const data = await api('/ink/store?projectId=' + encodeURIComponent(pid));
+    if (request !== boostDialogState.request || !dialog.open || boostDialogState.projectId !== pid) return;
+    const tiers = Array.isArray(data?.catalog?.boosts) && data.catalog.boosts.length
+      ? data.catalog.boosts
+      : BOOST_FALLBACK_TIERS;
+    boostDialogState.tiers = tiers;
+    if (!tiers.some((tier) => tier.key === boostDialogState.selected)) {
+      boostDialogState.selected = tiers[0]?.key || '';
+    }
+    const balance = Number(data?.account?.balance || 0);
+    rememberInkBalance(balance);
+    el('boostBalance').textContent = `当前墨滴余额：${balance} 墨滴`;
+    renderBoostTiers();
+  } catch (error) {
+    if (request !== boostDialogState.request || !dialog.open || boostDialogState.projectId !== pid) return;
+    el('boostBalance').textContent = '墨滴余额暂时无法读取，提交时仍会校验';
+    el('boostDialogStatus').textContent = userErrorMessage(error);
+    el('boostDialogStatus').classList.add('err');
+    renderBoostTiers();
+  }
+}
+
+async function submitBoost() {
+  const dialog = el('boostDialog');
+  if (!dialog?.open || boostDialogState.busy || !boostDialogState.projectId || !boostDialogState.selected) return;
+  const confirmBtn = el('confirmBoostBtn');
+  const status = el('boostDialogStatus');
+  const pid = boostDialogState.projectId;
+  boostDialogState.busy = true;
+  status.textContent = '正在置顶…';
+  status.classList.remove('err');
+  setButtonBusy(confirmBtn, true, '置顶中…');
+  try {
+    const result = await api('/projects/' + encodeURIComponent(pid) + '/boost', {
+      method: 'POST',
+      body: { tierKey: boostDialogState.selected },
+    });
+    if (result?.inkBalance !== undefined) rememberInkBalance(result.inkBalance);
+    toast('已开启限时置顶');
+    if (dialog.open) dialog.close();
+    communityLoaded.delete('plaza');
+    await refreshProjects();
+    if (state.user?.role === 'admin') refreshAdminData().catch(() => {});
+  } catch (error) {
+    const message = userErrorMessage(error);
+    if (dialog.open) {
+      status.textContent = message;
+      status.classList.add('err');
+    }
+    toast(message, true);
+  } finally {
+    boostDialogState.busy = false;
+    if (confirmBtn.isConnected) {
+      setButtonBusy(confirmBtn, false);
+      confirmBtn.disabled = !boostDialogState.selected;
+    }
+  }
+}
+
+function giftReturnInk(gift) {
+  if (gift && gift.returnInk !== undefined && gift.returnInk !== null && Number.isFinite(Number(gift.returnInk))) {
+    return Number(gift.returnInk);
+  }
+  return Math.floor(Number(gift?.costInk || 0) / 2);
+}
+
+let giftSendState = { lineId: '', seq: 0, gifts: GIFT_FALLBACK_CATALOG, selected: '', request: 0, busy: false };
+
+function ensureGiftSendDialog() {
+  let dialog = el('giftSendDialog');
+  if (dialog) return dialog;
+  dialog = ensureStaticDialog('giftSendDialog', `
+    <dialog id="giftSendDialog" class="modal-mask" aria-labelledby="giftSendTitle">
+      <div class="modal gift-modal">
+        <div class="collaboration-head">
+          <div>
+            <h2 id="giftSendTitle">文房赠礼</h2>
+            <p class="meta" id="giftSendMeta">--</p>
+          </div>
+          <button type="button" class="ghost" id="closeGiftSend">关闭</button>
+        </div>
+        <div class="collaboration-body">
+          <p class="gift-balance" id="giftBalance">正在读取墨滴余额…</p>
+          <div class="gift-options" id="giftOptions" role="group" aria-label="选择文房礼物"></div>
+          <label class="gift-message-label" for="giftMessage">赠言（选填，最多 120 字）</label>
+          <textarea id="giftMessage" class="gift-message" maxlength="120" rows="3" placeholder="写一句赠言给作者…"></textarea>
+          <p class="gift-dialog-status" id="giftSendStatus" role="status"></p>
+          <div class="row gift-dialog-actions">
+            <button type="button" class="ghost" id="cancelGiftSend">取消</button>
+            <button type="button" id="confirmGiftSend" disabled>赠送</button>
+          </div>
+        </div>
+      </div>
+      <div class="toast" role="status"></div>
+    </dialog>
+  `);
+  el('closeGiftSend').onclick = () => dialog.close();
+  el('cancelGiftSend').onclick = () => dialog.close();
+  el('confirmGiftSend').onclick = submitGift;
+  return dialog;
+}
+
+function renderGiftOptions() {
+  const root = el('giftOptions');
+  if (!root) return;
+  root.innerHTML = '';
+  for (const gift of giftSendState.gifts) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'gift-option';
+    button.dataset.giftKey = gift.key;
+    button.setAttribute('aria-pressed', String(gift.key === giftSendState.selected));
+    const badge = document.createElement('span');
+    badge.className = 'gift-option-badge';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.textContent = gift.badge || '礼';
+    const body = document.createElement('span');
+    body.className = 'gift-option-body';
+    const title = document.createElement('span');
+    title.className = 'option-title';
+    title.textContent = gift.title || gift.key;
+    const meta = document.createElement('span');
+    meta.className = 'option-meta';
+    meta.textContent = `消耗 ${Number(gift.costInk || 0)} 墨滴 · 作者回馈 ${giftReturnInk(gift)} 墨滴（50%）`;
+    body.append(title, meta);
+    button.append(badge, body);
+    button.onclick = () => {
+      giftSendState.selected = gift.key;
+      root.querySelectorAll('[data-gift-key]').forEach((item) => {
+        item.setAttribute('aria-pressed', String(item === button));
+      });
+      const confirm = el('confirmGiftSend');
+      if (confirm) confirm.disabled = giftSendState.busy || !giftSendState.selected;
+    };
+    root.appendChild(button);
+  }
+  const confirm = el('confirmGiftSend');
+  if (confirm) confirm.disabled = giftSendState.busy || !giftSendState.selected;
+}
+
+async function openGiftSend(lineId, seq) {
+  const dialog = ensureGiftSendDialog();
+  const project = projectById(state.selectedProjectId);
+  const line = project?.continuations?.find((item) => item.id === lineId);
+  const numSeq = Number(seq) || 0;
+  const request = ++giftSendState.request;
+  giftSendState.lineId = lineId;
+  giftSendState.seq = numSeq;
+  giftSendState.gifts = GIFT_FALLBACK_CATALOG;
+  giftSendState.selected = GIFT_FALLBACK_CATALOG[0].key;
+  giftSendState.busy = false;
+  el('giftSendMeta').textContent = `赠给第 ${numSeq || 1} 段作者${line?.authorName ? ' · ' + line.authorName : ''}`;
+  el('giftBalance').textContent = '正在读取墨滴余额…';
+  el('giftSendStatus').textContent = '';
+  el('giftSendStatus').classList.remove('err');
+  el('giftMessage').value = '';
+  setButtonBusy(el('confirmGiftSend'), false);
+  renderGiftOptions();
+  if (!dialog.open) dialog.showModal();
+  try {
+    const data = await api('/ink/store');
+    if (request !== giftSendState.request || !dialog.open || giftSendState.lineId !== lineId) return;
+    const gifts = Array.isArray(data?.catalog?.gifts) && data.catalog.gifts.length
+      ? data.catalog.gifts
+      : GIFT_FALLBACK_CATALOG;
+    giftSendState.gifts = gifts;
+    if (!gifts.some((gift) => gift.key === giftSendState.selected)) {
+      giftSendState.selected = gifts[0]?.key || '';
+    }
+    const balance = Number(data?.account?.balance || 0);
+    rememberInkBalance(balance);
+    el('giftBalance').textContent = `当前墨滴余额：${balance} 墨滴`;
+    renderGiftOptions();
+  } catch (error) {
+    if (request !== giftSendState.request || !dialog.open || giftSendState.lineId !== lineId) return;
+    el('giftBalance').textContent = '墨滴余额暂时无法读取，提交时仍会校验';
+    el('giftSendStatus').textContent = userErrorMessage(error);
+    el('giftSendStatus').classList.add('err');
+    renderGiftOptions();
+  }
+}
+
+function refreshLineGiftSummary(continuationId, summary) {
+  const normalized = summary && Array.isArray(summary.items)
+    ? summary
+    : { totalCount: 0, totalInk: 0, items: [] };
+  const project = projectById(state.selectedProjectId);
+  const line = project?.continuations?.find((item) => item.id === continuationId);
+  if (line) line.giftSummary = normalized;
+  const row = el('projectDetail')?.querySelector('[data-gift-row="' + CSS.escape(String(continuationId)) + '"]');
+  if (!row) return;
+  const index = row.closest('.line')?.dataset.segmentIndex;
+  const seq = index === undefined ? 0 : Number(index) + 1;
+  row.innerHTML = giftSummaryHtml(line || { id: continuationId, giftSummary: normalized }, seq);
+}
+
+async function submitGift() {
+  const dialog = el('giftSendDialog');
+  if (!dialog?.open || giftSendState.busy || !giftSendState.lineId || !giftSendState.selected) return;
+  const confirmBtn = el('confirmGiftSend');
+  const status = el('giftSendStatus');
+  const lineId = giftSendState.lineId;
+  const message = el('giftMessage').value.trim();
+  if (message.length > 120) {
+    status.textContent = '赠言不能超过 120 个字符';
+    status.classList.add('err');
+    return;
+  }
+  giftSendState.busy = true;
+  status.textContent = '正在赠送…';
+  status.classList.remove('err');
+  setButtonBusy(confirmBtn, true, '赠送中…');
+  try {
+    const result = await api('/continuations/' + encodeURIComponent(lineId) + '/gifts', {
+      method: 'POST',
+      body: { giftKey: giftSendState.selected, message },
+    });
+    if (result?.inkBalance !== undefined) rememberInkBalance(result.inkBalance);
+    refreshLineGiftSummary(lineId, result?.continuationGiftSummary);
+    communityLoaded.delete('plaza');
+    toast('文房赠礼已送达');
+    if (dialog.open) dialog.close();
+  } catch (error) {
+    const messageText = userErrorMessage(error);
+    if (dialog.open) {
+      status.textContent = messageText;
+      status.classList.add('err');
+    }
+    toast(messageText, true);
+  } finally {
+    giftSendState.busy = false;
+    if (confirmBtn.isConnected) {
+      setButtonBusy(confirmBtn, false);
+      confirmBtn.disabled = !giftSendState.selected;
+    }
+  }
+}
+
+let giftHistoryRequest = 0;
+
+function ensureGiftHistoryDialog() {
+  let dialog = el('giftHistoryDialog');
+  if (dialog) return dialog;
+  dialog = ensureStaticDialog('giftHistoryDialog', `
+    <dialog id="giftHistoryDialog" class="modal-mask" aria-labelledby="giftHistoryTitle">
+      <div class="modal gift-modal">
+        <div class="collaboration-head">
+          <div>
+            <h2 id="giftHistoryTitle">文房赠礼明细</h2>
+            <p class="meta" id="giftHistoryMeta"></p>
+          </div>
+          <button type="button" class="ghost" id="closeGiftHistory">关闭</button>
+        </div>
+        <div class="collaboration-body">
+          <p class="gift-history-summary meta" id="giftHistorySummary"></p>
+          <div id="giftHistoryList"></div>
+        </div>
+      </div>
+      <div class="toast" role="status"></div>
+    </dialog>
+  `);
+  el('closeGiftHistory').onclick = () => dialog.close();
+  return dialog;
+}
+
+async function openGiftHistory(lineId, seq) {
+  const dialog = ensureGiftHistoryDialog();
+  const request = ++giftHistoryRequest;
+  const numSeq = Number(seq) || 0;
+  el('giftHistoryTitle').textContent = numSeq ? `第 ${numSeq} 段 · 文房赠礼` : '文房赠礼明细';
+  el('giftHistoryMeta').textContent = '';
+  el('giftHistorySummary').textContent = '';
+  const list = el('giftHistoryList');
+  list.innerHTML = '<p class="muted">正在读取赠礼明细…</p>';
+  if (!dialog.open) dialog.showModal();
+  try {
+    const data = await api('/continuations/' + encodeURIComponent(lineId) + '/gifts');
+    if (request !== giftHistoryRequest || !dialog.open) return;
+    const items = Array.isArray(data?.items) ? data.items : [];
+    const summary = data?.summary;
+    if (summary && items.length) {
+      el('giftHistorySummary').textContent = `共 ${Number(summary.totalCount || 0)} 份文房赠礼 · 合计 ${Number(summary.totalInk || 0)} 墨滴`;
+    }
+    if (!items.length) {
+      list.innerHTML = '<p class="community-empty">这段还没有收到文房赠礼。</p>';
+      return;
+    }
+    list.innerHTML = items.map((item) => `
+      <article class="gift-record">
+        <div class="gift-record-head">
+          <span class="gift-record-badge" aria-hidden="true">${escapeHtml(item.badge || '礼')}</span>
+          <strong class="gift-record-title">${escapeHtml(item.label || item.giftKey || '文房赠礼')}</strong>
+          <span class="meta">${escapeHtml(item.senderName || '读者')} · ${fmtTime(item.createdAt)}</span>
+        </div>
+        ${item.message ? `<p class="gift-record-message">${escapeHtml(item.message)}</p>` : ''}
+      </article>
+    `).join('');
+  } catch (error) {
+    if (request !== giftHistoryRequest || !dialog.open) return;
+    list.innerHTML = '';
+    const tip = document.createElement('p');
+    tip.className = 'community-empty';
+    tip.textContent = userErrorMessage(error);
+    list.appendChild(tip);
+  }
+}
+
 // ===== 开篇创作 =====
 const LEGACY_OPENING_DRAFT_KEY = 'wf_opening_draft';
 let pendingOpeningDraft = null;
@@ -4876,7 +5442,7 @@ async function submitAuth(event) {
       return;
     }
     const nextPage = new URLSearchParams(location.search).get('next') || '';
-    if (/^(life\.html|worldbook\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
+    if (/^(life\.html|worldbook\.html|practice\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
       location.href = './' + nextPage;
       return;
     }
@@ -5133,8 +5699,13 @@ async function showAuthPanel(registering) {
   }
 }
 const authDestination = (new URLSearchParams(location.search).get('next') || '').split('?')[0];
-if (authDestination === 'life.html' || authDestination === 'worldbook.html') {
-  el('loginDestination').textContent = authDestination === 'life.html' ? '登录后返回人生进度条' : '登录后返回个人归档';
+const AUTH_DESTINATION_LABELS = {
+  'life.html': '登录后返回人生进度条',
+  'worldbook.html': '登录后返回个人归档',
+  'practice.html': '登录后返回练笔工坊',
+};
+if (AUTH_DESTINATION_LABELS[authDestination]) {
+  el('loginDestination').textContent = AUTH_DESTINATION_LABELS[authDestination];
   el('loginDestination').hidden = false;
 }
 el('showLogin').onclick = () => showAuthPanel(false);
@@ -5208,7 +5779,7 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
     el('bindCaptchaAnswer').value = '';
     // 绑定成功后按 ?next= 无缝回跳来源页；否则直接丝滑进入写作区
     const nextPage = new URLSearchParams(location.search).get('next') || '';
-    if (/^(life\.html|worldbook\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
+    if (/^(life\.html|worldbook\.html|practice\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
       location.href = './' + nextPage;
       return;
     }
