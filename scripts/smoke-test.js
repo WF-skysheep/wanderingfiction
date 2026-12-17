@@ -102,9 +102,16 @@ async function main() {
     assert.doesNotMatch(tradeNavMatch[0], /A\s*股模拟盘/, `${tradePage} 主站导航栏不应列出 A 股模拟盘`);
     assert.doesNotMatch(tradeNavMatch[0], /流浪世界书|worldbook\.html/i, `${tradePage} 主站导航栏不应列出流浪世界书`);
   }
+  // 所有落地页共用同一份动效；PACA 旧址直接跳转，无可见页面。
+  for (const page of [...mainPages, 'worldbook.html', 'trade/index.html', 'trade/reports.html']) {
+    const html = fs.readFileSync(path.join(siteRoot, page), 'utf8');
+    const prefix = page.startsWith('trade/') ? '../' : './';
+    assert.equal(html.match(/site-motion\.css/g)?.length, 1, `${page} 需要一份公共动效`);
+    assert.ok(html.includes(`href="${prefix}site-motion.css?v=20261218-flow1"`), `${page} 动效路径或缓存版本不一致`);
+  }
   // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
   const styleFiles = [
-    'site-ui.css', 'site-writing.css', 'wf.css', 'worldbook.css', 'life.css',
+    'site-ui.css', 'site-motion.css', 'site-writing.css', 'wf.css', 'worldbook.css', 'life.css', 'practice.css',
     'site-assistant.css', 'trade/trade.css', 'trade/reports.css',
   ];
   const allowedBreakpoints = new Set(['660', '720', '940', '1160']);

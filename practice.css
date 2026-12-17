@@ -46,7 +46,6 @@ body[data-wf-page="practice"] :where(button:not(.wfai-icon-button), .btn):hover:
   box-shadow: 0 8px 20px color-mix(in srgb, var(--wf-primary) 26%, transparent);
 }
 
-body[data-wf-page="practice"] :where(button, .btn):active:not(:disabled) { transform: translateY(1px); }
 body[data-wf-page="practice"] :where(button, .btn):disabled { opacity: .44; cursor: not-allowed; box-shadow: none; transform: none; }
 
 body[data-wf-page="practice"] :where(button, .btn).ghost {
@@ -267,6 +266,9 @@ body[data-wf-page="practice"] .tab[aria-selected="true"] {
 }
 
 .tab-panel { display: grid; gap: 16px; min-width: 0; }
+
+/* 题目、改稿与批改报告的滚动目标要留出 48px 吸顶栏和分区间距。 */
+.practice-section, #editorBlock, #reportBlock { scroll-margin-top: 64px; }
 
 /* ---------- 通用区块 ---------- */
 
@@ -1146,8 +1148,15 @@ body[data-wf-page="practice"]:has(dialog.practice-dialog[open]) { overflow: hidd
 }
 
 @media (max-width: 660px) {
-  body[data-wf-page="practice"] .tab { font-size: 12.5px; padding: 8px 4px; min-height: 48px; }
-  .tabs { gap: 3px; }
+  .tabs { display: flex; gap: 2px; }
+  body[data-wf-page="practice"] .tab {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 48px;
+    padding: 8px 2px;
+    font-size: 12.5px;
+    text-wrap: balance;
+  }
   body[data-wf-page="practice"] .icon-btn { width: 44px; min-width: 44px; min-height: 44px; }
   body[data-wf-page="practice"] :is(.wrap, dialog) :is(input:not([type="checkbox"]), select) { min-height: 44px; font-size: 16px; }
   body[data-wf-page="practice"] :is(.wrap, dialog) input[type="checkbox"] { width: 20px; height: 20px; }

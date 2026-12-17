@@ -217,6 +217,11 @@ async function keepStoryInView(projectId, loading) {
   }
 }
 
+function scrollToSection(target) {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+}
+
 function focusProjectPanel() {
   if (window.matchMedia('(min-width: 980px)').matches) return;
   el('projectDetailTitle').focus({ preventScroll: true });
@@ -2621,7 +2626,7 @@ async function openNotificationTarget(message) {
   if (action === 'worldbook') {
     if (projectId) {
       if (!await selectProjectById(projectId)) return;
-      el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollToSection(el('projectDetailPanel'));
       return;
     }
     if (message.targetId) {
@@ -2644,7 +2649,7 @@ async function openNotificationTarget(message) {
     return;
   }
   if (!await selectProjectById(projectId)) return;
-  el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  scrollToSection(el('projectDetailPanel'));
 }
 
 function showOverlay(id, focusId) {
@@ -3513,7 +3518,7 @@ async function openCommunityProject(projectId) {
   if (!projectId) return;
   closeCommunity();
   if (!await selectProjectById(projectId)) return;
-  el('projectDetailPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  scrollToSection(el('projectDetailPanel'));
 }
 
 // 关闭广场 → 打开作品详情 → 滚动定位并短暂高亮目标段落。
@@ -3548,7 +3553,7 @@ function focusRelayTarget(projectId, continuationId) {
   const scrollTarget = nodes[0];
   setTimeout(() => {
     if (!scrollTarget.isConnected) return;
-    scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollToSection(scrollTarget);
     nodes.forEach((node) => node.classList.add('relay-focus'));
     setTimeout(() => {
       nodes.forEach((node) => node.classList.remove('relay-focus'));
@@ -3625,7 +3630,7 @@ async function openCommunityProfileAwards() {
   if (!communityProfileEdited()) communityLoaded.delete('profile');
   await openCommunity('profile');
   if (el('communityModal').open && communityTab === 'profile' && !communityDetailReturnTab && communityLoaded.has('profile')) {
-    el('communityProfileAwards')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollToSection(el('communityProfileAwards'));
   }
 }
 

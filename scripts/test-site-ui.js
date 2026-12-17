@@ -30,11 +30,25 @@ async function exercise(today, admin) {
   }
   const calls = name => frame.contentWindow.performance.getEntriesByType('resource')
     .filter(entry => new URL(entry.name).pathname === '/wf/api/' + name).length;
+  function checkEntry(surface) {
+    const media = query => frame.contentWindow.matchMedia(query).matches;
+    const reduced = media('(prefers-reduced-motion: reduce)');
+    const mobile = media('(max-width: 720px), (pointer: coarse)');
+    for (const [selector, name] of [['main', 'wfPageIn'], [surface, 'wfCardUp']]) {
+      const style = getComputedStyle(q(selector));
+      check(style.animationName === (reduced ? 'none' : name), selector + ' 应使用全站入场动效');
+      if (!reduced) {
+        check(style.animationDuration === (mobile ? '0.26s' : '0.32s'), selector + ' 应使用对应屏幕的动效时长');
+        check(style.animationFillMode === 'none', selector + ' 动画结束后不能保留定位上下文');
+      }
+    }
+  }
   async function load(url, ready) {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/' + url; });
     await until(() => visible(ready), url + ' 未就绪');
     await tick();
     check(doc().documentElement.scrollWidth <= Number(frame.width), url + ' 横向溢出');
+    checkEntry('.writing-banner, .writing-page-banner');
     check(calls('auth/me') === 1, url + ' 登录状态应只查一次');
   }
   async function post(route, data) {
@@ -48,6 +62,7 @@ async function exercise(today, admin) {
   // Exercise the private pages' static navigation without loading any trading/account code.
   for (const entry of ['index', 'reports']) {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/trade/' + entry + '.html'; });
+    checkEntry(entry === 'index' ? '.account-strip' : '.research-view');
     const actions = [...doc().querySelectorAll('.topbar a, .topbar button')];
     check(actions.length === (entry === 'index' ? 7 : 4), '模拟盘顶栏应保留全部入口');
     for (const width of [320, 360, 660, 667, 940, 1024, 1161, 1280]) {
@@ -184,6 +199,8 @@ async function exercise(today, admin) {
   await hold('release');
   await until(() => visible('#dayProgressLink'), '清单读取完毕');
   check(getComputedStyle(q('.site-footer')).visibility === 'visible', '清单就绪后保留站点说明');
+  checkEntry('#panel-day');
+  check(getComputedStyle(q('#dayProgressLink')).animationName === 'none', '清单刷新时不重复播放入场动画');
   check(!calls('messages/unread-count'), '清单无需额外拉取未读数');
   q('#dayProgressLink').click();
   check(doc().activeElement === q('#daySummary'), '点进度直达三环');
@@ -198,6 +215,9 @@ async function exercise(today, admin) {
   const storyTop = () => q('#projectDetailPanel').getBoundingClientRect().top;
   const firstTop = storyTop();
   check(firstTop >= 0 && firstTop < 32, '长篇直链跳过项目列表');
+  await Promise.all([q('main'), q('#projectDetailPanel')].flatMap(node =>
+    node.getAnimations().map(animation => animation.finished)));
+  check(Math.abs(storyTop() - firstTop) <= 1, '直达正文时入场动画不能带偏阅读位置');
   await hold('release');
   await until(() => visible('.project-brief') && !q('#writingAwardStrip').hasAttribute('aria-busy'), '其余内容就绪');
   await tick();

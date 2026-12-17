@@ -476,6 +476,8 @@
   function activateTab(tab, options) {
     const opts = options || {};
     if (!TABS.includes(tab)) tab = 'write';
+    const app = $('practiceApp');
+    const resetScroll = tab !== state.activeTab && app.getBoundingClientRect().top < 0;
     state.activeTab = tab;
     for (const key of TABS) {
       const button = $('tab-' + key);
@@ -488,6 +490,8 @@
       panel.hidden = !active;
       panel.classList.toggle('hidden', !active);
     }
+    // 从吸顶标签切换时先对齐新分区，再由面板自身入场，避免继承上一页的长滚动距离。
+    if (resetScroll) app.scrollIntoView({ block: 'start', behavior: 'instant' });
     if (opts.updateHash !== false) {
       const target = '#' + tab;
       if (location.hash !== target) {
@@ -727,6 +731,26 @@
     const workbench = $('workbench');
     if (!workbench || workbench.classList.contains('hidden')) return;
     workbench.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  function keepPromptOnRotation() {
+    if (typeof ResizeObserver !== 'function') return;
+    const workbench = $('workbench');
+    let previous;
+    new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (!width) {
+        previous = null;
+        return;
+      }
+      // 横竖屏切换会改变上方题库的高度。只校正刚好停在题首的视图，不打断滚动或编辑。
+      if (previous && previous.width !== width && Math.abs(window.scrollY - previous.offset) <= 10 &&
+          !workbench.contains(document.activeElement)) {
+        workbench.scrollIntoView({ behavior: 'instant', block: 'start' });
+      }
+      const margin = parseFloat(getComputedStyle(workbench).scrollMarginTop);
+      previous = { width, offset: window.scrollY + workbench.getBoundingClientRect().top - margin };
+    }).observe(workbench);
   }
 
   function setDraftStatus(message, isError) {
@@ -2190,6 +2214,7 @@
   // ---------- 初始化与事件绑定 ----------
 
   function init() {
+    keepPromptOnRotation();
     for (const key of TABS) {
       const button = $('tab-' + key);
       if (button) button.addEventListener('click', () => activateTab(key));
@@ -2206,7 +2231,7 @@
       const nextTab = TABS[nextIndex];
       activateTab(nextTab);
       const button = $('tab-' + nextTab);
-      if (button) button.focus();
+      if (button) button.focus({ preventScroll: true });
     });
     window.addEventListener('hashchange', () => {
       const hash = String(location.hash || '').replace(/^#/, '');

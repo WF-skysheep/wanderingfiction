@@ -1,0 +1,99 @@
+/* 沿用小说页的两层入场。只动稳定容器，不给列表行、行情或消息刷新挂动画。 */
+@keyframes wfPageIn {
+  from { opacity: .96; transform: translateY(var(--wf-page-rise)); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes wfCardUp {
+  from { opacity: .96; transform: translateY(var(--wf-card-rise)); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes wfFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  body[data-wf-page] {
+    --wf-entry-time: var(--wf-dur-slow);
+    --wf-page-rise: 4px;
+    --wf-card-rise: 5px;
+  }
+
+  @media (max-width: 720px), (pointer: coarse) {
+    body[data-wf-page] {
+      --wf-entry-time: 260ms;
+      --wf-page-rise: 2px;
+      --wf-card-rise: 3px;
+    }
+  }
+
+  /* 动画结束后释放 transform，避免影响吸顶、定位和滚动。 */
+  body[data-wf-page] > main {
+    animation: wfPageIn var(--wf-entry-time) ease-out;
+  }
+
+  /* 作品直链在首帧就定位正文。不要把动画中的位移计入 scrollIntoView。 */
+  main:has(.story-entry) { --wf-page-rise: 0px; }
+  .story-entry #projectDetailPanel { --wf-card-rise: 0px; }
+
+  body[data-wf-page] :where(
+    .writing-banner, .writing-page-banner, .card, .auth-gate,
+    .award-strip, .creator-workspace, #appShell, .tab-panel, .research-view
+  ),
+  body[data-wf-page="trade"] .workspace .panel {
+    animation: wfCardUp var(--wf-entry-time) ease-out;
+  }
+
+  /* 手机的目标目录和详情交替显示，只动当前一层。 */
+  @media (max-width: 940px) {
+    #panel-goals { animation: none; }
+    .goals-shell > :is(.goal-nav, .goal-detail) {
+      animation: wfCardUp var(--wf-entry-time) ease-out;
+    }
+  }
+
+  :where(.modal-mask > .modal, .heatmap-day-preview, [data-community-panel],
+    #detailView, #workbench, #reportBlock),
+  dialog[open]:not(.modal-mask, .reader-mask, .continuation-dialog, .session-guard) {
+    animation: wfCardUp var(--wf-dur-base) ease-out;
+  }
+
+  /* 阅读、写作保留全屏几何位置。会话保护遮罩始终即时完全覆盖。 */
+  dialog[open]:is(.reader-mask, .continuation-dialog),
+  dialog[open]:not(.session-guard)::backdrop {
+    animation: wfFadeIn var(--wf-dur-base) ease-out;
+  }
+
+  /* 使用独立的 translate，不覆盖已有的图标定位或旋转。 */
+  body[data-wf-page] :is(button, .btn, .home-brand, .home-nav a, .home-action, .home-button, .research-link):not(:where(.heatmap-cell, .project-brief)) {
+    transition:
+      translate var(--wf-dur-fast) var(--wf-ease),
+      background-color var(--wf-dur-base) ease,
+      border-color var(--wf-dur-base) ease,
+      color var(--wf-dur-base) ease,
+      box-shadow var(--wf-dur-base) ease;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    body[data-wf-page] :is(button, .btn, .home-button, .home-action, .research-link):hover:not(:disabled, [aria-disabled="true"], .heatmap-cell, .project-brief) {
+      translate: 0 -1px;
+    }
+  }
+
+  body[data-wf-page] :is(button, .btn, .home-brand, .home-nav a, .home-action, .home-button, .research-link):active:not(:disabled, [aria-disabled="true"], .heatmap-cell, .project-brief) {
+    translate: 0 1px;
+    transition-duration: 80ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html, body[data-wf-page], body[data-wf-page] *,
+  body[data-wf-page] *::before, body[data-wf-page] *::after,
+  body[data-wf-page] dialog::backdrop {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}

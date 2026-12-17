@@ -71,12 +71,6 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
   padding: 8px 13px;
   font-size: 13px;
   line-height: 1.2;
-  transition:
-    transform 150ms cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 180ms ease,
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease;
 }
 
 body[data-wf-page]:not([data-wf-page="trade"]) :where(input, select, textarea) {
@@ -110,24 +104,6 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
   box-shadow: var(--wf-shadow-sm);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-
-/* 统一入场动画节奏：本选择器特异性高于各页面 CSS 的单类名规则，
-   因此无需 !important 即可覆盖。 */
-body[data-wf-page]:not([data-wf-page="trade"]) :where(
-  .wrap,
-  .container,
-  .shell,
-  .top-strip,
-  .strip-col,
-  .tile,
-  .card,
-  .panel,
-  .hero,
-  .auth-gate
-) {
-  animation-delay: 0s;
-  animation-duration: 320ms;
 }
 
 body[data-wf-page]:not([data-wf-page="trade"]) :where(.brand h1, .hero h1, .top h1, h1.title) {
@@ -222,16 +198,6 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
 
   body[data-wf-page]:not([data-wf-page="trade"]) :where(.brand h1, .hero h1, .top h1, h1.title) {
     font-size: 26px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body[data-wf-page]:not([data-wf-page="trade"]) *,
-  body[data-wf-page]:not([data-wf-page="trade"]) *::before,
-  body[data-wf-page]:not([data-wf-page="trade"]) *::after {
-    scroll-behavior: auto !important;
-    animation: none !important;
-    transition: none !important;
   }
 }
 

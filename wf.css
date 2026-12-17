@@ -29,7 +29,6 @@ body {
 .wrap {
   max-width: 1240px;
   margin: 0 auto;
-  animation: wfPageIn .42s ease-out both;
 }
 
 .hero {
@@ -115,7 +114,6 @@ button, .btn {
 
 button:hover, .btn:hover {
   background: var(--wf-primary-hover);
-  transform: translateY(-1px);
   box-shadow: 0 10px 24px rgba(201, 70, 40, 0.3);
 }
 
@@ -2022,9 +2020,6 @@ button.ghost.root-disclosure:hover {
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--wf-panel); color: var(--wf-danger); border-color: var(--wf-danger); }
 
-.hero,
-.card { animation: wfCardUp .42s ease-out both; }
-
 .stats-line {
   margin: 2px 0 12px;
   font-size: 12px;
@@ -2157,7 +2152,6 @@ button.ghost.root-disclosure:hover {
 
 .composer-invite:hover {
   background: var(--wf-primary-hover);
-  transform: translateY(-1px);
   box-shadow: 0 14px 32px rgba(201, 70, 40, 0.36);
 }
 
@@ -2655,20 +2649,6 @@ details.legacy-wb-note[open] > summary::before {
 .community-profile-archive .legacy-archive-link:hover,
 .community-profile-archive .legacy-archive-link:focus-visible {
   text-decoration: underline;
-}
-
-@keyframes wfPageIn {
-  from { opacity: 0.96; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes wfCardUp {
-  from { opacity: 0.96; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
 /* ===== 邮箱唯一认证：找回面板、注册邮箱区、图形验证码与绑定提醒 ===== */

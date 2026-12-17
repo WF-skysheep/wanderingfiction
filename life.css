@@ -38,11 +38,6 @@ body[data-wf-page="life"] *::after { box-sizing: border-box; }
 [data-track="side"] { --track: var(--life-side); --track-soft: var(--life-side-soft); --track-line: var(--life-side-line); }
 [data-track="daily"] { --track: var(--life-daily); --track-soft: var(--life-daily-soft); --track-line: var(--life-daily-line); }
 
-@keyframes life-rise {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
-}
-
 /* ---------- 基础控件 ---------- */
 
 body[data-wf-page="life"] :where(button:not(.wfai-icon-button), .btn) {
@@ -64,7 +59,6 @@ body[data-wf-page="life"] :where(button:not(.wfai-icon-button), .btn):hover:not(
   box-shadow: 0 8px 20px color-mix(in srgb, var(--wf-primary) 26%, transparent);
 }
 
-body[data-wf-page="life"] :where(button, .btn):active:not(:disabled) { transform: translateY(1px); }
 body[data-wf-page="life"] :where(button, .btn):disabled { opacity: .44; cursor: not-allowed; box-shadow: none; transform: none; }
 
 body[data-wf-page="life"] :where(button, .btn).ghost {
@@ -1485,7 +1479,6 @@ body[data-wf-page="life"] button.heatmap-cell:focus-visible { outline-style: das
   border: 1px solid var(--wf-gold-line);
   border-radius: var(--wf-radius-sm);
   background: var(--life-field);
-  animation: life-rise var(--wf-dur-base) var(--life-ease);
 }
 .heatmap-preview-head {
   display: flex;
@@ -1865,7 +1858,6 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
   border-radius: var(--wf-radius-md);
   background: var(--life-panel);
   box-shadow: var(--wf-shadow-lg);
-  animation: life-rise var(--wf-dur-base) var(--life-ease);
 }
 .modal.modal-compact { width: min(440px, 100%); }
 

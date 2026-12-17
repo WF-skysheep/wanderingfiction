@@ -113,6 +113,11 @@ async function exercise(account, other, texts) {
   await load('practice.html', '#tabBar', 390, 844);
   check(!visible('#authGate'), '登录后应隐藏门禁');
   check(qa('#tabBar .tab').length === 4, '应有四个主标签');
+  const reduced = frame.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  check(getComputedStyle(q('main')).animationName === (reduced ? 'none' : 'wfPageIn'), '工坊使用全站页面动效');
+  check(getComputedStyle(q('#panel-write')).animationName === (reduced ? 'none' : 'wfCardUp'), '练笔分区使用全站面板动效');
+  check(qa('#tabBar .tab').every(button => button.offsetHeight === 48 && button.scrollWidth <= button.clientWidth),
+    '窄屏标签应保持单行且不溢出');
   await until(() => qa('#dailyList .prompt-card').length === 3, '每日三题应加载完成');
   check(!visible('#dailyUnavailable'), 'AI 出题可用时不应显示重试提示');
 
@@ -129,8 +134,27 @@ async function exercise(account, other, texts) {
   qa('#dailyList .prompt-card .prompt-link')[0].click();
   await until(() => visible('#workbench'), '工作台应打开');
   await until(() => text('#workbenchTitle').includes('每日精选'), '工作台应切换到每日精选题目');
+  const aligned = () => {
+    const gap = q('#workbench').getBoundingClientRect().top - q('#tabBar').getBoundingClientRect().bottom;
+    return gap >= 8 && gap <= 18;
+  };
+  await until(aligned, '题面不应被吸顶栏覆盖');
+  async function rotate(width, height) {
+    frame.width = width;
+    frame.height = height;
+    await until(() => frame.contentWindow.innerWidth === width, '横竖屏宽度应生效');
+    await tick();
+  }
+  await rotate(844, 390);
+  await until(aligned, '切换横屏后仍应显示题首');
+  await rotate(390, 844);
+  await until(aligned, '切回竖屏后仍应显示题首');
   const inkBefore = ink();
+  q('#draftEditor').focus();
   type('#draftEditor', DRAFT_ONE);
+  await rotate(844, 390);
+  check(doc().activeElement === q('#draftEditor') && q('#draftEditor').value === DRAFT_ONE, '旋转时保留编辑焦点和草稿');
+  await rotate(390, 844);
   await until(() => !q('#submitBtn').disabled, '有效字数达标后应可提交');
   check(text('#submitBtn') === '提交给 AI 批改', '初稿按钮文案');
   q('#submitBtn').click();
@@ -184,8 +208,11 @@ async function exercise(account, other, texts) {
   q('#transferCloseBtn').click();
 
   // ── 7. 档案与流水 ──
+  q('#workbench').scrollIntoView({ block: 'start', behavior: 'instant' });
   q('#tab-history').click();
   await until(() => qa('#growthStats .stat-card').length >= 5, '成长总览应展示');
+  check(q('#panel-history').getBoundingClientRect().top >= q('#tabBar').getBoundingClientRect().bottom,
+    '从题目切到档案时应从分区顶部开始');
   await until(() => text('#dimensionChart').includes('衔接'), '五维均分图应展示');
   check(qa('#trendList .trend-row').length >= 2, '近期趋势应展示两稿');
   check(Boolean(q('#weaknessPracticeBtn')), '应提供针对薄弱项出题入口');

@@ -14,7 +14,7 @@
   <meta property="og:description" content="写一个新开篇，或接力续写已有的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M16 8l8 8-8 8-8-8z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
-  <link rel="stylesheet" href="./site-ui.css?v=20261217-nav3">
+  <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-stable1">
   <style>
     * { box-sizing: border-box; }
@@ -108,8 +108,10 @@
     }
     .home-button:hover { background: var(--home-gold-soft); }
     .home-button:is(:hover,:focus-visible) .entry-arrow {
-      transform: translateX(6px);
       color: var(--home-accent-ink);
+    }
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+      .home-button:is(:hover,:focus-visible) .entry-arrow { transform: translateX(6px); }
     }
     .home-button:focus-visible { outline: 2px solid var(--home-accent-ink); outline-offset: 3px; }
 
@@ -232,7 +234,8 @@
       .home-button > svg:first-child { width: 23px; }
     }
   </style>
-  <link rel="stylesheet" href="./site-assistant.css?v=20261216-reply1">
+  <link rel="stylesheet" href="./site-assistant.css?v=20261218-flow1">
+  <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=6"></script>
   <script defer src="./site-assistant.js?v=reply1"></script>
   <script defer src="./site-notices.js?v=entry9"></script>
