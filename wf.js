@@ -3882,6 +3882,7 @@ let readerProgressFrame = 0;
 let readerSaveTimer;
 let readerParagraphs = [];
 let readerAnchor = null;
+let readerFromStart = false;
 let readerWidth = 0;
 let readerFont = 1;
 let showAuthors = false;
@@ -3922,7 +3923,10 @@ function renderRecentRead(p) {
   if (!mark) return clearRecentRead(p.id);
   const recent = el('recentRead');
   el('resumeTitle').textContent = p.name;
-  el('resumeLabel').textContent = mark.unread ? '有新续写 · ' + readerLabel(p, mark) : readerLabel(p, mark);
+  const latest = mark.endId && mark.endId === p.continuations.at(-1).id;
+  el('resumeLabel').textContent = latest
+    ? `${p.status === 'completed' ? '已读完' : '已读至最新'} · 第 ${p.continuations.length} 段`
+    : (mark.unread ? '有新续写 · ' : '') + readerLabel(p, mark);
   recent.dataset.project = p.id;
   recent.hidden = false;
 }
@@ -4011,7 +4015,14 @@ function readerLeadHeight(node, top, edge) {
 // Anchor to a published continuation and its paragraph, never the height of the whole story.
 // A binary search keeps long manuscripts cheap to track. Use the scroll viewport as the origin.
 function readerPosition() {
-  if (!readerParagraphs.length || readerShell.scrollTop <= 1) return null;
+  if (!readerParagraphs.length) return null;
+  // A short opening can be fully visible without a single scroll event.
+  if (readerShell.clientHeight && readerShell.scrollHeight === readerShell.clientHeight) {
+    const lines = readerProject.continuations;
+    const id = lines.at(-1).id;
+    return { id, segment: lines.length - 1, paragraph: 0, offset: 0, endId: id };
+  }
+  if (readerShell.scrollTop <= 1) return null;
   const edge = readerShell.getBoundingClientRect().top + 12;
   let low = 0, high = readerParagraphs.length;
   while (low < high) {
@@ -4060,7 +4071,7 @@ function saveReaderPosition() {
   const mark = readerPosition();
   try {
     const key = readerKey(readerProject);
-    if (mark) {
+    if (mark && (!readerFromStart || readerShell.scrollTop > 1)) {
       localStorage.setItem(key, JSON.stringify(mark));
       localStorage.setItem(lastReadKey(), readerProject.id);
     } else {
@@ -4089,6 +4100,7 @@ function openReader(pid) {
   const p = projectById(pid);
   if (!p?.continuations) return;
   readerProject = p;
+  readerFromStart = false;
   updateProjectUrl(pid);
   const st = projectStats(p);
   el('readerTitle').textContent = p.name;
@@ -4156,6 +4168,7 @@ el('readerTocButton').onclick = () => {
 };
 
 function jumpInReader(index) {
+  readerFromStart = index < 0;
   readerToc.close();
   const line = readerProject.continuations[index];
   restorePosition(line ? {id: line.id, paragraph: 0, offset: 0} : null);
@@ -4178,6 +4191,7 @@ el('readerMask').addEventListener('cancel', (event) => {
 });
 readerShell.addEventListener('scroll', () => {
   if (!readerProject) return;
+  if (readerShell.scrollTop > 1) readerFromStart = false;
   if (!readerProgressFrame) readerProgressFrame = requestAnimationFrame(() => {
     readerProgressFrame = 0;
     updateReaderProgress();

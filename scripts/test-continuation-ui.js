@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=37','wf.js?v=43']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=37','wf.js?v=44']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -193,6 +193,22 @@ async function browserTest() {
     eq(shell.scrollTop,0,'corrupt or deleted anchor resets safely');
     closeReader();
   }
+  const short = { ...book, id:'short', status:'in_progress', continuations:[
+    {id:'one',authorName:'甲',content:'乘舟。'}, {id:'two',authorName:'乙',content:'天亮了。'},
+  ] };
+  state.projects.push(short);
+  openReader(short.id);
+  eq(shell.scrollHeight,shell.clientHeight,'the short work fits without scrolling');
+  ok(el('readerLocation').textContent.includes('第 2 / 2 段 · 100%'),'one screen includes the ending');
+  closeReader();
+  eq(savedPosition(short)?.endId,'two','remember a short work');
+  ok(el('resumeLabel').textContent.includes('已读至最新'), 'recent reading indicates the current ending');
+  openReader(short.id); toc(); el('readerStart').click(); closeReader();
+  eq(lastReadId(),null,'explicit restart clears even a short bookmark');
+  openReader(short.id); closeReader();
+  short.continuations.push({...book.continuations[0],id:'three'});
+  eq(savedPosition(short).id,'three','short work resumes at the first new continuation');
+  el('clearRecentRead').click();
   eq(readerRequests, [], 'reading, changing font, scrolling and toggling authors issue no requests'); api = readApi;
   eq(reads, [], '3×3 first paint issues no comments request');
   const rootsButton = () => fresh.tree.querySelector('[data-thread-toggle]');
