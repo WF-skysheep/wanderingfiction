@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-17 22:01:54 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "7dc3bc2"
 summary: "沉浸阅读目录支持查找正文和直达段号，定位到准确字句，按需展开大量匹配"
 files_changed:
@@ -34,7 +34,8 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组独立 Chrome 测试通过。
 - 320–1440 像素七组宽高。240 段同词三处全部找到，第一条定位到第 173 段中间，标记位于竖屏 y=211。重复词超过 500 处，点第 46 条后重开目录仍显示已展开的 80 项，搜索框始终在 y=65。空结果、全角数字、中英文、表情、HTML 字面量、标点、中文输入法、Enter、Esc、切换作品及无额外请求均验证通过。
-- `committed-local`。先推送 GitHub，再部署阿里云并验收。
+- `deployed-aliyun`，代码 `c940a75` 先推送 GitHub main，再核对并发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-site.bq8EgsYP`。后端发布前完成 SQLite 在线备份与 quick_check，重载 API 并确认服务健康。公网页面及带版本的资源逐字节核对通过，站点与 API 健康、邮箱绑定配置、助手状态正常。
+- 正式站 Chrome 真实登录，专用临时书 172 字、个人评论发布聚焦后删除并回读为空。320×568 搜「灰鹭」命中两处，第一处跳到约 70%，标记位于 y=123–146，重开保留两条结果，「第１段」全角输入及回车跳转通过。已清理该书并刷新搜索零匹配，最近阅读无残留。验收窗口已恢复 1200×643。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
