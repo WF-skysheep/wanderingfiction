@@ -340,12 +340,48 @@ async function runBrowser(width, today) {
     check(saved.stock === 1 && saved.title === '听一张手选唱片', '旧表单重置了库存');
   });
 
+  await test('同一标签页刷新保留日期和目标的快加输入，不带入其他日期或自动提交', async () => {
+    const day = '.daily-quick-title';
+    const otherDay = '2002-06-12';
+    const goal = '.goal-quick-title';
+    const showGoal = () => {
+      click('#tab-goals');
+      click(`.goal-nav-item[data-id="${sideRoot.id}"]`);
+    };
+    input(day, '今天的输入');
+    input('.daily-quick-points', '0');
+    q('.daily-quick-repeat').click();
+    date(otherDay);
+    await until(() => q('#dateInput').value === otherDay && q(day), '没有切日');
+    check(!q(day).value && !q('.daily-quick-repeat').checked && q('.daily-quick-points').value === '10', '跨日带入了旧草稿设置');
+    input(day, '另一天的输入');
+    showGoal();
+    input(goal, '目标中未提交的事情');
+    input('.goal-quick-points', '7');
+    q('.goal-quick-repeat').click();
+    await openPage();
+    check(q(day).value === '今天的输入' && q('.daily-quick-repeat').checked && q('.daily-quick-points').value === '0', '今日快加未还原');
+    input(day, '');
+    date(otherDay);
+    await until(() => q(day)?.value === '另一天的输入', '其他日期的快加未还原');
+    input(day, '');
+    showGoal();
+    check(q(goal).value === '目标中未提交的事情' && q('.goal-quick-repeat').checked && q('.goal-quick-points').value === '7', '目标快加未还原');
+    check(!network().requests.some(key => key.startsWith('POST ')), '还原草稿不能触发提交');
+    input(goal, '');
+    await openPage();
+    check(!q(day).value, '已清空的标题被还原');
+    input(day, '仅限原账号');
+    fits();
+  });
+
   // 全新账号测试左右分栏「目标工作台」、规划与执行分离、从目标挑选、单条改期及长期目标折叠
   const fresh = { username: `life_ws_${width}`, password: crypto.randomUUID() };
   await request('auth/register', fresh);
   await request('auth/login', fresh);
 
   await test('左右分栏目标工作台：默认长期目标、一行快加不塞今日、一键排入与挑任务', async () => {
+    check(!q('.daily-quick-title').value, '其他账号不应看到上一个人的草稿');
     click('#tab-goals');
     fits();
     // 设定人生主线（默认长期目标，无完成积分输入）
@@ -593,6 +629,19 @@ async function runBrowser(width, today) {
     fits();
   });
 
+  await test('日常提交时继续写下一条，前一条回执不抹掉新输入', async () => {
+    const gate = network().hold(`POST ${dayPath(today)}/daily`);
+    input('.daily-quick-title', '等回执');
+    click('.daily-quick-form button[type="submit"]');
+    await gate.ready;
+    input('.daily-quick-title', '新的输入');
+    await release(gate);
+    await until(() => hasItem('等回执'), '前一条没有提交');
+    await openPage();
+    check(q('.daily-quick-title').value === '新的输入', '迟到的确认覆盖新草稿');
+    input('.daily-quick-title', '');
+  });
+
   await test('日常已写入但丢失回执，原样重试只记一次，成功后仍可另加同名事项', async () => {
     const title = '检查添加重试';
     const submit = '.daily-quick-form button[type="submit"]';
@@ -602,8 +651,12 @@ async function runBrowser(width, today) {
     click(submit);
     await release(gate, 'drop');
     await until(() => !q(submit).disabled && q('.daily-quick-title').value === title, '未保留失败的输入');
+    await openPage();
+    check(q('.daily-quick-title').value === title && text(submit) === '重试', '刷新后未恢复待确认的添加');
     click(submit);
-    await until(() => hasItem(title) && !q(submit).disabled, '重试失败');
+    await until(() => hasItem(title) && !q(submit).disabled && !q('.daily-quick-title').value, '重试失败');
+    await openPage();
+    check(!q('.daily-quick-title').value && text(submit) === '添加', '已成功添加的重试信息未清除');
     check(matches() === 1, '一个日常生成了多条');
     input('.daily-quick-title', title);
     click(submit);

@@ -64,31 +64,47 @@
   function creationKey(path, options) {
     if (options.method !== 'POST' || !/^\/life\/(?:nodes(?:\/[^/]+\/wrap)?|day\/[^/]+\/daily|rewards)$/.test(path)) return null;
     const signature = JSON.stringify([state.user?.id, path, options.body]);
-    const pending = pendingCreates.get(signature);
-    if (pending && pending.until > Date.now()) return pending;
-    for (const [sig, item] of pendingCreates) if (item.until <= Date.now()) pendingCreates.delete(sig);
-    const value = { signature, key: crypto.randomUUID(), until: Date.now() + 30 * 60000 };
+    const now = Date.now();
+    for (const [sig, item] of pendingCreates) if (item.until <= now) pendingCreates.delete(sig);
+    const saved = options.quickDraft?.pending;
+    const pending = pendingCreates.get(signature) || (saved?.until > now ? saved : null);
+    const value = pending || { key: crypto.randomUUID(), until: now + 30 * 60000 };
     pendingCreates.set(signature, value);
-    return value;
+    if (options.quickDraft) {
+      options.quickDraft.pending = value;
+      storeQuickDraft(options.quickDraft);
+    }
+    return { signature, value };
+  }
+
+  function settleCreation(create, draft, success) {
+    if (!create) return;
+    if (pendingCreates.get(create.signature) === create.value) pendingCreates.delete(create.signature);
+    // A delayed response must not erase the next item being typed.
+    if (draft && draft.pending === create.value) {
+      draft.pending = null;
+      if (success) draft.title = '';
+      storeQuickDraft(draft);
+    }
   }
 
   async function api(path, options = {}) {
     if (!path.startsWith('/life/') || !options.method || options.method === 'GET') return request(path, options);
     const create = creationKey(path, options);
     if (create) {
-      options = { ...options, body: { ...options.body, createKey: create.key } };
+      options = { ...options, body: { ...options.body, createKey: create.value.key } };
       if (typeof AbortSignal.timeout === 'function') options.signal = AbortSignal.timeout(20000);
     }
     saving++;
     try {
       const data = await request(path, options);
-      if (create) pendingCreates.delete(create.signature);
+      settleCreation(create, options.quickDraft, true);
       lifeRevision++;
       // Notify other tabs after confirmed writes. Share no titles, IDs or balances.
       try { localStorage.setItem(lifeChangeKey, String(Date.now()) + Math.random()); } catch { /* Storage optional. */ }
       return data;
     } catch (error) {
-      if (create && error.status >= 400 && error.status < 500) pendingCreates.delete(create.signature);
+      if (error.status >= 400 && error.status < 500) settleCreation(create, options.quickDraft, false);
       throw error;
     } finally {
       saving--;
@@ -284,7 +300,7 @@
     goalDoneOpen: new Set(),
     subgoalDoneOpen: new Set(),
     dayDoneOpen: false,
-    dailyQuick: { title: '', points: '10', daily: false, busy: false },
+    dailyQuick: { title: '', points: '10', repeat: false, busy: false },
     nodeModal: null,
     rewardModal: null,
     rescheduleModal: null,
@@ -399,11 +415,58 @@
     return item.source === 'manual' && !(item.track === 'daily' && item.repeat === 'daily');
   }
 
+  // One account and day/goal per slot. No cross-tab broadcasts or automatic submits.
+  function readQuickDraft(scope, defaultPoints = '10') {
+    const slot = `wf_life_quick_v1:${state.user.id}:${scope}`;
+    const draft = { slot, title: '', points: defaultPoints, repeat: false, busy: false };
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(slot));
+      if (typeof saved?.title === 'string' && saved.title && saved.title.length <= 120 &&
+          typeof saved.points === 'string' && typeof saved.repeat === 'boolean') {
+        const { title, points, repeat, pending } = saved;
+        Object.assign(draft, { title, points, repeat });
+        if (typeof pending?.key === 'string' && /^[a-f0-9-]{36}$/i.test(pending.key) &&
+            Number.isFinite(pending.until)) draft.pending = pending;
+      }
+    } catch { /* Continue with in-memory drafts when storage is unavailable. */ }
+    return draft;
+  }
+
+  function storeQuickDraft({ slot, title, points, repeat, pending }) {
+    try {
+      if (title) sessionStorage.setItem(slot, JSON.stringify({ title, points, repeat, pending }));
+      else sessionStorage.removeItem(slot);
+    } catch { /* Storage is optional. */ }
+  }
+
+  function updateQuickDraft(draft, form) {
+    const title = form.querySelector('.quick-title').value;
+    const points = form.querySelector('.quick-points').value;
+    const repeat = form.querySelector('.quick-toggle input').checked;
+    if (title === draft.title && points === draft.points && repeat === draft.repeat) return;
+    if (draft.pending && !draft.busy) {
+      form.querySelector('button[type="submit"]').textContent = '添加';
+      form.querySelector('button[type="button"]').disabled = false;
+    }
+    Object.assign(draft, { title, points, repeat, pending: null });
+    storeQuickDraft(draft);
+  }
+
+  function quickAction(draft) {
+    if (draft.busy) return '添加中...';
+    return draft.pending ? '重试' : '添加';
+  }
+
+  function confirmQuickRetry(draft) {
+    return !draft.pending || draft.pending.until > Date.now() ||
+      window.confirm('上次添加已超过 30 分钟，请先核对清单或目标，避免重复。确定要重新添加吗？');
+  }
+
   function goalTaskDraftFor(goalId) {
     if (!state.goalTaskDrafts.has(goalId)) {
       const goal = nodeById(goalId);
       const defaultPts = goal && !isOngoingGoal(goal) && Number(goal.points || 0) > 0 ? String(goal.points) : '10';
-      state.goalTaskDrafts.set(goalId, { title: '', points: defaultPts, repeat: false, busy: false });
+      state.goalTaskDrafts.set(goalId, readQuickDraft(`goal:${goalId}`, defaultPts));
     }
     return state.goalTaskDrafts.get(goalId);
   }
@@ -497,7 +560,7 @@
         if (field) state.dailyQuick.selection = [field.selectionStart, field.selectionEnd, field.selectionDirection];
         quickDrafts.set(state.date, state.dailyQuick);
       } else quickDrafts.delete(state.date);
-      state.dailyQuick = quickDrafts.get(date) || { ...state.dailyQuick, title: '', busy: false, selection: null };
+      state.dailyQuick = quickDrafts.get(date) || readQuickDraft(`day:${date}`);
       quickDrafts.delete(date);
       closeModal('pickerModal');
       closeModal('rescheduleModal');
@@ -514,9 +577,9 @@
     if (beginDate(date) && await loadDay()) renderAll();
   }
 
-  async function writeDay(date, path, method, body) {
+  async function writeDay(date, path, method, body, quickDraft) {
     const request = ++dayRequest;
-    const data = await api(`/life/day/${date}${path}`, { method, body: path === '/daily' ? { ...body, includeTree: false } : body });
+    const data = await api(`/life/day/${date}${path}`, { method, quickDraft, body: path === '/daily' ? { ...body, includeTree: false } : body });
     if (request === dayRequest && data.day?.date === state.date) {
       state.day = data.day;
       applyTree(data);
@@ -928,11 +991,11 @@
           title="完成积分" value="${escapeHtml(q.points)}">
         <span class="quick-unit">分</span>
         <label class="check quick-toggle" title="每天自动加入清单">
-          <input class="daily-quick-repeat" type="checkbox" ${q.daily ? 'checked' : ''}>
+          <input class="daily-quick-repeat" type="checkbox" ${q.repeat ? 'checked' : ''}>
           每天
         </label>
-        <button class="small" type="submit" ${q.busy ? 'disabled' : ''}>${q.busy ? '添加中...' : '添加'}</button>
-        <button type="button" class="small link" data-action="new-daily">详细</button>
+        <button class="small" type="submit" ${q.busy ? 'disabled' : ''}>${quickAction(q)}</button>
+        <button type="button" class="small link" data-action="new-daily" ${q.busy || q.pending ? 'disabled' : ''}>详细</button>
       </form>`;
   }
 
@@ -1204,8 +1267,8 @@
           <input class="goal-quick-repeat" type="checkbox" ${draft.repeat ? 'checked' : ''}>
           可重复
         </label>
-        <button class="small" type="submit" ${draft.busy ? 'disabled' : ''}>${draft.busy ? '添加中...' : '添加'}</button>
-        <button class="small link" type="button" data-action="new-goal-task-detail" data-id="${goal.id}">详细</button>
+        <button class="small" type="submit" ${draft.busy ? 'disabled' : ''}>${quickAction(draft)}</button>
+        <button class="small link" type="button" data-action="new-goal-task-detail" ${draft.busy || draft.pending ? 'disabled' : ''} data-id="${goal.id}">详细</button>
       </form>`;
   }
 
@@ -2287,6 +2350,7 @@
       lockParent: mode === 'edit' || mode === 'wrap' || Boolean(parent) || isDaily || Boolean(rootGoalOnly),
       lockKind: kind === 'task' && !node ? 'task' : '',
       statusLocked: mode === 'edit' && node.status === 'completed',
+      sourceDraft: options.sourceDraft,
       pointsTouched: (mode === 'edit' && !isOngoingGoal(node)) || initialPoints !== '',
     };
     const modal = state.nodeModal;
@@ -2378,7 +2442,6 @@
           points: payload.points,
           repeat: payload.repeat,
         });
-        if (state.day?.date === modal.date) state.dailyQuick.title = '';
         toast(`已加入 ${shortDate(modal.date)} 日常`);
       } else {
         const body = { ...payload, track, parentId, isRoutine: el('nodeRoutine').checked };
@@ -2388,12 +2451,15 @@
           state.selectedGoalId = data.id;
           state.mobileGoalPane = 'detail';
           state.tab = 'goals';
-        } else if (parentId && state.goalTaskDrafts.has(parentId)) {
-          state.goalTaskDrafts.get(parentId).title = '';
         }
         toast(kind === 'goal'
           ? (isOngoing ? '长期目标已创建' : '阶段目标已创建')
           : (el('nodeRoutine').checked ? '已创建，每日自动加入清单' : '已保存到目标'));
+      }
+      if (modal.sourceDraft) {
+        modal.sourceDraft.title = '';
+        modal.sourceDraft.pending = null;
+        storeQuickDraft(modal.sourceDraft);
       }
       if (state.nodeModal === modal) closeModal('nodeModal');
       await refresh();
@@ -2723,23 +2789,22 @@
     const quick = state.dailyQuick;
     if (quick.busy || !state.day) return;
     const date = state.day.date;
-    const titleInput = form.querySelector('.daily-quick-title');
-    const pointsInput = form.querySelector('.daily-quick-points');
-    const repeatInput = form.querySelector('.daily-quick-repeat');
-    const title = (titleInput ? titleInput.value : '').trim();
+    updateQuickDraft(quick, form);
+    if (!confirmQuickRetry(quick)) return;
+    const title = quick.title.trim();
     if (!title) {
       toast('请输入日常事项', true);
-      if (titleInput) titleInput.focus();
+      form.querySelector('.quick-title').focus();
       return;
     }
-    const points = pointsInput && pointsInput.value.trim() !== '' ? pointsInput.value.trim() : '10';
-    const repeat = repeatInput && repeatInput.checked ? 'daily' : 'once';
+    const points = quick.points.trim() || '10';
+    const repeat = quick.repeat ? 'daily' : 'once';
     const button = form.querySelector('button[type="submit"]');
     quick.busy = true;
     setBusy(button, true, '添加中...');
+    form.querySelector('button[type="button"]').disabled = true;
     try {
-      await writeDay(date, '/daily', 'POST', { title, description: '', points, repeat });
-      if (quick.title.trim() === title) quick.title = '';
+      await writeDay(date, '/daily', 'POST', { title, description: '', points, repeat }, quick);
       toast(repeat === 'daily' ? '已添加为每日重复日常' : `已加入 ${shortDate(date)} 日常`);
     } finally {
       quick.busy = false;
@@ -2756,27 +2821,27 @@
     if (!goal) return;
     const draft = goalTaskDraftFor(goalId);
     if (draft.busy) return;
-    const titleInput = form.querySelector('.goal-quick-title');
-    const pointsInput = form.querySelector('.goal-quick-points');
-    const repeatInput = form.querySelector('.goal-quick-repeat');
-    const title = (titleInput ? titleInput.value : '').trim();
+    updateQuickDraft(draft, form);
+    if (!confirmQuickRetry(draft)) return;
+    const title = draft.title.trim();
     if (!title) {
       toast('请填写事情名称', true);
-      if (titleInput) titleInput.focus();
+      form.querySelector('.quick-title').focus();
       return;
     }
-    const points = pointsInput && pointsInput.value.trim() !== '' ? pointsInput.value.trim() : '10';
-    const repeat = repeatInput && repeatInput.checked ? 'daily' : 'once';
+    const points = draft.points.trim() || '10';
+    const repeat = draft.repeat ? 'daily' : 'once';
     const button = form.querySelector('button[type="submit"]');
     draft.busy = true;
     setBusy(button, true, '添加中...');
+    form.querySelector('button[type="button"]').disabled = true;
     try {
       const data = await api('/life/nodes', {
         method: 'POST',
+        quickDraft: draft,
         body: { parentId: goal.id, kind: 'task', title, description: '', points, repeat, isRoutine: false },
       });
       applyTree(data);
-      if (draft.title.trim() === title) draft.title = '';
       toast('已保存到目标，需要时可一键排入今日');
     } finally {
       draft.busy = false;
@@ -3018,6 +3083,7 @@
           mode: 'create',
           parentId: goal.id,
           kind: 'task',
+          sourceDraft: draft,
           initialTitle: draft.title,
           initialPoints: draft.points,
           initialRepeat: draft.repeat ? 'daily' : 'once',
@@ -3127,9 +3193,10 @@
         openNodeModal({
           mode: 'create',
           track: 'daily',
+          sourceDraft: state.dailyQuick,
           initialTitle: state.dailyQuick.title,
           initialPoints: state.dailyQuick.points,
-          initialRepeat: state.dailyQuick.daily ? 'daily' : 'once',
+          initialRepeat: state.dailyQuick.repeat ? 'daily' : 'once',
         });
         return;
       case 'edit-daily': {
@@ -3277,20 +3344,19 @@
     }
   });
 
+  function captureQuickInput(target) {
+    const form = target.closest('.quick-add-form');
+    if (!form) return false;
+    const goalId = form.dataset.goalId;
+    updateQuickDraft(goalId ? goalTaskDraftFor(goalId) : state.dailyQuick, form);
+    return true;
+  }
+
   document.addEventListener('input', (event) => {
     const target = event.target;
     if (!target?.classList) return;
-    if (target.classList.contains('daily-quick-title')) {
-      state.dailyQuick.title = target.value;
-    } else if (target.classList.contains('daily-quick-points')) {
-      state.dailyQuick.points = target.value;
-    } else if (target.classList.contains('goal-quick-title')) {
-      const form = target.closest('.goal-quick-form');
-      if (form) goalTaskDraftFor(form.dataset.goalId).title = target.value;
-    } else if (target.classList.contains('goal-quick-points')) {
-      const form = target.closest('.goal-quick-form');
-      if (form) goalTaskDraftFor(form.dataset.goalId).points = target.value;
-    } else if (target.classList.contains('subgoal-title-input') && state.subgoalComposer) {
+    if (captureQuickInput(target)) return;
+    if (target.classList.contains('subgoal-title-input') && state.subgoalComposer) {
       state.subgoalComposer.title = target.value;
     } else if (target.classList.contains('subgoal-points-input') && state.subgoalComposer) {
       state.subgoalComposer.points = target.value;
@@ -3300,12 +3366,8 @@
   document.addEventListener('change', (event) => {
     const target = event.target;
     if (!target?.classList) return;
-    if (target.classList.contains('daily-quick-repeat')) {
-      state.dailyQuick.daily = target.checked;
-    } else if (target.classList.contains('goal-quick-repeat')) {
-      const form = target.closest('.goal-quick-form');
-      if (form) goalTaskDraftFor(form.dataset.goalId).repeat = target.checked;
-    } else if (target.classList.contains('subgoal-kind-select') && state.subgoalComposer) {
+    if (captureQuickInput(target)) return;
+    if (target.classList.contains('subgoal-kind-select') && state.subgoalComposer) {
       state.subgoalComposer.isOngoing = target.value === 'ongoing';
       const form = target.closest('.subgoal-inline-form');
       const pts = form?.querySelector('.subgoal-points-input');
@@ -3486,6 +3548,7 @@
       }
       setAuthGateMode('login');
       state.user = me.user;
+      state.dailyQuick = readQuickDraft(`day:${state.date}`);
       el('authGate').classList.add('hidden');
       el('whoami').textContent = '正在读取清单…';
       document.documentElement.dataset.sessionState = 'pending';
