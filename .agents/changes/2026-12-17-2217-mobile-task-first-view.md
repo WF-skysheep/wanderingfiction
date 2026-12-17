@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-17 22:17:34 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "99972e3"
 summary: "手机清单首屏可直接勾选，点入展开日常选项，切换日期不再截断日历"
 files_changed:
@@ -32,7 +32,8 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组独立 Chrome 测试通过。
 - 隔离 Chrome 320×568 同样 4 个任务，首项勾选按钮 580–612 → 490–522px。切换到明天时日期宽度 117 → 176px。320/390/1280 自动可访问性扫描无报错。移动触控模拟验证长主线名称、扩大后的触控边缘勾选正确项、撤销和有草稿刷新。11 个宽度与今天、2000-01-01、2100-12-31 共 33 组无横向溢出。
-- `committed-local`。先推送 GitHub，再部署阿里云并验收。
+- `deployed-aliyun`，代码 `aa664a9` 先推送 GitHub main，再核对并发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-site.diGSbPLj`。后端发布前完成 SQLite 在线备份与 quick_check，重载 API 并确认服务健康。公网页面及带版本的资源逐字节核对通过，站点与 API 健康、邮箱绑定配置、助手状态正常。
+- 正式站 Chrome 真实账号相同 320×568 视口和今日清单，第一项勾选顶部由 590px 移至 500px，文档宽 320px。点入快加展开积分和每天，专属测试名称刷新后保持展开，清空刷新后还原一行且无暂存。恢复 1200×643 窗口，未提交真实事项，没勾选既有任务。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
