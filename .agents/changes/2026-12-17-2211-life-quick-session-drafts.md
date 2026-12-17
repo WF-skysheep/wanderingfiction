@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-17 22:11:00 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "2f46f9a"
 summary: "快速添加日常与目标事项可在同一标签页刷新后找回，丢失回执原样重试不重复添加"
 files_changed:
@@ -32,7 +32,8 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 及 `scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 五组独立 Chrome 测试通过。
 - 临时 SQLite + Chrome 验证 360、1280 下日期和目标隔离、0 分、重复勾选、新输入不被旧响应抹掉、丢回执刷新重试 2 条降为 1 条，主动新增同名仍为 2 条。另验目标快加断网重试、两个账号、另开标签页、详细提交、过期取消、禁用存储。
-- `committed-local`。先推送 GitHub，再部署阿里云并验收。
+- `deployed-aliyun`，代码 `31fe9af` 先推送 GitHub main，再核对并发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-site.ooYmD4Cl`。后端发布前完成 SQLite 在线备份与 quick_check，重载 API 并确认服务健康。公网页面及带版本的资源逐字节核对通过，站点与 API 健康、邮箱绑定配置、助手状态正常。
+- 正式站 Chrome 真实账号从首页进入，空白框录入专属测试名称、0 分、每天，刷新和切到复盘再返回后均保留，复原选项并清空名称，刷新回读为空。只验收未提交输入，未写入真实事项或动用积分。断网、换账号和目标重试在隔离库验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
