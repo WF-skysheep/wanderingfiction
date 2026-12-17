@@ -462,6 +462,51 @@
       window.confirm('上次添加已超过 30 分钟，请先核对清单或目标，避免重复。确定要重新添加吗？');
   }
 
+  // A reload belongs to this history entry. Opening Life from the home page
+  // creates a fresh entry, so it still starts on today's list.
+  let lastView = '';
+  function rememberView() {
+    if (!state.user) return;
+    const view = {
+      user: state.user.id, tab: state.tab, date: state.date, today: displayedToday,
+      goal: state.selectedGoalId, pane: state.mobileGoalPane,
+      range: state.reviewRange, track: state.reviewTrack, trend: state.reviewTrendMode,
+      shelf: el('shopTrack').value, ready: el('shopReady').checked,
+    };
+    const key = JSON.stringify(view);
+    if (lastView === key) return;
+    try {
+      history.replaceState({ ...history.state, wfLife: view }, '');
+      lastView = key;
+    } catch { /* Embedded browsers may restrict access to history. */ }
+  }
+
+  function restoreView() {
+    // Some WebViews and same-URL iframe navigations reuse history.state.
+    if (performance.getEntriesByType?.('navigation')[0]?.type === 'navigate') return;
+    let view;
+    try { view = history.state?.wfLife; } catch { return; }
+    if (!view || view.user !== state.user.id || !TABS.some(tab => tab.id === view.tab)) return;
+    const date = view.date;
+    const input = el('dateInput');
+    if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+        date >= input.min && date <= input.max && Number.isFinite(Date.parse(date)) && addDays(date, 0) === date) {
+      // Follow midnight only for an idle "today". A draft stays on its original date.
+      if (date !== view.today || date === displayedToday || readQuickDraft(`day:${date}`).title) state.date = date;
+      else state.date = displayedToday;
+    }
+    state.tab = view.tab;
+    if (typeof view.goal === 'string' && view.goal) {
+      state.selectedGoalId = view.goal;
+      state.mobileGoalPane = view.pane === 'detail' ? 'detail' : 'nav';
+    }
+    if (REVIEW_RANGES.some(range => range.id === view.range)) state.reviewRange = view.range;
+    if (REVIEW_TRACKS.some(track => track.id === view.track)) state.reviewTrack = view.track;
+    if (['weekly', 'monthly'].includes(view.trend)) state.reviewTrendMode = view.trend;
+    el('shopTrack').value = TRACKS.includes(view.shelf) ? view.shelf : '';
+    el('shopReady').checked = view.ready === true;
+  }
+
   function goalTaskDraftFor(goalId) {
     if (!state.goalTaskDrafts.has(goalId)) {
       const goal = nodeById(goalId);
@@ -851,6 +896,7 @@
   }
 
   function renderTabs() {
+    rememberView();
     const hadFocus = document.activeElement && el('tabBar').contains(document.activeElement);
     el('tabBar').innerHTML = TABS.map((tab) => {
       const active = state.tab === tab.id;
@@ -1503,8 +1549,10 @@
   }
 
   function renderGoals() {
+    const requested = state.selectedGoalId;
     const selectedId = ensureSelectedGoal();
-    if (!selectedId) state.mobileGoalPane = 'nav';
+    if (!selectedId || (requested && requested !== selectedId)) state.mobileGoalPane = 'nav';
+    rememberView();
     el('goalsShell').dataset.mobilePane = state.mobileGoalPane;
     renderGoalNav(selectedId);
     renderGoalDetail(selectedId);
@@ -1917,6 +1965,7 @@
   }
 
   function renderReview() {
+    rememberView();
     const host = el('reviewRoot');
     if (!host) return;
     const focus = host.contains(document.activeElement) ? document.activeElement : null;
@@ -2065,6 +2114,7 @@
   el('shopReady').addEventListener('change', renderShop);
   el('shopTrack').addEventListener('change', renderShop);
   function renderShop() {
+    rememberView();
     const shop = state.shop;
     if (!shop || state.shopError) {
       const retry = state.shopError
@@ -3553,6 +3603,7 @@
       }
       setAuthGateMode('login');
       state.user = me.user;
+      restoreView();
       state.dailyQuick = readQuickDraft(`day:${state.date}`);
       el('authGate').classList.add('hidden');
       el('whoami').textContent = '正在读取清单…';

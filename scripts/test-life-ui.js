@@ -106,9 +106,10 @@ async function runBrowser(width, today) {
     field.dispatchEvent(new Event(event, { bubbles: true }));
   }
   const date = value => input('#dateInput', value, 'change');
-  async function openPage() {
+  async function openPage(reload = false) {
     const loaded = new Promise(resolve => { frame.onload = resolve; });
-    frame.src = '/life.html';
+    if (reload) frame.contentWindow.location.reload();
+    else frame.src = '/life.html';
     await loaded;
     await until(() => q('.daily-quick-form'), '登录后未出现清单');
     check(frame.contentWindow.innerWidth === width, '视口宽度不符');
@@ -357,6 +358,42 @@ async function runBrowser(width, today) {
     await until(() => text('#shopShelves').includes('听一张手选唱片'), '复核并保存');
     const saved = (await request('life/shop')).rewards.find(row => row.id === sample.id);
     check(saved.stock === 1 && saved.title === '听一张手选唱片', '旧表单重置了库存');
+  });
+
+  await test('刷新恢复日期、目标详情和筛选，新入口仍打开今天且不增加浏览记录', async () => {
+    const originalLength = frame.contentWindow.history.length;
+    const otherDate = '2003-05-18';
+    date(otherDate);
+    await until(() => q('.daily-quick-title'), '未切换日期');
+    input('.daily-quick-title', '其他日期的临时文字');
+    await openPage(true);
+    check(q('#dateInput').value === otherDate && q('.daily-quick-title').value === '其他日期的临时文字', '刷新后排期或输入被重置');
+    check(network().requests.filter(key => key.startsWith('GET /wf/api/life/day/')).length === 1, '恢复时不得先请求今天');
+    input('.daily-quick-title', '');
+    click('#tab-goals');
+    click(`.goal-nav-item[data-id="${sideRoot.id}"]`);
+    input('.goal-quick-title', '保留在目标详情');
+    await openPage(true);
+    check(q('#tab-goals').classList.contains('active') && q('.goal-quick-title').getClientRects().length &&
+      q('.goal-quick-title').value === '保留在目标详情', '未恢复目标和草稿');
+    check(!JSON.stringify(frame.contentWindow.history.state).includes('保留在目标详情'), '标题不应保存在历史中');
+    input('.goal-quick-title', '');
+    click('#tab-review');
+    await until(() => q('[data-action="review-range"]'), '未载入复盘');
+    const filters = ['[data-range="7d"]', '[data-filter="side"]', '[data-mode="monthly"]'];
+    for (const filter of filters) click(`#reviewRoot ${filter}`);
+    await openPage(true);
+    check(q('#tab-review').classList.contains('active') && filters.every(filter =>
+      q(`#reviewRoot ${filter}`)?.getAttribute('aria-pressed') === 'true'), '复盘选项丢失');
+    click('#tab-shop');
+    input('#shopTrack', 'daily', 'change');
+    q('#shopReady').click();
+    await openPage(true);
+    check(q('#tab-shop').classList.contains('active') && q('#shopTrack').value === 'daily' && q('#shopReady').checked, '奖励筛选丢失');
+    check(frame.contentWindow.history.length === originalLength && !network().requests.some(key => key.startsWith('POST ')), '不应新增历史或发送操作');
+    await openPage();
+    check(q('#dateInput').value === today && q('#tab-day').classList.contains('active'), '新入口应回到今天');
+    fits();
   });
 
   await test('同一标签页刷新保留日期和目标的快加输入，不带入其他日期或自动提交', async () => {
@@ -670,11 +707,11 @@ async function runBrowser(width, today) {
     click(submit);
     await release(gate, 'drop');
     await until(() => !q(submit).disabled && q('.daily-quick-title').value === title, '未保留失败的输入');
-    await openPage();
+    await openPage(true);
     check(q('.daily-quick-title').value === title && text(submit) === '重试', '刷新后未恢复待确认的添加');
     click(submit);
     await until(() => hasItem(title) && !q(submit).disabled && !q('.daily-quick-title').value, '重试失败');
-    await openPage();
+    await openPage(true);
     check(!q('.daily-quick-title').value && text(submit) === '添加', '已成功添加的重试信息未清除');
     check(matches() === 1, '一个日常生成了多条');
     input('.daily-quick-title', title);
