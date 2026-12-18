@@ -44,8 +44,8 @@ files_changed:
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - **已执行检查**：`npm test`、`npm run check`、`git diff --check`、`node scripts/test-life-progress.js` 及真实本地网页浏览器测试（360px、1280px）通过；Android `:app:compileDebugJavaWithJavac` 编译通过。
-- **Git 状态**：基准提交 `cb4f2c8`；本次变更准备提交并推送至 `origin/main`。工作区原有一个与本次无关的未推送提交 `cb4f2c8`（主页工作台优化），推送本次提交时会一并推送该提交；既有未跟踪的 `.workbuddy/` 与 `a-share-daily-review-20261208.html` 不纳入提交。
-- **线上部署状态**：`committed-local`（提交推送后生效状态）；尚未发布到阿里云 `39.97.40.93:/var/www/wanderingfiction`，需后续按明确文件清单部署并回读验证。
+- **Git 状态**：本次提交 `f989c08` 与前序主页工作台提交 `cb4f2c8` 均已推送至 `origin/main`。既有未跟踪的 `.workbuddy/` 与 `a-share-daily-review-20261208.html` 保持原样，未纳入提交。
+- **线上部署状态**：`committed-local`；尚未发布到阿里云 `39.97.40.93:/var/www/wanderingfiction`，需后续按明确文件清单部署并回读验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
