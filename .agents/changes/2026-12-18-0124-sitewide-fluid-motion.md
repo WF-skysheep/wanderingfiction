@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-18 01:24:25 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "45e4259"
 summary: "全站七页沿用流浪小说的上浮渐显，统一触屏反馈与减少动态效果偏好，修正正文直链和练笔吸顶定位"
 files_changed:
@@ -51,8 +51,8 @@ files_changed:
 
 - **已执行检查** `git diff --check`、`npm run check`、`npm test` 和 `node scripts/test-<名称>.js` 的 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 全部通过。
 - **浏览器复测** 隔离数据库下，Chrome 与 WebKit 各 14 组设置 × 7 页面，共 196 次。覆盖 320 至 1440px、触屏横竖屏、断点两侧、减少动态效果。以 animationstart/end 和计算样式核验入场，检查动画期间与结束后横向溢出。另验证快速切换、键盘、助手、目录、阅读位置、清单刷新、练笔编辑与旋转、交易简报切换。未用真实交易数据。
-- **Git 状态** 基准 `45e4259`，本次发布按项目约定先提交推送 `origin/main`。
-- **线上部署状态** `committed-local`，阿里云前置校验通过，发布后补记部署与正式账号验收结果。
+- **Git 状态** 基准 `45e4259`。已推送 `5bdd734` 至 `origin/main` 后发布。
+- **线上部署状态** `deployed-aliyun`。阿里云 `/var/www/wanderingfiction` 已核对 15 个前端文件与 `5bdd734` 一致。原备份 `/home/tianyang/backups/wf-motion-app-5bdd7349.lNV41aUD`。首发时已核对 10 个 HTML 响应和 22 个资源，正式账号临时作品及评论清理后回读通过。首次加载时的导航跳动由[后续修正](./2026-12-18-1422-sticky-tab-stability.md)单独记录。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

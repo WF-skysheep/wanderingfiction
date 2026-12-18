@@ -143,6 +143,27 @@ async function runBrowser(width, today) {
     fits();
   });
 
+  await test('切换分区时保持吸顶，迟到的商店响应不能抢回焦点', async () => {
+    const win = frame.contentWindow;
+    const doc = frame.contentDocument;
+    const key = key => doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true }));
+    const pinned = () => Math.abs(q('#tabBar').getBoundingClientRect().top) <= 1;
+    const gate = network().hold('GET /wf/api/life/shop');
+    win.scrollTo({ top: doc.documentElement.scrollHeight, behavior: 'instant' });
+    q('#tab-day').focus({ preventScroll: true });
+    key('End');
+    await gate.ready;
+    check(pinned() && doc.activeElement === q('#tab-shop'), '等待商店数据时应已聚焦吸顶的商店标签');
+    key('Home');
+    check(pinned() && doc.activeElement === q('#tab-day'), '切回清单应立即恢复清单标签焦点');
+    q('#dateInput').focus({ preventScroll: true });
+    const top = win.scrollY;
+    await release(gate);
+    check(doc.activeElement === q('#dateInput') && q('#tab-day').getAttribute('aria-selected') === 'true',
+      '商店响应到达后不得将焦点拉回旧标签');
+    check(pinned() && Math.abs(win.scrollY - top) <= 1, '接收旧分区数据后滚动位置不变');
+  });
+
   await test('小屏首屏可点首项，点输入框展开快加，切日后完整显示原生日期', async () => {
     const title = q('.daily-quick-title');
     const points = q('.daily-quick-points');

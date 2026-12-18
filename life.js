@@ -912,7 +912,7 @@
       panel.classList.toggle('hidden', state.tab !== tab.id);
       panel.setAttribute('aria-labelledby', `tab-${tab.id}`);
     }
-    if (hadFocus) el(`tab-${state.tab}`).focus();
+    if (hadFocus) el(`tab-${state.tab}`).focus({ preventScroll: true });
   }
 
   // ---------- 今日清单（极简清爽 + 留三环） ----------
@@ -3488,8 +3488,8 @@
       : move === 'last' ? TABS.length - 1
         : (index + move + TABS.length) % TABS.length;
     if (next === index) return;
+    // renderTabs 已同步转移焦点，异步加载结束时用户可能已切换分区或开始输入。
     handleAction('switch-tab', { dataset: { tab: TABS[next].id } })
-      .then(() => el(`tab-${TABS[next].id}`).focus())
       .catch((error) => toast(userErrorMessage(error), true));
   });
 

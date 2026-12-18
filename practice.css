@@ -23,7 +23,8 @@ body[data-wf-page="practice"] *,
 body[data-wf-page="practice"] *::before,
 body[data-wf-page="practice"] *::after { box-sizing: border-box; }
 
-body[data-wf-page="practice"] .wrap { gap: 16px; }
+/* 吸顶栏跟随主容器定位。外层只渐显，保留横幅和分区自身的上浮。 */
+body[data-wf-page="practice"] .wrap { --wf-page-rise: 0px; gap: 16px; }
 
 /* ---------- 基础控件 ---------- */
 
@@ -220,7 +221,15 @@ body[data-wf-page="practice"] .topbar .muted { margin: 6px 0 0; font-size: 12px;
 
 /* ---------- 四标签导航 ---------- */
 
-#practiceApp { display: grid; gap: 16px; min-width: 0; }
+/* 短暂的空分区也要容得下一个视口，避免加载期间被迫滚到底部并锚定页脚。 */
+#practiceApp {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-content: start;
+}
 
 .tabs {
   position: sticky;

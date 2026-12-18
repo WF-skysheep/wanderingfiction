@@ -204,7 +204,8 @@ body[data-wf-page="life"] .muted { color: var(--life-muted); }
 
 /* ---------- 页面骨架 ---------- */
 
-body[data-wf-page="life"] .wrap { gap: 16px; }
+/* 吸顶栏跟随主容器定位。外层只渐显，保留横幅和分区自身的上浮。 */
+body[data-wf-page="life"] .wrap { --wf-page-rise: 0px; gap: 16px; }
 
 body[data-wf-page="life"] .topbar.writing-page-banner {
   min-height: 0;
@@ -231,7 +232,14 @@ body.life-ready .topbar.writing-page-banner {
 .life-ready #whoami { overflow-wrap: anywhere; }
 body.life-ready .topbar h1 { font-size: clamp(24px, 2.8vw, 34px); }
 
-#lifeApp { display: grid; gap: 16px; }
+/* 与练笔分区保持相同的停靠位置，避免复盘、商店加载时把吸顶栏推回屏幕中部。 */
+#lifeApp {
+  display: grid;
+  gap: 16px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  align-content: start;
+}
 
 .panel {
   border: 1px solid var(--life-border);

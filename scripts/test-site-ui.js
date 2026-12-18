@@ -206,6 +206,18 @@ async function exercise(today, admin) {
   check(doc().activeElement === q('#daySummary'), '点进度直达三环');
   q('.day-progress-back').click();
   check(doc().activeElement === q('#dayProgressLink'), '从明细返回');
+  const reviewPinned = () => {
+    const bar = q('#tabBar').getBoundingClientRect();
+    return Math.abs(bar.top) <= 1 && q('#panel-review').getBoundingClientRect().top >= bar.bottom;
+  };
+  frame.contentWindow.scrollTo({ top: doc().documentElement.scrollHeight, behavior: 'instant' });
+  q('#tab-review').click();
+  check(reviewPinned(), '复盘切换的第一帧标签不能跟着页面上浮');
+  await tick();
+  check(reviewPinned(), '从长清单切换到复盘时标签应保持吸顶，内容从标签下方进入');
+  await until(() => visible('#reviewRoot .review-kpis'), '复盘指标未就绪');
+  await Promise.all(q('#panel-review').getAnimations().map(animation => animation.finished));
+  check(reviewPinned(), '复盘数据到达且入场结束后标签仍应吸顶');
   const novelName = '来自链接的书' + 'W'.repeat(74);
   const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
   await hold('projects');

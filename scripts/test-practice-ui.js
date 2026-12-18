@@ -210,9 +210,12 @@ async function exercise(account, other, texts) {
   // ── 7. 档案与流水 ──
   q('#workbench').scrollIntoView({ block: 'start', behavior: 'instant' });
   q('#tab-history').click();
+  const atTabStart = () => Math.abs(q('#tabBar').getBoundingClientRect().top) <= 1 &&
+    q('#panel-history').getBoundingClientRect().top >= q('#tabBar').getBoundingClientRect().bottom;
+  check(atTabStart(), '从题目切到档案时应保持标签吸顶');
   await until(() => qa('#growthStats .stat-card').length >= 5, '成长总览应展示');
-  check(q('#panel-history').getBoundingClientRect().top >= q('#tabBar').getBoundingClientRect().bottom,
-    '从题目切到档案时应从分区顶部开始');
+  await tick();
+  check(atTabStart(), '档案数据到达后不得跟随页脚滚动');
   await until(() => text('#dimensionChart').includes('衔接'), '五维均分图应展示');
   check(qa('#trendList .trend-row').length >= 2, '近期趋势应展示两稿');
   check(Boolean(q('#weaknessPracticeBtn')), '应提供针对薄弱项出题入口');
