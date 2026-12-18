@@ -1234,6 +1234,8 @@
       else metaParts.push('长期目标');
     } else if (done) {
       metaParts.push('已完成');
+    } else if (node.repeatOnly) {
+      metaParts.push('需添加一次性子项');
     } else if (node.readyToClaim) {
       metaParts.push(`可领取 ${node.points} 分`);
     } else if (progress.total > 0) {
@@ -1385,6 +1387,7 @@
     const tasks = kids.filter((kid) => kid.kind === 'task');
     const activeTasks = tasks.filter((t) => t.status !== 'completed');
     const doneTasks = tasks.filter((t) => t.status === 'completed');
+    const needsNonRepeatingChild = !ongoing && Boolean(goal.repeatOnly);
 
     const siblings = siblingsOf(goal);
     const siblingIdx = siblings.findIndex((row) => row.id === goal.id);
@@ -1402,7 +1405,7 @@
       if (goal.canComplete) {
         heroActions.push(`<button class="small ${goal.readyToClaim ? '' : 'soft'}" type="button" data-action="complete-node" data-id="${goal.id}">${goal.readyToClaim ? `领取 ${goal.points} 分` : '完成目标'}</button>`);
       } else {
-        heroActions.push(`<button class="small ghost" type="button" disabled>待完成 ${goal.pendingCount}</button>`);
+        heroActions.push(`<button class="small ghost" type="button" disabled>${needsNonRepeatingChild ? '需添加一次性子项' : `待完成 ${goal.pendingCount}`}</button>`);
       }
     }
     if (done) {
@@ -1486,7 +1489,9 @@
           ? `全部子项已完成，可领取 ${goal.points} 分`
           : progress.total > 0
             ? `已完成 ${progress.done} / ${progress.total} 项`
-            : '尚未拆解待办子项';
+            : goal.repeatOnly
+              ? '每日重复事项不计入阶段目标完成，请添加一次性子项'
+              : '尚未拆解待办子项';
       heroProgressHtml = `
         <div class="goal-progress-card ${done ? 'done' : goal.readyToClaim ? 'ready' : ''}" aria-label="阶段目标进度">
           <div class="goal-progress-head">

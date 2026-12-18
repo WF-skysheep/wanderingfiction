@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 01:11 | `fullstack` | `local-only` | 每日重复子项不再让阶段目标自动变为可领取，网页与安卓同步提示 | [2026-12-19-0111-fix-repeat-only-stage-goal-claim.md](./2026-12-19-0111-fix-repeat-only-stage-goal-claim.md) |
 | 2026-12-18 20:18 | `frontend` | `committed-local` | 精简首页与登录工作台首屏，统一手机端层级并补齐无障碍和缓存回归 | [2026-12-18-2018-editorial-workbench-home-polish.md](./2026-12-18-2018-editorial-workbench-home-polish.md) |
 | 2026-12-18 14:22 | `frontend` | `deployed-aliyun` | 修复人生进度条与练笔工坊切换分区、横竖屏时的吸顶跳动，避免旧响应抢回焦点 | [2026-12-18-1422-sticky-tab-stability.md](./2026-12-18-1422-sticky-tab-stability.md) |
 | 2026-12-18 01:24 | `frontend` | `deployed-aliyun` | 全站七页沿用流浪小说的上浮渐显，统一触屏反馈与减少动态效果偏好，修正正文直链和练笔吸顶定位 | [2026-12-18-0124-sitewide-fluid-motion.md](./2026-12-18-0124-sitewide-fluid-motion.md) |

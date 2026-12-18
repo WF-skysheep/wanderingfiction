@@ -1671,7 +1671,8 @@ public final class LifeProgressScreen implements AppScreen {
                 claim.setOnClickListener(view -> completeNode(goal));
                 heroActions.addView(claim);
             } else {
-                Button waiting = Ui.smallButton(activity, "待完成 " + goal.optInt("pendingCount"), false);
+                String waitingText = goal.optBoolean("repeatOnly") ? "需添加一次性子项" : "待完成 " + goal.optInt("pendingCount");
+                Button waiting = Ui.smallButton(activity, waitingText, false);
                 waiting.setEnabled(false);
                 waiting.setAlpha(0.55f);
                 heroActions.addView(waiting);
@@ -1942,6 +1943,7 @@ public final class LifeProgressScreen implements AppScreen {
         String status;
         if (done) status = "阶段目标已达成";
         else if (goal.optBoolean("readyToClaim")) status = "全部子项已完成，可领取 " + goal.optInt("points") + " 分";
+        else if (goal.optBoolean("repeatOnly")) status = "每日重复事项不计入阶段目标完成";
         else if (total > 0) status = "已完成 " + pdone + " / " + total + " 项";
         else status = "尚未拆解待办子项";
 
@@ -2076,6 +2078,8 @@ public final class LifeProgressScreen implements AppScreen {
             meta = "已完成";
         } else if (node.optBoolean("readyToClaim")) {
             meta = "可领取 " + node.optInt("points") + " 分";
+        } else if (node.optBoolean("repeatOnly")) {
+            meta = "需添加一次性子项";
         } else if (total > 0) {
             meta = pdone + "/" + total + " · " + percent + "%";
         } else {

@@ -71,4 +71,5 @@ test('清单换日、排期与阶段目标计分', async () => {
   }
   assert.match(await ask('主线的事情怎么进清单？'), /保存在目标.*从目标挑选/);
   assert.match(await ask('长期目标如何领取积分？'), /阶段目标.*领分.*长期目标持续累计/);
+  assert.match(CORE_GUIDE, /每日重复子项不阻塞阶段目标，也不会自动触发领取/);
 });

@@ -608,9 +608,36 @@ async function runBrowser(width, today) {
     click('#nodeSaveBtn');
     await until(() => text('#goalDetail h2') === '力量进阶' && text('.goal-task-list').includes('力量训练'), '事情套上层目标未生效');
     check(Boolean(q('.goal-progress-card .goal-meter')), '阶段目标缺少线性进度条');
+    check(text('#goalDetail [disabled]').includes('需添加一次性子项'), '每日重复事情不能让阶段目标显示可完成');
+    input('.goal-quick-title', '阶段一次性事项');
+    input('.goal-quick-points', '0');
+    click('.goal-quick-form button[type="submit"]');
+    await until(() => text('.goal-task-list').includes('阶段一次性事项'), '阶段一次性事情未创建');
+    const stageTask = qa('.goal-task-row').find(row => row.textContent.includes('阶段一次性事项'));
+    stageTask.querySelector('[data-action="complete-node"]').click();
+    await until(() => text('.goal-progress-label').includes('可领取 30 分'), '完成一次性子项后阶段目标未开放领取');
     // 领取阶段目标「力量进阶」形成一条真实的人生里程碑
     click('#goalDetail [data-action="complete-node"]');
     await until(() => text('#goalDetail .goal-pill.done') === '已完成' && text('.goal-progress-pct') === '100%', '阶段目标完成进度条未到 100%');
+    fits();
+  });
+
+  await test('阶段目标只有每日重复事情时不显示领取积分', async () => {
+    const stage = await request('life/nodes', {
+      kind: 'goal', track: 'side', title: '重复事项阶段', points: 30,
+    });
+    await request('life/nodes', {
+      kind: 'task', parentId: stage.id, title: '每日拉伸', points: 2, repeat: 'daily', isRoutine: false,
+    });
+    await openPage(true);
+    click('#tab-goals');
+    const nav = `.goal-nav-item[data-id="${stage.id}"]`;
+    await until(() => q(nav), '重复事项阶段未进入目标目录');
+    click(nav);
+    await until(() => text('#goalDetail h2') === '重复事项阶段', '阶段目标详情未打开');
+    check(text('.goal-progress-label').includes('每日重复事项不计入阶段目标完成'), '阶段目标进度提示不明确');
+    check(!q('#goalDetail [data-action="complete-node"]'), '每日重复事项不能使阶段目标出现领取按钮');
+    check(text('#goalDetail [disabled]').includes('添加一次性子项'), '阶段目标操作提示缺少一次性子项指引');
     fits();
   });
 

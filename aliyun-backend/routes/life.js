@@ -371,6 +371,8 @@ function registerLifeRoutes(app, ctx) {
       let done = 0;
       let pending = 0;
       let repeatChildCount = 0;
+      let hasDailyRepeat = false;
+      let completedGoalCount = 0;
       // 这棵子树里已获得的积分：自己 + 所有下级
       let earned = Number(awardByNode.get(row.id) || 0);
       const recentDayPoints = new Map(recentPointsByNode.get(row.id) || []);
@@ -386,6 +388,10 @@ function registerLifeRoutes(app, ctx) {
         for (const dayKey of kidStats.recentActiveDays) {
           recentActiveDays.add(dayKey);
         }
+        hasDailyRepeat = hasDailyRepeat || isDailyTask(kid) ||
+          (!(kid.kind === 'goal' && kid.is_ongoing) && kidStats.hasDailyRepeat);
+        completedGoalCount += kidStats.completedGoalCount;
+        if (kid.kind === 'goal' && !kid.is_ongoing && kid.status === 'completed') completedGoalCount += 1;
         if (isDailyTask(kid)) repeatChildCount += 1;
         else if (!(kid.kind === 'goal' && kid.is_ongoing) && kid.status !== 'completed') pending += 1;
       }
@@ -401,6 +407,8 @@ function registerLifeRoutes(app, ctx) {
         done,
         pending,
         repeatChildCount,
+        hasDailyRepeat,
+        completedGoalCount,
         childCount: kids.length,
         earned,
         recentDayPoints,
@@ -424,10 +432,13 @@ function registerLifeRoutes(app, ctx) {
           : row.status === 'completed'
             ? 100
             : 0;
+      const repeatOnlyGoal = !ongoing && row.kind === 'goal' && stat.childCount > 0 && stat.hasDailyRepeat &&
+        stat.pending === 0 && stat.total === 0 && stat.completedGoalCount === 0;
       const canComplete =
         !ongoing &&
         row.status === 'active' &&
-        ((row.kind === 'goal' && stat.pending === 0) || (row.kind === 'task' && !daily));
+        ((row.kind === 'goal' && stat.pending === 0 && !repeatOnlyGoal) ||
+          (row.kind === 'task' && !daily));
       let recent;
       if (row.kind === 'goal') {
         let points7 = 0;
@@ -466,13 +477,15 @@ function registerLifeRoutes(app, ctx) {
         depth: depthOf(row),
         childCount: stat.childCount,
         repeatChildCount: stat.repeatChildCount,
+        repeatOnly: repeatOnlyGoal,
         pendingCount: stat.pending,
         progress: { done: stat.done, total: stat.total, percent },
         // 这棵子树里已完成的目标和事情实际拿到的积分总和（前端显示为「已获得」）
         earnedPoints: stat.earned,
         ...(recent ? { recent } : {}),
         canComplete,
-        readyToClaim: !ongoing && row.kind === 'goal' && row.status === 'active' && stat.childCount > 0 && stat.pending === 0,
+        readyToClaim:
+          !ongoing && row.kind === 'goal' && row.status === 'active' && stat.childCount > 0 && stat.pending === 0 && !repeatOnlyGoal,
       };
     });
 
@@ -1784,9 +1797,13 @@ function registerLifeRoutes(app, ctx) {
         if (node.is_ongoing) {
           return { ok: false, code: 409, error: '长期目标没有完成状态，可以通过其下的事情持续积累积分' };
         }
+        const goalSummary = buildTree(userId).nodes.find((item) => item.id === node.id);
         const pending = pendingChildCount(node.id, userId);
         if (pending > 0) {
           return { ok: false, code: 409, error: `还有 ${pending} 个子项没有完成，暂时不能完成这个目标` };
+        }
+        if (goalSummary?.repeatOnly) {
+          return { ok: false, code: 409, error: '每日重复事情不会自动完成阶段目标，请先添加一次性子项' };
         }
         db.prepare(
           "UPDATE life_nodes SET status = 'completed', completed_at = ?, updated_at = ? WHERE id = ? AND owner_id = ?"

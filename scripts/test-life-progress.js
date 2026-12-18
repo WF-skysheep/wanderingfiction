@@ -156,6 +156,51 @@ async function run() {
     assert.equal(nodeById(tree, chore), undefined);
     assert.equal(nodeById(tree, habit), undefined);
 
+    // 阶段目标下的每日重复事情不会自动让阶段目标变成可领取
+    const repeatStage = await createNode(alice, { track: 'side', kind: 'goal', title: '每日训练阶段', points: 0 });
+    const repeatStageTask = await createNode(alice, {
+      parentId: repeatStage, kind: 'task', title: '每日拉伸', points: 2, repeat: 'daily', isRoutine: false,
+    });
+    tree = await treeOf(alice);
+    assert.equal(nodeById(tree, repeatStageTask).repeat, 'daily');
+    assert.equal(nodeById(tree, repeatStage).readyToClaim, false);
+    assert.equal(nodeById(tree, repeatStage).canComplete, false);
+    assert.equal(nodeById(tree, repeatStage).repeatOnly, true);
+    assert.equal(nodeById(tree, repeatStage).pendingCount, 0, 'daily repeats remain non-blocking');
+    const repeatStageComplete = await call(`/wf/api/life/nodes/${repeatStage}/complete`, {
+      method: 'POST', cookie: alice,
+    });
+    assert.equal(repeatStageComplete.response.status, 409);
+    const repeatStageOnce = await createNode(alice, {
+      parentId: repeatStage, kind: 'task', title: '完成一次训练计划', points: 0,
+    });
+    assert.equal((await call(`/wf/api/life/nodes/${repeatStageOnce}/complete`, {
+      method: 'POST', cookie: alice,
+    })).response.status, 200);
+    tree = await treeOf(alice);
+    assert.equal(nodeById(tree, repeatStageTask).status, 'active', 'daily repeat remains available');
+    assert.equal(nodeById(tree, repeatStage).readyToClaim, true, 'completed non-repeat work makes the stage claimable');
+    assert.equal(nodeById(tree, repeatStage).repeatOnly, false);
+    const completeRepeatStage = await call(`/wf/api/life/nodes/${repeatStage}/complete`, {
+      method: 'POST', cookie: alice,
+    });
+    assert.equal(completeRepeatStage.response.status, 200, 'one-time completion restores manual stage completion');
+    assert.equal(completeRepeatStage.data.awarded, null, 'zero-point goal does not change the wallet');
+
+    const nestedRepeatStage = await createNode(alice, { track: 'side', kind: 'goal', title: '嵌套重复阶段', points: 0 });
+    const nestedRepeatChild = await createNode(alice, {
+      parentId: nestedRepeatStage, kind: 'goal', title: '重复习惯子目标', points: 0,
+    });
+    await createNode(alice, {
+      parentId: nestedRepeatChild, kind: 'task', title: '每日冥想', points: 0, repeat: 'daily', isRoutine: false,
+    });
+    tree = await treeOf(alice);
+    assert.equal(nodeById(tree, nestedRepeatChild).repeatOnly, true, 'repeat-only state propagates through descendants');
+    assert.equal(nodeById(tree, nestedRepeatChild).readyToClaim, false);
+    assert.equal((await call(`/wf/api/life/nodes/${nestedRepeatChild}/complete`, {
+      method: 'POST', cookie: alice,
+    })).response.status, 409, 'nested repeat-only stage is also blocked server-side');
+
     // 4. 每日清单：规划与执行分离（目标里新建的事情默认不塞进今天，需主动排期或显式传 planDate）；只能排具体事情，且不能重复
     const goalScheduled = await schedule(alice, today, career);
     assert.equal(goalScheduled.response.status, 409);
