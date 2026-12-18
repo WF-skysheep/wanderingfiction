@@ -111,7 +111,8 @@ async function runBrowser(width, today) {
     if (reload) frame.contentWindow.location.reload();
     else frame.src = '/life.html';
     await loaded;
-    await until(() => q('.daily-quick-form'), '登录后未出现清单');
+    await until(() => q('.daily-quick-form') && frame.contentDocument.body.classList.contains('life-ready'),
+      '登录后工作台或紧凑页首未就绪');
     check(frame.contentWindow.innerWidth === width, '视口宽度不符');
   }
   async function test(name, run) {
@@ -140,6 +141,33 @@ async function runBrowser(width, today) {
     check(!q('#focusRoom') && !q('.start-focus'), '不应保留专注弹窗或专注按钮');
     check(!q('#weekStrip') && !q('#daySearch') && !q('#dayTriage'), '不应保留周视图、搜索和厚重整理条');
     check(Boolean(q('#daySummary .day-dial svg')), '应保留三环进度图');
+    if (width <= 660) {
+      const walletItems = qa('#walletBar .wallet-item');
+      check(walletItems.length === 3 && walletItems.every(item => item.getBoundingClientRect().height >= 44),
+        '手机页首应保留三类余额及至少 44px 的触控范围');
+      const header = q('.topbar.writing-page-banner');
+      check(header.getBoundingClientRect().height <= 100,
+        '手机登录页首应保持轻量（' + Math.round(header.getBoundingClientRect().height) + 'px）');
+      check(q('.brand h1').getClientRects().length && q('#mainLine').getClientRects().length,
+        '手机页首应保留清晰模块标题与主线摘要');
+      check(q('#mainLine').getBoundingClientRect().height >= 44,
+        '手机主线摘要仍需保留至少 44px 触控范围：' + JSON.stringify({
+          box: q('#mainLine').getBoundingClientRect().toJSON(),
+          card: q('#mainLine > *')?.getBoundingClientRect().toJSON(),
+          minHeight: getComputedStyle(q('#mainLine > *')).minHeight,
+          classes: frame.contentDocument.body.className,
+          width: frame.contentWindow.innerWidth,
+        }));
+      check(!q('#whoami').getClientRects().length, '手机页首避免重复展示账户身份');
+      check(walletItems.map(item => item.dataset.track).join(',') === 'main,side,daily',
+        '压缩页首应保留主线、支线、日常积分余额');
+      const firstTab = q('#tabBar .tab');
+      firstTab.focus({ preventScroll: true });
+      const outline = getComputedStyle(firstTab);
+      check(frame.contentDocument.activeElement === firstTab && outline.outlineStyle !== 'none'
+        && Number.parseFloat(outline.outlineWidth) >= 2,
+      '分区导航获得键盘焦点时应保留清晰提示');
+    }
     fits();
   });
 

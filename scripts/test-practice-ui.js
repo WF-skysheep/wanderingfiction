@@ -113,6 +113,11 @@ async function exercise(account, other, texts) {
   await load('practice.html', '#tabBar', 390, 844);
   check(!visible('#authGate'), '登录后应隐藏门禁');
   check(qa('#tabBar .tab').length === 4, '应有四个主标签');
+  const practiceBanner = q('.practice-banner');
+  check(practiceBanner.getBoundingClientRect().height <= 60, '登录后练笔页首应压缩成标题与余额行');
+  check(!visible('.practice-banner .banner-pitch'), '登录后不再重复展示营销式介绍');
+  check(getComputedStyle(q('#inkPill')).display !== 'none', '登录后余额仍可直接触达');
+  check(getComputedStyle(q('#dailySection')).display !== 'none', '首要练笔内容仍然显示');
   const reduced = frame.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches;
   check(getComputedStyle(q('main')).animationName === (reduced ? 'none' : 'wfPageIn'), '工坊使用全站页面动效');
   check(getComputedStyle(q('#panel-write')).animationName === (reduced ? 'none' : 'wfCardUp'), '练笔分区使用全站面板动效');
@@ -241,6 +246,7 @@ async function exercise(account, other, texts) {
   await load('index.html', '.home-button', 390, 844);
   check(theme() === 'celadon', '首页应同步限定皮肤');
   check(qa('.home-button').length === 3, '首页应有三个入口');
+  check(qa('.home-button').every(link => getComputedStyle(link).textDecorationLine === 'none'), '切换主题后首页入口保持清晰的无下划线样式');
   await load('practice.html', '#tabBar', 390, 844);
   check(theme() === 'celadon', '返回练笔工坊应保持皮肤');
 
@@ -337,7 +343,7 @@ async function main() {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-bg(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:bg|home)(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

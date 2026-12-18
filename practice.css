@@ -162,6 +162,55 @@ body[data-wf-page="practice"] .topbar.writing-page-banner {
 body[data-wf-page="practice"] .topbar h1 { margin: 0; font-size: clamp(28px, 3.2vw, 40px); }
 body[data-wf-page="practice"] .topbar .muted { margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 
+/* Logged-in users land on a writing workbench, not a promotional banner. */
+body.practice-ready[data-wf-page="practice"] .topbar.writing-page-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 20px;
+  min-height: 0;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+body.practice-ready[data-wf-page="practice"] .practice-banner .brand {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+body.practice-ready[data-wf-page="practice"] .practice-banner h1 {
+  margin: 0;
+  font-size: clamp(22px, 2.4vw, 28px);
+  line-height: 1.2;
+}
+body.practice-ready[data-wf-page="practice"] .practice-banner .banner-pitch { display: none; }
+body.practice-ready[data-wf-page="practice"] .practice-banner .muted {
+  max-width: 100%;
+  margin: 0;
+  color: var(--pr-muted);
+  font-size: 11px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.practice-ready[data-wf-page="practice"] .banner-meta {
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+}
+body.practice-ready[data-wf-page="practice"] .ink-pill { white-space: nowrap; }
+
+@media (max-width: 660px) {
+  body.practice-ready[data-wf-page="practice"] .topbar.writing-page-banner { gap: 8px; }
+  body.practice-ready[data-wf-page="practice"] .practice-banner h1 { font-size: 22px; }
+  body.practice-ready[data-wf-page="practice"] .practice-banner .muted,
+  body.practice-ready[data-wf-page="practice"] .practice-banner .quota-note { display: none; }
+  body.practice-ready[data-wf-page="practice"] .ink-pill { padding-inline: 10px; }
+}
+
 .banner-meta {
   display: flex;
   flex-wrap: wrap;

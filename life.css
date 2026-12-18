@@ -2086,12 +2086,31 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .day-toolbar .date-title { column-gap: 3px; }
   #dayProgressLink:not([hidden]) { padding-inline: 0; }
   body[data-wf-page="life"] :where(button, .btn).small { min-height: 36px; padding: 6px 10px; }
-  body.life-ready .topbar.writing-page-banner { padding: 0; gap: 8px; }
-  .life-ready .brand { gap: 6px 10px; }
+  body.life-ready .topbar.writing-page-banner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 0;
+  }
+  .life-ready .brand {
+    display: grid;
+    grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
+    grid-template-rows: minmax(44px, auto);
+    align-items: center;
+    gap: 4px 10px;
+  }
+  body.life-ready .topbar h1 { font-size: 22px; }
+  .life-ready #mainLine { width: auto; min-width: 0; }
+  .life-ready #mainLine .line-card { min-height: 44px; gap: 4px; }
+  .life-ready .line-title { display: grid; gap: 2px; min-width: 0; }
+  .life-ready .line-title .eyebrow { font-size: 10px; }
+  .life-ready .line-title strong { font-size: 12px; }
+  .life-ready .line-figure { font-size: 14px; }
+  .life-ready #whoami { display: none; }
+  .life-ready #walletBar { margin: 0; }
   .line-card { gap: 6px; }
   .line-title strong { font-size: 13px; }
   .wallet-item small, .wallet-label svg { display: none; }
-  body[data-wf-page="life"] .wallet-item {
+  body.life-ready[data-wf-page="life"] .wallet-item {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

@@ -108,13 +108,44 @@ async function exercise(today, admin) {
   await load('index.html', '#homeWriting');
   await until(() => q('#homeWriting').textContent.includes('4 字'), '首页展示当前账号有效字数');
   check(q('#homeTasks').textContent.includes('0 / 1') && !q('main').textContent.includes('校对全文'), '仅展示清单计数');
-  for (const [w, h] of [[320, 568], [667, 375], [844, 390]]) {
+  check(q('#homePractice').textContent.includes('墨滴'), '首页保留工坊进度摘要');
+  const entries = [...doc().querySelectorAll('.banner-actions a')];
+  check(entries.map(link => link.getAttribute('href')).join(',') === 'wf.html,practice.html,life.html', '首页保留三个直达入口');
+  check(entries.every(link => getComputedStyle(link.querySelector('strong')).display === 'block'
+    && getComputedStyle(link.querySelector('small')).display === 'block'), '首页入口标题和说明按层级分行');
+  check(entries.every(link => getComputedStyle(link).textDecorationLine === 'none'
+    && getComputedStyle(link.querySelector('small')).color !== getComputedStyle(link.querySelector('strong')).color),
+  '首页入口不沿用浏览器蓝紫下划线，标题与说明形成清晰层级');
+  for (const [w, h] of [[320, 568], [390, 844], [667, 375], [844, 390], [1440, 900]]) {
     frame.width = w;
     frame.height = h;
-    await tick();
-    check(q('#homeTasks').closest('a').getBoundingClientRect().bottom <= h && doc().documentElement.scrollWidth <= w,
-      w + ' × ' + h + ' 首屏两个入口完整可见');
-    check(q('.frontispiece img').currentSrc.endsWith('-mobile.jpg'), '小屏和手机横屏使用小图');
+    await until(() => frame.contentWindow.innerWidth === w, '等待首页视口变化');
+    const art = q('.frontispiece');
+    const actions = q('.banner-actions');
+    check(entries.every(link => {
+      const rect = link.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= h && rect.left >= 0 && rect.right <= w && rect.height >= 44;
+    }) && doc().documentElement.scrollWidth <= w, w + ' × ' + h + ' 首屏三个入口完整可见且可点');
+    if (w < h) {
+    check(entries[0].getBoundingClientRect().top < h * 0.4, w + ' × ' + h + ' 主要入口不应被大段顶部留白推低');
+      check(actions.getBoundingClientRect().bottom <= art.getBoundingClientRect().top, '竖屏优先显示三个入口，而不是壁画');
+      check(!visible('.home-nav'), '手机首页只显示一组功能入口');
+    } else {
+      check(actions.getBoundingClientRect().right <= art.getBoundingClientRect().left, '宽屏保留文字与配图双栏');
+    }
+    const expected = 'school-of-athens-home' + (w < 1000 ? '-mobile' : '') + '.jpg';
+    const artwork = art.querySelector('img');
+    await until(() => new URL(artwork.currentSrc).pathname.endsWith(expected), '按视口选择合适的首页壁画资源');
+    await until(() => artwork.complete && artwork.naturalWidth > 0, '首页壁画图片应真实加载成功');
+    check(artwork.alt.trim() && artwork.fetchPriority === 'high', '首页壁画需提供可访问说明并优先加载');
+    const vignette = getComputedStyle(art.querySelector('picture'), '::after');
+    check(vignette.content !== 'none' && vignette.boxShadow !== 'none', '首页壁画渐暗遮罩必须实际生成');
+    check(new URL(artwork.currentSrc).searchParams.get('v') === '1', '首页壁画 URL 应具有长缓存版本号');
+    if (w < h) {
+      const imageHeight = art.getBoundingClientRect().height;
+      check(imageHeight >= 108 && imageHeight <= 150,
+        w + 'px 首页壁画要保留画作比例，不能缩成窄横条');
+    }
   }
   frame.width = 360;
   frame.height = 740;
@@ -164,6 +195,20 @@ async function exercise(today, admin) {
   check(!visible('#authArea') && !visible('#projectsPanel'), '连接故障不应误报退出登录');
   for (let i = 0; i < 2; i++) frame.contentWindow.dispatchEvent(new Event('online'));
   await until(() => visible('.js-reader'), '恢复网络后重查登录并加载作品');
+  await until(() => !q('#writingAwardStrip').hasAttribute('aria-busy'), '小说页登录统计读取完成');
+  check(q('.title').textContent.trim() === '流浪小说' && q('.title').getClientRects().length > 0
+    && Number.parseFloat(getComputedStyle(q('.title')).fontSize) <= 24,
+  '登录后的小说页保留清晰且克制的页面标题');
+  check(q('#whoami').getClientRects().length === 0, '手机登录后的小说页不重复占用账号身份行');
+  check(q('.hero').getBoundingClientRect().height <= 84, '登录后的小说页首压缩为标题与一级操作导航');
+  const stripRect = q('#writingAwardStrip').getBoundingClientRect();
+  check(stripRect.height <= 66 && q('#writingAwardStrip .award-strip-progress').getClientRects().length === 0,
+    '手机写作统计收敛为单行摘要，进度详情保留给勋章墙');
+  check(q('#projectsPanel').getBoundingClientRect().top <= 300,
+    '作品大厅应提前进入手机首屏（实际 ' + Math.round(q('#projectsPanel').getBoundingClientRect().top) + 'px）');
+  const navButtons = [...q('#mainNav').querySelectorAll('button')].filter(button => button.getClientRects().length);
+  check(navButtons.length >= 3 && navButtons.every(button => button.getBoundingClientRect().height >= 44),
+    '压缩小说页首时仍保留至少 44px 的主操作触控范围：' + JSON.stringify(navButtons.map(button => [button.id, Math.round(button.getBoundingClientRect().height)])));
   check(calls('auth/me') === 2, '多次恢复通知只重试一次');
   await fetch('/fail-once/profile', { method: 'POST' });
   q('#btnCommunity').focus();
@@ -502,7 +547,7 @@ async function main() {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|wf|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-bg(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|home|wf|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:bg|home)(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

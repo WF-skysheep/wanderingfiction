@@ -16,224 +16,7 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-stable1">
-  <style>
-    * { box-sizing: border-box; }
-    body[data-wf-page="home"] {
-      margin: 0;
-      min-height: 100svh;
-      padding: 0 clamp(14px, 4vw, 54px);
-      display: flex;
-      flex-direction: column;
-      background: var(--home-background);
-    }
-    .home-main {
-      display: grid;
-      align-items: center;
-      flex: 1;
-      width: min(1320px, 100%);
-      margin: 0 auto;
-    }
-    .writing-banner {
-      display: grid;
-      grid-template-columns: 45fr 55fr;
-      gap: 7%;
-      align-items: center;
-      padding: clamp(44px, 7svh, 84px) 5%;
-    }
-    .banner-copy { min-width: 0; }
-    .banner-kicker {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      margin: 0 0 clamp(20px, 3.4vh, 36px);
-      color: var(--home-gold);
-      font: 500 clamp(13px, 1.3vw, 20px)/1.25 Georgia, serif;
-      letter-spacing: .16em;
-      text-transform: uppercase;
-    }
-    .banner-kicker::before {
-      content: "";
-      width: 42px;
-      height: 1px;
-      background: currentColor;
-    }
-    .banner-copy h1 {
-      margin: 0;
-      font: 700 clamp(42px, 5.1vw, 78px)/1.36 var(--home-serif);
-      color: var(--home-text);
-      letter-spacing: .04em;
-      white-space: nowrap;
-    }
-    .banner-copy h1 span { color: var(--home-accent-ink); }
-    .banner-actions {
-      margin-top: clamp(32px, 6svh, 70px);
-      border-top: 1px solid var(--home-border-strong);
-    }
-    .home-button {
-      display: grid;
-      grid-template-columns: auto 1fr auto;
-      align-items: center;
-      gap: clamp(14px, 1.55vw, 24px);
-      min-height: 86px;
-      padding: 16px 6px;
-      border-bottom: 1px solid var(--home-border-strong);
-      color: var(--home-text);
-      text-decoration: none;
-      transition: background var(--wf-dur-base) var(--wf-ease);
-    }
-    .home-button svg {
-      color: var(--home-gold);
-      stroke: currentColor;
-      stroke-width: 1.4;
-      fill: none;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-    }
-    .home-button strong {
-      display: block;
-      font: 700 clamp(19px, 1.7vw, 24px)/1.3 var(--home-serif);
-      letter-spacing: .06em;
-    }
-    .home-button small {
-      display: block;
-      margin-top: 6px;
-      color: var(--home-muted);
-      font: 400 var(--wf-text-sm)/1.4 var(--wf-font-sans);
-      font-variant-numeric: tabular-nums;
-    }
-    .home-button .entry-arrow {
-      margin-right: 8px;
-      color: var(--home-muted);
-      transition: transform var(--wf-dur-base) var(--wf-ease);
-    }
-    .home-button:hover { background: var(--home-gold-soft); }
-    .home-button:is(:hover,:focus-visible) .entry-arrow {
-      color: var(--home-accent-ink);
-    }
-    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-      .home-button:is(:hover,:focus-visible) .entry-arrow { transform: translateX(6px); }
-    }
-    .home-button:focus-visible { outline: 2px solid var(--home-accent-ink); outline-offset: 3px; }
-
-    /* 让壁画的中央拱门与外框同轴，窄屏改为横向裁切。 */
-    .frontispiece {
-      position: relative;
-      width: 100%;
-      max-width: min(600px, 67svh);
-      justify-self: center;
-      aspect-ratio: .9;
-      margin: 0;
-      padding: 9px;
-      border-radius: 50% 50% 0 0 / 45% 45% 0 0;
-      border: 1px solid var(--home-gold-line);
-      background: var(--wf-bg);
-    }
-    .frontispiece picture,
-    .frontispiece img {
-      width: 100%;
-      height: 100%;
-      display: block;
-      border-radius: inherit;
-      object-fit: cover;
-      object-position: 50% 55%;
-    }
-    .frontispiece picture {
-      position: relative;
-      overflow: hidden;
-    }
-    .frontispiece picture::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      border-radius: inherit;
-      box-shadow: inset 0 0 52px rgb(52 26 5 / 26%);
-    }
-    [data-appearance="night"] .frontispiece img { filter: brightness(.88) saturate(.88); }
-    .frontispiece::before {
-      content: "";
-      position: absolute;
-      inset: -9px;
-      border: 1px solid var(--home-gold-line);
-      border-radius: inherit;
-      pointer-events: none;
-    }
-    .arch-ornament {
-      position: absolute;
-      width: 42px;
-      height: 26px;
-      left: calc(50% - 21px);
-      top: -17px;
-      color: var(--home-gold);
-      background: var(--wf-bg);
-    }
-    @media (max-width: 940px) {
-      .writing-banner { padding-inline: 2%; gap: 5%; }
-      .banner-copy h1 { font-size: 5.5vw; }
-      .home-button { min-height: 76px; padding-block: 12px; }
-    }
-    @media (max-width: 720px) {
-      .writing-banner {
-        width: min(100%, 480px);
-        justify-self: center;
-        grid-template-columns: minmax(0, 1fr);
-        gap: clamp(18px, 3.8svh, 34px);
-        padding: clamp(34px, 5svh, 48px) 4% calc(24px + env(safe-area-inset-bottom));
-      }
-      .frontispiece {
-        grid-row: 1;
-        width: calc(100% - 12px);
-        height: clamp(148px, min(65vw, 32svh), 300px);
-        max-width: none;
-        padding: 6px;
-        aspect-ratio: auto;
-        border-radius: 50% 50% 0 0 / 54% 54% 0 0;
-      }
-      .frontispiece img { object-position: 50% 62%; }
-      .frontispiece::before { inset: -6px; }
-      .arch-ornament { top: -16px; }
-      .banner-copy h1 { text-align: center; font-size: clamp(28px, 9vw, 40px); line-height: 1.32; }
-      .banner-kicker { display: none; }
-      .banner-actions { margin-top: clamp(20px, 3.4svh, 32px); }
-      .home-button { min-height: 68px; padding: 11px 5px; }
-      .home-button small { margin-top: 3px; }
-      .home-button > svg:first-child { width: 27px; }
-    }
-    /* Keep the two progress links in sight on short phones and after rotation. */
-    @media (max-width: 720px) and (max-height: 650px) {
-      .writing-banner { gap: 16px; padding-block: 26px calc(12px + env(safe-area-inset-bottom)); }
-      .frontispiece { height: clamp(90px, calc(100svh - 470px), 198px); }
-      .banner-copy h1 { font-size: clamp(25px, 8.4vw, 32px); }
-      .banner-actions { margin-top: 16px; }
-      .home-button { min-height: 62px; padding-block: 8px; }
-    }
-    @media (orientation: landscape) and (max-height: 540px) {
-      .writing-banner {
-        width: min(840px, 100%);
-        justify-self: center;
-        grid-template-columns: minmax(0, 1fr) minmax(0, .93fr);
-        gap: 6%;
-        padding: clamp(8px, 3.4svh, 26px) 2%;
-      }
-      .frontispiece {
-        grid-row: auto;
-        width: 100%;
-        max-width: min(380px, 75svh);
-        height: clamp(112px, calc(100svh - 152px), 320px);
-        padding: 5px;
-        aspect-ratio: auto;
-      }
-      .frontispiece::before { inset: -5px; }
-      .frontispiece img { object-position: 50% 62%; }
-      .banner-kicker { display: none; }
-      .banner-copy h1 { font-size: clamp(21px, min(5vw, 6.6svh), 38px); text-align: left; line-height: 1.23; }
-      .banner-actions { margin-top: 8px; }
-      .home-button { gap: 9px; min-height: 46px; padding: 3px 0; }
-      .home-button strong { font-size: 17px; }
-      .home-button small { font-size: 12px; margin-top: 2px; }
-      .home-button .entry-arrow { width: 18px; margin: 0; }
-      .home-button > svg:first-child { width: 23px; }
-    }
-  </style>
+  <link rel="stylesheet" href="./home.css?v=3">
   <link rel="stylesheet" href="./site-assistant.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=6"></script>
@@ -247,11 +30,6 @@
       <span class="home-brand-mark" aria-hidden="true">WF</span>
       <span><strong>流浪地</strong><small>WanderingFiction</small></span><span class="visually-hidden">首页</span>
     </a>
-    <nav class="home-nav" aria-label="主导航">
-      <a href="wf.html">流浪小说</a>
-      <a href="practice.html">练笔工坊</a>
-      <a href="life.html">人生进度条</a>
-    </nav>
     <div class="home-tools">
       <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
         <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
@@ -271,33 +49,33 @@
   <main class="home-main" id="main">
     <section class="writing-banner" aria-labelledby="writingTitle">
       <div class="banner-copy">
-        <p class="banner-kicker" lang="en">WanderingFiction</p>
+        <p class="banner-kicker">写作与日常</p>
         <h1 id="writingTitle">写下故事<span>，</span><br>也写下今天<span>。</span></h1>
-        <nav class="banner-actions" aria-label="全站功能入口">
+        <nav class="banner-actions" aria-label="主导航">
           <a class="home-button" href="wf.html">
             <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="m4 28 3-15 12-6 6 6-6 12-15 3Zm13-19 6 6M4 28l8-8M20 8l4-4 5 5-4 4"/><circle cx="14" cy="18" r="2.7"/></svg>
-            <span><strong>流浪小说</strong><small id="homeWriting">写新开篇，或接力续写</small></span>
+            <span><strong>流浪小说</strong><small id="homeWriting">发起故事，或接力续写</small></span>
             <svg class="entry-arrow" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 13h21m-7-7 7 7-7 7"/></svg>
           </a>
           <a class="home-button" href="practice.html">
             <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 26l2.5-8.5L21 5l5 5-12.5 12.5L6 26Z"/><path d="M17.5 8.5l5 5M6 26l5-5"/><path d="M24 19c1.5 2 2.5 3.4 2.5 4.8a2.5 2.5 0 0 1-5 0c0-1.4 1-2.8 2.5-4.8Z"/></svg>
-            <span><strong>练笔工坊</strong><small id="homePractice">AI 出题续写，赚墨滴换站内权益</small></span>
+            <span><strong>练笔工坊</strong><small id="homePractice">每日练笔，获取 AI 批改</small></span>
             <svg class="entry-arrow" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 13h21m-7-7 7 7-7 7"/></svg>
           </a>
           <a class="home-button" href="life.html">
             <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12"/><path d="M16 8v8l5 3M16 2v2m0 24v2M2 16h2m24 0h2"/></svg>
-            <span><strong>人生进度条</strong><small id="homeTasks">安排今日清单，回顾目标进度</small></span>
+            <span><strong>人生进度条</strong><small id="homeTasks">安排清单，追踪长期目标</small></span>
             <svg class="entry-arrow" width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 13h21m-7-7 7 7-7 7"/></svg>
           </a>
         </nav>
       </div>
-      <div class="frontispiece" aria-hidden="true">
+      <figure class="frontispiece">
         <picture>
-          <source media="(max-width: 720px), (orientation: landscape) and (max-height: 540px)" srcset="./school-of-athens-bg-mobile.jpg">
-          <img src="./school-of-athens-bg.jpg" width="1920" height="1304" fetchpriority="high" alt="">
+          <source media="(max-width: 999px), (orientation: landscape) and (max-height: 540px)" srcset="./school-of-athens-home-mobile.jpg?v=1">
+          <img src="./school-of-athens-home.jpg?v=1" width="1200" height="815" fetchpriority="high" alt="拉斐尔《雅典学院》的拱形画面">
         </picture>
-        <svg class="arch-ornament" viewBox="0 0 42 26" fill="currentColor"><path d="M21 0Q22 12 32 13Q22 14 21 26Q20 14 10 13Q20 12 21 0Z"/><circle cx="5" cy="13" r="1.5"/><circle cx="37" cy="13" r="1.5"/></svg>
-      </div>
+        <figcaption>拉斐尔，《雅典学院》</figcaption>
+      </figure>
     </section>
   </main>
 </body>

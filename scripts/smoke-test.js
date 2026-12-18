@@ -74,6 +74,22 @@ async function main() {
     assert.doesNotMatch(html, /流浪世界书/, `${fileName} 不应展示流浪世界书公开入口文案`);
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
   }
+  const homeHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
+  assert.ok(homeHtml.includes('href="./home.css?v=3"'), '首页样式需要有明确缓存版本');
+  const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
+  assert.ok(lifeHtml.includes('href="./life.css?v=24"'), '人生进度条工作台样式需要有明确缓存版本');
+  const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
+  assert.ok(novelHtml.includes('href="./wf.css?v=42"'), '小说工作台样式需要有明确缓存版本');
+  assert.equal((homeHtml.match(/class="home-button"/g) || []).length, 3, '首页保留三个核心入口');
+  assert.match(homeHtml, /school-of-athens-home-mobile\.jpg\?v=1/, '手机壁画应有长缓存版本号');
+  assert.match(homeHtml, /src="\.\/school-of-athens-home\.jpg\?v=1"[^>]*fetchpriority="high"[^>]*alt="[^"]+"/,
+    '桌面壁画应优先加载并提供无障碍说明');
+  const homeStyles = fs.readFileSync(path.join(siteRoot, 'home.css'), 'utf8');
+  assert.match(homeStyles, /\.frontispiece picture::after\s*\{[^}]*content:\s*["']{2}/,
+    '首页壁画遮罩伪元素必须声明 content');
+  for (const imageName of ['school-of-athens-home.jpg', 'school-of-athens-home-mobile.jpg']) {
+    assert.ok(fs.statSync(path.join(siteRoot, imageName)).size < 220 * 1024, `${imageName} 首页图片应保持轻量`);
+  }
   const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
   assert.ok(archiveHtml.includes('name="robots" content="noindex, nofollow"'), 'worldbook.html 归档页缺少防收录 meta');
   assert.ok(archiveHtml.includes('site-tokens.css'), 'worldbook.html 缺少全站设计令牌');
@@ -111,7 +127,7 @@ async function main() {
   }
   // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
   const styleFiles = [
-    'site-ui.css', 'site-motion.css', 'site-writing.css', 'wf.css', 'worldbook.css', 'life.css', 'practice.css',
+    'site-ui.css', 'site-motion.css', 'site-writing.css', 'home.css', 'wf.css', 'worldbook.css', 'life.css', 'practice.css',
     'site-assistant.css', 'trade/trade.css', 'trade/reports.css',
   ];
   const allowedBreakpoints = new Set(['660', '720', '940', '1160']);

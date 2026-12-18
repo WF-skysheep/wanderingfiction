@@ -70,8 +70,10 @@ body {
 #mainNav #btnLogout { color: var(--wf-muted); border-color: transparent; background: transparent; }
 #mainNav #btnLogout:hover { background: var(--wf-surface); }
 @media (max-width: 720px) {
-  #main:has(#appArea:not(.hidden)) .hero-top { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  #main:has(#appArea:not(.hidden)) .hero-top { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   #main:has(#appArea:not(.hidden)) .hero { margin-bottom: 8px; }
+  #main:has(#appArea:not(.hidden)) .title { font-size: 22px; }
+  #main:has(#appArea:not(.hidden)) .hero #whoami { display: none; }
   #main:has(#appArea:not(.hidden)) #mainNav .btn-row {
     display: grid;
     grid-auto-flow: column;
@@ -79,20 +81,24 @@ body {
     grid-template-columns: none;
     gap: 4px;
   }
-  #main:has(#appArea:not(.hidden)) #mainNav button { padding: 6px 2px; min-height: 44px; }
+  #main:has(#appArea:not(.hidden)) #mainNav button { padding: 6px 2px; min-height: 46px; }
   #writingAwardStrip {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    padding: 10px 12px;
-    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+    gap: 6px;
   }
-  .award-strip-metrics { font-size: 12px; }
-  #writingAwardStrip .award-strip-metrics { display: grid; grid-template-columns: auto auto; gap: 4px 8px; }
+  #writingAwardStrip .award-strip-main { gap: 3px; }
+  .award-strip-metrics { font-size: 11px; }
+  #writingAwardStrip .award-strip-metrics { display: flex; flex-wrap: wrap; gap: 2px 6px; }
   #writingAwardStrip .award-strip-stat { overflow-wrap: anywhere; }
   #writingAwardStrip .award-strip-sep { display: none; }
   #writingAwardStrip .award-pill { grid-column: 1 / -1; justify-self: start; }
   #writingAwardStrip .js-open-awards { padding-inline: 8px; }
   #writingAwardStrip .award-strip-next { display: none; }
+  #writingAwardStrip .award-strip-progress { display: none; }
+  #writingAwardStrip .js-open-awards { min-height: 44px; }
 }
 
 .title { margin: 0; font-size: 24px; letter-spacing: 0.03em; color: var(--wf-text); }
