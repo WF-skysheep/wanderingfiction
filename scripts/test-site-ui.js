@@ -218,6 +218,12 @@ async function exercise(today, admin) {
   await until(() => visible('#reviewRoot .review-kpis'), '复盘指标未就绪');
   await Promise.all(q('#panel-review').getAnimations().map(animation => animation.finished));
   check(reviewPinned(), '复盘数据到达且入场结束后标签仍应吸顶');
+  for (const [width, height] of [[667, 375], [360, 740]]) {
+    frame.width = width;
+    frame.height = height;
+    await until(() => frame.contentWindow.innerWidth === width && reviewPinned() &&
+      Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1, '转屏后复盘首行应保留在吸顶栏下方');
+  }
   const novelName = '来自链接的书' + 'W'.repeat(74);
   const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
   await hold('projects');

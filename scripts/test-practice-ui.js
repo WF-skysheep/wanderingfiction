@@ -216,6 +216,11 @@ async function exercise(account, other, texts) {
   await until(() => qa('#growthStats .stat-card').length >= 5, '成长总览应展示');
   await tick();
   check(atTabStart(), '档案数据到达后不得跟随页脚滚动');
+  for (const [width, height] of [[320, 568], [844, 390], [390, 844]]) {
+    await rotate(width, height);
+    await until(() => atTabStart() && Math.abs(q('#practiceApp').getBoundingClientRect().top) <= 1,
+      '转屏后档案内容须与吸顶栏保持对齐');
+  }
   await until(() => text('#dimensionChart').includes('衔接'), '五维均分图应展示');
   check(qa('#trendList .trend-row').length >= 2, '近期趋势应展示两稿');
   check(Boolean(q('#weaknessPracticeBtn')), '应提供针对薄弱项出题入口');
