@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-18 14:22:10 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "5bdd734"
 summary: "修复人生进度条与练笔工坊切换分区、横竖屏时的吸顶跳动，避免旧响应抢回焦点"
 files_changed:
@@ -43,7 +43,8 @@ files_changed:
 - **隔离浏览器** Chromium、WebKit 两种引擎分别测 9 组设置 × 2 页，包括 320–1280px、横竖屏、940/941 断点、减少动态效果、快速切换和延迟响应。转屏修复前后分别采样 1516 次和 1519 次，吸顶位置距顶最大偏差 0.469px，无横向溢出。另测档案、商城、流水迟到，生命四分区切换及平板、手机转屏。移动设备使用浏览器模拟。
 - **转屏回归** `test-site-ui.js` 和 `test-practice-ui.js` 新增的两项转屏用例在修复前均失败，修复后两项均通过。Chromium、WebKit 复盘和练笔档案转屏、未滚动及向下阅读共 40 项检查，修复前 19 项失败，修复后均通过。最大偏差小于 1px。
 - **Git 状态** 基准 `5bdd734`，按项目约定先推送 `origin/main` 后部署。
-- **线上部署状态** 首轮 `544d422` 已推送并发布，备份 `/home/tianyang/backups/wf-sticky-patch-544d4222.KXFrInZO`。正式登录验收了清单、复盘、练笔及档案。转屏补丁 `committed-local`，待发布复验。
+- **线上部署状态** 首轮 `544d422` 已推送并发布，备份 `/home/tianyang/backups/wf-sticky-patch-544d4222.KXFrInZO`。正式登录验收了清单、复盘、练笔及档案。转屏补丁 `b03d372` 已推送并发布至 `39.97.40.93:/var/www/wanderingfiction`，备份 `/home/tianyang/backups/wf-sticky-turn-b03d3724.9qCqIeoq`。已核验远端文件 SHA-256、正式域名 10 个 HTML 响应、23 个静态资源和 4 个健康及配置接口。两页普通和压缩响应均已验证旧版 ETag 获取 200 新正文，新版再次请求返回 304。
+- **正式站登录验收** 登录态 Chrome 普通刷新，两页均读到 `site-tabs.js?v=1`。从今日练笔题面点档案并切换 390 → 320 → 844 → 390px，导航顶端为 0px，档案距导航底边 15.75–15.98px。切换流水、商城和练笔通过。清单进度到复盘，360 → 667 → 360 → 844 → 360px，导航距顶 0–0.22px，方向键往返商店与复盘焦点正确。复盘阅读中途在 360 → 667 → 360px 切换，滚动值均保持 964px。未产生横向溢出。浏览器模拟尺寸，未使用手机真机。验收范围只涉及这两页的导航，未提交练笔、变更清单或操作作品、评论。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
