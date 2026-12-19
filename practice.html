@@ -22,8 +22,8 @@
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
-  <script defer src="./site-notices.js?v=entry11"></script>
-  <script defer src="./practice.js?v=15"></script>
+  <script defer src="./site-notices.js?v=entry12"></script>
+  <script defer src="./practice.js?v=16"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -316,9 +316,10 @@
           <div class="section-head">
             <div>
               <p class="section-kicker">LEDGER</p>
-              <h2 id="ledgerTitle">墨滴流水</h2>
+              <h2 id="ledgerTitle" tabindex="-1">墨滴流水</h2>
             </div>
             <span class="muted" id="ledgerMeta"></span>
+            <button type="button" class="soft" id="ledgerLatestBtn" hidden>查看新流水</button>
           </div>
           <ul id="ledgerList" class="ledger-list"></ul>
           <div class="section-foot">

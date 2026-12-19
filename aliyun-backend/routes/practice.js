@@ -1172,13 +1172,34 @@ function registerPracticeRoutes(app, ctx) {
     const rawOffset = parseInteger(req.query.offset);
     const limit = rawLimit === null ? 20 : Math.max(1, Math.min(100, rawLimit));
     const offset = rawOffset === null ? 0 : Math.max(0, rawOffset);
-    const rows = db
-      .prepare('SELECT * FROM ink_ledger WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?')
-      .all(req.user.id, limit, offset);
-    const total = Number(
-      db.prepare('SELECT COUNT(*) AS c FROM ink_ledger WHERE user_id = ?').get(req.user.id).c || 0
-    );
-    return res.json({ items: rows.map(mapLedgerRow), total, hasMore: offset + rows.length < total });
+    const direction = req.query.direction ?? 'all';
+    if (!['all', 'income', 'expense'].includes(direction)) return fail(res, 400, '流水类型无效');
+    const before = String(req.query.before || '').trim();
+    if (before && offset) return fail(res, 400, '翻页方式不能同时使用');
+    const filter = direction === 'income' ? ' AND delta > 0' : direction === 'expense' ? ' AND delta < 0' : '';
+    const scope = 'FROM ink_ledger WHERE user_id = ?' + filter;
+    const sort = ' ORDER BY created_at DESC, rowid DESC';
+    const userId = req.user.id;
+    const page = db.transaction(() => {
+      // 同秒收支按插入顺序。仅传记录 ID，服务端在该账号和筛选范围内找回边界。
+      const edge = before ? db.prepare('SELECT created_at, rowid AS seq ' + scope + ' AND id = ?').get(userId, before) : null;
+      if (before && !edge) return null;
+      const boundary = edge ? ' AND (created_at, rowid) < (?, ?)' : '';
+      const rows = db.prepare('SELECT * ' + scope + boundary + sort + ' LIMIT ? OFFSET ?')
+        .all(userId, ...(edge ? [edge.created_at, edge.seq] : []), limit + 1, offset);
+      const items = rows.slice(0, limit).map(mapLedgerRow);
+      const hasMore = rows.length > limit;
+      return {
+        items, hasMore,
+        total: db.prepare('SELECT COUNT(*) AS c ' + scope).get(userId).c,
+        nextBefore: hasMore ? items[items.length - 1].id : null,
+        latestId: db.prepare('SELECT id ' + scope + sort + ' LIMIT 1').get(userId)?.id || null,
+        inkBalance: getInkBalance(db, userId),
+      };
+    })();
+    if (!page) return fail(res, 409, '流水已更新，请从最新记录重新查看');
+    res.set('Cache-Control', 'no-store');
+    return res.json(page);
   });
 
   app.post('/wf/api/ink/perks/unlock', requireAuth, communityWriteLimiter, (req, res) => {

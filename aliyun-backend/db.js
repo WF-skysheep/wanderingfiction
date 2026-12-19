@@ -948,6 +948,9 @@ function ensureLifeTables(db) {
   if (!nodeColumns.includes('is_ongoing')) {
     db.exec('ALTER TABLE life_nodes ADD COLUMN is_ongoing INTEGER NOT NULL DEFAULT 0');
   }
+  if (!nodeColumns.includes('routine_until')) {
+    db.exec('ALTER TABLE life_nodes ADD COLUMN routine_until TEXT');
+  }
   const columns = db.prepare('PRAGMA table_info(life_redemptions)').all().map((row) => row.name);
   if (!columns.includes('request_key')) {
     db.exec('ALTER TABLE life_redemptions ADD COLUMN request_key TEXT');

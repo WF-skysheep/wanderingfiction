@@ -216,7 +216,9 @@
     const title = document.createElement(project ? 'a' : 'strong');
     title.textContent = message.title || '站内消息';
     if (project) {
-      title.href = 'wf.html?project=' + encodeURIComponent(message.projectId) + '&from=notice';
+      const line = message.kind === 'continuation' || message.kind === 'gift'
+        ? '&line=' + encodeURIComponent(message.targetId || 'latest') : '';
+      title.href = 'wf.html?project=' + encodeURIComponent(message.projectId) + '&from=notice' + line;
       title.setAttribute('aria-label', title.textContent + '，打开作品' + (message.projectName || ''));
     }
     row.append(title);

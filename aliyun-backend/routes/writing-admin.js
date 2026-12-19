@@ -310,6 +310,7 @@ function registerWritingAdminRoutes(app, ctx) {
             kind: 'continuation',
             title: '故事有了新段落',
             action: 'project',
+            targetId: result.continuationId,
           }
         );
         notifyProjectSubscribers(
@@ -320,6 +321,7 @@ function registerWritingAdminRoutes(app, ctx) {
             kind: 'continuation',
             title: '追更作品有了新段落',
             action: 'project',
+            targetId: result.continuationId,
           }
         );
       }

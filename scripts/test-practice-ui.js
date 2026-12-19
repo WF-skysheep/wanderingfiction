@@ -214,6 +214,16 @@ async function exercise(account, other, texts) {
   check(text('#customStatus').includes('专属题已生成'), '应提示专属题已生成');
   q('#promptBackBtn').click();
   check(doc().activeElement === q('#customList .prompt-link'), '从新生成的题面返回时焦点应落在自选题卡');
+  const generatedId = q('#customList .prompt-card').dataset.promptId;
+  q('#tab-history').click();
+  const inArchive = () => qa('#historyList .history-row').some(row => row.dataset.promptId === generatedId);
+  await until(inArchive, '自选题生成后应立即刷新之前的空档案');
+  q('#historyFilter').value = 'pending';
+  q('#historyFilter').dispatchEvent(new Event('change'));
+  await until(() => inArchive() && !q('#historyFilter').disabled, '尚未输入正文的题目应出现在未提交档案');
+  q('#historyFilter').value = '';
+  q('#historyFilter').dispatchEvent(new Event('change'));
+  q('#tab-write').click();
 
   // ── 4. 打开题目并提交初稿 ──
   const win = frame.contentWindow;
@@ -786,6 +796,18 @@ async function exercise(account, other, texts) {
   await until(() => text('#draftStatus').includes('草稿已保存'), '采用本机稿后应同步');
   check((await api('practice/prompts/' + promptId)).session.draftContent === '断线时写下的段落' &&
     !Object.keys(localStorage).some(key => key.startsWith('wf_practice_recovery_v1:')), '同步后应清除对应的副本');
+
+  await fetch('/add-ink/40', { method: 'POST' });
+  q('#tab-ledger').click();
+  const receipts = () => qa('#ledgerList .ledger-row').map(row => row.dataset.ledgerId);
+  await until(() => receipts().length === 20, '打开流水第一页');
+  const balance = ink();
+  await fetch('/add-ink/1', { method: 'POST' });
+  q('#ledgerMoreBtn').click();
+  await until(() => receipts().length === 40, '同秒插入后继续读取');
+  check(new Set(receipts()).size === 40 && ink() === balance + 1 && visible('#ledgerLatestBtn'), '翻页重复、未提示新记录或余额未更新');
+  q('#ledgerLatestBtn').click();
+  await until(() => receipts()[0] === 'receipt41' && receipts().length === 20 && !visible('#ledgerLatestBtn'), '按需刷新到第一笔');
 }
 
 async function main() {
@@ -805,6 +827,16 @@ async function main() {
       .run('practice_ui_id', 3000, 3000, stamp);
 
     const app = express();
+    let receipt = 0;
+    app.post('/add-ink/:count', (req, res) => {
+      const insert = db.prepare(`INSERT INTO ink_ledger (id,user_id,delta,balance_after,kind,created_at)
+        SELECT ?,user_id,1,balance,'admin_adjust','2030-01-01 00:00:00' FROM ink_accounts WHERE user_id='practice_ui_id'`);
+      for (let i = 0; i < Math.min(40, Number(req.params.count)); i++) {
+        db.prepare("UPDATE ink_accounts SET balance=balance+1,total_earned=total_earned+1 WHERE user_id='practice_ui_id'").run();
+        insert.run('receipt' + (++receipt));
+      }
+      res.sendStatus(204);
+    });
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
     for (const name of ['index', 'wf', 'life', 'worldbook', 'practice']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');

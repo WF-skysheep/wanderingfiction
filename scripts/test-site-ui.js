@@ -970,6 +970,16 @@ async function exercise(today, admin) {
   check(noticeRows() === 20 && !visible('.entry-notices [data-more]'), '正常访问仍然展示余下未读');
   footer().click();
   await until(() => !q('.entry-notices').open, '隔离账号全部已读');
+  await fetch('/notify-more-lines', { method: 'POST' });
+  await load('index.html', '.entry-notices-list a');
+  await load(q('.entry-notices-list a').getAttribute('href'), '#projectDetail .project');
+  const focusedLine = n => q(`.line.relay-focus[data-segment-index="${n - 1}"] .line-number`) === doc().activeElement;
+  await until(() => focusedLine(11), '首页通知应进入第二组第 11 段');
+  q('#btnMessages').click();
+  await until(() => visible('[data-message-action=gift21]'), '加载赠礼通知');
+  q('[data-message-action=gift21]').click();
+  await until(() => focusedLine(21), '赠礼消息应进入第三组第 21 段');
+  await post('messages/mark-all-read', {});
   frame.width = 320;
   frame.height = 740;
   await load('worldbook.html', '#archiveEntrySearch');
@@ -995,11 +1005,12 @@ async function exercise(today, admin) {
   q('#moreMyWorks').click();
   await until(() => q('#moreMyWorks').textContent === '重试加载更多', '后续页失败可重试');
   check(works().length === 24 && visible('#myWorksStatus'), '翻页出错保留已有作品');
+  await fetch('/move-my-work', { method: 'POST' });
   q('#moreMyWorks').click();
   q('#moreMyWorks').click();
   await until(() => works().length === 25 && !visible('#moreMyWorks'), '最后一页追加且隐藏加载按钮');
-  check(new Set(works().map(row => row.dataset.projectId)).size === 25 && doc().activeElement === works()[24],
-    '翻页后作品不重复，焦点移动到新载入的作品');
+  check(new Set(works().map(row => row.dataset.projectId)).size === 25 && doc().activeElement === works()[0] &&
+    works()[0].dataset.projectId === 'fixture_1', '末部提前也要把作品读齐，焦点移动到新载入的作品');
   q('#closeCommunity').click();
 
   await post('projects/' + followed.projectId + '/subscription', {});
@@ -1188,6 +1199,20 @@ async function main() {
       db.prepare("UPDATE messages SET project_id='fixture_1', action='project' WHERE id='notice_20'").run();
     })();
     const app = express();
+    app.post('/notify-more-lines', (_, res) => {
+      const addLine = db.prepare(`INSERT INTO continuations(id, project_id, author_id, content, seq, created_at)
+        VALUES (?, 'fixture_1', 'admin_ui', ?, ?, ?)`);
+      for (let seq = 1; seq <= 21; seq++) addLine.run('part' + seq, '故事第' + seq + '段', seq, stamp);
+      const addMessage = db.prepare(`INSERT INTO messages(id,user_id,content,kind,project_id,action,target_id,created_at,is_read)
+        VALUES (?, 'admin_ui', '新消息', ?, 'fixture_1', 'project', ?, ?, ?)`);
+      addMessage.run('continue11', 'continuation', 'part11', stamp, 0);
+      addMessage.run('gift21', 'gift', 'part21', stamp, 1);
+      res.sendStatus(204);
+    });
+    app.post('/move-my-work', (_, res) => {
+      db.prepare("UPDATE projects SET updated_at=? WHERE id='fixture_1'").run(stamp);
+      res.sendStatus(204);
+    });
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
     for (const name of ['index', 'reports']) {
       const html = fs.readFileSync(path.join(root, 'trade', name + '.html'), 'utf8');

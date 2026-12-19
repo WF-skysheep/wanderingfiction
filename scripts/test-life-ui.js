@@ -973,6 +973,51 @@ async function runBrowser(width, today) {
     fits();
   });
 
+  await test('清单和目标编辑已完成的支线事项只改备注，完成时间和积分不变', async () => {
+    const title = '拍一张校园夜景';
+    const sideRoot = await request('life/nodes', { kind: 'goal', track: 'side', isOngoing: true, title: '夜景摄影' });
+    const { id } = await request('life/nodes', { kind: 'task', parentId: sideRoot.id, title, points: 6 });
+    const read = async () => (await request('life/day/' + today)).day.items.find(i => i.nodeId === id);
+    await request(`life/day/${today}/items`, { nodeId: id });
+    await request(`life/day/${today}/items/${(await read()).id}/done`, { done: true });
+    const before = await read();
+    await openPage(true);
+    for (const tab of ['day', 'goals']) {
+      if (tab === 'goals') {
+        click('#tab-goals');
+        click(`.goal-nav-item[data-id="${sideRoot.id}"]`);
+      }
+      const row = tab === 'goals' ? q(`.goal-task-row[data-node-id="${id}"]`) : rowFor(title);
+      row.closest('details').open = true;
+      row.querySelector('.more-item').click();
+      row.querySelector('[data-action="edit-node"]').click();
+      check(q('#nodeKind').value === 'task' && q('#nodeKind').disabled, '已完成的事项应保持原类型');
+      input('#nodeDescription', tab);
+      click('#nodeSaveBtn');
+      await until(() => q('#nodeModal').classList.contains('hidden'), '已完成事项保存失败');
+      const after = await read();
+      check(after.description === tab && after.doneAt === before.doneAt && after.earnedPoints === 6, '编辑改变了完成记录');
+    }
+  });
+
+  await test('从明天起停止重复保留已打卡日常', async () => {
+    const title = '每天一页读书笔记';
+    const { id } = await request('life/day/' + today + '/daily', { title, repeat: 'daily', points: 0 });
+    const read = async date => (await request('life/day/' + date)).day.items.find(i => i.nodeId === id);
+    const tomorrow = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10);
+    await request(`life/day/${today}/items/${(await read(today)).id}/done`, { done: true });
+    check(await read(tomorrow), '重复任务未生成');
+    await openPage(true);
+    rowFor(title).closest('details').open = true;
+    rowFor(title).querySelector('.more-item').click();
+    rowFor(title).querySelector('[data-action="stop-routine"]').click();
+    check(text('#confirmText').includes(tomorrow), '缺少实际停止日期');
+    click('#confirmYesBtn');
+    await until(() => rowFor(title)?.textContent.includes('重复至'), '未显示停止状态');
+    check((await read(today)).doneAt && !(await read(tomorrow)), '停止重复的生效范围不对');
+    fits();
+  });
+
   if (width === 360) await test('横屏清单触控、主线与积分快捷入口、返回长目录原目标', async () => {
     const win = frame.contentWindow;
     const doc = frame.contentDocument;

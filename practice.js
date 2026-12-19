@@ -457,6 +457,7 @@
     $('historyMeta').textContent = '';
     $('historyStatus').textContent = '';
     $('ledgerMeta').textContent = '';
+    $('ledgerLatestBtn').hidden = true;
     $('ledgerStatus').textContent = '';
     $('dailyDateNote').textContent = '';
     $('customStatus').textContent = '';
@@ -578,10 +579,10 @@
   }
 
   function emptyLedger() {
-    return { items: [], total: 0, hasMore: false, loading: false };
+    return { items: [], total: 0, hasMore: false, loading: false, before: null, newEntries: false };
   }
 
-  function updateInkBalance(value, { fromStore = false } = {}) {
+  function updateInkBalance(value, { fromStore = false, fromLedger = false } = {}) {
     if (value === undefined) return;
     const next = Number(value) || 0;
     const changed = next !== state.inkBalance;
@@ -591,7 +592,7 @@
     if (el) el.textContent = toLocale(next);
     if (!changed) return;
     // 收支会改变分页起点，旧请求即使稍后到达也不能接回旧列表。
-    if (state.tabLoaded.ledger || state.ledger.loading) {
+    if (!fromLedger && (state.tabLoaded.ledger || state.ledger.loading)) {
       state.ledger = emptyLedger();
       state.tabLoaded.ledger = false;
       if (state.activeTab === 'ledger') loadLedger(true);
@@ -922,6 +923,7 @@
       state.dailyAiUsage = data.dailyAiUsage || state.dailyAiUsage;
       renderQuota();
       const session = data.session || null;
+      invalidateHistory();
       if (state.home && data.prompt) {
         const entry = Object.assign({}, data.prompt, { session, status: sessionStatus(session) });
         state.home.recentCustomPrompts = [entry].concat((state.home.recentCustomPrompts || []).filter((item) => item.id !== entry.id)).slice(0, 12);
@@ -2974,37 +2976,58 @@
     if (!reset && !l.hasMore) return;
     l.loading = true;
     const moreBtn = $('ledgerMoreBtn');
+    const latest = $('ledgerLatestBtn');
+    const refresh = reset && state.tabLoaded.ledger;
+    latest.disabled = true;
     moreBtn.disabled = true;
-    if (reset) {
+    if (reset && !refresh) {
+      latest.hidden = true;
       l.items = [];
       clear($('ledgerList'));
       $('ledgerMeta').textContent = '';
       moreBtn.hidden = true;
     }
     $('ledgerStatus').textContent = reset ? '正在读取墨滴流水…' : '正在加载更多…';
-    const offset = reset ? 0 : l.items.length;
+    const params = new URLSearchParams({ limit: '20' });
+    if (!reset && l.before) params.set('before', l.before);
+    else params.set('offset', reset ? 0 : l.items.length);
     try {
-      const data = await api('/ink/ledger?limit=20&offset=' + offset, { readGroup: 'ledger' });
+      const data = await api('/ink/ledger?' + params, { readGroup: 'ledger' });
       if (l !== state.ledger) return;
+      if (!Array.isArray(data.items)) throw new Error('未收到流水数据');
       l.loading = false;
+      l.before = data.nextBefore || null;
       l.total = Number(data.total) || 0;
       l.hasMore = Boolean(data.hasMore);
-      const items = Array.isArray(data.items) ? data.items : [];
-      l.items = reset ? items : l.items.concat(items);
+      l.items = reset ? data.items : l.items.concat(data.items);
+      l.newEntries = Boolean(!reset && data.latestId && data.latestId !== l.items[0]?.id);
+      latest.hidden = !l.newEntries;
+      updateInkBalance(data.inkBalance, { fromLedger: true });
       state.tabLoaded.ledger = true;
-      $('ledgerStatus').textContent = '';
+      $('ledgerStatus').textContent = l.newEntries ? '有新流水，点顶部「查看新流水」更新列表。' : '';
       moreBtn.disabled = false;
       moreBtn.textContent = '加载更多';
       renderLedger();
+      if (refresh && state.activeTab === 'ledger') {
+        $('ledgerTitle').focus({ preventScroll: true });
+        $('practiceApp').scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
     } catch (error) {
       if (l !== state.ledger) return;
       l.loading = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       $('ledgerStatus').textContent = '墨滴流水加载失败：' + userErrorMessage(error);
-      if (!reset) renderLedger();
+      if (error.status === 409 || refresh) {
+        latest.hidden = false;
+        moreBtn.hidden = !l.hasMore || error.status === 409;
+        moreBtn.disabled = false;
+        return;
+      }
       moreBtn.hidden = false;
       moreBtn.disabled = false;
       moreBtn.textContent = '重试加载';
+    } finally {
+      if (l === state.ledger) latest.disabled = false;
     }
   }
 
@@ -3024,7 +3047,7 @@
       const positive = delta >= 0;
       const kind = String(item.kind || '');
       const kindLabel = LEDGER_KIND_LABELS[kind] || kind || '墨滴变动';
-      holder.append(node('li', { class: 'ledger-row' },
+      holder.append(node('li', { class: 'ledger-row', 'data-ledger-id': item.id },
         node('div', { class: 'ledger-main' },
           node('span', { class: 'ledger-kind', text: kindLabel }),
           node('span', { class: 'ledger-note', text: item.note || kindLabel }),
@@ -3210,6 +3233,7 @@
       if (h.restart) showHistoryPanel(false);
       loadHistory(h.restart || !state.tabLoaded.history || !h.items.length);
     });
+    $('ledgerLatestBtn').addEventListener('click', () => loadLedger(true));
     $('ledgerMoreBtn').addEventListener('click', () => {
       const reset = state.ledger.items.length === 0;
       $('ledgerMoreBtn').textContent = '加载更多';

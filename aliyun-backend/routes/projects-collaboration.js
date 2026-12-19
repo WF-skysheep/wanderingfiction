@@ -1,4 +1,4 @@
-const { v4: uuidv4 } = require('uuid');
+const { v4: uuidv4, v5: uuidv5 } = require('uuid');
 const {
   MAX_PROJECT_NAME_LENGTH,
   MAX_CONTINUATION_LENGTH,
@@ -168,28 +168,44 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       if (req.query.serial === '1') scopeSql += " AND p.status = 'in_progress'";
       // 「我的作品」和大厅共用分页，在本页的段落聚合中算出本人贡献。
       const mine = scope === 'mine';
+      const joins = `
+      FROM projects p
+      LEFT JOIN users cu ON cu.id = p.creator_id
+      LEFT JOIN users wu ON wu.id = p.current_writer_id
+      LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id`;
+      const rankOrder = `ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+               (EXISTS(SELECT 1 FROM project_boosts b
+                        WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                          AND b.expires_at > datetime('now', '+8 hours'))) DESC,
+               (SELECT b.started_at FROM project_boosts b
+                 WHERE b.project_id = p.id AND b.revoked_at IS NULL
+                   AND b.expires_at > datetime('now', '+8 hours')
+                 ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
+               p.updated_at DESC, p.id DESC`;
+      const ranked = `${joins}
+      WHERE (? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0)
+      ${scopeSql}
+      ${rankOrder}`;
+      const args = [query, query, query, ...scopeParams];
+      let order;
+      let selection = ranked + ' LIMIT ? OFFSET ?';
+      let values = [...args, limit + 1, offset];
+      if (mine && req.query.trackOrder === '1') {
+        // 只对“我的作品”核对已展开范围的 ID 顺序。段落和贡献仍然只聚合当前页。
+        const ids = db.prepare('SELECT p.id ' + ranked + ' LIMIT ?').pluck()
+          .all(...args, offset + limit + 1);
+        const digest = length => uuidv5(JSON.stringify(ids.slice(0, length)), uuidv5.URL);
+        order = { previous: digest(offset), current: digest(offset + limit) };
+        selection = joins + ' WHERE p.id IN (SELECT value FROM json_each(?))';
+        values = [JSON.stringify(ids.slice(offset))];
+      }
       const rows = db
         .prepare(
           `WITH paged AS (
              SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at,
                     p.worldbook_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
                     cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title
-             FROM projects p
-             LEFT JOIN users cu ON cu.id = p.creator_id
-             LEFT JOIN users wu ON wu.id = p.current_writer_id
-             LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
-             WHERE (? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0)
-             ${scopeSql}
-             ORDER BY p.is_pinned DESC, p.pinned_at ASC,
-                      (EXISTS(SELECT 1 FROM project_boosts b
-                               WHERE b.project_id = p.id AND b.revoked_at IS NULL
-                                 AND b.expires_at > datetime('now', '+8 hours'))) DESC,
-                      (SELECT b.started_at FROM project_boosts b
-                        WHERE b.project_id = p.id AND b.revoked_at IS NULL
-                          AND b.expires_at > datetime('now', '+8 hours')
-                        ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
-                      p.updated_at DESC, p.id DESC
-             LIMIT ? OFFSET ?
+             ${selection}
            )
            SELECT p.*,
                   (SELECT d.updated_at FROM writing_drafts d
@@ -211,23 +227,15 @@ function registerProjectsCollaborationRoutes(app, ctx) {
            FROM paged p
            LEFT JOIN continuations c ON c.project_id = p.id
            GROUP BY p.id
-           ORDER BY p.is_pinned DESC, p.pinned_at ASC,
-                    (EXISTS(SELECT 1 FROM project_boosts b
-                             WHERE b.project_id = p.id AND b.revoked_at IS NULL
-                               AND b.expires_at > datetime('now', '+8 hours'))) DESC,
-                    (SELECT b.started_at FROM project_boosts b
-                      WHERE b.project_id = p.id AND b.revoked_at IS NULL
-                        AND b.expires_at > datetime('now', '+8 hours')
-                      ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
-                    p.updated_at DESC, p.id DESC`
+           ${rankOrder}`
         )
-        .all(query, query, query, ...scopeParams, limit + 1, offset, req.user.id, ...(mine ? [req.user.id] : []));
+        .all(...values, req.user.id, ...(mine ? [req.user.id] : []));
       const hasMore = rows.length > limit;
       const boostMap = getProjectBoostFields(rows.map((project) => project.id));
       const summaries = rows.slice(0, limit).map((project) =>
         mapProjectPayload(project, undefined, { boostFields: boostMap.get(project.id) })
       );
-      return res.json({ projects: summaries, page, limit, hasMore });
+      return res.json({ projects: summaries, page, limit, hasMore, order });
     }
 
     const rows = db

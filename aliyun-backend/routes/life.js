@@ -34,6 +34,7 @@ const ROUTINE_WHERE = `WHERE owner_id = @userId
   AND kind = 'task' AND repeat_mode = 'daily'
   AND (is_routine = 1 OR track = 'daily')
   AND status = 'active'
+  AND (routine_until IS NULL OR routine_until >= @date)
   AND COALESCE(routine_from, substr(created_at, 1, 10)) <= @date`;
 const CARRIED_WHERE = `WHERE i.owner_id = @userId AND i.plan_date < @date AND i.is_skipped = 0 AND i.done_at IS NULL
   AND i.source = 'manual' AND n.track <> 'daily' AND n.status = 'active'
@@ -171,6 +172,7 @@ function registerLifeRoutes(app, ctx) {
       repeat: row.repeat_mode,
       isRoutine: Boolean(row.is_routine),
       routineFrom: row.routine_from || null,
+      routineUntil: row.routine_until || null,
       status: row.status,
       completedAt: row.completed_at || null,
     };
@@ -294,7 +296,7 @@ function registerLifeRoutes(app, ctx) {
     return db
       .prepare(
         `SELECT id, owner_id, track, parent_id, kind, is_ongoing, title, description, points, repeat_mode,
-                is_routine, routine_from, status, sort_order, completed_at, created_at, updated_at
+                is_routine, routine_from, routine_until, status, sort_order, completed_at, created_at, updated_at
          FROM life_nodes
          WHERE owner_id = ?
          ORDER BY sort_order ASC, created_at ASC, id ASC`
@@ -867,7 +869,7 @@ function registerLifeRoutes(app, ctx) {
       .prepare(
         `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
                 n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status,
-                n.is_routine, n.routine_from, n.completed_at
+                n.is_routine, n.routine_from, n.routine_until, n.completed_at
          FROM life_day_items i
          JOIN life_nodes n ON n.id = i.node_id
          WHERE i.owner_id = ? AND i.plan_date = ? AND i.is_skipped = 0
@@ -882,7 +884,7 @@ function registerLifeRoutes(app, ctx) {
           .prepare(
             `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
                     n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status,
-                    n.is_routine, n.routine_from, n.completed_at
+                    n.is_routine, n.routine_from, n.routine_until, n.completed_at
              FROM life_day_items i
              JOIN life_nodes n ON n.id = i.node_id
              ${CARRIED_WHERE}
@@ -931,6 +933,8 @@ function registerLifeRoutes(app, ctx) {
         id: row.id,
         nodeId: row.node_id,
         version: nodeEditSnapshot(row).version,
+        routineFrom: row.routine_from || null,
+        routineUntil: row.routine_until || null,
         track: row.track,
         title: row.title,
         description: row.description,
@@ -1609,6 +1613,32 @@ function registerLifeRoutes(app, ctx) {
     res.json({ ok: true, id: result.id, tree: buildTree(userId), wallet: getWallet(userId) });
   });
 
+  app.post('/wf/api/life/nodes/:id/stop-routine', requireAuth, (req, res) => {
+    const userId = req.user.id;
+    const stop = db.transaction(() => {
+      const node = getOwnedNode(req.params.id, userId);
+      if (!node) return { ok: false, code: 404, error: '找不到这项日常' };
+      if (node.track !== 'daily' || node.repeat_mode !== 'daily' || node.status !== 'active') {
+        return { ok: false, code: 409, error: '只能停止每天重复的日常' };
+      }
+      if (node.routine_until) return { ok: true };
+      const conflict = changedNode(req, node);
+      if (conflict) return conflict;
+      const today = beijingDateKey();
+      if ((node.routine_from || node.created_at.slice(0, 10)) > today) {
+        return { ok: false, code: 409, error: '这项日常还没开始' };
+      }
+      if (req.body?.today !== today) return { ok: false, code: 409, error: '日期已变，请重新确认停止时间' };
+      // 截止日包含今天。提前打开的未来清单可能已物化，保留历史和零分完成。
+      db.prepare('UPDATE life_nodes SET routine_until = ?, updated_at = ? WHERE owner_id = ? AND id = ?')
+        .run(today, nowIso(), userId, node.id);
+      db.prepare('DELETE FROM life_day_items WHERE owner_id = ? AND node_id = ? AND plan_date > ? AND done_at IS NULL')
+        .run(userId, node.id, today);
+      return { ok: true };
+    });
+    sendNodeResult(res, stop.immediate(), userId);
+  });
+
   app.post('/wf/api/life/nodes/:id', requireAuth, (req, res) => {
     const userId = req.user.id;
     const nodeId = String(req.params.id || '');
@@ -1689,6 +1719,7 @@ function registerLifeRoutes(app, ctx) {
       if (kind === 'goal') {
         repeat = 'once';
       } else if (req.body?.repeat !== undefined && String(req.body.repeat) !== node.repeat_mode) {
+        if (node.routine_until) return { ok: false, code: 409, error: '已停止的日常保留原有重复记录' };
         const nextRepeat = String(req.body.repeat);
         if (!LIFE_REPEAT_MODES.includes(nextRepeat)) return { ok: false, code: 400, error: '重复方式无效' };
         if (node.status !== 'active') {

@@ -408,6 +408,7 @@
       points: item.points,
       repeat: item.repeat,
       isRoutine: item.repeat === 'daily',
+      routineUntil: item.routineUntil || null,
       status: item.status || 'active',
       childCount: 0,
     };
@@ -1001,7 +1002,9 @@
     const carriedHtml = item.carriedFrom
       ? `<span class="crumb-carried">已顺延 ${carriedDays} 天</span>`
       : '';
-    const repeatLabel = repeat ? (daily ? '每天' : item.source === 'routine' ? '每日固定' : '可重复') : '';
+    const repeatLabel = item.routineUntil ? '重复至 ' + item.routineUntil
+      : repeat ? (daily ? '每天' : item.source === 'routine' ? '每日固定' : '可重复') : '';
+    const canStop = daily && repeat && !item.routineUntil && (item.routineFrom || item.planDate) <= today;
     const extraMeta = [
       showTrackTag ? TRACK_LABELS[item.track] : '',
       repeatLabel,
@@ -1042,6 +1045,7 @@
           ${rescheduleActions}
           ${removable ? `<button class="small ghost" type="button" data-action="remove-item" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${item.carriedFrom ? '移回目标池' : '移出当天'}</button>` : ''}
           <button class="small ghost" type="button" data-action="${daily ? 'edit-daily' : 'edit-node'}" data-id="${item.nodeId}" data-item-id="${item.id}">编辑</button>
+          ${canStop ? `<button class="small soft" type="button" data-action="stop-routine" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>从明天起停止重复</button>` : ''}
           ${daily ? `<button class="small danger" type="button" data-action="delete-daily" data-item-id="${item.id}" ${busy ? 'disabled' : ''}>${repeat ? '删除整个日常' : '删除'}</button>` : ''}
         </div>
       </div>`;
@@ -2606,9 +2610,9 @@
       && (!modal.lockKind || modal.lockKind === 'task')
       && !(isEdit && (modal.node.childCount > 0 || modal.node.status === 'completed'));
 
-    if (optOngoing) optOngoing.disabled = !allowOngoing;
-    if (optGoal) optGoal.disabled = !allowGoal;
-    if (optTask) optTask.disabled = !allowTask;
+    if (optOngoing) optOngoing.disabled = modal.statusLocked ? modal.lockKind !== 'ongoing' : !allowOngoing;
+    if (optGoal) optGoal.disabled = modal.statusLocked ? modal.lockKind !== 'goal' : !allowGoal;
+    if (optTask) optTask.disabled = modal.statusLocked ? modal.lockKind !== 'task' : !allowTask;
 
     if (modal.lockKind) {
       kindSelect.value = modal.lockKind;
@@ -2631,7 +2635,7 @@
     el('nodePointsField').classList.toggle('hidden', isOngoingSel);
     el('nodePoints').required = !isOngoingSel;
     el('nodeRepeatField').classList.toggle('hidden', isWrap || !isTask);
-    el('nodeRepeat').disabled = !isTask || modal.statusLocked;
+    el('nodeRepeat').disabled = !isTask || modal.statusLocked || Boolean(modal.node?.routineUntil);
     if (el('nodeRepeat').options[1]) {
       el('nodeRepeat').options[1].textContent = isDaily ? '每天重复' : '可重复执行（按次计分）';
     }
@@ -2652,6 +2656,7 @@
       ? `将「${modal.node.title}」移入新建的上层${isOngoingSel ? '长期目标（无完成终点）' : '阶段目标'}`
       : placementContext(track, parentId);
     if (!context && isOngoingSel) context = '无完成终点，持续累计积分';
+    if (modal.node?.routineUntil) context = '重复至 ' + modal.node.routineUntil + '，后续不再安排。';
     setModalContext(
       'nodeModalContext',
       blockedParent ? `「${parent.title}」已完成，请先撤销完成或更换上级。` : context
@@ -2694,7 +2699,7 @@
       date: isDaily ? state.day?.date : '',
       rootGoalOnly: Boolean(rootGoalOnly),
       lockParent: mode === 'edit' || mode === 'wrap' || Boolean(parent) || isDaily || Boolean(rootGoalOnly),
-      lockKind: kind === 'task' && !node ? 'task' : '',
+      lockKind: node?.status === 'completed' ? defaultSelectKind : kind === 'task' && !node ? 'task' : '',
       statusLocked: mode === 'edit' && node.status === 'completed',
       sourceDraft: options.sourceDraft,
       pointsTouched: (mode === 'edit' && !isOngoingGoal(node)) || initialPoints !== '',
@@ -2754,7 +2759,7 @@
     return Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== node[key]));
   }
 
-  const nodeStructure = ['track', 'parentId', 'kind', 'status', 'repeat', 'isRoutine', 'isOngoing'];
+  const nodeStructure = ['track', 'parentId', 'kind', 'status', 'repeat', 'isRoutine', 'isOngoing', 'routineUntil'];
   async function saveNodeEdits(modal) {
     const node = modal.node;
     const edits = nodeEdits(node);
@@ -3679,6 +3684,28 @@
       case 'edit-daily': {
         const item = dayItemById(button.dataset.itemId);
         if (item) openNodeModal({ mode: 'edit', node: dailyNodeFromItem(item) });
+        return;
+      }
+      case 'stop-routine': {
+        const item = dayItemById(button.dataset.itemId);
+        if (!item || item.routineUntil || item.track !== 'daily' || item.repeat !== 'daily') return;
+        const today = shanghaiDate();
+        const ok = await confirmDialog('从明天起停止重复',
+          `「${item.title}」将从 ${addDays(today, 1)} 起不再加入清单。今天及以往的打卡和积分都会保留。`,
+          '停止重复', false, button);
+        if (!ok) return;
+        button.disabled = true;
+        try {
+          await api(`/life/nodes/${item.nodeId}/stop-routine`, {
+            method: 'POST', body: { ifVersion: item.version, today },
+          });
+          toast('已停止重复，今天和以往的记录已保留');
+          await refresh();
+        } catch (error) {
+          button.disabled = false;
+          if (error.status === 409 || error.currentNode) await refresh();
+          throw error;
+        }
         return;
       }
       case 'delete-daily': {

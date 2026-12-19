@@ -928,6 +928,21 @@ async function main() {
     assert.equal(res.data.items.length, 4);
     assert.equal(res.data.items[0].kind, 'perk_purchase');
     assert.equal(res.data.items[0].delta, -220);
+    {
+      const ledger = (query, who = patron) => request(base, '/wf/api/ink/ledger?' + query, { headers: h(who) });
+      const page = (await ledger('direction=expense&limit=2')).data;
+      assert.equal(page.total, 3);
+      assert.equal(page.nextBefore, page.items[1].id);
+      assert.equal(page.inkBalance, res.data.items[0].balanceAfter);
+      assert.equal((await ledger('before=' + page.nextBefore, author)).status, 409);
+      assert.equal((await ledger('direction=income&before=' + page.nextBefore)).status, 409);
+      assert.equal((await ledger('direction=invalid')).status, 400);
+      const more = (await ledger('direction=expense&before=' + page.nextBefore)).data;
+      assert.deepEqual(more.items.map(i => i.delta), [-120]);
+      assert.equal(more.nextBefore, null);
+      assert.equal((await ledger('direction=income')).data.total, 1);
+      assert.deepEqual((await ledger('offset=2')).data.items, res.data.items.slice(2), '兼容旧版偏移分页');
+    }
 
     // 未解锁禁佩戴
     res = await request(base, '/wf/api/ink/perks/equip', {
@@ -1338,6 +1353,25 @@ async function main() {
       assert.equal(res.status, 401, reqPath + ' 需要登录');
     }
 
+    // 同一秒写入多笔，翻页前插入另一笔。续读只看上一笔以前，顶部余额取新值。
+    {
+      const reader = admin;
+      const at = '2030-01-01 00:00:00';
+      const put = db.prepare(`INSERT INTO ink_ledger (id,user_id,delta,balance_after,kind,created_at)
+        VALUES (?, ?, 1, ?, 'admin_adjust', ?)`);
+      for (let i = 1; i <= 40; i++) put.run('ink_' + i, reader.userId, i, at);
+      const read = async before => (await request(base, '/wf/api/ink/ledger?limit=20' +
+        (before ? '&before=' + before : ''), { headers: h(reader) })).data;
+      const one = await read();
+      put.run('ink_41', reader.userId, 41, at);
+      db.prepare(`INSERT INTO ink_accounts(user_id,balance,total_earned,total_spent,updated_at)
+        VALUES (?,41,41,0,?) ON CONFLICT(user_id) DO UPDATE SET balance=41,total_earned=41,total_spent=0`)
+        .run(reader.userId,at);
+      const two = await read(one.nextBefore);
+      assert.equal(two.latestId, 'ink_41');
+      assert.equal(two.inkBalance, 41);
+      assert.deepEqual([...one.items, ...two.items].map(i => i.id), Array.from({length:40}, (_,i) => 'ink_' + (40 - i)));
+    }
     console.log('writing practice & ink perks test passed');
   } finally {
     for (const app of apps) {

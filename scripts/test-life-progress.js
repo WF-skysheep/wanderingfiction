@@ -1423,6 +1423,32 @@ async function run() {
     assert.equal((await confirm({ fulfilled: false, ifFulfilledAt: stamp })).response.status, 409);
     assert.equal((await confirm({ fulfilled: false, ifFulfilledAt: marked.fulfilledAt })).data.fulfilledAt, null);
     assert.deepEqual((await recordsShop()).wallet, compat.wallet);
+    // 停止每天重复不转换为一次性任务。未来已生成的排期和未生成的日期都需停止。
+    for (const points of [0, 7]) {
+      const id = await createDaily(yesterday, { title: '打卡到今天', points, repeat: 'daily' });
+      const get = async date => itemFor((await call(`/wf/api/life/day/${date}`, { cookie: alice })).data.day, id);
+      const prior = await get(yesterday);
+      assert.equal((await setDone(alice, yesterday, prior.id, true)).response.status, 200);
+      const before = await get(yesterday);
+      const current = await get(today);
+      assert.ok(await get(tomorrow));
+      const stop = (cookie, body) => call(`/wf/api/life/nodes/${id}/stop-routine`, { method: 'POST', cookie, body });
+      const body = { today, ifVersion: current.version };
+      assert.equal((await stop(bob, body)).response.status, 404);
+      assert.equal((await stop(alice, { ...body, today: yesterday })).response.status, 409);
+      assert.equal((await stop(alice, { ...body, ifVersion: 'stale' })).data.code, 'NODE_CHANGED');
+      const oldWallet = (await treeOf(alice)).wallet;
+      assert.equal((await stop(alice, body)).response.status, 200);
+      assert.equal((await stop(alice, body)).response.status, 200);
+      assert.equal((await get(today)).id, current.id);
+      const past = await get(yesterday);
+      assert.ok(past.doneAt && past.doneAt === before.doneAt);
+      assert.equal(past.earnedPoints, points);
+      assert.equal(past.routineUntil, today);
+      assert.deepEqual((await treeOf(alice)).wallet, oldWallet);
+      assert.equal(await get(tomorrow), undefined);
+      assert.equal(await get(dateOffset(3)), undefined);
+    }
     console.log('life progress test passed');
   } finally {
     await new Promise((resolve) => server.close(resolve));

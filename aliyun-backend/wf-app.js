@@ -2634,13 +2634,14 @@ function createApp({
     const conflict = writingDraftConflict(userId, ifVersion, project);
     if (conflict) return { ok: false, conflict };
     const t = nowIso();
+    const continuationId = safe ? (receiptId || uuidv4()) : null;
     if (safe) {
       const nextSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM continuations WHERE project_id = ?').get(projectId);
       db.prepare(
         `INSERT INTO continuations
          (id, project_id, author_id, content, effective_chars, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
       ).run(
-        receiptId || uuidv4(),
+        continuationId,
         projectId,
         userId,
         safe,
@@ -2657,6 +2658,7 @@ function createApp({
     return {
       ok: true,
       added: Boolean(safe),
+      continuationId,
     };
   });
 

@@ -182,10 +182,14 @@ async function bootstrap() {
   }
   const loading = Promise.all([refreshProjects(resumeId), refreshCreatorWorkspace()]);
   if (openOpeningRequested) openComposer();
-  if (!direct) return loading;
-  el('returnProjectList').hidden = false;
-  const headingFocus = focusProjectPanel();
-  await keepStoryInView(requestedProjectId, loading, headingFocus);
+  if (direct) {
+    el('returnProjectList').hidden = false;
+    await keepStoryInView(requestedProjectId, loading, focusProjectPanel());
+  } else await loading;
+  const line = params.get('line');
+  if (requestedProjectId && line && !openOpeningRequested && state.selectedProjectId === requestedProjectId) {
+    focusNoticeLine(requestedProjectId, line === 'latest' ? '' : line);
+  }
 }
 
 function restoreStoryTop(panel, position) {
@@ -308,6 +312,7 @@ function consumeOpenOpeningParam() {
 function updateProjectUrl(projectId) {
   if (!/^https?:$/.test(location.protocol)) return;
   const url = new URL(location.href);
+  url.searchParams.delete('line');
   if (projectId) url.searchParams.set('project', projectId);
   else url.searchParams.delete('project');
   if (url.href !== location.href) {
@@ -2865,7 +2870,22 @@ async function openNotificationTarget(message) {
     return;
   }
   if (!await selectProjectById(projectId)) return;
+  if (action === 'project' && (message.kind === 'continuation' || message.kind === 'gift')) {
+    focusNoticeLine(projectId, message.targetId);
+    return;
+  }
   scrollToSection(el('projectDetailPanel'));
+}
+
+function focusNoticeLine(projectId, targetId) {
+  if (state.detail?.id !== projectId) return;
+  const lines = state.detail.continuations || [];
+  if (!lines.length || (targetId && !lines.some(line => line.id === targetId))) {
+    scrollToSection(el('projectDetailPanel'));
+    toast('通知对应的段落已不存在，已打开作品详情。', true);
+    return;
+  }
+  focusRelayTarget(projectId, targetId || lines[lines.length - 1].id);
 }
 
 function showOverlay(id, focusId) {
@@ -3333,7 +3353,7 @@ let communityRecentRelays = [];
 let communitySubscriptions = [];
 let communityProfile = null;
 let myWorksRequestId = 0;
-let myWorksPage = 0;
+let myWorksOrder = '';
 const myWorkIds = new Set();
 let communityDetail = null;
 let communityDetailOrigin = null;
@@ -3779,33 +3799,63 @@ function myWorkRow(project) {
   return row;
 }
 
+async function readMyWorks(requestId, append) {
+  const batch = 24;
+  const size = append ? myWorkIds.size : 0;
+  const target = size + batch;
+  let replace = !append;
+  let order = append ? myWorksOrder : '';
+  let offset = size;
+  const projects = [];
+  while (offset < target) {
+    const limit = Math.min(200, target - offset);
+    const result = await api(`/projects?summary=1&scope=mine&trackOrder=1&offset=${offset}&limit=${limit}`);
+    if (requestId !== myWorksRequestId) return null;
+    if (!Array.isArray(result?.projects)) throw new Error('暂时无法读取我的作品');
+    // 前面出现了插入、删除或调序。保留当前页面，读齐已展开范围后再整体切换。
+    if (offset && order && result.order?.previous !== order) {
+      if (replace) throw new Error('作品顺序又有更新，请再试一次');
+      replace = true;
+      offset = 0;
+      order = '';
+      continue;
+    }
+    order = result.order?.current || '';
+    projects.push(...result.projects);
+    offset += result.projects.length;
+    if (!result.hasMore || offset >= target) return { projects, replace, order, hasMore: result.hasMore };
+    if (!result.projects.length) throw new Error('暂时无法读取下一页');
+  }
+}
+
 async function loadMyWorks(append = false) {
   const root = el('communityMyProjects');
   const more = el('moreMyWorks');
   const status = el('myWorksStatus');
   if (append && (more.hidden || more.hasAttribute('aria-busy'))) return;
   const requestId = ++myWorksRequestId;
-  const page = append ? myWorksPage + 1 : 1;
   status.textContent = '';
   more.setAttribute('aria-busy', 'true');
   more.textContent = '正在加载…';
   try {
-    const result = await api(`/projects?summary=1&scope=mine&page=${page}&limit=24`);
-    if (requestId !== myWorksRequestId) return;
-    if (!Array.isArray(result?.projects)) throw new Error('暂时无法读取我的作品');
-    if (!append) {
-      root.replaceChildren();
-      myWorkIds.clear();
-    }
+    const result = await readMyWorks(requestId, append);
+    if (!result || requestId !== myWorksRequestId) return;
+    const oldIds = new Set(myWorkIds);
+    const restored = append && result.replace;
+    if (result.replace) myWorkIds.clear();
     const rows = document.createDocumentFragment();
+    let first;
     for (const project of result.projects) {
       if (myWorkIds.has(project.id)) continue;
       myWorkIds.add(project.id);
-      rows.append(myWorkRow(project));
+      const row = myWorkRow(project);
+      if (!first && !oldIds.has(project.id)) first = row;
+      rows.append(row);
     }
-    const first = rows.firstElementChild;
-    root.append(rows);
-    myWorksPage = page;
+    if (result.replace) root.replaceChildren(rows);
+    else root.append(rows);
+    myWorksOrder = result.order;
+    if (restored) status.textContent = '作品有更新，已按最新顺序排列。';
     const count = myWorkIds.size;
     el('myWorksTitle').textContent = count
       ? `${result.hasMore ? '已显示' : '共'} ${count} 部作品` : '还没有作品';
@@ -4147,7 +4197,8 @@ function focusRelayTarget(projectId, continuationId) {
   if (!nodes.length) return;
   const scrollTarget = nodes[0];
   setTimeout(() => {
-    if (!scrollTarget.isConnected) return;
+    if (!scrollTarget.isConnected || !scrollTarget.getClientRects().length) return;
+    scrollTarget.querySelector('.line-number')?.focus({ preventScroll: true });
     scrollToSection(scrollTarget);
     nodes.forEach((node) => node.classList.add('relay-focus'));
     setTimeout(() => {
