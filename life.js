@@ -1900,8 +1900,8 @@
     const filteredGoals = (rangeData.goals || []).filter((item) => trackFilter === 'all' || item.track === trackFilter);
     const totalPoints = filteredGoals.reduce((sum, item) => sum + Number(item.points || 0), 0);
     const rowsHtml = filteredGoals.map((item) => {
-      const pct = totalPoints > 0 ? Math.round((item.points / totalPoints) * 100) : 0;
-      const barPct = totalPoints > 0 ? Math.max(4, Math.round((item.points / totalPoints) * 100)) : 0;
+      const share = totalPoints > 0 ? (item.points / totalPoints) * 100 : 0;
+      const percent = share > 0 && share < 1 ? '<1%' : share > 99 && share < 100 ? '>99%' : Math.round(share) + '%';
       const clickable = Boolean(item.id && !item.isDeleted);
       const tag = clickable ? 'button' : 'div';
       const attrs = clickable
@@ -1909,15 +1909,15 @@
         : '';
       return `
         <${tag} class="dist-row ${clickable ? 'clickable' : ''}" data-track="${item.track}" ${attrs}>
-          <div class="dist-row-top">
+          <span class="dist-row-top">
             <span class="dist-title">
               <i class="dist-dot" aria-hidden="true"></i>
-              <strong>${escapeHtml(item.title)}</strong>
-              ${item.isOngoing ? '<span class="dist-ongoing" title="长期目标">∞</span>' : ''}
+              <strong title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</strong>
+              ${item.isOngoing ? '<span class="dist-ongoing" role="img" aria-label="长期目标" title="长期目标">∞</span>' : ''}
             </span>
-            <span class="dist-figures"><b>+${item.points} 分</b><small>${pct}%</small></span>
-          </div>
-          <div class="meter-track dist-meter"><div class="meter-fill" style="width:${barPct}%"></div></div>
+            <span class="dist-figures"><b>+${item.points} 分</b><small>${escapeHtml(percent)}</small></span>
+          </span>
+          <span class="meter-track dist-meter" aria-hidden="true">${share > 0 ? `<span class="meter-fill" style="width:${share}%"></span>` : ''}</span>
         </${tag}>`;
     }).join('');
 

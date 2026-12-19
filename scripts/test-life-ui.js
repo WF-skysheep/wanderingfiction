@@ -865,6 +865,57 @@ async function runBrowser(width, today) {
     check(doc.activeElement === q('#tab-day') && win.scrollY <= 1, '刷新货架时不能打断主动转移的焦点或滚动页面');
   });
 
+  if (width === 360) {
+    frame.width = width;
+    frame.height = 850;
+    await test('长目标和极端分值不撑开复盘，同一组进度条使用相同宽度', async () => {
+      const topName = '阅读与记录' + 'W'.repeat(115);
+      for (const [title, points] of [[topName, 100000], ['短目标', 1]]) {
+        const parent = await request('life/nodes', { kind: 'goal', track: 'side', title, isOngoing: true });
+        const task = await request('life/nodes', { kind: 'task', title: '检查占比', parentId: parent.id, points });
+        const { day } = await request('life/day/' + today + '/items', { nodeId: task.id });
+        const item = day.items.find(entry => entry.nodeId === task.id);
+        await request('life/day/' + today + '/items/' + item.id + '/done', { done: true });
+      }
+      await openPage();
+      const win = frame.contentWindow;
+      const doc = frame.contentDocument;
+      q('#walletBar [data-track="side"]').click();
+      await until(() => Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1, '等待页首积分跳转');
+      q('#tab-shop').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+      await until(() => text('.review-goals-card').includes(topName), '复盘中未显示长目标');
+      const find = name => qa('.dist-row').find(row => row.querySelector('strong').textContent === name);
+      check(find(topName).querySelector('small').textContent === '>99%' &&
+        find('短目标').querySelector('small').textContent === '<1%', '非零贡献不能显示成零或被算作全部');
+      check(parseFloat(find('短目标').querySelector('.meter-fill').style.width) < 1, '小额进度不能被放大为固定百分比');
+      for (const [w, h] of [[320, 568], [390, 844], [667, 375], [941, 540], [1280, 800]]) {
+        frame.width = w;
+        frame.height = h;
+        await until(() => win.innerWidth === w && win.innerHeight === h, '视口调整未生效');
+        await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+        check(doc.documentElement.scrollWidth <= w && Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1,
+          w + 'px 的复盘出现横向溢出或失去吸顶位置');
+        const card = q('.review-goals-card');
+        check(card.scrollWidth <= card.clientWidth + 1, w + 'px 的目标分布越出卡片');
+        const values = qa('.kpi-value');
+        for (let i = 0; i < values.length; i += 2) {
+          check(Math.abs(values[i].getBoundingClientRect().top - values[i + 1].getBoundingClientRect().top) <= 1,
+            '同排统计数字不能因为说明文字换行而错位');
+        }
+        const meterWidth = q('.dist-meter').clientWidth;
+        for (const row of qa('.dist-row')) {
+          check(row.querySelector('.dist-meter').clientWidth === meterWidth && meterWidth > 0, '分布底槽长度必须一致');
+          const figures = row.querySelector('.dist-figures').getBoundingClientRect();
+          check(row.querySelector('strong').getBoundingClientRect().right <= figures.left && figures.right <= row.getBoundingClientRect().right,
+            '积分与目标名不能重叠或移出屏幕');
+        }
+        if (w <= 940) check(qa('.seg-btn').every(b => b.offsetHeight >= 44 && b.offsetWidth >= 44), '筛选点击范围过小');
+      }
+      find(topName).click();
+      check(text('#goalDetail h2') === topName, '长目标应能进入完整详情');
+    });
+  }
+
   frame.remove();
   return results;
 }

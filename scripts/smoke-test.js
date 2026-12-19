@@ -84,8 +84,8 @@ async function main() {
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
   assert.ok(homeHtml.includes('href="./home.css?v=4"'), '首页样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
-  assert.ok(lifeHtml.includes('href="./life.css?v=25"'), '人生进度条工作台样式需要有明确缓存版本');
-  assert.ok(lifeHtml.includes('src="./life.js?v=31"'), '人生进度条逻辑更新需要升级脚本缓存版本');
+  assert.ok(lifeHtml.includes('href="./life.css?v=26"'), '人生进度条工作台样式需要有明确缓存版本');
+  assert.ok(lifeHtml.includes('src="./life.js?v=32"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('href="./wf.css?v=42"'), '小说工作台样式需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="home-button"/g) || []).length, 3, '首页保留三个核心入口');
