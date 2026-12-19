@@ -164,6 +164,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       } else if (scope !== 'all') {
         return fail(res, 400, '作品筛选条件无效');
       }
+      // 商城按连载状态筛选，已有人领笔的作品也能置顶。先过滤再分页。
+      if (req.query.serial === '1') scopeSql += " AND p.status = 'in_progress'";
       // 「我的作品」和大厅共用分页，在本页的段落聚合中算出本人贡献。
       const mine = scope === 'mine';
       const rows = db

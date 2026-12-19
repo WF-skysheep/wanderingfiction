@@ -66,7 +66,7 @@
     promptRequest: 0,
     generation: 0,
     history: { items: [], total: 0, hasMore: false, loading: false, stats: null },
-    store: { data: null, loading: false, busy: false, projectId: '' },
+    store: { data: null, loading: false, busy: false, selected: null },
     ledger: emptyLedger(),
     transfer: { promptId: '', busy: false, conflict: false },
   };
@@ -357,7 +357,9 @@
     state.generatingCustom = false;
     state.history = { items: [], total: 0, hasMore: false, loading: false, stats: null };
     if (confirmResolver) settleConfirm(false);
-    state.store = { data: null, loading: false, busy: false, projectId: '' };
+    if ($('boostPicker').open) $('boostPicker').close();
+    clearBoostPicker();
+    state.store = { data: null, loading: false, busy: false, selected: null };
     selectStoreTab($('store-themes'));
     $('storeNotice').classList.add('hidden');
     state.ledger = emptyLedger();
@@ -365,7 +367,7 @@
     state.transfer = { promptId: '', busy: false, conflict: false };
     const containers = ['dailyList', 'customList', 'workbenchPrompt', 'reportTabs', 'reportBody', 'reportActions',
       'growthStats', 'dimensionChart', 'trendList', 'historyList', 'inkAccountCard', 'themeStore',
-      'titleSlotPreview', 'titleStore', 'namecardStore', 'boostTiers', 'boostStatus', 'boostProject', 'storeNotice', 'ledgerList'];
+      'titleSlotPreview', 'titleStore', 'namecardStore', 'boostTiers', 'boostStatus', 'boostSelected', 'storeNotice', 'ledgerList'];
     for (const id of containers) {
       const el = $(id);
       if (el) el.replaceChildren();
@@ -563,6 +565,7 @@
     const opts = options || {};
     if (!TABS.includes(tab)) tab = 'write';
     const app = $('practiceApp');
+    if (tab !== 'store' && $('boostPicker').open) $('boostPicker').close();
     if (tab !== 'write' && state.submission) state.submission.follow = false;
     if (tab !== 'write' && $('draftCompare').open) $('draftCompare').close();
     const showPicker = tab === 'write' && !opts.onlyPrompt && $('dailySection').hidden;
@@ -2162,7 +2165,7 @@
     sidebar.addEventListener('change', orient);
     function choose(tab) {
       if (tab !== storeTab()) selectStoreTab(tab);
-      const first = $(tab.getAttribute('aria-controls')).querySelector('select, .perk-actions');
+      const first = $(tab.getAttribute('aria-controls')).querySelector('#boostProject, .perk-actions');
       if (!sidebar.matches && first && first.getBoundingClientRect().bottom > window.innerHeight &&
           menu.getBoundingClientRect().top > 56) {
         menu.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
@@ -2207,8 +2210,7 @@
       if (busy) button.setAttribute('aria-disabled', 'true');
       else button.removeAttribute('aria-disabled');
     }
-    const select = $('boostProject');
-    select.disabled = busy || !state.store.data?.projects?.length;
+    $('boostProject').disabled = busy;
   }
 
   async function loadStore() {
@@ -2220,7 +2222,7 @@
     notice.classList.add('hidden');
     notice.replaceChildren();
     syncStoreControls();
-    const pid = store.projectId;
+    const pid = store.selected?.id;
     try {
       const previousBalance = state.inkBalance;
       const data = await api('/ink/store' + (pid ? '?projectId=' + encodeURIComponent(pid) : ''), { readGroup: 'store' });
@@ -2228,7 +2230,8 @@
       store.loading = false;
       if (state.inkBalance !== previousBalance) return loadStore();
       store.data = data;
-      store.projectId = data.project?.id || data.projects?.[0]?.id || '';
+      // 更新选中的那一本。作品被移除时绝不切换到列表首项。
+      if (pid) store.selected = data.project?.id === pid ? { ...store.selected, ...data.project } : null;
       updateInkBalance(data.account?.balance, { fromStore: true });
       if (typeof SITE.setUnlockedThemes === 'function') SITE.setUnlockedThemes(data.unlockedKeys || []);
       state.tabLoaded.store = true;
@@ -2237,6 +2240,7 @@
       if (store !== state.store) return;
       store.loading = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
+      if ($('boostPicker').open) $('boostPicker').close();
       const hadData = Boolean(store.data);
       const retryFocus = $('panel-store').querySelector('.store-pane:focus-within');
       // 扣款或切换账号后，不能再拿旧余额和旧按钮发起下一次操作。
@@ -2290,7 +2294,7 @@
     const boost = project !== undefined;
     const unavailable = boost && !project?.canBoost;
     const lack = Number(item.costInk) - state.inkBalance;
-    const label = unavailable ? '暂不可置顶' : lack > 0 ? '还差 ' + toLocale(lack) + ' 墨滴' : boost ? '助力置顶' : '解锁';
+    const label = unavailable && project ? '暂不可置顶' : lack > 0 ? '还差 ' + toLocale(lack) + ' 墨滴' : boost ? '助力置顶' : '解锁';
     return node('button', {
       type: 'button', text: label, disabled: unavailable || lack > 0,
       dataset: { action: boost ? 'boost' : 'unlock', key: item.key },
@@ -2399,7 +2403,7 @@
       } else {
         toast(userErrorMessage(error) || '操作失败，请稍后重试', true);
       }
-      refresh = error?.status === 409;
+      refresh = [400, 404, 409].includes(error?.status);
     } finally {
       if (store === state.store) store.busy = false;
     }
@@ -2509,61 +2513,199 @@
     }
   }
 
-  function renderBoostStore(data) {
-    const projects = Array.isArray(data.projects) ? data.projects : [];
-    const select = $('boostProject');
-    const currentId = state.store.projectId || (projects[0] && projects[0].id) || '';
-    clear(select);
-    if (!projects.length) {
-      select.append(node('option', { value: '', text: '暂无可选择的连载中作品' }));
-      select.disabled = true;
-    } else {
-      select.disabled = false;
-      for (const project of projects) {
-        const suffix = project.status === 'in_progress' ? '' : '（非连载中）';
-        select.append(node('option', { value: project.id, text: (project.name || '未命名作品') + suffix }));
+  // 每次换范围、改检索词或关闭都使旧列表失效，迟到的响应不能替换当前选择。
+  let boostList = null;
+  function clearBoostPicker() {
+    clearTimeout(boostList?.timer);
+    boostList = null;
+    SITE.cancelRead?.('boost-picker');
+    $('boostQuery').value = '';
+    clear($('boostChoices'));
+    $('boostFeedback').textContent = '';
+    $('boostMore').hidden = true;
+    $('boostResults').removeAttribute('aria-busy');
+  }
+
+  function searchBoostProjects(scope, delay = 0) {
+    clearTimeout(boostList?.timer);
+    SITE.cancelRead?.('boost-picker');
+    const list = boostList = {
+      scope, query: $('boostQuery').value.trim(), store: state.store,
+      page: 1, seen: new Set(), loading: false, timer: null,
+    };
+    for (const button of $('boostScope').children) {
+      button.setAttribute('aria-pressed', String(button.dataset.scope === scope));
+    }
+    $('boostMore').hidden = true;
+    $('boostResults').scrollTop = 0;
+    clear($('boostChoices'));
+    $('boostResults').setAttribute('aria-busy', 'true');
+    $('boostFeedback').textContent = '正在查找连载作品…';
+    list.timer = setTimeout(() => loadBoostPage(list), delay);
+  }
+
+  function boostChoice(project, list) {
+    const selected = project.id === state.store.selected?.id;
+    const label = project.activeBoost ? '置顶中' : project.boostCooldownUntil ? '冷却中' : '可置顶';
+    return node('li', {}, node('button', {
+      type: 'button', class: 'boost-choice', dataset: { projectId: project.id },
+      'aria-pressed': String(selected),
+      onclick: () => {
+        if (list !== boostList || list.store !== state.store || storeUnavailable()) return;
+        state.store.selected = { ...project, canBoost: !project.activeBoost && !project.boostCooldownUntil };
+        $('boostPicker').close();
+        renderBoostStore(state.store.data);
+        $('boostProject').focus({ preventScroll: true });
+      },
+    },
+    node('span', { class: 'boost-book' },
+      node('strong', { text: project.name || '未命名作品' }),
+      node('span', { text: '发起人 ' + project.creatorName + ' · ' + formatTime(project.updatedAt).slice(0, 10) })),
+    node('span', { class: 'boost-state', text: selected ? '已选 · ' + label : label })));
+  }
+
+  async function loadBoostPage(list) {
+    if (!list || list !== boostList || list.loading) return;
+    clearTimeout(list.timer);
+    list.timer = null;
+    list.loading = true;
+    const current = () => list === boostList && list.store === state.store && $('boostPicker').open;
+    const more = $('boostMore');
+    const results = $('boostResults');
+    const feedback = $('boostFeedback');
+    const choices = $('boostChoices');
+    more.setAttribute('aria-disabled', 'true');
+    results.setAttribute('aria-busy', 'true');
+    if (!more.hidden) more.textContent = '正在读取…';
+    const params = new URLSearchParams({ summary: '1', serial: '1', scope: list.scope, q: list.query,
+      limit: '20', page: String(list.page) });
+    try {
+      const data = await api('/projects?' + params, { readGroup: 'boost-picker' });
+      if (!current()) return;
+      const originalTop = results.scrollTop;
+      const advance = document.activeElement === more;
+      let first = null;
+      for (const project of data.projects) {
+        if (project.status !== 'in_progress' || list.seen.has(project.id)) continue;
+        list.seen.add(project.id);
+        const row = boostChoice(project, list);
+        choices.append(row);
+        if (!first) first = row.firstElementChild;
       }
-      if (projects.some((item) => item.id === currentId)) select.value = currentId;
-      else {
-        state.store.projectId = projects[0].id;
-        select.value = projects[0].id;
+      list.page++;
+      more.hidden = !data.hasMore;
+      more.textContent = '加载更多';
+      if (list.seen.size) {
+        feedback.textContent = '已显示 ' + list.seen.size + ' 部连载' + (data.hasMore ? '，还有更多' : '');
+      } else {
+        feedback.textContent = list.query ? '没有匹配的连载，试试其他书名或发起人' :
+          list.scope === 'mine' ? '暂时没有你发起或续写的连载' : '暂时没有连载中的作品';
+      }
+      results.scrollTop = originalTop;
+      if (advance && first) {
+        first.focus({ preventScroll: true });
+        first.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      } else if (advance && more.hidden) $('boostQuery').focus({ preventScroll: true });
+    } catch (error) {
+      if (!current()) return;
+      if (error?.accountMismatch) { $('boostPicker').close(); handleAccountMismatch(); return; }
+      feedback.textContent = '读取作品失败，请重试';
+      more.hidden = false;
+      more.textContent = '重试';
+    } finally {
+      list.loading = false;
+      if (current()) {
+        more.removeAttribute('aria-disabled');
+        results.removeAttribute('aria-busy');
       }
     }
-    renderBoostDetail();
   }
 
-  function currentBoostProject() {
-    const data = state.store.data;
-    const projects = (data && Array.isArray(data.projects)) ? data.projects : [];
-    const select = $('boostProject');
-    const id = (select && select.value) || state.store.projectId;
-    return projects.find((item) => item.id === id) || null;
+  function bindBoostPicker() {
+    const dialog = $('boostPicker');
+    const input = $('boostQuery');
+    function fit() {
+      if (!dialog.open || !window.visualViewport) return;
+      const view = window.visualViewport;
+      dialog.classList.toggle('is-short', view.height < 310);
+      dialog.style.setProperty('--picker-height', view.height + 'px');
+      dialog.style.setProperty('--picker-top', view.offsetTop + 'px');
+    }
+    $('boostProject').addEventListener('click', () => {
+      if (storeUnavailable() || dialog.open) return;
+      clearBoostPicker();
+      dialog.showModal();
+      fit();
+      searchBoostProjects('all');
+      if (window.matchMedia('(pointer: fine)').matches) input.focus({ preventScroll: true });
+    });
+    window.visualViewport?.addEventListener('resize', fit);
+    window.visualViewport?.addEventListener('scroll', fit);
+    $('boostPickerClose').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      clearBoostPicker();
+      if (state.activeTab === 'store' && !$('shop-boost').hidden && document.activeElement === document.body) {
+        $('boostProject').focus({ preventScroll: true });
+      }
+    });
+    $('boostMore').addEventListener('click', () => loadBoostPage(boostList));
+    for (const button of $('boostScope').children) button.addEventListener('click', () => {
+      if (boostList && button.dataset.scope !== boostList.scope) searchBoostProjects(button.dataset.scope);
+    });
+    input.addEventListener('input', event => {
+      if (!event.isComposing && boostList) searchBoostProjects(boostList.scope, 220);
+    });
+    input.addEventListener('compositionend', () => {
+      if (boostList) searchBoostProjects(boostList.scope, 220);
+    });
+    dialog.addEventListener('keydown', event => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dialog.close();
+        return;
+      }
+      if (event.target === input && event.key === 'Enter') {
+        event.preventDefault();
+        if (boostList?.timer) loadBoostPage(boostList);
+        if (window.matchMedia('(pointer: coarse)').matches) input.blur();
+        return;
+      }
+      if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+      if (event.target !== input && !event.target.matches('.boost-choice, #boostMore')) return;
+      const controls = [input, ...dialog.querySelectorAll('.boost-choice, #boostMore:not([hidden])')];
+      const target = controls[controls.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (target) {
+        event.preventDefault();
+        target.focus();
+      }
+    });
   }
 
-  function renderBoostDetail() {
-    const data = state.store.data;
-    if (!data) return;
-    const project = currentBoostProject();
+  function renderBoostStore(data) {
+    const project = state.store.selected;
+    const selected = clear($('boostSelected'));
+    selected.append(node('strong', { text: project ? project.name : '选择连载作品' }),
+      node('span', { text: project ? '发起人 ' + project.creatorName + ' · 点击更换' : '按书名或发起人搜索，也可查看我的作品' }));
     const status = $('boostStatus');
+    status.hidden = !project;
     status.className = 'boost-status';
     clear(status);
-    if (!project) {
-      status.classList.add('muted');
-      status.textContent = '还没有连载中的作品。可先前往流浪小说写下新开篇，再回来为它助力置顶。';
-    } else if (project.status !== 'in_progress') {
+    if (project && project.status !== 'in_progress') {
       status.textContent = '《' + project.name + '》已非连载中状态，仅连载中的作品支持限时置顶。';
-    } else if (project.activeBoost) {
+    } else if (project?.activeBoost) {
       const boost = project.activeBoost;
       const tier = ((data.catalog && data.catalog.boosts) || []).find((item) => item.key === boost.tierKey);
       status.classList.add('is-active');
       status.textContent = '《' + project.name + '》正在限时置顶中 · 至 ' + (formatTime(boost.expiresAt) || '—') + '（北京时间）到期 · ' + (tier ? tier.title : boost.tierKey) + ' · 由 ' + (boost.boosterName || '书友') + ' 助力。置顶期间暂不可叠加续期。';
-    } else if (project.boostCooldownUntil) {
+    } else if (project?.boostCooldownUntil) {
       status.classList.add('is-cooldown');
       status.textContent = '《' + project.name + '》处于置顶冷却期 · 冷却至 ' + (formatTime(project.boostCooldownUntil) || '—') + '（北京时间）后才能再次置顶。';
-    } else if (project.canBoost) {
+    } else if (project?.canBoost) {
       status.classList.add('is-ready');
-      status.textContent = '《' + project.name + '》当前可置顶，选择下方档位即可为它助力。';
-    } else {
+      status.textContent = '可置顶 · 选择档位后，还需确认才会扣除墨滴。';
+    } else if (project) {
       status.classList.add('muted');
       status.textContent = '《' + project.name + '》当前暂不可置顶。';
     }
@@ -2595,7 +2737,7 @@
     }
     const ok = await openConfirm({
       title: '置顶确认',
-      text: '确认为《' + project.name + '》使用「' + tier.title + '」？将消耗 ' + cost + ' 墨滴，当前余额 ' + balance + ' 墨滴，置顶后作品将获得 ' + tier.hours + ' 小时限时曝光。',
+      text: '确认为《' + project.name + '》（发起人 ' + project.creatorName + '）使用「' + tier.title + '」？将消耗 ' + cost + ' 墨滴，当前余额 ' + balance + ' 墨滴，置顶后作品将获得 ' + tier.hours + ' 小时限时曝光。',
       confirmText: '确认助力（' + cost + ' 墨滴）',
     });
     if (!ok) return;
@@ -2838,10 +2980,7 @@
       loadLedger(reset);
     });
 
-    $('boostProject').addEventListener('change', () => {
-      state.store.projectId = $('boostProject').value;
-      renderBoostDetail();
-    });
+    bindBoostPicker();
 
     window.addEventListener('wf-account', (event) => {
       if (!state.me) return;

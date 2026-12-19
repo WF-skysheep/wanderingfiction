@@ -649,6 +649,22 @@ async function exercise(account, other, texts) {
 
   // ── 10. 流浪小说：双称号并列 + 墨滴置顶 ──
   const novel = await api('projects', 'POST', { name: '练笔转来的开篇', openingMode: 'manual', openingText: LONG_OPENING });
+  q('#store-boost').click();
+  check(qa('#boostTiers button:disabled').length === 2, '未选择作品前不可助力');
+  q('#boostProject').click();
+  q('#boostScope [data-scope="mine"]').click();
+  type('#boostQuery', '练笔转来');
+  await until(() => visible('#boostChoices .boost-choice') && qa('#boostChoices button').length === 1, '搜索我的连载');
+  check(q('#boostChoices button').dataset.projectId === novel.projectId, '按书名找到对应作品');
+  const beforeSelection = ink();
+  q('#boostChoices button').click();
+  check(text('#boostSelected').includes('练笔转来的开篇') && !q('#boostPicker').open &&
+    !q('#confirmDialog').open && doc().activeElement === q('#boostProject'), '点作品仅选择，关闭选书并回到所选作品');
+  q('#boostTiers button').click();
+  check(q('#confirmDialog').open && text('#confirmText').includes('练笔转来的开篇') &&
+    text('#confirmText').includes(account.username), '置顶确认显示书名和发起人');
+  q('#confirmCancelBtn').click();
+  check(ink() === beforeSelection && !(await api('projects/' + novel.projectId)).project.activeBoost, '取消置顶不扣费、不写入');
   const awards = await api('writing-awards/me');
   const unlocked = (awards.awards || []).find(item => item.unlocked);
   check(unlocked, '发布长文后应解锁写作勋章');

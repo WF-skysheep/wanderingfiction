@@ -967,6 +967,19 @@ async function main() {
     res = await request(base, '/wf/api/projects/' + projectDone + '/complete', { method: 'POST', headers: h(author) });
     assert.equal(res.status, 200);
 
+    const listSerials = async (who, keyword) => {
+      const result = await request(base, '/wf/api/projects?summary=1&serial=1&scope=mine&limit=1&q=' +
+        encodeURIComponent(keyword), { headers: h(who) });
+      assert.equal(result.status, 200);
+      return result.data;
+    };
+    assert.equal((await listSerials(author, '已完结作品')).projects.length, 0);
+    const serial = await listSerials(author, '普通连载');
+    assert.equal(serial.projects[0].id, projectPlain);
+    assert.equal(serial.hasMore, false);
+    assert.equal((await listSerials(author, '连载')).hasMore, true);
+    assert.equal((await listSerials(patron, '普通连载')).projects.length, 0);
+
     res = await request(base, '/wf/api/admin/projects/' + projectPinned + '/pin', { method: 'POST', headers: h(admin) });
     assert.equal(res.status, 200);
 

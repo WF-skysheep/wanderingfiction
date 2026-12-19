@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-20 00:23 | `fullstack` | `committed-local` | 置顶支持搜索全部连载和我的作品，区分同名作品，确认前不扣墨滴 | [2026-12-20-0023-astryx-select-serial-for-boost.md](./2026-12-20-0023-astryx-select-serial-for-boost.md) |
 | 2026-12-20 00:10 | `fullstack` | `deployed-aliyun` | 练笔商城按分类展示，按余额提示差额，保留原商品焦点并避免重复扣款操作 | [2026-12-20-0010-astryx-practice-store.md](./2026-12-20-0010-astryx-practice-store.md) |
 | 2026-12-19 23:55 | `fullstack` | `deployed-aliyun` | 作品详情分组排齐读写与追更操作，原位更新人数，保留弹窗焦点和翻页位置 | [2026-12-19-2355-astryx-story-action-toolbar.md](./2026-12-19-2355-astryx-story-action-toolbar.md) |
 | 2026-12-19 23:35 | `frontend` | `deployed-aliyun` | 对齐三页平板与短横屏入口，保留勋章按钮焦点，避免书架动画带偏正文锚点 | [2026-12-19-2335-astryx-tablet-workspace-controls.md](./2026-12-19-2335-astryx-tablet-workspace-controls.md) |

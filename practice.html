@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-width1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=15">
+  <link rel="stylesheet" href="./practice.css?v=16">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-notices.js?v=entry11"></script>
-  <script defer src="./practice.js?v=12"></script>
+  <script defer src="./practice.js?v=13"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -288,10 +288,11 @@
               <span class="muted">仅限连载中作品，结束后有冷却期</span>
             </div>
             <div class="boost-controls">
-              <label>选择连载中作品
-                <select id="boostProject"></select>
-              </label>
-              <div id="boostStatus" class="boost-status muted" role="status"></div>
+              <button type="button" id="boostProject" aria-haspopup="dialog" aria-controls="boostPicker">
+                <span id="boostSelected"></span>
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+              </button>
+              <div id="boostStatus" class="boost-status muted" role="status" hidden></div>
             </div>
             <div id="boostTiers" class="boost-tiers"></div>
           </section>
@@ -376,6 +377,30 @@
         <div id="accountDraftText" class="version-text" role="region" aria-labelledby="accountDraftTitle" tabindex="0"></div>
         <button type="button" id="chooseAccountDraft" class="ghost">用账号稿替换本机稿</button>
       </section>
+    </div>
+  </dialog>
+
+  <dialog id="boostPicker" class="practice-dialog" aria-labelledby="boostPickerTitle">
+    <div class="boost-tools">
+      <div class="dialog-head">
+        <h2 id="boostPickerTitle">选择连载作品</h2>
+        <button type="button" class="icon-btn" id="boostPickerClose" aria-label="关闭作品选择">×</button>
+      </div>
+      <div class="boost-search">
+        <label>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="m10.5 10.5 3.7 3.7"/></svg>
+          <input id="boostQuery" type="search" maxlength="80" placeholder="搜书名或发起人" aria-label="搜索书名或发起人" aria-controls="boostChoices" autocomplete="off" enterkeyhint="search">
+        </label>
+        <div id="boostScope" role="group" aria-label="作品范围">
+          <button type="button" data-scope="all" aria-pressed="true">全部连载</button>
+          <button type="button" data-scope="mine" aria-pressed="false">我的作品</button>
+        </div>
+      </div>
+    </div>
+    <p id="boostFeedback" class="muted" role="status"></p>
+    <div id="boostResults">
+      <ul id="boostChoices" aria-label="匹配的连载作品"></ul>
+      <button type="button" id="boostMore" class="soft" hidden>加载更多</button>
     </div>
   </dialog>
 

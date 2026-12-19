@@ -485,6 +485,8 @@ async function exercise(today, admin) {
     else workspaceRows.set(width, y);
   }
   async function checkDesktopActions(summary) {
+    // 平移动画中的浮点坐标相减，可能把 46px 报成 45.999985px。布局高度仍须严格一致。
+    const hasHeight = (element, rect, px) => element.offsetHeight === px && Math.abs(rect.height - px) < 0.001;
     const bar = q('.module-nav');
     const buttons = [...bar.querySelectorAll('button')];
     const win = frame.contentWindow;
@@ -511,14 +513,14 @@ async function exercise(today, admin) {
       check(buttons.length === 4 && last.right - first.left <= 610 && last.right + 12 <= side.left &&
         Math.abs(first.left - box.left) < 1 && Math.abs(side.right - box.right) < 1,
       label + '四个入口成组靠左，右侧进度与正文对齐');
-      check(Math.abs(box.top - side.top) <= 1 && side.height === 48 && q(summary).scrollWidth <= q(summary).clientWidth + 1,
+      check(Math.abs(box.top - side.top) <= 1 && hasHeight(q(summary), side, 48) && q(summary).scrollWidth <= q(summary).clientWidth + 1,
         label + '进度、导航同高且不发生换行');
       checkRowTop(width, label);
       for (const button of buttons) {
         const rect = button.getBoundingClientRect();
         const icon = button.querySelector('svg').getBoundingClientRect();
         const text = button.querySelector('span').getBoundingClientRect();
-        check(rect.height === 48 && Math.abs(rect.width - first.width) <= 1 && button.scrollWidth <= button.clientWidth + 1 &&
+        check(hasHeight(button, rect, 48) && Math.abs(rect.width - first.width) <= 1 && button.scrollWidth <= button.clientWidth + 1 &&
           text.height <= 21 && Math.abs(icon.top + icon.height / 2 - text.top - text.height / 2) <= 1 &&
           button.contains(doc().elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
         label + button.id + ' 图文单行对齐，按钮等宽可点击');
@@ -534,14 +536,14 @@ async function exercise(today, admin) {
       const side = q(summary).getBoundingClientRect();
       const box = bar.getBoundingClientRect();
       const first = buttons[0].getBoundingClientRect();
-      check(Math.abs(side.right - box.right) <= 1 && side.bottom <= box.top && side.height === (width > 720 ? 48 : 46) &&
+      check(Math.abs(side.right - box.right) <= 1 && side.bottom <= box.top && hasHeight(q(summary), side, width > 720 ? 48 : 46) &&
         q(summary).scrollWidth <= q(summary).clientWidth + 1 && doc().documentElement.scrollWidth <= width,
       label + '工作区进度位于四个入口上方，不被大数值或佩戴勋章撑开 ' +
         [side.right - box.right, side.bottom - box.top, side.height, q(summary).scrollWidth - q(summary).clientWidth, doc().documentElement.scrollWidth - width]);
       check(Math.abs(first.left - box.left) <= 1 && Math.abs(buttons.at(-1).getBoundingClientRect().right - box.right) <= 1 &&
         buttons.every(button => {
           const rect = button.getBoundingClientRect();
-          return rect.height === 48 && Math.abs(rect.width - first.width) <= 1 &&
+          return hasHeight(button, rect, 48) && Math.abs(rect.width - first.width) <= 1 &&
             button.contains(doc().elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         }), label + '四个入口等宽可点击');
       checkRowTop(width, label);

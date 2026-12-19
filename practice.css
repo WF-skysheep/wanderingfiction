@@ -1149,8 +1149,116 @@ body[data-wf-page="practice"] .history-row:hover:not(:disabled) {
 .title-slot-preview a { display: inline-flex; align-items: center; min-height: 44px; color: var(--pr-gold); font-size: 13px; font-weight: 700; }
 .title-slot-preview > span { display: flex; align-items: center; gap: 6px; color: var(--pr-muted); font-size: 13px; }
 .perk-title .title-badge { font-size: 14px; }
-#boostProject { min-width: 0; max-width: 100%; min-height: 44px; }
-.boost-controls label { min-width: 0; }
+#panel-store #boostProject, #boostPicker .boost-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--pr-surface);
+  color: var(--pr-text);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--wf-radius-sm);
+  text-align: left;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+#boostSelected, .boost-book {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#boostSelected strong, .boost-book strong { font: 650 16px/1.4 var(--wf-font-serif); }
+#boostSelected span, .boost-book span { color: var(--pr-muted); font: 400 12px/1.45 var(--wf-font-sans); }
+#boostProject svg, .boost-search svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  color: var(--pr-gold);
+}
+#panel-store #boostProject:hover, #boostPicker .boost-choice:hover { background: var(--pr-gold-soft); border-color: var(--pr-gold-line); }
+#boostPicker[open] {
+  --available: calc(var(--picker-height, 100dvh) - 24px);
+  position: fixed;
+  inset: calc(var(--picker-top, 0px) + max(12px, (var(--picker-height, 100dvh) - 640px) / 2)) 0 auto;
+  margin: 0 auto;
+  width: min(600px, calc(100vw - 24px));
+  height: min(640px, var(--available));
+  max-height: none;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px 16px;
+  gap: 10px;
+  overflow: hidden;
+  container-type: size;
+}
+.boost-tools { position: relative; display: grid; gap: 10px; min-width: 0; }
+#boostPicker .dialog-head { align-items: center; }
+#boostPicker.is-short { gap: 4px; padding-block: 7px; }
+#boostPicker button { min-height: 44px; }
+#boostPickerClose { width: 44px; min-width: 44px; }
+.boost-search { display: flex; gap: 8px; align-items: center; }
+.boost-search label { position: relative; flex: 1; min-width: 0; }
+.boost-search svg { position: absolute; left: 12px; top: calc(50% - 9px); pointer-events: none; }
+#boostQuery { width: 100%; min-width: 0; min-height: 44px; padding: 8px 8px 8px 38px; font-size: 16px; }
+#boostScope { display: flex; align-items: center; gap: 4px; }
+#boostScope button {
+  flex: 1;
+  padding: 6px 10px;
+  color: var(--pr-muted);
+  font-size: 13px;
+  letter-spacing: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--wf-radius-sm);
+  box-shadow: none;
+  white-space: nowrap;
+}
+#boostScope button[aria-pressed="true"], #boostPicker .boost-choice[aria-pressed="true"] {
+  color: var(--wf-primary-ink);
+  background: var(--wf-primary-soft);
+  border-color: var(--wf-primary-line);
+}
+#boostResults {
+  overflow: auto;
+  min-height: 0;
+  padding: 4px;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--pr-border);
+  border-bottom: 1px solid var(--pr-border);
+  scrollbar-gutter: stable;
+  overflow-anchor: none;
+  scroll-padding-block: 4px;
+}
+#boostChoices { margin: 0; padding: 0; list-style: none; }
+#boostPicker .boost-choice { padding: 10px; background: transparent; border-color: transparent; }
+#boostChoices li + li { border-top: 1px solid var(--pr-border); }
+#boostMore { width: 100%; margin-block: 6px; }
+.boost-state { font: 600 12px/1.4 var(--wf-font-sans); color: var(--pr-gold); flex: none; }
+#boostFeedback { font-size: 13px; line-height: 1.45; margin: 0; }
+#boostPicker:has(#boostChoices:empty) #boostFeedback { color: var(--pr-text); }
+#boostPicker:has(#boostChoices:empty) #boostResults { border-bottom: 0; }
+@container (width < 390px) {
+  .boost-search { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .boost-choice .boost-book span { font-size: 11.5px; }
+}
+@container (height < 345px) {
+  #boostPicker .dialog-head { position: absolute; inset: 0 0 auto auto; }
+  #boostPicker .dialog-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .boost-search { padding-inline-end: 52px; }
+  #boostPicker .boost-choice { padding: 6px; }
+  .boost-book { gap: 1px; }
+  .boost-book strong { font-size: 14px; }
+  #boostFeedback { font-size: 12px; }
+}
 
 .namecard-mini {
   display: flex;
