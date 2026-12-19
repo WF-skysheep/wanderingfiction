@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 21:17:23 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "148c80c"
 summary: "重排三页桌面工作区，四个功能集中靠左、进度靠右，保留手机吸顶并收紧草稿栏"
 files_changed:
@@ -47,7 +47,10 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`，site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 通过。
 - 隔离 Chromium 与 WebKit 各 26 组 721 至 2560px 的窗口，含管理员、长用户名、已佩戴勋章、八位字数、草稿、三位待办、七位余额和未读点。1280×800 三页按钮顶边都为 150px，单项约 150×48，正文起点 214px。收窄至 980px 重测，统计与功能均无遮挡。黑夜与日间纸色截图复查。
 - 四个小说入口分别触发及还焦，多组 320 至 1440px 触摸布局、320 至 720px 十三个宽度的三页手机进度栏与正文对齐均通过。吸顶和阅读中跨桌面断点、横竖屏复核无起点漂移。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `e311383a18` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r24-e311383a.mWxyFL2M`。
+- 发布前旧版文件一致，SQLite 已备份，服务重载和健康检查通过。13 个发布文件 SHA256 与 Git 一致，五页携带旧 ETag 返回 200，新 ETag 返回 304，6 个正式网址和 22 个资源回读正确。
+- 正式站 Chromium、WebKit 分别检查 5 页在 320、390、480、667、820、1024、1280、1440、1920px 的访客视图，三页各 7 份样式表回读与仓库一致，实际解析到 `site-writing.css?v=20261219-desk1`，无横溢、资源或脚本错误。访客回跳、邮件垃圾箱提醒通过，绑定门禁仅核对页面标记，未实发邮件。
+- 当前无法使用已登录的正式浏览器，登录后的按钮和业务流程只在隔离环境测试，正式账号未验收。用户要求本轮后停下，未开始修改弹窗。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
