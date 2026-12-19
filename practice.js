@@ -324,6 +324,8 @@
     state.homeRequest = null;
     state.pendingWeakness = null;
     state.dailyAiUsage = null;
+    renderQuota();
+    $('dailyProgress').textContent = '';
     $('dailySection').hidden = false;
     $('customSection').hidden = true;
     $('growthSection').hidden = true;
@@ -398,9 +400,8 @@
       done = Number(state.overviewPractice.todayCompletedCount) || 0;
       total = Number(state.overviewPractice.todayDailyTotal) || 3;
     }
-    const parts = ['当前用户：' + (state.user.username || '')];
-    if (done !== null) parts.push('今日精选已练 ' + done + ' / ' + total + ' 题');
-    who.textContent = parts.join(' · ');
+    who.textContent = '当前用户：' + (state.user.username || '');
+    $('dailyProgress').textContent = done === null ? '' : '精选已练 ' + done + ' / ' + total;
   }
 
   function enterApp(me) {
@@ -527,9 +528,11 @@
       if (usage) {
         const limit = Number(usage.gradesLimit) > 0 ? Number(usage.gradesLimit) : 30;
         const used = Math.max(0, Number(usage.gradesUsed) || 0);
-        quota.textContent = '今日 AI 评改：已评 ' + used + ' / ' + limit + ' 次（余 ' + Math.max(0, limit - used) + ' 次）';
+        quota.textContent = 'AI 批改余 ' + Math.max(0, limit - used) + ' 次';
+        quota.title = '今日 AI 批改已用 ' + used + ' / ' + limit + ' 次';
       } else {
         quota.textContent = '';
+        quota.removeAttribute('title');
       }
     }
     const customQuota = $('customQuota');
@@ -718,10 +721,14 @@
   function updateHomeSession(promptId, session) {
     // 先从档案进入写作时，题库加载期间可能收到更晚的保存或批改回执。
     state.homeRequest?.set(promptId, session);
+    let changed = false;
     for (const list of [state.home?.dailyPrompts, state.home?.recentCustomPrompts, state.history.items]) {
       const item = list?.find(entry => entry.id === promptId);
-      if (item) applySession(item, session);
+      if (!item) continue;
+      if (item.session?.draftVersion !== session?.draftVersion || item.session?.transferredAt !== session?.transferredAt) changed = true;
+      applySession(item, session);
     }
+    return changed;
   }
 
   async function loadHome() {
@@ -930,6 +937,7 @@
 
   function receiveDraftConflict(promptId, snapshot) {
     updateHomeSession(promptId, snapshot.session);
+    updateWhoami();
     refreshPromptLists();
     invalidateHistory();
     if (state.selectedPromptId !== promptId || state.editorPromptId !== promptId || !state.detail) {
@@ -1090,6 +1098,7 @@
     scrollToWorkbench();
     try {
       const previousBalance = state.inkBalance;
+      const previousUsage = state.dailyAiUsage;
       const pending = grading(promptId) ? state.submission : state.draft.pending.get(promptId);
       const read = () => api('/practice/prompts/' + encodeURIComponent(promptId), { readGroup: 'prompt' });
       let data = await read();
@@ -1102,7 +1111,13 @@
       holder.removeAttribute('aria-busy');
       state.detail = data;
       if (state.inkBalance === previousBalance) updateInkBalance(data.inkBalance);
-      state.dailyAiUsage = data.dailyAiUsage || state.dailyAiUsage;
+      if (state.dailyAiUsage === previousUsage && data.dailyAiUsage) state.dailyAiUsage = data.dailyAiUsage;
+      // 在另一页批改后重开题目，题卡、精选进度与报告要使用同一份记录。
+      if (updateHomeSession(promptId, data.session)) {
+        refreshPromptLists();
+        updateWhoami();
+        invalidateHistory();
+      }
       renderQuota();
       renderWorkbench();
     } catch (error) {

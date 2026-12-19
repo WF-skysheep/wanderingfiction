@@ -15,15 +15,15 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 21.5 13 11l4 10.5M10.6 18h4.8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./site-writing.css?v=20261219-sections1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261219-sections2">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=9">
+  <link rel="stylesheet" href="./practice.css?v=10">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply2"></script>
   <script defer src="./site-notices.js?v=entry10"></script>
-  <script defer src="./practice.js?v=8"></script>
+  <script defer src="./practice.js?v=9"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -60,11 +60,13 @@
         <p class="banner-pitch">每日三题 · AI 五维批改 · 墨滴独立积分 · 四大站内权益</p>
         <p class="muted" id="whoami" role="status">正在检查登录状态…</p>
       </div>
-      <div class="banner-meta" id="bannerMeta" hidden>
-        <button type="button" class="ink-pill" id="inkPill" data-goto-tab="store" title="前往墨滴权益商城">
-          <span aria-hidden="true">◈</span> 墨滴 <strong id="inkBalanceValue">0</strong>
-        </button>
+      <div class="banner-meta" id="bannerMeta" role="group" aria-label="今日练笔进度与墨滴余额" hidden>
+        <span id="dailyProgress" role="status" aria-label="今日精选已练题数"></span>
         <span class="quota-note" id="gradeQuota" role="status"></span>
+        <button type="button" class="ink-pill" id="inkPill" title="前往墨滴权益商城">
+          墨滴 <strong id="inkBalanceValue">0</strong><span aria-hidden="true">›</span>
+          <span class="visually-hidden">前往墨滴权益商城</span>
+        </button>
       </div>
     </header>
 
@@ -115,10 +117,7 @@
       <section id="panel-write" class="tab-panel" role="tabpanel" aria-labelledby="tab-write">
         <section class="panel practice-section" id="dailySection" aria-labelledby="dailyTitle">
           <div class="section-head">
-            <div>
-              <p class="section-kicker">DAILY PROMPTS</p>
-              <h2 id="dailyTitle">每日精选</h2>
-            </div>
+            <h2 id="dailyTitle">每日精选</h2>
             <span class="section-note" id="dailyDateNote" role="status"></span>
           </div>
           <div id="dailyUnavailable" class="notice-box hidden" role="status">

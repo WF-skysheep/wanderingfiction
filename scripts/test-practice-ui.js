@@ -142,6 +142,8 @@ async function exercise(account, other, texts) {
   await until(() => q('#tab-ledger')?.getAttribute('aria-selected') === 'true', '表单登录后应回到流水');
   check(frame.contentWindow.location.hash === '#ledger', '保留登录前请求的分区');
   await until(() => visible('#ledgerList .empty-state'), '练笔前应读到空流水');
+  check(visible('#dailyProgress') && text('#dailyProgress').includes('0 / 3') && !visible('#gradeQuota'),
+    '直达流水读取已知进度，不预估尚未读取的批改余量');
   const ledgerHistory = frame.contentWindow.history.length;
   q('.skip-link').click();
   await tick();
@@ -172,9 +174,9 @@ async function exercise(account, other, texts) {
   check(q('#tab-history').getAttribute('aria-label') === '练笔档案与成长' &&
     q('#tab-store').getAttribute('aria-label') === '墨滴权益商城', '窄屏保留完整的无障碍标签名');
   const practiceBanner = q('.practice-banner');
-  check(practiceBanner.getBoundingClientRect().height <= 60, '登录后练笔页首应压缩成标题与余额行');
+  check(practiceBanner.offsetHeight === 94, '竖屏页首与小说、人生一致，标题 44px，进度栏 46px');
   check(!visible('.practice-banner .banner-pitch'), '登录后不再重复展示营销式介绍');
-  check(getComputedStyle(q('#inkPill')).display !== 'none', '登录后余额仍可直接触达');
+  check(q('#inkPill').offsetHeight >= 44, '登录后余额仍可直接触达');
   check(getComputedStyle(q('#dailySection')).display !== 'none', '首要练笔内容仍然显示');
   const reduced = frame.contentWindow.matchMedia('(prefers-reduced-motion: reduce)').matches;
   check(getComputedStyle(q('main')).animationName === (reduced ? 'none' : 'wfPageIn'), '工坊使用全站页面动效');
@@ -183,6 +185,9 @@ async function exercise(account, other, texts) {
     '窄屏标签应保持单行且不溢出');
   await until(() => qa('#dailyList .prompt-card').length === 3, '每日三题应加载完成');
   await until(() => homeRequests() === 1, '第一次进入今日练笔只请求一次题库');
+  check(visible('#gradeQuota') && text('#gradeQuota').includes('30 次') && visible('#dailyProgress'),
+    '手机首屏同时可见已练题数和实际批改余量');
+  check(q('#dailyList').getBoundingClientRect().bottom <= 810, '进度条不能把第三题推到首屏外');
   check(!visible('#dailyUnavailable'), 'AI 出题可用时不应显示重试提示');
   check(qa('#dailyList .prompt-link').every(btn => btn.offsetHeight >= 44 &&
     btn.offsetHeight === btn.parentElement.offsetHeight && btn.offsetWidth === btn.parentElement.offsetWidth),
@@ -448,6 +453,8 @@ async function exercise(account, other, texts) {
   check(text('#reportBody .ink-award').includes('本次获得 +'), '初稿应展示获得墨滴');
   const inkAfterFirst = ink();
   check(inkAfterFirst > inkBefore, '提交初稿后墨滴余额应增加');
+  check(text('#dailyProgress').includes('1 / 3') && text('#gradeQuota').includes('29 次'),
+    '首稿批改后页首更新完成数，失败的请求不扣次数');
 
   // ── 5. 修订再评，只补差额墨滴 ──
   const revise = buttonByText(q('#reportActions'), '按意见继续修订');
@@ -475,6 +482,8 @@ async function exercise(account, other, texts) {
   check(text('#reportBody .ink-award').includes('补差墨滴'), '修订提分应补发差额墨滴');
   const inkAfterSecond = ink();
   check(inkAfterSecond > inkAfterFirst, '修订提分后余额应再增加');
+  check(text('#dailyProgress').includes('1 / 3') && text('#gradeQuota').includes('28 次'),
+    '修订只计入批改次数，同一题不重复记完成');
 
   // ── 6. 一键转入流浪小说开篇 ──
   const transfer = buttonByText(q('#reportActions'), '一键转入流浪小说新开篇');
@@ -633,6 +642,14 @@ async function exercise(account, other, texts) {
   check(qa('.home-button').length === 3, '桌面首页应有三个入口');
   await load('practice.html', '#tabBar', 1440, 900);
   check(qa('#tabBar .tab').length === 4, '桌面应有四个主标签');
+  await until(() => daily(2) && visible('#gradeQuota'), '桌面题库和批改余量就绪');
+  const third = daily(2).parentElement.dataset.promptId;
+  const otherGrade = await api('practice/prompts/' + third + '/submit', 'POST', { content: DRAFT_ONE });
+  daily(2).click();
+  await until(() => visible('#reportBlock'), '打开另一页已评的题目');
+  check(daily(2).textContent.includes('已评') && text('#dailyProgress').includes('2 / 3') &&
+    text('#gradeQuota').includes((otherGrade.dailyAiUsage.gradesLimit - otherGrade.dailyAiUsage.gradesUsed) + ' 次'),
+    '再次打开后题卡、已练题数、批改余量和报告应一致');
   await load('wf.html?project=' + novel.projectId, '.js-reader', 1440, 900);
   await until(() => qa('#projectDetail .practice-title-pill').length > 0, '桌面应展示双称号');
 }

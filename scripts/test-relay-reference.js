@@ -103,7 +103,7 @@ async function exercise() {
 }
 
 const html = read('wf.html');
-for (const asset of ['scroll-hint.css?v=2','scroll-hint.js?v=2','site-writing.css?v=20261219-sections1']) {
+for (const asset of ['scroll-hint.css?v=2','scroll-hint.js?v=2','site-writing.css?v=20261219-sections2']) {
   assert.ok(html.includes(`./${asset}"`), asset + ' cache version');
 }
 const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(m => read(m[1])).join('\n');

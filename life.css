@@ -2162,13 +2162,8 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .date-title h2 { font-size: clamp(15px, 4.55vw, 18px); }
   body[data-wf-page="life"] .date-controls .date-step { width: 44px; min-height: 44px; }
   body[data-wf-page="life"] .date-controls input { min-height: 44px; }
-}
 
-@media (max-width: 660px) {
-  #lifeApp, .agenda, body[data-wf-page="life"] .wrap { gap: 10px; }
-  .day-toolbar .date-title { column-gap: 3px; }
-  #dayProgressLink:not([hidden]) { padding-inline: 0; }
-  body[data-wf-page="life"] :where(button, .btn).small { min-height: 36px; padding: 6px 10px; }
+  /* 与小说、练笔采用相同的竖屏标题和进度栏高度。 */
   body.life-ready .topbar.writing-page-banner {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
@@ -2206,7 +2201,13 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .wallet-num-row { width: auto; min-width: 0; }
   .wallet-label { font-size: 11px; white-space: nowrap; color: var(--track); }
   .wallet-item strong { font-size: 17px; }
+}
 
+@media (max-width: 660px) {
+  #lifeApp, .agenda, body[data-wf-page="life"] .wrap { gap: 10px; }
+  .day-toolbar .date-title { column-gap: 3px; }
+  #dayProgressLink:not([hidden]) { padding-inline: 0; }
+  body[data-wf-page="life"] :where(button, .btn).small { min-height: 36px; padding: 6px 10px; }
 
   .intro-grid { grid-template-columns: 1fr; gap: 2px; }
   .intro-grid .intro-card {

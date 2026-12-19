@@ -196,48 +196,73 @@ body.practice-ready[data-wf-page="practice"] .practice-banner .muted {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-body.practice-ready[data-wf-page="practice"] .banner-meta {
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0;
-}
-body.practice-ready[data-wf-page="practice"] .ink-pill { white-space: nowrap; }
-
-@media (max-width: 660px) {
-  body.practice-ready[data-wf-page="practice"] .topbar.writing-page-banner { gap: 8px; }
-  body.practice-ready[data-wf-page="practice"] .practice-banner .muted,
-  body.practice-ready[data-wf-page="practice"] .practice-banner .quota-note { display: none; }
-  body.practice-ready[data-wf-page="practice"] .ink-pill { padding-inline: 10px; }
-}
-
-.banner-meta {
+/* 余额始终可点。未打开题库时不猜测批改余量，也不为了显示余量触发出题。 */
+.practice-banner .banner-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  margin-top: 12px;
-}
-.ink-pill {
-  min-height: 38px;
-  padding: 6px 14px;
-  border: 1px solid var(--pr-gold-line);
-  border-radius: 999px;
-  color: var(--pr-gold);
-  background: var(--pr-gold-soft);
+  justify-content: space-between;
+  min-width: 0;
+  gap: 8px;
+  padding-left: 14px;
+  border: 1px solid var(--pr-border);
+  border-radius: var(--wf-radius-md);
+  color: var(--pr-text);
+  background: var(--wf-panel);
   font-size: 13px;
-  font-weight: 700;
-  letter-spacing: .02em;
-  cursor: pointer;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.practice-banner .quota-note {
+  color: var(--pr-muted);
+  text-align: center;
+}
+.practice-banner .quota-note:empty,
+.practice-banner #dailyProgress:empty { display: none; }
+body[data-wf-page="practice"] .ink-pill {
+  min-height: 44px;
+  padding: 5px 12px;
+  gap: 5px;
+  border: 0;
+  border-left: 1px solid var(--pr-border);
+  border-radius: 0 var(--wf-radius-md) var(--wf-radius-md) 0;
+  background: var(--pr-gold-soft);
+  color: var(--pr-gold);
+  font-size: inherit;
   box-shadow: none;
 }
-.ink-pill:hover:not(:disabled) {
+body[data-wf-page="practice"] .ink-pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--wf-gold) 17%, var(--wf-panel));
   color: var(--pr-text);
-  background: color-mix(in srgb, var(--wf-gold) 22%, transparent);
-  border-color: color-mix(in srgb, var(--wf-gold) 52%, transparent);
   box-shadow: none;
 }
 .ink-pill strong { font-variant-numeric: tabular-nums; }
-.quota-note { color: var(--pr-muted); font-size: 12px; line-height: 1.5; }
+.ink-pill [aria-hidden] { font-size: 18px; line-height: 1; }
+@media (min-width: 661px) {
+  .practice-banner .banner-meta { min-width: 352px; gap: 18px; }
+}
+@media (max-width: 720px), (max-height: 500px) {
+  body.practice-ready[data-wf-page="practice"] .practice-banner .muted { display: none; }
+  body.practice-ready[data-wf-page="practice"] .wrap,
+  body.practice-ready[data-wf-page="practice"] #practiceApp { gap: 10px; }
+  body.practice-ready[data-wf-page="practice"] .topbar.writing-page-banner { gap: 4px 8px; }
+  body.practice-ready[data-wf-page="practice"] .practice-banner .brand { min-height: 44px; align-items: center; }
+  #dailySection { padding: 12px; gap: 8px; }
+  #dailyList { gap: 10px; }
+  #dailySection .section-head { align-items: center; }
+}
+@media (max-width: 660px), (max-width: 720px) and (min-height: 501px) {
+  body.practice-ready[data-wf-page="practice"] .topbar.writing-page-banner { grid-template-columns: minmax(0, 1fr); }
+  .practice-banner .banner-meta { gap: 4px; padding-left: 8px; font-size: 12px; }
+  body[data-wf-page="practice"] .ink-pill { gap: 3px; padding-inline: 8px; }
+}
+@media (max-width: 660px) and (orientation: landscape) and (max-height: 500px) {
+  body.practice-ready[data-wf-page="practice"] .topbar.writing-page-banner { display: flex; flex-wrap: wrap; }
+  .practice-banner .banner-meta { flex: 1 1 20rem; }
+}
+@media (max-height: 500px) {
+  body.practice-ready[data-wf-page="practice"] .wrap { margin-top: 8px; gap: 8px; }
+  body.practice-ready[data-wf-page="practice"] #practiceApp { gap: 8px; }
+}
 
 /* ---------- 未登录门禁 ---------- */
 
@@ -1233,7 +1258,6 @@ body[data-wf-page="practice"]:has(dialog.practice-dialog[open]) { overflow: hidd
   body[data-wf-page="practice"] :is(.wrap, dialog) input[type="checkbox"] { width: 20px; height: 20px; }
   body[data-wf-page="practice"] label.check { min-height: 44px; }
   body[data-wf-page="practice"] .report-tab { min-height: 44px; }
-  .ink-pill { min-height: 44px; }
   .custom-summary { min-height: 44px; }
   .intro-grid { grid-template-columns: minmax(0, 1fr); }
   .custom-form { grid-template-columns: minmax(0, 1fr); }

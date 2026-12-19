@@ -45,7 +45,7 @@ async function exercise(today, admin) {
         check(range.getClientRects().length === 1, label + ' 导航文字应保持单行');
       }
     }
-    if (visible('.home-nav') && frame.width >= 568 && frame.height <= 500) {
+    if (visible('.home-nav') && frame.width >= 480 && frame.height <= 500) {
       check(header.height <= 56 && q('.home-nav').getBoundingClientRect().top < header.top + 8, label + ' 横屏导航应与品牌同行');
     }
   }
@@ -363,8 +363,8 @@ async function exercise(today, admin) {
   check(q('#whoami').getClientRects().length === 0, '手机登录后的小说页不重复占用账号身份行');
   check(q('.hero').getBoundingClientRect().height <= 84, '登录后的小说页首压缩为标题与一级操作导航');
   const stripRect = q('#writingAwardStrip').getBoundingClientRect();
-  check(stripRect.height <= 66 && q('#writingAwardStrip .award-strip-progress').getClientRects().length === 0,
-    '手机写作统计收敛为单行摘要，进度详情保留给勋章墙');
+  check(stripRect.height === 46 && q('#writingAwardStrip .award-strip-progress').getClientRects().length === 0,
+    '默认手机写作进度栏与练笔、人生同高，进度详情保留给勋章墙');
   check(q('#projectsPanel').getBoundingClientRect().top <= 300,
     '作品大厅应提前进入手机首屏（实际 ' + Math.round(q('#projectsPanel').getBoundingClientRect().top) + 'px）');
   const navButtons = [...q('#mainNav').querySelectorAll('button')].filter(button => button.getClientRects().length);
@@ -414,6 +414,17 @@ async function exercise(today, admin) {
   await until(() => q('#msgList').textContent.trim(), '通知重试成功');
   q('#closeMsg').click();
 
+  // 比较布局坐标，排除入场动效与滚动带来的瞬时位移。
+  function sectionTop() {
+    let top = 0;
+    for (let node = q('.module-nav'); node; node = node.offsetParent) top += node.offsetTop;
+    return top;
+  }
+  const novelTop = sectionTop();
+  await load('practice.html#history', '#tab-history');
+  await until(() => visible('#panel-history'), '练笔档案就绪');
+  check(Math.abs(sectionTop() - novelTop) <= 1, '手机切到练笔时分区入口与小说对齐');
+
   // Hold a single route in the isolated server. The footer must not be a
   // clickable placeholder for the list, even on a warm session.
   await hold('tree');
@@ -422,6 +433,7 @@ async function exercise(today, admin) {
   check(getComputedStyle(q('.site-footer')).visibility === 'hidden', '等待清单时不提前显示页脚');
   await hold('release');
   await until(() => visible('#dayProgressLink'), '清单读取完毕');
+  check(Math.abs(sectionTop() - novelTop) <= 1, '手机切到人生时分区入口与小说对齐');
   check(getComputedStyle(q('.site-footer')).visibility === 'visible', '清单就绪后保留站点说明');
   checkEntry('#panel-day');
   check(getComputedStyle(q('#dayProgressLink')).animationName === 'none', '清单刷新时不重复播放入场动画');
@@ -442,7 +454,7 @@ async function exercise(today, admin) {
   await until(() => visible('#reviewRoot .review-kpis'), '复盘指标未就绪');
   await Promise.all(q('#panel-review').getAnimations().map(animation => animation.finished));
   check(reviewPinned(), '复盘数据到达且入场结束后标签仍应吸顶');
-  for (const [width, height] of [[568, 320], [667, 375], [667, 540], [667, 375], [721, 400], [844, 390], [844, 768], [360, 740]]) {
+  for (const [width, height] of [[480, 320], [568, 320], [667, 375], [667, 540], [667, 375], [721, 400], [844, 390], [844, 768], [360, 740]]) {
     frame.width = width;
     frame.height = height;
     await until(() => frame.contentWindow.innerWidth === width && frame.contentWindow.innerHeight === height && reviewPinned() &&
@@ -837,11 +849,11 @@ async function main() {
       const css = name === 'index' ? 'trade.css' : 'reports.css';
       app.get('/trade/' + css, (_, res) => res.sendFile(path.join(root, 'trade', css)));
     }
-    for (const name of ['index', 'wf', 'life', 'worldbook']) {
+    for (const name of ['index', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|home|wf|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:bg|home)(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|home|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:bg|home)(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

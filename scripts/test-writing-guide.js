@@ -17,6 +17,7 @@ test('网页三大入口和窄屏导航与实际顺序相符', async () => {
   for (const text of [CORE_GUIDE, await ask('练笔工坊在哪里？')]) {
     assert.match(text, /练笔工坊.*流浪小说.*人生进度条.*之间/);
     assert.match(text, /窄屏.*练笔档案.*墨滴商城/);
+    assert.match(text, /精选已练.*复评不重复计题.*剩余.*批改次数.*墨滴余额.*墨滴商城/);
   }
   for (const text of [CORE_GUIDE, await ask('怎么打开我的作品？')]) {
     assert.match(text, /接力广场.*追更动态.*我的作品.*消息中心/);
