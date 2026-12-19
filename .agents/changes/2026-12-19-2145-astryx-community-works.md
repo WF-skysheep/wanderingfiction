@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 21:45:10 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "72a44d8"
 summary: "接力广场改用桌面侧栏和手机四项导航，独立我的作品，补齐 24 部以后的分页和本人段落数"
 files_changed:
@@ -42,7 +42,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 通过。`test-relay-plaza` 断言本人开篇及续写计数与作用域，`test-writing-guide` 覆盖双端说明。
 - 浏览器 `site-ui`、`continuation-ui`、`collaboration-room`、`relay-reference`、`life-ui`、`practice-ui` 通过。`site-ui` 使用临时库 25 部，覆盖首次载入与后续页失败、重试、重复点击、还焦和保留未保存签名。
 - Chrome 159 和 WebKit 27.2 在隔离 SQLite 的 51 部及空作品账号测试。13 组 320–1440px 尺寸含 720/721、横屏、长标题，纸色与夜色。验证 24→48→51、关闭后晚到回执、Tab 定向、键盘和触屏、直达作品和空列表写新开篇。三页入口另测 18 组宽高。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `2ac00d29b2` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r25-2ac00d29.EOAck3gy`。
+- 发布前对照线上文件，SQLite 只读备份完成并通过 quick_check。PM2 重载后本机与公网健康通过，8 个发布文件哈希匹配，6 个入口地址和 22 个静态资源 URL 与提交内容一致。`wf.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- 两款浏览器以访客打开线上三页 820–1920px 和首页、小说、练笔、人生、世界书 320/390/480/667px，重看练笔回跳、注册与找回邮箱提示，无资源或脚本错误。未发信。当前无可用真实登录，登录后作品、勋章、个人资料、邮箱绑定未作线上实测。未操作线上作品和评论。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
