@@ -27,6 +27,7 @@ const {
   PRACTICE_GENRE_LABELS,
   PRACTICE_SKILL_LABELS,
   PRACTICE_DIFFICULTY_LABELS,
+  PRACTICE_DIFFICULTY_MULTIPLIERS,
   gradeFromScore,
   computePracticeInk,
   findPerk,
@@ -329,7 +330,7 @@ function getContinuationGiftSummary(db, continuationId) {
 // ------------------------------------------------------------------
 // 练笔工坊概览（供 /wf/api/auth/me?overview=1 增量返回）
 // ------------------------------------------------------------------
-function getPracticeOverview(db, userId) {
+function getPracticeOverview(db, userId, inkBalance = getInkBalance(db, userId)) {
   const dateKey = beijingDateKey();
   const row = db
     .prepare(
@@ -340,7 +341,7 @@ function getPracticeOverview(db, userId) {
   return {
     todayCompletedCount: Number(row?.c || 0),
     todayDailyTotal: DAILY_PROMPT_SLOTS,
-    inkBalance: getInkBalance(db, userId),
+    inkBalance,
   };
 }
 
@@ -361,6 +362,8 @@ function mapPracticePrompt(row) {
     skillLabel: PRACTICE_SKILL_LABELS[row.skill] || row.skill,
     difficulty: row.difficulty,
     difficultyLabel: PRACTICE_DIFFICULTY_LABELS[row.difficulty] || row.difficulty,
+    inkMultiplier: PRACTICE_DIFFICULTY_MULTIPLIERS[row.difficulty] ?? 1,
+    maxInk: computePracticeInk(100, row.difficulty),
     inspiration: row.inspiration || '',
     title: row.title || '',
     passage: row.passage || '',
@@ -934,6 +937,7 @@ function registerPracticeRoutes(app, ctx) {
         session: mapPracticeSession(outcome.session),
         deltaInk: outcome.deltaInk,
         inkBalance: outcome.inkBalance,
+        practiceOverview: getPracticeOverview(db, req.user.id, outcome.inkBalance),
         dailyAiUsage: getDailyAiUsage(req.user.id, dateKey),
       });
     } finally {

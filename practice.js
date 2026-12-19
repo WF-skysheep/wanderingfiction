@@ -17,7 +17,6 @@
     { key: 'emotion', label: '人物情绪', skill: 'emotion' },
     { key: 'pacing', label: '语言节奏', skill: 'pacing' },
   ];
-  const WEAKEST_SKILL = { coherence: 'general', focus: 'general', imagery: 'sensory', emotion: 'emotion', pacing: 'pacing' };
   const TIER_LABELS = { bronze: '铜章', silver: '银章', gold: '金章', vermilion: '朱印', obsidian: '玄墨' };
   const LEDGER_KIND_LABELS = {
     practice_reward: '练笔奖励',
@@ -45,12 +44,14 @@
     user: null,
     overviewPractice: null,
     home: null,
+    homeRequest: null,
+    pendingWeakness: null,
     constraints: { minChars: 100, maxChars: 1500, maxAttempts: 3 },
     catalogs: { genres: [], skills: [], difficulties: [] },
     inkBalance: 0,
     dailyAiUsage: null,
     activeTab: 'write',
-    tabLoaded: { write: false, history: false, store: false, ledger: false },
+    tabLoaded: { history: false, store: false, ledger: false },
     selectedPromptId: '',
     fromHistory: false,
     editorPromptId: '',
@@ -320,6 +321,16 @@
     clearTimeout(state.draft.timer);
     state.draft.timer = null;
     state.home = null;
+    state.homeRequest = null;
+    state.pendingWeakness = null;
+    state.dailyAiUsage = null;
+    $('dailySection').hidden = false;
+    $('customSection').hidden = true;
+    $('growthSection').hidden = true;
+    $('trendSection').hidden = true;
+    $('dailyList').removeAttribute('aria-busy');
+    $('dailyRetryBtn').disabled = false;
+    $('dailyRetryBtn').textContent = '重新加载今日题目';
     state.overviewPractice = null;
     state.detail = null;
     state.selectedPromptId = '';
@@ -338,7 +349,7 @@
     state.history = { items: [], total: 0, hasMore: false, loading: false, stats: null };
     state.store = { data: null, loading: false, busy: false, projectId: '' };
     state.ledger = emptyLedger();
-    state.tabLoaded = { write: false, history: false, store: false, ledger: false };
+    state.tabLoaded = { history: false, store: false, ledger: false };
     state.transfer = { promptId: '', busy: false, conflict: false };
     const containers = ['dailyList', 'customList', 'workbenchPrompt', 'reportTabs', 'reportBody', 'reportActions',
       'growthStats', 'dimensionChart', 'trendList', 'historyList', 'inkAccountCard', 'themeStore',
@@ -404,7 +415,6 @@
     document.body.classList.add('practice-ready');
     updateWhoami();
     restoreTabFromHash();
-    loadHome();
   }
 
   async function bootstrap() {
@@ -542,7 +552,9 @@
     const app = $('practiceApp');
     if (tab !== 'write' && state.submission) state.submission.follow = false;
     if (tab !== 'write' && $('draftCompare').open) $('draftCompare').close();
-    const resetScroll = tab !== state.activeTab && app.getBoundingClientRect().top < 0;
+    const showPicker = tab === 'write' && !opts.onlyPrompt && $('dailySection').hidden;
+    const resetScroll = (tab !== state.activeTab || showPicker) && app.getBoundingClientRect().top < 0;
+    if (tab !== 'write') state.pendingWeakness = null;
     state.activeTab = tab;
     for (const key of TABS) {
       const button = $('tab-' + key);
@@ -555,8 +567,6 @@
       panel.hidden = !active;
       panel.classList.toggle('hidden', !active);
     }
-    // 从吸顶标签切换时先对齐新分区，再由面板自身入场，避免继承上一页的长滚动距离。
-    if (resetScroll) app.scrollIntoView({ block: 'start', behavior: 'instant' });
     if (opts.updateHash !== false) {
       const target = '#' + tab;
       if (location.hash !== target) {
@@ -564,7 +574,13 @@
         catch (error) { location.hash = tab; }
       }
     }
-    if (tab === 'history') {
+    if (tab === 'write') {
+      // 读档案时只取原题。点「今日练笔」才请求可能会触发当日出题的题库。
+      $('dailySection').hidden = Boolean(opts.onlyPrompt && !state.home && !state.homeRequest);
+      // 触屏或辅助技术激活当前标签时，焦点可能仍在旧题面。移出后不再补偿旧题的位移。
+      if (showPicker) $('tab-write').focus({ preventScroll: true });
+      if (!$('dailySection').hidden && !state.home) loadHome();
+    } else if (tab === 'history') {
       if (!state.tabLoaded.history) loadHistory(true);
       else renderHistory();
     } else if (tab === 'store') {
@@ -574,6 +590,8 @@
       if (!state.tabLoaded.ledger) loadLedger(true);
       else renderLedger();
     }
+    // 先挂载题库占位，再对齐分区。否则浏览器的滚动锚定会把上方插入的内容推到视口外。
+    if (resetScroll) app.scrollIntoView({ block: 'start', behavior: 'instant' });
   }
 
   function restoreTabFromHash() {
@@ -600,6 +618,7 @@
   }
 
   function maxInkFor(prompt) {
+    if (Number(prompt?.maxInk) > 0) return Number(prompt.maxInk);
     const mult = Number(difficultyMeta(prompt && prompt.difficulty).inkMultiplier) || 1;
     return Math.round(60 * mult);
   }
@@ -675,13 +694,14 @@
     if (!list) return;
     const prompts = (state.home && Array.isArray(state.home.recentCustomPrompts)) ? state.home.recentCustomPrompts : [];
     if (!prompts.length) {
-      list.append(node('div', { class: 'empty-state', text: '还没有自选题。展开「自由自选出题」，挑一个题材与专项，让 AI 为你生成一道专属练习。' }));
+      list.append(node('div', { class: 'empty-state', text: '还没有自选题。选好上方的题材和训练专项，就能生成专属练习。' }));
       return;
     }
     for (const prompt of prompts.slice(0, 12)) list.append(renderPromptCard(prompt, false));
   }
 
   function refreshPromptLists() {
+    if (!state.home) return;
     const focused = document.activeElement?.closest('.prompt-card');
     keepReadingPosition(() => {
       renderDailyList();
@@ -690,19 +710,24 @@
     if (focused) promptButton(focused.dataset.promptId)?.focus({ preventScroll: true });
   }
 
+  function applySession(item, session) {
+    item.session = session || null;
+    item.status = sessionStatus(session);
+  }
+
   function updateHomeSession(promptId, session) {
-    if (!state.home) return;
-    const apply = (item) => {
-      if (!item || item.id !== promptId) return;
-      item.session = session || null;
-      item.status = sessionStatus(session);
-    };
-    for (const item of state.home.dailyPrompts || []) apply(item);
-    for (const item of state.home.recentCustomPrompts || []) apply(item);
-    for (const item of state.history.items || []) apply(item);
+    // 先从档案进入写作时，题库加载期间可能收到更晚的保存或批改回执。
+    state.homeRequest?.set(promptId, session);
+    for (const list of [state.home?.dailyPrompts, state.home?.recentCustomPrompts, state.history.items]) {
+      const item = list?.find(entry => entry.id === promptId);
+      if (item) applySession(item, session);
+    }
   }
 
   async function loadHome() {
+    if (state.homeRequest) return;
+    const request = new Map();
+    state.homeRequest = request;
     const list = $('dailyList');
     if (!state.home) {
       $('customSection').hidden = true;
@@ -712,13 +737,17 @@
     }
     try {
       const previousBalance = state.inkBalance;
+      const usage = state.dailyAiUsage;
       const data = await api('/practice/home', { readGroup: 'home' });
+      if (state.homeRequest !== request) return;
+      for (const item of [...(data.dailyPrompts || []), ...(data.recentCustomPrompts || [])]) {
+        if (request.has(item.id)) applySession(item, request.get(item.id));
+      }
       state.home = data;
       state.constraints = Object.assign({ minChars: 100, maxChars: 1500, maxAttempts: 3 }, data.constraints || {});
       state.catalogs = Object.assign({ genres: [], skills: [], difficulties: [] }, data.catalogs || {});
       if (state.inkBalance === previousBalance) updateInkBalance(data.inkBalance);
-      state.dailyAiUsage = data.dailyAiUsage || null;
-      state.tabLoaded.write = true;
+      if (state.dailyAiUsage === usage) state.dailyAiUsage = data.dailyAiUsage || null;
       renderQuota();
       fillCustomCatalogs();
       keepReadingPosition(() => {
@@ -728,14 +757,19 @@
         $('dailyDateNote').textContent = data.dateKey ? '北京时间 ' + data.dateKey : '';
       });
       updateWhoami();
+      if (state.pendingWeakness) selectWeakness();
     } catch (error) {
+      if (state.homeRequest !== request) return;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       showDailyError('今日题目加载失败：' + userErrorMessage(error));
     } finally {
-      list.removeAttribute('aria-busy');
-      if (!state.home) {
-        list.replaceChildren();
-        $('dailyDateNote').textContent = '';
+      if (state.homeRequest === request) {
+        state.homeRequest = null;
+        list.removeAttribute('aria-busy');
+        if (!state.home) {
+          list.replaceChildren();
+          $('dailyDateNote').textContent = '';
+        }
       }
     }
   }
@@ -1018,7 +1052,8 @@
 
   async function openPrompt(promptId, preloaded, fromHistory = state.activeTab === 'history') {
     if (!promptId) return;
-    if (state.activeTab !== 'write') activateTab('write');
+    state.pendingWeakness = null;
+    if (state.activeTab !== 'write') activateTab('write', { onlyPrompt: fromHistory });
     state.fromHistory = fromHistory;
     $('promptBackBtn').textContent = fromHistory ? '← 返回档案' : '← 返回选题';
     const requestId = ++state.promptRequest;
@@ -1090,7 +1125,7 @@
     const prompt = detail.prompt;
     $('promptSource').textContent = (prompt.source === 'daily' ? '每日精选 · 第 ' + (prompt.slot || 1) + ' 题' : '自选专属题') + (prompt.dateKey ? ' · ' + prompt.dateKey : '');
     const diff = difficultyMeta(prompt.difficulty);
-    const mult = Number(diff.inkMultiplier) || 1;
+    const mult = Number(prompt.inkMultiplier ?? diff.inkMultiplier) || 1;
     holder.append(node('div', { class: 'prompt-sheet' },
       node('div', { class: 'prompt-sheet-head' },
         node('h2', { id: 'workbenchTitle', text: prompt.title || '练笔题目' }),
@@ -1400,6 +1435,7 @@
       if (state.submission !== job) return;
       const attempt = data.attempt;
       updateInkBalance(data.inkBalance);
+      if (data.practiceOverview) state.overviewPractice = data.practiceOverview;
       state.dailyAiUsage = data.dailyAiUsage || state.dailyAiUsage;
       renderQuota();
       updateHomeSession(promptId, data.session);
@@ -1868,8 +1904,8 @@
       if (h !== state.history) return;
       h.loading = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
-      $('historyStatus').textContent = '成长档案加载失败：' + userErrorMessage(error);
-      renderHistory();
+      $('historyStatus').textContent = '练笔档案加载失败：' + userErrorMessage(error);
+      if (h.items.length) renderHistory();
       if (moreBtn) {
         moreBtn.hidden = false;
         moreBtn.disabled = false;
@@ -1900,11 +1936,6 @@
     const holder = clear($('dimensionChart'));
     const s = stats || {};
     const avg = s.avgDimensions || {};
-    const totalAttempts = Number(s.totalAttempts) || 0;
-    if (!totalAttempts) {
-      holder.append(node('div', { class: 'empty-state', text: '完成首次批改后，这里会生成你的五维写作能力均分图与薄弱项建议。' }));
-      return;
-    }
     const weakest = s.weakestDimension || '';
     const list = node('div', { class: 'dim-list' });
     for (const dim of DIMENSIONS) {
@@ -1912,8 +1943,8 @@
       const value = clampPercent(rawValue);
       const isWeakest = weakest === dim.key;
       list.append(node('div', { class: 'dim-row' + (isWeakest ? ' is-weakest' : '') },
-        node('span', { class: 'dim-label', text: dim.label + (isWeakest ? ' · 薄弱' : '') }),
-        node('div', { class: 'dim-track', role: 'progressbar', 'aria-label': dim.label + ' 平均分', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(value) },
+        node('span', { class: 'dim-label', text: dim.label }),
+        node('div', { class: 'dim-track', role: 'progressbar', 'aria-label': dim.label + ' 平均分' + (isWeakest ? '，当前薄弱项' : ''), 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(value) },
           node('div', { class: 'dim-fill', widthStyle: value + '%' })
         ),
         node('span', { class: 'dim-value', text: String(rawValue) })
@@ -1954,11 +1985,20 @@
     holder.append(ul);
   }
 
+  function writeInvitation(tag, message) {
+    return node(tag, { class: 'empty-state write-invitation' }, message,
+      node('button', { type: 'button', class: 'soft', text: '去选题', onclick: () => {
+        activateTab('write');
+        $('tab-write').focus({ preventScroll: true });
+      } })
+    );
+  }
+
   function renderHistoryList() {
     const holder = clear($('historyList'));
     const items = state.history.items || [];
     if (!items.length) {
-      holder.append(node('div', { class: 'empty-state', text: '还没有练笔记录，完成第一道题后这里会留存你的每一稿与最高分。' }));
+      holder.append(writeInvitation('div', '保存第一份草稿后，就能从这里接着写。提交批改后还能查看得分和修改建议。'));
       return;
     }
     for (const item of items) {
@@ -1994,15 +2034,20 @@
   function renderHistory() {
     const h = state.history;
     const focused = document.activeElement?.closest('.history-row');
-    renderGrowthStats(h.stats);
-    renderDimensionChart(h.stats);
-    renderTrendList(h.stats);
+    const graded = Number(h.stats?.totalAttempts) > 0;
+    $('growthSection').hidden = !graded;
+    $('trendSection').hidden = !graded;
+    if (graded) {
+      renderGrowthStats(h.stats);
+      renderDimensionChart(h.stats);
+      renderTrendList(h.stats);
+    }
     renderHistoryList();
     if (focused) {
       const row = Array.from($('historyList').children).find(item => item.dataset.promptId === focused.dataset.promptId);
       row?.focus({ preventScroll: true });
     }
-    $('historyMeta').textContent = '共 ' + h.total + ' 道练笔记录';
+    $('historyMeta').textContent = h.total ? '共 ' + h.total + ' 道练笔记录' : '';
     const moreBtn = $('loadMoreHistoryBtn');
     if (moreBtn) {
       moreBtn.hidden = !h.hasMore;
@@ -2011,25 +2056,25 @@
   }
 
   function practiceWeakness(dimensionKey) {
-    if (!state.home) {
-      activateTab('write');
-      if ($('dailyUnavailable').classList.contains('hidden')) toast('正在读取题目，请稍后再选择薄弱项');
-      else $('dailyRetryBtn').focus();
-      return;
-    }
-    const skillKey = WEAKEST_SKILL[dimensionKey] || 'general';
+    state.pendingWeakness = dimensionKey;
+    activateTab('write');
+    if (state.home) selectWeakness();
+  }
+
+  function selectWeakness() {
+    const dimension = DIMENSIONS.find(item => item.key === state.pendingWeakness);
+    state.pendingWeakness = null;
+    if (!dimension || state.activeTab !== 'write' || accountPaused()) return;
+    const skillKey = dimension.skill;
     const skills = (state.catalogs && state.catalogs.skills) || [];
     const skill = skills.find((item) => item.key === skillKey);
-    activateTab('write');
-    const details = $('customDetails');
-    if (details) details.scrollIntoView({ block: 'nearest' });
     const select = $('customSkill');
-    if (select && skills.some((item) => item.key === skillKey)) select.value = skillKey;
-    const dimLabel = (DIMENSIONS.find((d) => d.key === dimensionKey) || { label: '' }).label;
-    setCustomStatus('已按你的薄弱项「' + dimLabel + '」预选训练专项「' + ((skill && skill.label) || skillKey) + '」，选好题材后即可生成。', false, true);
+    if (!select || !skill) return;
+    select.value = skill.key;
+    setCustomStatus('已按薄弱项「' + dimension.label + '」预选「' + skill.label + '」，选好题材后即可生成。', false, true);
     const section = $('customSection');
     if (section) section.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
-    if (select) select.focus({ preventScroll: true });
+    select.focus({ preventScroll: true });
   }
 
   // ---------- 墨滴权益商城 ----------
@@ -2531,7 +2576,7 @@
     moreBtn.hidden = !l.hasMore;
     if (!l.loading) moreBtn.disabled = false;
     if (!l.items.length) {
-      holder.append(node('li', { class: 'empty-state', text: '还没有墨滴收支记录。完成练笔批改即可赚取第一笔墨滴，解锁权益与置顶消耗也会记录在这里。' }));
+      holder.append(writeInvitation('li', '还没有墨滴收支记录。练笔达到 60 分就能获得墨滴，兑换权益的支出也会记在这里。'));
       return;
     }
     for (const item of l.items) {

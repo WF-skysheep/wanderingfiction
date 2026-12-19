@@ -879,6 +879,10 @@ body[data-wf-page="practice"] .report-tab[aria-selected="true"] {
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 10px;
 }
+.write-invitation { display: grid; justify-items: center; gap: 14px; text-wrap: pretty; }
+body[data-wf-page="practice"] .write-invitation button { min-height: 44px; padding-inline: 24px; }
+#growthStats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+#inkAccountCard { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat-card {
   display: grid;
   gap: 4px;
@@ -1290,7 +1294,15 @@ body[data-wf-page="practice"]:has(dialog.practice-dialog[open]) { overflow: hidd
   .dim-label { font-size: 12px; }
   .score-value { font-size: 32px; }
   .draft-editor { min-height: 260px; padding: 12px; }
-  .stat-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+  #growthStats, #inkAccountCard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #growthStats .stat-card:last-child, #inkAccountCard .stat-card:first-child {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .stat-card span { flex: none; }
   .perk-grid { grid-template-columns: minmax(0, 1fr); }
   .ledger-amount { justify-items: start; }
   .practice-section { padding: 14px; }

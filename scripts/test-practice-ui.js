@@ -147,7 +147,14 @@ async function exercise(account, other, texts) {
   await until(() => storeBalance() === 3000, '练笔前查看商城余额');
   frame.width = 390;
   frame.height = 844;
-  q('#tab-write').click();
+  q('#tab-history').click();
+  await until(() => visible('#historyList .write-invitation button'), '空档案应直接提供选题入口');
+  const homeRequests = () => frame.contentWindow.performance.getEntriesByType('resource')
+    .filter(entry => new URL(entry.name).pathname === '/wf/api/practice/home').length;
+  check(homeRequests() === 0 && !q('#dailyList').hasAttribute('aria-busy'), '只查看流水、商城和档案时不请求每日出题');
+  check(!visible('#growthSection') && !visible('#trendSection'), '还没有批改记录时不重复显示空数据');
+  q('#historyList .write-invitation button').click();
+  check(doc().activeElement === q('#tab-write'), '去选题后焦点回到今日练笔');
   await until(() => visible('#panel-write'), '切换至今日练笔');
   await tick();
   check(doc().documentElement.scrollWidth <= 390, '练笔工坊手机竖屏横向溢出');
@@ -164,6 +171,7 @@ async function exercise(account, other, texts) {
   check(qa('#tabBar .tab').every(button => button.offsetHeight === 48 && button.scrollWidth <= button.clientWidth),
     '窄屏标签应保持单行且不溢出');
   await until(() => qa('#dailyList .prompt-card').length === 3, '每日三题应加载完成');
+  await until(() => homeRequests() === 1, '第一次进入今日练笔只请求一次题库');
   check(!visible('#dailyUnavailable'), 'AI 出题可用时不应显示重试提示');
   check(qa('#dailyList .prompt-link').every(btn => btn.offsetHeight >= 44 &&
     btn.offsetHeight === btn.parentElement.offsetHeight && btn.offsetWidth === btn.parentElement.offsetWidth),
@@ -524,8 +532,28 @@ async function exercise(account, other, texts) {
   check(theme() === 'celadon', '首页应同步限定皮肤');
   check(qa('.home-button').length === 3, '首页应有三个入口');
   check(qa('.home-button').every(link => getComputedStyle(link).textDecorationLine === 'none'), '切换主题后首页入口保持清晰的无下划线样式');
-  await load('practice.html', '#tabBar', 390, 844);
+  await load('practice.html#history', '#historyList .history-row', 390, 844);
   check(theme() === 'celadon', '返回练笔工坊应保持皮肤');
+  selectedRecord().click();
+  await until(() => visible('#draftEditor') && visible('.ink-rule'), '直接打开档案中的题目');
+  const storedPrompt = (await api('practice/prompts/' + firstPrompt)).prompt;
+  check(homeRequests() === 0 && !visible('#dailySection') && text('.ink-rule').includes('×' + storedPrompt.inkMultiplier)
+    && text('.ink-rule').includes('满分可得 ' + storedPrompt.maxInk + ' 墨滴'), '未加载今日题目也能按原题难度显示准确倍率和满分');
+  q('#promptBackBtn').click();
+  await until(() => visible('#weaknessPracticeBtn'), '回到档案后可以针对薄弱项练习');
+  q('#weaknessPracticeBtn').click();
+  await until(() => visible('#customSkill') && text('#customStatus').includes('预选'), '题库首次加载后自动完成专项预选');
+  check(doc().activeElement === q('#customSkill') && homeRequests() === 1, '专项选择焦点和题库请求次数正常');
+  await load('practice.html?fromArchive=1#history', '#historyList .history-row', 390, 844);
+  selectedRecord().click();
+  await until(() => visible('#draftEditor'), '从新页面直接进入旧题');
+  q('#draftEditor').scrollIntoView({ block: 'center', behavior: 'instant' });
+  q('#tab-write').click();
+  await until(() => visible('#dailyList .prompt-link'), '从旧题切到今日选题');
+  await tick();
+  const dailyTop = q('#dailySection').getBoundingClientRect().top;
+  check(dailyTop >= q('#tabBar').getBoundingClientRect().bottom - 1 && dailyTop < 100,
+    '从旧题点击今日练笔要对齐题库起点 ' + [dailyTop, q('#tabBar').getBoundingClientRect().bottom, doc().activeElement.id, q('#workbench').getBoundingClientRect().top]);
 
   // ── 9. 解锁并佩戴限定称号与名片装扮 ──
   q('#tab-store').click();

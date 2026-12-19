@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-entry1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./practice.css?v=7">
+  <link rel="stylesheet" href="./practice.css?v=8">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=6"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply1"></script>
   <script defer src="./site-notices.js?v=entry10"></script>
-  <script defer src="./practice.js?v=7"></script>
+  <script defer src="./practice.js?v=8"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -188,7 +188,7 @@
       </section>
 
       <section id="panel-history" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-history">
-        <section class="panel practice-section" aria-labelledby="growthTitle">
+        <section class="panel practice-section" id="growthSection" aria-labelledby="growthTitle" hidden>
           <div class="section-head">
             <div>
               <p class="section-kicker">GROWTH</p>
@@ -198,7 +198,7 @@
           <div id="growthStats" class="stat-grid"></div>
           <div id="dimensionChart" class="dimension-chart"></div>
         </section>
-        <section class="panel practice-section" aria-labelledby="trendTitle">
+        <section class="panel practice-section" id="trendSection" aria-labelledby="trendTitle" hidden>
           <div class="section-head">
             <h2 id="trendTitle">近期得分趋势</h2>
             <span class="muted">最近 15 稿</span>

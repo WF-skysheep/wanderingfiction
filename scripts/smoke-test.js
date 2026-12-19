@@ -71,7 +71,7 @@ async function main() {
       assert.ok(html.includes('src="./site-tabs.js?v=3"'), `${fileName} 分区定位脚本版本不一致`);
     }
     if (fileName === 'practice.html') {
-      assert.ok(html.includes('src="./practice.js?v=7"') && html.includes('href="./practice.css?v=7"') && html.includes('id="workbench" data-tab-anchor'),
+      assert.ok(html.includes('src="./practice.js?v=8"') && html.includes('href="./practice.css?v=8"') && html.includes('id="workbench" data-tab-anchor'),
         '练笔题首定位与分区导航配套升级');
     }
     assert.doesNotMatch(html, /site-(?:flow|theme|art)\.(?:css|js)/, `${fileName} 加载了后续版本的界面资源`);

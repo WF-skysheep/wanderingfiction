@@ -369,6 +369,12 @@ async function main() {
     assert.equal(homeCalls[0].data.catalogs.genres.length, 6);
     assert.equal(homeCalls[0].data.catalogs.skills.length, 6);
     assert.equal(homeCalls[0].data.catalogs.difficulties.length, 3);
+    for (const item of homeCalls[0].data.dailyPrompts) {
+      const detail = await request(base, '/wf/api/practice/prompts/' + item.id, { headers: h(scribe) });
+      const difficulty = homeCalls[0].data.catalogs.difficulties.find(d => d.key === item.difficulty);
+      assert.equal(detail.data.prompt.inkMultiplier, difficulty.inkMultiplier, '独立读取练笔时倍率与目录一致');
+      assert.equal(detail.data.prompt.maxInk, computePracticeInk(100, item.difficulty), '满分墨滴与结算一致');
+    }
     assert.deepEqual(homeCalls[0].data.constraints, { minChars: 100, maxChars: 1500, maxAttempts: 3 });
     assert.equal(homeCalls[0].data.inkBalance, 0);
     assert.equal(homeCalls[0].data.dailyAiUsage.gradesLimit, 30);
@@ -538,6 +544,7 @@ async function main() {
     assert.equal(res.data.deltaInk, 0, '低于 60 分不发墨滴');
     assert.equal(res.data.inkBalance, 0);
     assert.equal(res.data.session.attemptCount, 1);
+    assert.equal(res.data.practiceOverview.todayCompletedCount, 1, '从档案完成每日题后即使没加载题库也能刷新进度');
     assert.equal(res.data.dailyAiUsage.gradesUsed, 1);
     assert.equal(res.data.attempt.progressNote, '', '初稿进度说明为空');
     assert.equal(typeof res.data.attempt.dimensions.coherence, 'number');
