@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 18:52:15 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "1eac93e"
 summary: "展开大厅后保留书卡和阅读位置，桌面可直达正文再返回原书，收起不迷失，助手说明同步"
 files_changed:
@@ -40,7 +40,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 和 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 全部通过。协作室专项在 360 和 1280px 连续五轮通过。
 - 隔离环境 Chromium / WebKit 各用 160 和 640 部作品实测开书、返回与收起。160 部选书时移除书卡数 320→0，桌面标题回到可见处。168 部混合长作者名、置顶及执笔状态在 320、390、667、1280px 验证可点击且无横溢。
 - 人为延迟第二页，打开、读到中途、转屏、返回、手动滑离均保留用户位置。WebKit 中途偏移 7193px 降到 1px 以内。另回归普通动效和减少动态效果。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `dc61ff669d` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r13-dc61ff66.PEtjrFLt`。
+- GitHub 主分支校验完成后发布，保存线上 SQLite 快照且 quick_check 为 ok，两份服务脚本语法检查通过，API 重载后健康。七个变更文件 SHA-256 一致，公网六个页面地址及 22 个资源逐字节一致，wf.html 旧 ETag 返回 200，新 ETag 返回 304，四个服务探针通过。
+- Chromium 和 WebKit 检查五个公开页面，无资源与页面异常，注册、忘记密码提示回归通过。暂时没有可用的真实登录会话，线上登录后的大厅和阅读路径仍待实登验收。未调用付费模型、发邮件或更改线上作品与评论。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
