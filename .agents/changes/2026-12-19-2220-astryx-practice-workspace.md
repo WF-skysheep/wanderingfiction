@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 22:20:48 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "0c562e3"
 summary: "练笔宽屏左右对照，手机一键读写切换且键盘避让，字数与提交按钮同步"
 files_changed:
@@ -36,7 +36,9 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 及 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 均通过。`scripts/test-practice-ui.js` 加入手机跳转、旋转、键盘、选区、99/100/1500/1501 有效字、空稿和桌面报告回归。`scripts/test-writing-guide.js` 检查网页助手。
 - Chrome、WebKit 使用本机隔离 SQLite 账号和测试评改。11 组 320–1440px 纸色减少动效与 6 组夜间正常动效，含 240px 横屏和只改变 visualViewport 的键盘模拟，选区保留、无横向溢出。1280×800 保存按钮从视口下方移到 y≈651–695，长文时右栏留在导航下。另测三模块长文案及管理身份 18 个尺寸。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `154b47f668` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r28-154b47f6.9arQQOqy`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 7 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`practice.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

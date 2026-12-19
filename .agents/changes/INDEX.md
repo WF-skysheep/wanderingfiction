@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19 22:20 | `fullstack` | `committed-local` | 练笔宽屏左右对照，手机一键读写切换且键盘避让，字数与提交按钮同步 | [2026-12-19-2220-astryx-practice-workspace.md](./2026-12-19-2220-astryx-practice-workspace.md) |
+| 2026-12-19 22:20 | `fullstack` | `deployed-aliyun` | 练笔宽屏左右对照，手机一键读写切换且键盘避让，字数与提交按钮同步 | [2026-12-19-2220-astryx-practice-workspace.md](./2026-12-19-2220-astryx-practice-workspace.md) |
 | 2026-12-19 22:07 | `fullstack` | `deployed-aliyun` | 追更作品统一操作列，继续阅读直达本机断点，动态和追更独立加载重试 | [2026-12-19-2207-astryx-subscription-reader.md](./2026-12-19-2207-astryx-subscription-reader.md) |
 | 2026-12-19 21:56 | `fullstack` | `deployed-aliyun` | 接力广场统一列表操作列，直达新段落，名片返回恢复原作者和滚动位置 | [2026-12-19-2156-astryx-plaza-lists-and-return.md](./2026-12-19-2156-astryx-plaza-lists-and-return.md) |
 | 2026-12-19 21:45 | `fullstack` | `deployed-aliyun` | 接力广场改用桌面侧栏和手机四项导航，独立我的作品，补齐 24 部以后的分页和本人段落数 | [2026-12-19-2145-astryx-community-works.md](./2026-12-19-2145-astryx-community-works.md) |
