@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 18:22:49 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "58b928b"
 summary: "查看练笔档案和墨滴无需出题，精简空档案，旧稿独立读取正确倍率并保留弱项预选"
 files_changed:
@@ -38,7 +38,9 @@ files_changed:
 - 独立 SQLite 和临时用户，Chromium 与 WebKit 验证流水、商城、档案、从档案打开和保存旧稿无需出题。首次访客流程从请求 1 次题库并生成 3 题降到 0 次 0 题，首次去选题后只请求 1 次，重复切换复用在途请求。
 - 模拟题库慢响应、重试及切去商城，专项预选只在仍停留于练笔时生效。挑战题正确显示 1.5 倍和满分 90，档案内完成当日首题显示 1 / 3。两引擎从旧题切至题库顶距为 64px，等待回包时编辑区位移至多 1px。正常及减少动效、草稿核对转屏、首稿批改期间查看记录均通过。
 - git diff --check、npm run check、npm test 通过。练笔 UI 加入聚焦旧题时重开题库的专项断言，补正焦点后连续通过 3 次。完整重跑通过 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui 和 practice-ui。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `a557fcb642` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r10-a557fcb6.S2ZEY8s2`。
+- 按清单校验 7 个线上文件的 SHA256，SQLite 在线备份 quick_check 通过，Node 语法、PM2 重载、四个服务状态入口正常。网站 6 个入口、22 个资源 URL 和 Git 发布版一致，练笔 HTML 旧条件 200、新条件 304。
+- 在线 Chromium 和 WebKit 复核练笔、小说、人生、首页、只读世界书，320/390 竖屏与 667 横屏无横溢和资源错误。复核登录分区返回提示和注册、找回中的垃圾箱提醒。线上没有可操作的真实登录会话，档案、商城、流水及出题路径仅在隔离测试环境完成账号验收。未发送邮件或写入生产数据。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
