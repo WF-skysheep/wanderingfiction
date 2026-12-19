@@ -808,7 +808,7 @@ body #main:has(.account-panel:not(.hidden)) {
 }
 
 .writing-page {
-  --module-title-size: clamp(22px, 2.65vw, 32px);
+  --module-title-size: clamp(22px, 2.1vw, 28px);
 }
 
 /* 三个工作区共用四栏。小说快捷操作打开弹窗，只有页内分区吸顶并标记选中。 */
@@ -867,13 +867,122 @@ body.writing-page[data-wf-page] .module-nav > button[aria-selected="true"]:enabl
   background: var(--wf-primary-soft);
 }
 body.writing-page[data-wf-page] .module-nav > button:focus-visible {
-  outline: 2px solid var(--wf-focus);
+  outline: 2px solid var(--wf-primary-ink);
   outline-offset: -3px;
+}
+/* 桌面把四项收成一组。用内边框画分隔线和选中底，不让按下、换项改变几何位置。 */
+@media (min-width: 721px) {
+  .writing-page .module-nav {
+    --group-width: min(100%, 608px);
+    position: relative;
+    isolation: isolate;
+    padding-inline-end: calc(100% - var(--group-width));
+    gap: 0;
+    border: 0;
+  }
+  .writing-page .module-nav::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--group-width);
+    z-index: -1;
+    border-radius: var(--wf-radius-md);
+    background: var(--wf-panel);
+    box-shadow: inset 0 0 0 1px var(--wf-border), var(--wf-shadow-sm);
+  }
+  .writing-page .module-nav[role="tablist"] { box-shadow: 0 6px var(--wf-bg); }
+  body.writing-page[data-wf-page] .module-nav > button {
+    gap: 8px;
+    margin: 0;
+    padding: 4px 8px;
+    border: 4px solid transparent;
+    border-radius: var(--wf-radius-md);
+    background-clip: padding-box;
+    color: var(--wf-text);
+    font-size: 15px;
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+  .module-nav > button > svg {
+    width: 19px;
+    height: 19px;
+    color: var(--wf-primary-ink);
+  }
+  .module-nav > button:not([aria-selected="true"]) + button:not([aria-selected="true"])::before {
+    content: "";
+    position: absolute;
+    left: -4px;
+    width: 1px;
+    height: 18px;
+    background: var(--wf-border);
+  }
+  body.writing-page[data-wf-page] .module-nav > button:hover:not(:disabled) {
+    color: var(--wf-primary-ink);
+    background: var(--wf-primary-soft) padding-box;
+  }
+  body.writing-page[data-wf-page] .module-nav > button[aria-selected="true"]:enabled {
+    background: var(--wf-primary) padding-box;
+    border-color: transparent;
+    color: var(--wf-on-primary);
+  }
+  .module-nav > button[aria-selected="true"] > svg { color: inherit; }
+  body.writing-page[data-wf-page] .module-nav > button:focus-visible { outline-offset: -2px; }
+}
+
+/* 账号与标题同一行，左侧功能、右侧进度共用第二行。
+   保留分区容器在导航起点的真实坐标，供 site-tabs 和作品恢复阅读位置。 */
+@media (min-width: 980px) and (min-height: 501px) {
+  body.writing-page #main:has(> .module-area:not(.hidden)) {
+    --module-width: clamp(508px, 51%, 608px);
+    display: grid;
+    grid-template-columns: var(--module-width) minmax(0, 1fr);
+    grid-template-rows: auto 48px auto;
+    align-items: start;
+    align-content: start;
+    gap: 12px 16px;
+    margin-top: 16px;
+  }
+  #main:has(> .module-area:not(.hidden)) .topbar.writing-page-banner { display: contents; }
+  #main:has(> .module-area:not(.hidden)) :is(.writing-page-banner.hero, .topbar .brand) {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 44px;
+    margin: 0;
+    overflow: visible;
+  }
+  #main:has(> .module-area:not(.hidden)) .writing-page-banner #whoami {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  #main > .module-area {
+    grid-area: 2 / 1 / 4 / -1;
+    align-content: start;
+    row-gap: 16px;
+    min-width: 0;
+  }
+  .writing-page .module-nav { --group-width: var(--module-width); }
+  #main :is(#bannerMeta, #walletBar, #writingAwardStrip) {
+    grid-area: 2 / 2;
+    align-self: start;
+    justify-self: end;
+    max-width: 100%;
+    min-width: 0;
+    z-index: 1;
+  }
+  #main :is(#bannerMeta, #walletBar) {
+    position: sticky;
+    top: 0;
+    z-index: calc(var(--wf-z-sticky) + 1);
+  }
+  #main > .module-area ~ .site-footer { grid-column: 1 / -1; }
 }
 @media (max-width: 720px) {
   .writing-page { --module-title-size: clamp(20px, 6vw, 22px); }
   .writing-page .module-nav { gap: 2px; }
-  .module-nav .tab-extra { display: none; }
   body.writing-page[data-wf-page] .module-nav > button {
     flex-direction: column;
     gap: 3px;

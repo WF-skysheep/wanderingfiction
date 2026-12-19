@@ -239,6 +239,10 @@ body[data-wf-page="practice"] .ink-pill:hover:not(:disabled) {
 @media (min-width: 661px) {
   .practice-banner .banner-meta { min-width: 352px; gap: 18px; }
 }
+@media (min-width: 980px) and (min-height: 501px) {
+  body.practice-ready[data-wf-page="practice"] .practice-banner .brand { grid-template-columns: 1fr auto; }
+  .practice-banner #bannerMeta .ink-pill { min-height: 46px; }
+}
 @media (max-width: 720px), (max-height: 500px) {
   body.practice-ready[data-wf-page="practice"] .practice-banner .muted { display: none; }
   body.practice-ready[data-wf-page="practice"] .wrap,

@@ -421,6 +421,63 @@ body[data-wf-page="life"] #mainLine .line-card.clickable {
   color: var(--life-on-accent);
   background: var(--wf-primary);
 }
+@media (min-width: 721px) {
+  body.writing-page[data-wf-page="life"] .module-nav > button {
+    display: grid;
+    grid-template-columns: 19px auto 26px;
+    gap: 5px;
+    padding-inline: 0;
+    font-size: 14px;
+    letter-spacing: 0;
+  }
+  body.writing-page[data-wf-page="life"] .module-nav > button:has(.tab-count[hidden]) {
+    grid-template-columns: 19px auto;
+  }
+  .module-nav .tab-count {
+    justify-self: center;
+    min-width: 18px;
+    padding: 2px 3px;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: normal;
+  }
+  .module-nav .tab.active .tab-count { background: rgb(255 255 255 / 20%); }
+}
+@media (min-width: 980px) and (min-height: 501px) {
+  .life-ready #main .brand { flex-wrap: nowrap; }
+  .life-ready #main .brand h1 { flex: none; }
+  .life-ready #mainLine { flex: 1; min-width: 0; width: auto; }
+  .life-ready #whoami { order: 2; max-width: 36%; }
+  #walletBar .wallet-item {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    min-height: 46px;
+    gap: 8px;
+    padding: 2px clamp(8px, 1vw, 16px);
+  }
+  #walletBar .wallet-item + .wallet-item { border-left: 1px solid var(--life-border); }
+  #walletBar .wallet-label { white-space: nowrap; }
+  #walletBar .wallet-num-row {
+    width: auto;
+    min-width: 0;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+  }
+  #walletBar .wallet-item strong { font-size: 18px; }
+  #walletBar .wallet-item small { font-size: 11px; line-height: 1.2; }
+}
+@media (min-width: 980px) and (max-width: 1239px) and (min-height: 501px) {
+  #walletBar .wallet-label { color: var(--track); }
+  #walletBar .wallet-label svg { display: none; }
+  #walletBar .wallet-item strong { font-size: 16px; }
+}
+@media (min-width: 980px) and (max-width: 1079px) and (min-height: 501px) {
+  #walletBar .wallet-item { gap: 4px; padding-inline: 6px; }
+  #walletBar .wallet-label { font-size: 11px; }
+}
 
 .tab-panel { display: grid; gap: 16px; }
 /* 焦点在分区栏时由栏本身定位，避免浏览器跟随入场中的下方内容。 */

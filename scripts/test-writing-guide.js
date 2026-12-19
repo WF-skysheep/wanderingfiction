@@ -12,11 +12,11 @@ test('网页邮件验证码与重发流程', async () => {
   }
 });
 
-test('网页三大入口和窄屏导航与实际顺序相符', async () => {
+test('网页三大入口和桌面、手机导航与实际顺序相符', async () => {
   assert.match(await ask('网站有哪些功能？'), /流浪小说、练笔工坊和人生进度条/);
   for (const text of [CORE_GUIDE, await ask('练笔工坊在哪里？')]) {
     assert.match(text, /练笔工坊.*流浪小说.*人生进度条.*之间/);
-    assert.match(text, /窄屏.*练笔档案.*墨滴商城/);
+    assert.match(text, /电脑和手机.*「今日练笔」「练笔档案」「墨滴商城」「墨滴流水」/);
     assert.match(text, /精选已练.*复评不重复计题.*剩余.*批改次数.*墨滴余额.*墨滴商城/);
   }
   for (const text of [CORE_GUIDE, await ask('怎么打开我的作品？')]) {

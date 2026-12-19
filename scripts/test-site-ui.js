@@ -464,10 +464,59 @@ async function exercise(today, admin) {
     for (let node = q('.module-nav'); node; node = node.offsetParent) top += node.offsetTop;
     return top;
   }
+  const desktopRows = new Map();
+  async function checkDesktopActions(summary) {
+    const bar = q('.module-nav');
+    const buttons = [...bar.querySelectorAll('button')];
+    const win = frame.contentWindow;
+    const badge = q('#tab-day .tab-count');
+    const previous = badge && [badge.textContent, badge.hidden];
+    if (badge) { badge.textContent = '123'; badge.hidden = false; }
+    if (q('#writingAwardStrip')) {
+      win.renderWritingAwardStrip({
+        totalWords: 98765432, todayWords: 76543, currentStreak: 1288, unlockedCount: 16, totalCount: 16,
+        equippedAward: { title: '半百传世', tier: 'gold' },
+        nextWordAward: { progressPct: 75, title: '笔耕不辍', threshold: 100000000, remaining: 1234567 },
+      });
+    }
+    for (const width of [980, 1080, 1440]) {
+      frame.width = width;
+      await until(() => win.innerWidth === width, '桌面导航宽度更新');
+      win.scrollTo({ top: 0, behavior: 'instant' });
+      await tick();
+      const label = summary + ' ' + width + 'px ';
+      const box = bar.getBoundingClientRect();
+      const side = q(summary).getBoundingClientRect();
+      const first = buttons[0].getBoundingClientRect();
+      const last = buttons.at(-1).getBoundingClientRect();
+      check(buttons.length === 4 && last.right - first.left <= 610 && last.right + 12 <= side.left &&
+        Math.abs(first.left - box.left) < 1 && Math.abs(side.right - box.right) < 1,
+      label + '四个入口成组靠左，右侧进度与正文对齐');
+      check(Math.abs(box.top - side.top) <= 1 && side.height === 48 && q(summary).scrollWidth <= q(summary).clientWidth + 1,
+        label + '进度、导航同高且不发生换行');
+      const y = sectionTop();
+      if (desktopRows.has(width)) check(Math.abs(desktopRows.get(width) - y) <= 1, label + '跨页导航位置一致');
+      else desktopRows.set(width, y);
+      for (const button of buttons) {
+        const rect = button.getBoundingClientRect();
+        const icon = button.querySelector('svg').getBoundingClientRect();
+        const text = button.querySelector('span').getBoundingClientRect();
+        check(rect.height === 48 && Math.abs(rect.width - first.width) <= 1 && button.scrollWidth <= button.clientWidth + 1 &&
+          text.height <= 21 && Math.abs(icon.top + icon.height / 2 - text.top - text.height / 2) <= 1 &&
+          button.contains(doc().elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)),
+        label + button.id + ' 图文单行对齐，按钮等宽可点击');
+      }
+    }
+    if (badge) [badge.textContent, badge.hidden] = previous;
+    frame.width = 360;
+    await until(() => win.innerWidth === 360, '恢复手机宽度');
+  }
   const novelTop = sectionTop();
+  await checkDesktopActions('#writingAwardStrip');
   await load('practice.html#history', '#tab-history');
   await until(() => visible('#panel-history'), '练笔档案就绪');
   check(Math.abs(sectionTop() - novelTop) <= 1, '手机切到练笔时分区入口与小说对齐');
+  await checkDesktopActions('#bannerMeta');
 
   // Hold a single route in the isolated server. The footer must not be a
   // clickable placeholder for the list, even on a warm session.
@@ -482,6 +531,7 @@ async function exercise(today, admin) {
   checkEntry('#panel-day');
   check(getComputedStyle(q('#dayProgressLink')).animationName === 'none', '清单刷新时不重复播放入场动画');
   check(!calls('messages/unread-count'), '清单无需额外拉取未读数');
+  await checkDesktopActions('#walletBar');
   q('#dayProgressLink').click();
   check(doc().activeElement === q('#daySummary'), '点进度直达三环');
   q('.day-progress-back').click();
