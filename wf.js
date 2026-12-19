@@ -4079,6 +4079,7 @@ let readerAnchor = null;
 let readerJump = null;
 let readerFromStart = false;
 let readerWidth = 0;
+let readerHeight = 0;
 let readerFont = 1;
 let showAuthors = false;
 const readerShell = el('readerShell');
@@ -4183,18 +4184,34 @@ function storyText(p) {
   ].join('\n\n');
 }
 
-function renderReaderBody() {
-  const p = readerProject;
+function syncReaderAuthors() {
   el('readerAuthorToggle').classList.toggle('on', showAuthors);
   el('readerAuthorToggle').setAttribute('aria-pressed', String(showAuthors));
-  const html = p.continuations.map((line, index) => {
-    const paras = String(line.content || '').split(/\n+/).map(t => t.trim()).filter(Boolean)
-      .map((t, n) => `<p data-segment="${index}" data-paragraph="${n}">${escapeHtml(t)}</p>`).join('');
-    const mark = showAuthors ? `<span class="reader-author-mark">${escapeHtml(line.authorName)}</span>` : '';
-    return paras + mark;
-  }).join('');
+  if (!showAuthors) {
+    el('readerBody').querySelectorAll('.reader-author-mark').forEach(node => node.remove());
+    return;
+  }
+  // 署名只插在每段末尾，保留正文、原文选区和查找高亮。
+  for (const node of readerParagraphs) {
+    const segment = node.dataset.segment;
+    const next = node.nextElementSibling;
+    if (next?.dataset.segment === segment || next?.classList.contains('reader-author-mark')) continue;
+    const credit = document.createElement('span');
+    credit.className = 'reader-author-mark';
+    credit.textContent = readerProject.continuations[segment].authorName;
+    node.after(credit);
+  }
+}
+
+function renderReaderBody() {
+  const p = readerProject;
+  const html = p.continuations.map((line, index) =>
+    String(line.content || '').split(/\n+/).map(t => t.trim()).filter(Boolean)
+      .map((t, n) => `<p data-segment="${index}" data-paragraph="${n}">${escapeHtml(t)}</p>`).join('')
+  ).join('');
   el('readerBody').innerHTML = html || '<p>（这个故事还没有内容）</p>';
   readerParagraphs = el('readerBody').querySelectorAll('p[data-segment]');
+  syncReaderAuthors();
   el('readerEnd').textContent = p.status === 'completed' ? '—— 全文完 ——' : '—— 未完待续，等你来写 ——';
 }
 
@@ -4239,7 +4256,7 @@ function readerPosition() {
   };
 }
 
-function restorePosition(mark) {
+function scrollToBookmark(mark) {
   const lines = readerProject.continuations;
   const index = mark ? lines.findIndex(line => line.id === mark.id) : -1;
   if (index < 0) {
@@ -4257,6 +4274,20 @@ function restorePosition(mark) {
       readerShell.scrollTop += rect.top - edge + rect.height * mark.offset - before;
     } else readerShell.scrollTop = 0;
   }
+}
+
+// 仍在目录所选位置时，按命中的字句或段首重排。读者滚动离开后只跟随普通书签。
+function restorePosition(mark, jump = null) {
+  const highlight = jump?.hit?.match !== undefined && el('readerBody').querySelector('mark');
+  if (highlight) {
+    const top = highlight.getBoundingClientRect().top;
+    const lead = Math.min(top - highlight.parentElement.getBoundingClientRect().top, readerShell.clientHeight * 0.2);
+    readerShell.scrollTop += top - lead - readerShell.getBoundingClientRect().top - 12;
+  } else {
+    const line = jump && readerProject.continuations[jump.index];
+    scrollToBookmark(line ? { id: line.id, paragraph: 0, offset: 0 } : mark);
+  }
+  readerJump = jump && { ...jump, top: readerShell.scrollTop };
   updateReaderProgress();
 }
 
@@ -4285,6 +4316,7 @@ function updateReaderProgress() {
   const lines = readerProject.continuations;
   readerAnchor = mark;
   readerWidth = readerShell.clientWidth;
+  readerHeight = readerShell.clientHeight;
   // Several short segments can fit on one screen or share the same bottom scroll
   // position. Respect an explicit directory choice until the reader scrolls away.
   if (readerJump && Math.abs(readerJump.top - readerShell.scrollTop) > 1) readerJump = null;
@@ -4342,15 +4374,15 @@ function closeReader() {
 }
 
 function changeReaderStyle(step) {
-  const mark = readerPosition();
+  syncReaderViewport();
   if (step) {
     readerFont = Math.max(0, Math.min(READER_FONTS.length - 1, readerFont + step));
     applyReaderFont();
   } else {
     showAuthors = !showAuthors;
-    renderReaderBody();
+    syncReaderAuthors();
   }
-  restorePosition(mark);
+  restorePosition(readerAnchor, readerJump);
   try {
     if (step) localStorage.setItem(READER_FONT_KEY, String(readerFont));
     else localStorage.setItem(READER_AUTHOR_KEY, showAuthors ? '1' : '0');
@@ -4461,15 +4493,8 @@ function jumpInReader(index, hit) {
     range.setEnd(node.firstChild, Number(hit.end));
     const mark = document.createElement('mark');
     range.surroundContents(mark);
-    const top = mark.getBoundingClientRect().top;
-    const lead = Math.min(top - node.getBoundingClientRect().top, readerShell.clientHeight * 0.2);
-    readerShell.scrollTop += top - lead - readerShell.getBoundingClientRect().top - 12;
-  } else {
-    const line = readerProject.continuations[index];
-    restorePosition(line ? {id: line.id, paragraph: 0, offset: 0} : null);
   }
-  readerJump = index < 0 ? null : { index, hit, top: readerShell.scrollTop };
-  updateReaderProgress();
+  restorePosition(null, index < 0 ? null : { index, hit });
   readerShell.focus({ preventScroll: true });
   saveReaderPosition();
 }
@@ -4547,12 +4572,23 @@ el('readerMask').addEventListener('cancel', (event) => {
   event.preventDefault();
   closeReader();
 });
+// WebKit 在视口变高时会先把 scrollTop 限制在新的末尾，再触发 resize。
+// 两个事件都先核对阅读区尺寸，以免将这次调整误判成读者滚离了命中段。
+function syncReaderViewport() {
+  if (!readerProject) return;
+  if (readerShell.clientWidth !== readerWidth || (readerJump && readerShell.clientHeight !== readerHeight)) {
+    restorePosition(readerAnchor, readerJump);
+  } else {
+    updateReaderProgress();
+  }
+}
+
 readerShell.addEventListener('scroll', () => {
   if (!readerProject) return;
   if (readerShell.scrollTop > 1) readerFromStart = false;
   if (!readerProgressFrame) readerProgressFrame = requestAnimationFrame(() => {
     readerProgressFrame = 0;
-    updateReaderProgress();
+    syncReaderViewport();
   });
   clearTimeout(readerSaveTimer);
   readerSaveTimer = setTimeout(saveReaderPosition, 350);
@@ -4561,12 +4597,7 @@ window.addEventListener('pagehide', saveReaderPosition);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveReaderPosition();
 });
-window.addEventListener('resize', () => {
-  if (!readerProject) return;
-  // Reflow changes the text at a fixed scrollTop. Restore the last pre-resize anchor.
-  if (readerShell.clientWidth !== readerWidth) restorePosition(readerAnchor);
-  else updateReaderProgress();
-});
+window.addEventListener('resize', syncReaderViewport);
 for (const [id, close] of [['communityModal', closeCommunity], ['collaborationModal', closeCollaboration], ['msgModal', closeMessageModal]]) {
   el(id).addEventListener('cancel', event => {
     event.preventDefault();

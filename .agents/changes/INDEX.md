@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 18:58 | `frontend` | `committed-local` | 切换作者、字号、横竖屏后保留阅读搜索高亮与段号，书末跳详情不误入最后一段 | [2026-12-19-1858-reader-match-reflow.md](./2026-12-19-1858-reader-match-reflow.md) |
 | 2026-12-19 18:52 | `fullstack` | `deployed-aliyun` | 展开大厅后保留书卡和阅读位置，桌面可直达正文再返回原书，收起不迷失，助手说明同步 | [2026-12-19-1852-novel-expanded-library.md](./2026-12-19-1852-novel-expanded-library.md) |
 | 2026-12-19 18:41 | `frontend` | `deployed-aliyun` | 流浪小说从书架打开短篇与直链统一标题落点，转屏跟随标题或原书，搜索未完可返回筛选 | [2026-12-19-1841-novel-story-entry.md](./2026-12-19-1841-novel-story-entry.md) |
 | 2026-12-19 18:29 | `frontend` | `deployed-aliyun` | 积分栏滚动将到顶时切换分区保持对齐，避免浏览器在转屏后跟随入场内容 | [2026-12-19-1829-life-wallet-tab-anchor.md](./2026-12-19-1829-life-wallet-tab-anchor.md) |

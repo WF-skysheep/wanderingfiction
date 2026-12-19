@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=45','wf.js?v=52']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=45','wf.js?v=53']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -228,6 +228,27 @@ async function browserTest() {
   results.children[60].click();
   const highlight = reader.querySelector('mark');
   ok(highlight.textContent === '山色' && highlight.getBoundingClientRect().bottom <= shell.getBoundingClientRect().bottom, 'jump to the exact hit');
+  const inView = () => highlight.isConnected &&
+    highlight.getBoundingClientRect().top >= shell.getBoundingClientRect().top - 1 &&
+    highlight.getBoundingClientRect().bottom <= shell.getBoundingClientRect().bottom + 1;
+  const credits = () => reader.querySelectorAll('.reader-author-mark').length;
+  const previousCredits = credits();
+  el('readerAuthorToggle').click();
+  ok(inView() && credits() === 3 - previousCredits, 'author credits preserve the matched paragraph');
+  el('readerAuthorToggle').click();
+  el('readerFontDown').focus();
+  el('readerFontDown').click();
+  ok(inView() && document.activeElement === el('readerFontDown'), 'font changes retain the match and toolbar focus');
+  for (const width of ['300px', '']) {
+    shell.style.width = width;
+    window.dispatchEvent(new Event('resize'));
+    ok(inView() && readerJump?.hit?.match === results.children[60].dataset.match, 'reflow keeps the explicit match');
+  }
+  el('readerFontUp').click();
+  shell.scrollTop = 0;
+  el('readerAuthorToggle').click();
+  ok(!readerJump && shell.scrollTop === 0, 'scrolling away before the next frame cancels tracking the match');
+  el('readerAuthorToggle').click();
   toc();
   eq(results.children.length, 80, 'reopen retains results');
   search('找不到的正文');
@@ -294,6 +315,17 @@ async function browserTest() {
     search('原文17');
     results.firstElementChild.click();
     ok(el('readerLocation').textContent.includes('第 17 / 21 段'), 'short segments near the bottom retain the selected number');
+    el('readerAuthorToggle').click();
+    el('readerFontDown').click();
+    ok(el('readerLocation').textContent.includes('第 17 / 21 段'), 'reflow keeps the chosen number near the end');
+    shell.style.maxHeight = '175px';
+    window.dispatchEvent(new Event('resize'));
+    const atShortHeight = shell.scrollTop;
+    shell.style.maxHeight = '';
+    ok(shell.scrollTop < atShortHeight, 'expanding the viewport clamps the old scroll offset');
+    syncReaderViewport();
+    window.dispatchEvent(new Event('resize'));
+    ok(el('readerLocation').textContent.includes('第 17 / 21 段'), 'scroll before resize preserves the chosen segment');
     el('readerDetail').click();
     ok(!el('readerMask').open && document.activeElement.dataset.lineId === 'line-16', 'detail action focuses the exact segment across groups');
     const back = section.querySelector('.reader-return');
