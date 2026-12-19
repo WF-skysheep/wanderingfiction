@@ -448,6 +448,8 @@ body[data-wf-page="life"] #mainLine .line-card.clickable {
   .life-ready #main .brand h1 { flex: none; }
   .life-ready #mainLine { flex: 1; min-width: 0; width: auto; }
   .life-ready #whoami { order: 2; max-width: 36%; }
+}
+@media (min-width: 721px) and (min-height: 501px) {
   #walletBar .wallet-item {
     display: flex;
     min-width: 0;
@@ -469,12 +471,12 @@ body[data-wf-page="life"] #mainLine .line-card.clickable {
   #walletBar .wallet-item strong { font-size: 18px; }
   #walletBar .wallet-item small { font-size: 11px; line-height: 1.2; }
 }
-@media (min-width: 980px) and (max-width: 1239px) and (min-height: 501px) {
+@media (min-width: 721px) and (max-width: 1239px) and (min-height: 501px) {
   #walletBar .wallet-label { color: var(--track); }
   #walletBar .wallet-label svg { display: none; }
   #walletBar .wallet-item strong { font-size: 16px; }
 }
-@media (min-width: 980px) and (max-width: 1079px) and (min-height: 501px) {
+@media (min-width: 721px) and (max-width: 1079px) and (min-height: 501px) {
   #walletBar .wallet-item { gap: 4px; padding-inline: 6px; }
   #walletBar .wallet-label { font-size: 11px; }
 }
@@ -2181,13 +2183,17 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .day-item, .goal-task-row { padding-block: 6px; }
 }
 
-@media (min-width: 661px) and (max-height: 500px) {
+@media (min-width: 721px) and (max-width: 979px), (min-width: 480px) and (max-height: 500px) {
   .life-ready .brand { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
-  .life-ready #whoami, .life-ready .wallet-item small, .life-ready .wallet-label svg { display: none; }
+  .life-ready #mainLine { min-width: 0; container: main-line / inline-size; }
+  .life-ready #whoami { display: none; }
   .life-ready .line-card { min-height: 44px; gap: 5px; }
   .life-ready .line-title { display: grid; gap: 2px; }
   .life-ready .line-title strong { font-size: 13px; }
   .life-ready .line-title .eyebrow { font-size: 11px; }
+}
+@media (min-width: 661px) and (max-height: 500px) {
+  .life-ready .wallet-item small, .life-ready .wallet-label svg { display: none; }
   .life-ready .line-figure span { display: none; }
   body.life-ready[data-wf-page="life"] .wallet-item {
     display: flex;
@@ -2358,4 +2364,8 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
 
 @container main-line (max-width: 208px) {
   .life-ready .line-figure span { display: none; }
+}
+@container main-line (width < 130px) {
+  .life-ready .line-figure, .life-ready .line-card:has([data-action="add-root"]) .line-title { display: none; }
+  .life-ready .line-card [data-action="add-root"] { padding-inline: 4px; }
 }

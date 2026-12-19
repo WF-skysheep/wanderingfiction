@@ -940,8 +940,8 @@ body #main:has(.account-panel:not(.hidden)) {
   background: linear-gradient(to right, transparent 18%, var(--wf-border) 18% 82%, transparent 82%) 0 center / 25% 10px repeat-x,
     var(--wf-panel);
 }
-/* 竖屏进度行在导航上方，桌面在导航右侧。这里不放真实按钮或账户数据。 */
-@media (max-width: 720px) and (min-height: 501px), (min-width: 980px) and (min-height: 501px) {
+/* 进度占位跟随工作区断点，不放真实按钮或账户数据。 */
+@media (min-height: 501px), (min-width: 480px) {
   :root[data-session-state="pending"] #main:has(> .module-area.hidden)::after {
     content: "";
     order: -2;
@@ -1080,6 +1080,60 @@ body.writing-page[data-wf-page] .module-nav > button:focus-visible {
   }
   .module-nav > button[aria-selected="true"] > svg { color: inherit; }
   body.writing-page[data-wf-page] .module-nav > button:focus-visible { outline-offset: -2px; }
+}
+
+/* 平板、分屏和短横屏把进度放在标题旁边，四个操作共用完整的下一行。 */
+@media (min-width: 721px) and (max-width: 979px), (min-width: 480px) and (max-height: 500px) {
+  :root[data-session-state="pending"] body.writing-page #main:has(> .module-area.hidden),
+  body.writing-page #main:has(> .module-area:not(.hidden)) {
+    --summary-height: 48px;
+    --workspace-gap: 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) min(54%, 428px);
+    grid-template-rows: minmax(var(--summary-height), auto) auto;
+    gap: var(--workspace-gap);
+    align-items: center;
+    align-content: start;
+    margin-top: 16px;
+  }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden) .topbar.writing-page-banner,
+  #main:has(> .module-area:not(.hidden)) .topbar.writing-page-banner { display: contents; }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden)::after,
+  #main :is(#bannerMeta, #walletBar, #writingAwardStrip) {
+    grid-area: 1 / 2;
+    width: 100%;
+    min-width: 0;
+    min-height: var(--summary-height);
+    margin: 0;
+  }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden)::after { height: var(--summary-height); }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden)::before,
+  #main > .module-area {
+    grid-area: 2 / 1 / 3 / -1;
+    min-width: 0;
+    row-gap: var(--workspace-gap);
+  }
+  #main > .module-area ~ .site-footer { grid-column: 1 / -1; }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden) :is(.topbar .brand, .hero-top > div:first-child) {
+    gap: 2px 12px;
+    align-content: center;
+  }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden) #whoami {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  @media (max-height: 500px) {
+    :root[data-session-state="pending"] body.writing-page #main:has(> .module-area.hidden),
+    body.writing-page #main:has(> .module-area:not(.hidden)) {
+      --summary-height: 46px;
+      --workspace-gap: 8px;
+      margin-top: 8px;
+    }
+  }
+}
+
+@media (min-width: 721px) and (max-width: 979px) {
+  .writing-page .module-nav { --group-width: 100%; }
 }
 
 /* 账号与标题同一行，左侧功能、右侧进度共用第二行。

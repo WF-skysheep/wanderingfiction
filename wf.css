@@ -68,23 +68,33 @@ body {
 #main:has(#appArea:not(.hidden)) :is(#bannerPitch, .desc) { display: none; }
 #main:has(#appArea:not(.hidden)) #whoami { margin: 6px 0 0; overflow-wrap: anywhere; }
 #main:has(#appArea.hidden) #writingAwardStrip { display: none; }
-#writingAwardStrip { margin-bottom: 14px; }
+#writingAwardStrip { margin-bottom: 14px; container: writing-awards / inline-size; }
+#writingAwardStrip .js-open-awards {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding-block: 2px;
+  line-height: 1.35;
+}
+#writingAwardStrip .js-open-awards .award-pill { padding: 0 4px; }
 #mainNav { grid-column: 1 / -1; }
 #accountActions { align-items: center; gap: 4px; }
 #accountActions button { min-height: 44px; box-shadow: none; }
 #accountActions #btnLogout { color: var(--wf-muted); border-color: transparent; background: transparent; }
 #accountActions #btnLogout:hover { color: var(--wf-text); background: var(--wf-surface); }
-@media (min-width: 941px) and (max-width: 979px), (min-width: 661px) and (max-height: 500px) {
-  #main:has(#appArea:not(.hidden)):has(#writingAwardStrip:not(.hidden)) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(310px, 56%);
-    gap: 16px clamp(10px, 2vw, 24px);
-    align-content: start;
-    align-items: center;
+@media (min-width: 721px) and (max-width: 979px), (min-width: 480px) and (max-height: 500px) {
+  #main:has(#appArea:not(.hidden)) .writing-page-banner.hero { margin: 0; min-width: 0; }
+  #main:has(#appArea:not(.hidden)) .hero-top { gap: 6px; }
+  #main:has(#appArea:not(.hidden)) .hero-top > div:first-child { flex: 1; min-width: 0; }
+  #main:has(#appArea:not(.hidden)) #whoami {
+    margin: 2px 0 0;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  #main:has(#appArea:not(.hidden)):has(#writingAwardStrip:not(.hidden)) .hero { margin: 0; }
-  #writingAwardStrip { grid-column: 2; margin-bottom: 0; }
-  #appArea { grid-column: 1 / -1; }
+  #accountActions button { padding-inline: 8px; }
 }
 @media (min-width: 980px) and (min-height: 501px) {
   #main:has(#appArea:not(.hidden)) .hero { margin: 0; }
@@ -100,6 +110,8 @@ body {
   #main:has(#appArea:not(.hidden)) .title,
   #accountActions { flex: none; }
   #main:has(#appArea:not(.hidden)) #whoami { margin: 0; }
+}
+@media (min-width: 721px) and (min-height: 501px) {
   #writingAwardStrip {
     width: 552px;
     min-height: 48px;
@@ -119,14 +131,6 @@ body {
   }
   #writingAwardStrip .award-strip-sep { display: none; }
   #writingAwardStrip .award-strip-stat { white-space: nowrap; }
-  #writingAwardStrip .award-pill {
-    min-width: 0;
-    display: block;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    padding-block: 0;
-  }
   #writingAwardStrip .award-strip-next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #writingAwardStrip .award-strip-progress { flex-wrap: nowrap; gap: 8px; }
   #writingAwardStrip .award-progress-track { flex: 1 1 auto; min-width: 64px; height: 4px; }
@@ -143,10 +147,7 @@ body {
   }
   #writingAwardStrip .js-open-awards:hover { color: var(--wf-text); background: var(--wf-surface-2); }
 }
-@media (min-width: 980px) and (max-width: 1239px) and (min-height: 501px) {
-  #writingAwardStrip .award-pill { display: none; }
-}
-@media (min-width: 980px) and (max-width: 1079px) and (min-height: 501px) {
+@media (min-width: 721px) and (max-width: 1079px) and (min-height: 501px) {
   #writingAwardStrip .award-strip-metrics {
     display: grid;
     grid-template-columns: auto auto;
@@ -154,7 +155,7 @@ body {
   }
   #writingAwardStrip .award-strip-progress { display: none; }
 }
-@media (max-width: 720px), (max-width: 940px) and (max-height: 500px) {
+@media (max-width: 720px), (max-height: 500px) {
   #main:has(#appArea:not(.hidden)) .hero-top { gap: 6px; }
   #main:has(#appArea:not(.hidden)) .hero { margin-bottom: 4px; }
   #main:has(#appArea:not(.hidden)) .hero #whoami { display: none; }
@@ -179,13 +180,12 @@ body {
   }
   #writingAwardStrip .award-strip-stat { overflow-wrap: anywhere; text-wrap: balance; }
   #writingAwardStrip .award-strip-sep { display: none; }
-  #writingAwardStrip .award-pill { grid-column: 1 / -1; justify-self: start; }
   #writingAwardStrip .award-strip-next { display: none; }
   #writingAwardStrip .award-strip-progress { display: none; }
   #writingAwardStrip .js-open-awards {
     align-self: stretch;
     min-height: 44px;
-    padding: 4px 10px;
+    padding-inline: 10px;
     border: 0;
     border-left: 1px solid var(--wf-border);
     border-radius: 0 var(--wf-radius-md) var(--wf-radius-md) 0;
@@ -197,13 +197,14 @@ body {
     background: color-mix(in srgb, var(--wf-gold) 17%, var(--wf-panel));
   }
 }
-@media (min-width: 661px) and (max-width: 940px) and (max-height: 500px) {
-  #main:has(#appArea:not(.hidden)):has(#writingAwardStrip:not(.hidden)) {
-    grid-template-columns: minmax(0, 1fr) minmax(310px, 51%);
-    row-gap: 8px;
-    margin-top: 8px;
-  }
-  #writingAwardStrip { margin: 0; }
+@media (min-width: 480px) and (max-width: 660px) and (max-height: 500px) {
+  #main:has(#appArea:not(.hidden)):has(#btnAdmin:not(.hidden)) .title { font-size: clamp(18px, 3.75vw, 22px); }
+  #accountActions:has(#btnAdmin:not(.hidden)) button { font-size: 12px; padding-inline: 4px; }
+}
+@container writing-awards (width < 280px) {
+  #writingAwardStrip .js-open-awards { width: 46px; padding-inline: 6px; text-wrap: balance; }
+  #writingAwardStrip .award-strip-metrics { font-size: 11.5px; column-gap: 4px; word-spacing: -.1em; }
+  #writingAwardStrip .award-pill { display: none; }
 }
 
 .title { margin: 0; font-size: 24px; letter-spacing: 0.03em; color: var(--wf-text); }
@@ -309,10 +310,10 @@ button[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; box-shad
   font-size: var(--wf-text-sm);
   color: var(--wf-muted);
 }
-@media (min-width: 980px) and (min-height: 501px) {
+@media (min-width: 721px) and (min-height: 501px) {
   #writingAwardStrip[aria-busy="true"] { min-height: 48px; padding-right: 14px; }
 }
-@media (max-width: 720px), (max-width: 940px) and (max-height: 500px) {
+@media (max-width: 720px), (max-height: 500px) {
   #writingAwardStrip[aria-busy="true"] { min-height: 46px; }
 }
 .lobby-pending #lobbyShelf:has(#projectBriefList:empty) { position: relative; }
@@ -334,6 +335,8 @@ button[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; box-shad
   min-height: calc(100svh - 30px);
   min-height: calc(100dvh - 30px);
 }
+/* 入场时书架下沿短暂进入视口。直达正文时不要让它成为浏览器的滚动锚点。 */
+.story-entry:has(#projectDetailTitle:focus) #projectsPanel { overflow-anchor: none; }
 .story-loading { margin: 0; }
 .story-loading::after {
   content: "";

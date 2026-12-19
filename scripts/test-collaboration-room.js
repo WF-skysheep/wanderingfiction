@@ -207,7 +207,8 @@ async function browserTest() {
     throw Error(url);
   };
   check(!el('awardsModal') && !document.getElementById('btnAwards'), 'standalone awards modal and nav button are removed');
-  strip.querySelector('.js-open-awards').click();
+  const awardButton = strip.querySelector('.js-open-awards');
+  awardButton.click();
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
   check(el('communityModal').classList.contains('show') && communityTab === 'profile' && el('communityTitle').textContent === '个人资料', 'award strip opens the plaza modal on the profile tab');
@@ -218,7 +219,9 @@ async function browserTest() {
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
   check(el('writingAwardStrip').textContent.includes('初试锋芒'), 'equipping award updates strip live');
+  check(strip.querySelector('.js-open-awards') === awardButton, 'profile and equip refresh keep the original award button');
   closeCommunity();
+  check(document.activeElement === awardButton, 'closing the awards wall returns focus to the trigger');
   communityDetail = { profile: sampleCreator, projects: [], coWrittenProjects: [], activities: [] };
   renderCommunityCreatorDetail();
   const detailText = el('communityCreatorDetail').textContent;

@@ -262,6 +262,15 @@ body[data-wf-page="practice"] .ink-pill:hover:not(:disabled) {
   body.practice-ready[data-wf-page="practice"] .topbar.writing-page-banner { display: flex; flex-wrap: wrap; }
   .practice-banner .banner-meta { flex: 1 1 20rem; }
 }
+@media (min-width: 480px) and (max-width: 660px) and (max-height: 500px) {
+  .practice-banner #bannerMeta {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0 6px;
+  }
+  .practice-banner #bannerMeta .quota-note { text-align: left; }
+  .practice-banner #bannerMeta .ink-pill { grid-area: 1 / 2 / 3 / 3; }
+}
 @media (max-height: 500px) {
   body.practice-ready[data-wf-page="practice"] .wrap { margin-top: 8px; gap: 8px; }
   body.practice-ready[data-wf-page="practice"] #practiceApp { gap: 8px; }

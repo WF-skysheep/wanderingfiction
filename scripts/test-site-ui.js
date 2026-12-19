@@ -478,7 +478,12 @@ async function exercise(today, admin) {
     for (let node = q('.module-nav'); node; node = node.offsetParent) top += node.offsetTop;
     return top;
   }
-  const desktopRows = new Map();
+  const workspaceRows = new Map();
+  function checkRowTop(width, label) {
+    const y = sectionTop();
+    if (workspaceRows.has(width)) check(Math.abs(workspaceRows.get(width) - y) <= 1, label + '跨页导航位置一致');
+    else workspaceRows.set(width, y);
+  }
   async function checkDesktopActions(summary) {
     const bar = q('.module-nav');
     const buttons = [...bar.querySelectorAll('button')];
@@ -508,9 +513,7 @@ async function exercise(today, admin) {
       label + '四个入口成组靠左，右侧进度与正文对齐');
       check(Math.abs(box.top - side.top) <= 1 && side.height === 48 && q(summary).scrollWidth <= q(summary).clientWidth + 1,
         label + '进度、导航同高且不发生换行');
-      const y = sectionTop();
-      if (desktopRows.has(width)) check(Math.abs(desktopRows.get(width) - y) <= 1, label + '跨页导航位置一致');
-      else desktopRows.set(width, y);
+      checkRowTop(width, label);
       for (const button of buttons) {
         const rect = button.getBoundingClientRect();
         const icon = button.querySelector('svg').getBoundingClientRect();
@@ -521,9 +524,36 @@ async function exercise(today, admin) {
         label + button.id + ' 图文单行对齐，按钮等宽可点击');
       }
     }
+    for (const [width, height] of [[320, 568], [480, 320], [568, 320], [660, 320], [768, 1024], [941, 640]]) {
+      frame.width = width;
+      frame.height = height;
+      await until(() => win.innerWidth === width && win.innerHeight === height, '更新工作区尺寸');
+      win.scrollTo({ top: 0, behavior: 'instant' });
+      await tick();
+      const label = summary + ' ' + width + '×' + height + ' ';
+      const side = q(summary).getBoundingClientRect();
+      const box = bar.getBoundingClientRect();
+      const first = buttons[0].getBoundingClientRect();
+      check(Math.abs(side.right - box.right) <= 1 && side.bottom <= box.top && side.height === (width > 720 ? 48 : 46) &&
+        q(summary).scrollWidth <= q(summary).clientWidth + 1 && doc().documentElement.scrollWidth <= width,
+      label + '工作区进度位于四个入口上方，不被大数值或佩戴勋章撑开 ' +
+        [side.right - box.right, side.bottom - box.top, side.height, q(summary).scrollWidth - q(summary).clientWidth, doc().documentElement.scrollWidth - width]);
+      check(Math.abs(first.left - box.left) <= 1 && Math.abs(buttons.at(-1).getBoundingClientRect().right - box.right) <= 1 &&
+        buttons.every(button => {
+          const rect = button.getBoundingClientRect();
+          return rect.height === 48 && Math.abs(rect.width - first.width) <= 1 &&
+            button.contains(doc().elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        }), label + '四个入口等宽可点击');
+      checkRowTop(width, label);
+      if (q('#writingAwardStrip')) {
+        check(q('.js-open-awards').offsetHeight >= 44 && (width === 480 || visible('.js-open-awards .award-pill')),
+          label + '勋章按钮保留点击面积，空间充足时展示佩戴称号');
+      }
+    }
     if (badge) [badge.textContent, badge.hidden] = previous;
     frame.width = 360;
-    await until(() => win.innerWidth === 360, '恢复手机宽度');
+    frame.height = 740;
+    await until(() => win.innerWidth === 360 && win.innerHeight === 740, '恢复手机尺寸');
   }
   const novelTop = sectionTop();
   await checkDesktopActions('#writingAwardStrip');
@@ -600,11 +630,12 @@ async function exercise(today, admin) {
   await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链不必等待慢书架');
   const shelfOffset = () => q('#projectBriefList').getBoundingClientRect().top - q('#lobbyShelf').getBoundingClientRect().top;
   const pendingShelf = shelfOffset();
-  doc().documentElement.style.overflowAnchor = 'none';
+  check(!CSS.supports('overflow-anchor: none') || getComputedStyle(q('#projectsPanel')).overflowAnchor === 'none',
+    '直链定位正文时，入场中的书架不可被用作滚动锚点');
   const storyTop = () => q('#projectDetailPanel').getBoundingClientRect().top;
   const firstTop = storyTop();
   check(firstTop >= 0 && firstTop < 32, '长篇直链跳过项目列表');
-  await Promise.all([q('main'), q('#projectDetailPanel')].flatMap(node =>
+  await Promise.all([q('main'), q('#projectsPanel'), q('#projectDetailPanel')].flatMap(node =>
     node.getAnimations().map(animation => animation.finished)));
   check(Math.abs(storyTop() - firstTop) <= 1, '直达正文时入场动画不能带偏阅读位置');
   // 在下一次 ResizeObserver 之前检查，避免短书架引起的滚动被误当成用户滚动。

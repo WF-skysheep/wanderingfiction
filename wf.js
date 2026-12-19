@@ -397,32 +397,36 @@ function renderWritingAwardStrip(summary) {
     ? `距离「${escapeHtml(nextWord.title)}」(${formatWordNumber(nextWord.threshold)} 字) 还差 ${formatWordNumber(nextWord.remaining)} 字`
     : '已达成最高字数荣誉「半百传世」';
   strip.classList.remove('hidden');
-  strip.innerHTML = `
-    <div class="award-strip-main">
-      <div class="award-strip-metrics">
-        <span class="award-strip-stat" title="累计有效字数">累计 <strong>${formatWordNumber(summary.totalWords)}</strong> 字</span>
-        <span class="award-strip-sep" aria-hidden="true">·</span>
-        <span class="award-strip-stat">今日 <strong>${formatWordNumber(summary.todayWords)}</strong> 字</span>
-        <span class="award-strip-sep" aria-hidden="true">·</span>
-        <span class="award-strip-stat">连更 <strong>${Number(summary.currentStreak || 0)}</strong> 天</span>
-        <span class="award-strip-sep" aria-hidden="true">·</span>
-        <span class="award-strip-stat">勋章 <strong>${Number(summary.unlockedCount || 0)} / ${Number(summary.totalCount || 16)}</strong></span>
-        ${summary.equippedAward ? awardPillHtml(summary.equippedAward) : ''}
-      </div>
-      <div class="award-strip-progress">
-        <div class="award-progress-track" aria-hidden="true">
-          <div class="award-progress-fill" style="width:${pct}%"></div>
-        </div>
-        <span class="award-strip-next">${nextHint}</span>
-      </div>
+  // 资料和勋章会在对话框中刷新。保留原生 dialog 记住的触发按钮，不中途换掉节点。
+  if (!strip.querySelector('.js-open-awards')) {
+    strip.innerHTML = `
+      <div class="award-strip-main"></div>
+      <button type="button" class="soft js-open-awards"></button>
+    `;
+    strip.onclick = () => {
+      strip.querySelector('.js-open-awards').focus({ preventScroll: true });
+      openProfileSection('communityProfileAwards');
+    };
+  }
+  strip.querySelector('.js-open-awards').innerHTML =
+    `写作勋章${summary.equippedAward ? awardPillHtml(summary.equippedAward) : ''}`;
+  strip.querySelector('.award-strip-main').innerHTML = `
+    <div class="award-strip-metrics">
+      <span class="award-strip-stat" title="累计有效字数">累计 <strong>${formatWordNumber(summary.totalWords)}</strong> 字</span>
+      <span class="award-strip-sep" aria-hidden="true">·</span>
+      <span class="award-strip-stat">今日 <strong>${formatWordNumber(summary.todayWords)}</strong> 字</span>
+      <span class="award-strip-sep" aria-hidden="true">·</span>
+      <span class="award-strip-stat">连更 <strong>${Number(summary.currentStreak || 0)}</strong> 天</span>
+      <span class="award-strip-sep" aria-hidden="true">·</span>
+      <span class="award-strip-stat">勋章 <strong>${Number(summary.unlockedCount || 0)} / ${Number(summary.totalCount || 16)}</strong></span>
     </div>
-    <button type="button" class="soft js-open-awards">写作勋章</button>
+    <div class="award-strip-progress">
+      <div class="award-progress-track" aria-hidden="true">
+        <div class="award-progress-fill" style="width:${pct}%"></div>
+      </div>
+      <span class="award-strip-next">${nextHint}</span>
+    </div>
   `;
-  // 整条进度条可点，直达「接力广场 → 个人资料 → 写作勋章墙」。
-  strip.onclick = () => {
-    strip.querySelector('.js-open-awards').focus({ preventScroll: true });
-    openProfileSection('communityProfileAwards');
-  };
 }
 
 function renderWritingAwardsWall(data) {
