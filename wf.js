@@ -5922,6 +5922,10 @@ function getAuthDestination() {
   const next = new URLSearchParams(location.search).get('next') || '';
   const labels = {
     'life.html': '人生进度条',
+    'life.html#day': '今日清单',
+    'life.html#goals': '目标',
+    'life.html#review': '复盘',
+    'life.html#shop': '生命商店',
     'worldbook.html': '个人归档',
     'practice.html': '练笔工坊',
     'practice.html#write': '今日练笔',

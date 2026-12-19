@@ -23,6 +23,13 @@ test('网页三大入口和窄屏导航与实际顺序相符', async () => {
   }
 });
 
+test('人生分区链接和登录回跳范围', async () => {
+  for (const text of [CORE_GUIDE, await ask('复盘可以收藏链接吗？')]) {
+    assert.match(text, /life\.html#day.*life\.html#goals.*life\.html#review.*life\.html#shop/);
+    assert.match(text, /登录.*回到该分区.*日期.*不会写入链接/);
+  }
+});
+
 test('网页大厅筛选与本机阅读进度', async () => {
   for (const text of [CORE_GUIDE, await ask('在哪里找我写过的小说？')]) {
     assert.match(text, /书名或创建者用户名/);

@@ -203,6 +203,25 @@ async function exercise(today, admin) {
   await until(() => visible('#projectsPanel'), '真实本地表单登录');
   check(calls('auth/me') === 2 && !calls('messages/unread-count'), '登录后消息与正文复用状态');
   await post('messages/mark-all-read', {});
+  await post('auth/logout', {});
+  await load('life.html#goals', '#authGateLoginLink');
+  check(q('#authGateTitle').textContent.includes('目标'), '目标直链需要说明登录去向');
+  frame.contentWindow.location.hash = '#review';
+  await until(() => q('#authGateTitle').textContent.includes('复盘'), '更换清单分区后更新提示');
+  check(q('#authGateLoginLink').getAttribute('href') === 'wf.html?next=life.html%23review' &&
+    !calls('life/tree') && !calls('life/review'), '访客保留复盘入口且不读取私人数据');
+  q('#authGateLoginLink').click();
+  await until(() => visible('#loginForm'), '分区直链打开登录');
+  check(q('#loginDestination').textContent === '登录后返回复盘', '登录前提示将返回复盘');
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginForm').requestSubmit();
+  await until(() => visible('#panel-review'), '登录后仍定位到复盘');
+  check(frame.contentWindow.location.hash === '#review' && calls('life/review') === 1 &&
+    !calls('life/shop'), '冷启动只读取当前额外分区');
+  q('.skip-link').click();
+  check(doc().activeElement === q('#tab-review') && frame.contentWindow.location.hash === '#review',
+    '跳到正文应聚焦当前复盘分区并保留直链');
   await post('projects', { name: '试阅', openingMode: 'manual', openingText: '旅人 回家' });
   const { day } = await post('life/day/' + today + '/daily', { title: '校对全文', points: 4 });
 

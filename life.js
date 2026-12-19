@@ -465,6 +465,11 @@
   // A reload belongs to this history entry. Opening Life from the home page
   // creates a fresh entry, so it still starts on today's list.
   let lastView = '';
+  let lastTab = '';
+  function linkedTab() {
+    return TABS.find(tab => location.hash === '#' + tab.id)?.id;
+  }
+
   function rememberView() {
     if (!state.user) return;
     const view = {
@@ -476,7 +481,10 @@
     const key = JSON.stringify(view);
     if (lastView === key) return;
     try {
-      history.replaceState({ ...history.state, wfLife: view }, '');
+      // 只有主动切换分区才改网址。日期、目标和筛选仍只留在当前历史条目。
+      const target = lastTab && lastTab !== view.tab ? '#' + view.tab : undefined;
+      history.replaceState({ ...history.state, wfLife: view }, '', target);
+      lastTab = view.tab;
       lastView = key;
     } catch { /* Embedded browsers may restrict access to history. */ }
   }
@@ -3585,10 +3593,21 @@
   // ---------- 启动 ----------
   // 门禁文案：未登录保持原有引导；已登录但未绑定邮箱时切换为强制绑定提示
   const AUTH_GATE_COPY = {
-    login: {
+    day: {
       title: '从今天的一件事开始',
       hint: '登录后，记下今天要做的事，或从长期目标中挑选下一步。',
-      button: '登录或注册',
+    },
+    goals: {
+      title: '查看目标',
+      hint: '登录后，查看主线与支线目标，把下一步排进清单。',
+    },
+    review: {
+      title: '查看复盘',
+      hint: '登录后，回顾完成记录、每周趋势和目标进展。',
+    },
+    shop: {
+      title: '进入生命商店',
+      hint: '登录后，查看积分和可兑换的奖励，或为自己设定新奖励。',
     },
     bind: {
       title: '请先绑定主流邮箱',
@@ -3597,17 +3616,37 @@
     },
   };
 
+  let gateMode = 'login';
   function setAuthGateMode(mode) {
-    const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : 'login'];
+    gateMode = mode;
+    const tab = linkedTab();
+    const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : tab || 'day'];
     const title = el('authGateTitle');
     const hint = el('authGateHint');
     const link = el('authGateLoginLink');
     const intro = el('authGateIntro');
     if (title) title.textContent = copy.title;
     if (hint) hint.textContent = copy.hint;
-    if (link) link.textContent = copy.button;
+    if (link) {
+      link.textContent = copy.button || '登录或注册';
+      const next = tab ? 'life.html#' + tab : 'life.html';
+      link.setAttribute('href', 'wf.html?next=' + encodeURIComponent(next));
+    }
     if (intro) intro.classList.toggle('hidden', mode === 'bind');
   }
+
+  function followTabLink() {
+    if (!el('authGate').classList.contains('hidden')) {
+      setAuthGateMode(gateMode);
+      return;
+    }
+    if (!document.body.classList.contains('life-ready')) return;
+    const tab = location.hash ? linkedTab() : 'day';
+    // 跳到正文等普通页内锚点不切换业务分区。
+    if (!tab || tab === state.tab) return;
+    handleAction('switch-tab', el('tab-' + tab)).catch(error => toast(userErrorMessage(error), true));
+  }
+  window.addEventListener('hashchange', followTabLink);
 
   async function bootstrap() {
     try {
@@ -3632,9 +3671,12 @@
       setAuthGateMode('login');
       state.user = me.user;
       restoreView();
+      const entryHash = location.hash;
+      state.tab = linkedTab() || state.tab;
       state.dailyQuick = readQuickDraft(`day:${state.date}`);
       el('authGate').classList.add('hidden');
-      el('whoami').textContent = '正在读取清单…';
+      const section = TABS.find(tab => tab.id === state.tab);
+      el('whoami').textContent = state.tab === 'day' ? '正在读取清单…' : `正在读取${section.label}…`;
       document.documentElement.dataset.sessionState = 'pending';
       await refresh();
       delete document.documentElement.dataset.sessionState;
@@ -3642,6 +3684,7 @@
       el('lifeApp').classList.remove('hidden');
       el('walletBar').classList.remove('hidden');
       document.body.classList.add('life-ready');
+      if (location.hash !== entryHash) followTabLink();
       observeCalendar();
     } catch {
       el('authGate').classList.add('hidden');

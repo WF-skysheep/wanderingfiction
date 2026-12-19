@@ -151,6 +151,19 @@
   document.addEventListener('DOMContentLoaded', () => {
     if (document.body.dataset.wfPage === 'home') delete root.dataset.sessionState;
     applyAppearance(root.dataset.appearance);
+    // 练笔、人生用地址片段定位分区，原生跳转到 #main 会覆盖当前分区。
+    document.querySelector('.skip-link[href="#main"]')?.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const main = document.getElementById('main');
+      if (!main) return;
+      const selected = main.querySelector('.module-nav [role="tab"][aria-selected="true"]');
+      const tab = selected?.getClientRects().length ? selected : null;
+      event.preventDefault();
+      if (!tab && !main.hasAttribute('tabindex')) main.tabIndex = -1;
+      (tab || main).focus({ preventScroll: true });
+      const target = tab ? tab.closest('.module-nav').parentElement : main;
+      target.scrollIntoView({ behavior: 'instant', block: 'start' });
+    });
     document.addEventListener('click', event => {
       if (!event.target.closest('#appearanceToggle, [data-appearance-toggle]')) return;
       setAppearance(nextTheme(root.dataset.appearance), { sync: true });

@@ -106,10 +106,10 @@ async function runBrowser(width, today) {
     field.dispatchEvent(new Event(event, { bubbles: true }));
   }
   const date = value => input('#dateInput', value, 'change');
-  async function openPage(reload = false) {
+  async function openPage(reload = false, url = '/life.html') {
     const loaded = new Promise(resolve => { frame.onload = resolve; });
     if (reload) frame.contentWindow.location.reload();
-    else frame.src = '/life.html';
+    else frame.src = url;
     await loaded;
     await until(() => q('.daily-quick-form') && frame.contentDocument.body.classList.contains('life-ready'),
       '登录后工作台或紧凑页首未就绪');
@@ -449,6 +449,29 @@ async function runBrowser(width, today) {
     check(frame.contentWindow.history.length === originalLength && !network().requests.some(key => key.startsWith('POST ')), '不应新增历史或发送操作');
     await openPage();
     check(q('#dateInput').value === today && q('#tab-day').classList.contains('active'), '新入口应回到今天');
+    fits();
+  });
+
+  await test('分区直链、键盘和站内切换只更新片段，不泄露清单输入', async () => {
+    await openPage(false, '/life.html?source=check#shop');
+    const win = frame.contentWindow;
+    const len = win.history.length;
+    const selected = key => q('#tab-' + key).getAttribute('aria-selected') === 'true';
+    check(selected('shop'), '商店链接不应回到日常');
+    win.history.replaceState({ ...win.history.state, retained: true }, '');
+    click('#tab-day');
+    input('.daily-quick-title', '分区链接保留本地输入');
+    q('#tab-day').focus({ preventScroll: true });
+    q('#tab-day').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    check(selected('goals') && win.location.hash === '#goals', '键盘切换应同步目标链接');
+    click('#tab-review');
+    check(win.location.hash === '#review' && win.location.search === '?source=check' &&
+      win.history.length === len && win.history.state.retained, '切换分区保留查询和原历史信息');
+    check(!JSON.stringify(win.history.state).includes('分区链接保留'), '不把清单输入写入历史');
+    win.location.hash = '#day';
+    await until(() => selected('day'), '同页更换片段切换分区');
+    check(q('.daily-quick-title').value === '分区链接保留本地输入', '换分区不能丢快加草稿');
+    input('.daily-quick-title', '');
     fits();
   });
 

@@ -61,6 +61,7 @@ async function main() {
   const mainPages = ['index.html', 'wf.html', 'practice.html', 'life.html'];
   for (const fileName of mainPages) {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
+    assert.ok(html.includes('src="./site-config.js?v=7"'), `${fileName} 跳到正文脚本缓存号不一致`);
     assert.ok(html.includes('site-assistant.css') && html.includes('site-assistant.js'), `${fileName} 缺少 AI 助手`);
     assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
     assert.ok(html.includes('site-tokens.css'), `${fileName} 缺少全站设计令牌`);
@@ -86,7 +87,7 @@ async function main() {
   assert.ok(homeHtml.includes('href="./home.css?v=4"'), '首页样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=28"'), '人生进度条工作台样式需要有明确缓存版本');
-  assert.ok(lifeHtml.includes('src="./life.js?v=33"'), '人生进度条逻辑更新需要升级脚本缓存版本');
+  assert.ok(lifeHtml.includes('src="./life.js?v=34"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('href="./wf.css?v=47"'), '小说工作台样式需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="home-button"/g) || []).length, 3, '首页保留三个核心入口');
@@ -100,6 +101,7 @@ async function main() {
     assert.ok(fs.statSync(path.join(siteRoot, imageName)).size < 220 * 1024, `${imageName} 首页图片应保持轻量`);
   }
   const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
+  assert.ok(archiveHtml.includes('src="./site-config.js?v=7"'), '归档页跳到正文脚本缓存号不一致');
   assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261219-sections1"'), '归档页公共页头样式缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry10"'), '归档页账号恢复脚本缓存号不一致');
   assert.ok(archiveHtml.includes('name="robots" content="noindex, nofollow"'), 'worldbook.html 归档页缺少防收录 meta');

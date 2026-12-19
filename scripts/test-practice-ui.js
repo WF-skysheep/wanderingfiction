@@ -142,6 +142,12 @@ async function exercise(account, other, texts) {
   await until(() => q('#tab-ledger')?.getAttribute('aria-selected') === 'true', '表单登录后应回到流水');
   check(frame.contentWindow.location.hash === '#ledger', '保留登录前请求的分区');
   await until(() => visible('#ledgerList .empty-state'), '练笔前应读到空流水');
+  const ledgerHistory = frame.contentWindow.history.length;
+  q('.skip-link').click();
+  await tick();
+  check(doc().activeElement === q('#tab-ledger') && visible('#panel-ledger') &&
+    frame.contentWindow.location.hash === '#ledger' && frame.contentWindow.history.length === ledgerHistory,
+    '跳到正文应聚焦当前流水分区并保留地址和返回记录');
   q('#tab-store').click();
   const storeBalance = () => Number(text('#inkAccountCard strong').replace(/[^\d]/g, ''));
   await until(() => storeBalance() === 3000, '练笔前查看商城余额');
