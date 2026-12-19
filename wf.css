@@ -2421,6 +2421,14 @@ body:has(.reader-mask[open]) { overflow: hidden; }
 }
 #readerDetail[hidden] { display: none; }
 #readerLocation, #readerDetail:hover { color: var(--wf-gold); }
+/* 用本书最长的段号与百分比预留宽度，进度更新时不挤动工具栏。 */
+#readerLocation { text-align: end; }
+#readerLocation::after {
+  content: attr(data-longest);
+  display: block;
+  height: 0;
+  visibility: hidden;
+}
 #projectDetail .reader-return {
   display: block;
   min-height: 44px;
@@ -2528,14 +2536,38 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   #readerToc.many-segments { height: calc(100dvh - var(--wf-space-4)); }
 }
 #readerShell .reader-paper, #projectDetail .line-content { overflow-wrap: anywhere; }
+#readerBookTitle { font-size: clamp(24px, 7vw, 32px); text-wrap: balance; }
+@media (max-width: 940px), (pointer: coarse) {
+  #readerMask :is(.reader-tools button, .mode-control),
+  #readerToc :is(.reader-toc-head, .reader-toc-jumps) button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 @media (max-width: 720px) {
   #readerMask .reader-bar { gap: 5px; padding: 4px 12px 9px; }
   #readerTitle { flex: 1 1 0; }
+  #readerMeta { margin-bottom: 20px; padding-bottom: 12px; }
   #readerDetail { gap: 4px; padding-inline: 2px; }
   #readerMask .reader-tools { width: 100%; justify-content: space-between; gap: 5px; }
-  #readerMask .reader-tools button { min-width: 44px; min-height: 44px; padding: 6px 8px; }
+  #readerMask .reader-tools button { padding: 6px 8px; }
   #readerClose { order: 1; }
   #readerCopy, #readerExport { order: 2; flex: 1; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #readerMask > .reader-bar {
+    gap: 5px;
+    padding: 4px max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
+  }
+  #readerTitle { flex: 1 1 30px; font-size: 13px; }
+  #readerDetail { gap: 4px; padding-inline: 2px; }
+  #readerMask .reader-tools { flex: 0 0 auto; width: auto; gap: 4px; justify-content: flex-end; }
+  #readerMask :is(.reader-tools button, .mode-control) { padding: 4px 7px; }
+  #readerTocButton::before { display: none; }
+  #readerCopy, #readerExport { flex: 0 0 auto; }
+  #readerShell .reader-paper { padding-top: 14px; }
+  #readerBookTitle { font-size: clamp(22px, 3.4vw, 28px); margin-bottom: 4px; }
+  #readerMeta { padding-bottom: 9px; margin-bottom: 14px; }
 }
 
 .reader-tools button {

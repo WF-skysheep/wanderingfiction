@@ -328,6 +328,34 @@ async function exercise(today, admin) {
   q('.js-reader').click();
   check(q('#readerShell').clientWidth <= Number(frame.width) && q('#readerClose').getBoundingClientRect().right <= Number(frame.width),
     '无空格长书名也能在手机上读到完整一行并点到关闭');
+  const resizeReader = async (width, height) => {
+    frame.width = width;
+    frame.height = height;
+    await until(() => frame.contentWindow.innerWidth === width && frame.contentWindow.innerHeight === height,
+      '阅读区按当前设备方向重排');
+    await tick();
+  };
+  await resizeReader(320, 568);
+  check(q('#readerBookTitle').textContent === novelName && q('#readerBody').getBoundingClientRect().top <= 568 - 36,
+    '小屏完整显示长书名后首屏仍能看到正文');
+  for (const [width, height] of [[568, 320], [667, 375], [844, 390]]) {
+    await resizeReader(width, height);
+    const toolbar = q('#readerMask .reader-bar');
+    const tools = [...toolbar.querySelectorAll('button')].filter(button => button.offsetWidth);
+    check(tools.length === 7 && tools.every(button => button.offsetWidth >= 44 && button.offsetHeight >= 44),
+      '横屏阅读操作保持触摸尺寸');
+    const top = q('#readerShell').getBoundingClientRect().top;
+    const titleWidth = q('#readerTitle').offsetWidth;
+    check(top <= 60 && titleWidth >= 30 && toolbar.scrollWidth <= toolbar.clientWidth + 1,
+      '横屏阅读工具栏一行显示且保留书名');
+    q('#readerShell').scrollTop = q('#readerShell').scrollHeight;
+    await until(() => q('#readerLocation').textContent.includes('100%'), '手动翻到书末');
+    check(Math.abs(q('#readerShell').getBoundingClientRect().top - top) <= 1 &&
+      q('#readerTitle').offsetWidth === titleWidth, '进度字数变化不挤动书名或正文');
+    q('#readerShell').scrollTop = 0;
+    await until(() => q('#readerLocation').textContent.endsWith('· 0%'), '回到正文起点');
+  }
+  await resizeReader(360, 740);
   q('#readerShell').scrollTop = 360;
   q('#readerClose').click();
   const otherBook = await post('projects', { name: '另一本书', openingMode: 'manual', openingText: '这是另一本书。' });

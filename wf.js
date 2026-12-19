@@ -4307,6 +4307,10 @@ function saveReaderPosition() {
   } catch { /* Storage is optional. */ }
 }
 
+function readerLocationText(current, total, percent) {
+  return total ? `第 ${current} / ${total} 段 · ${percent}%` : '';
+}
+
 function updateReaderProgress() {
   if (!readerProject) return;
   const max = readerShell.scrollHeight - readerShell.clientHeight;
@@ -4322,7 +4326,7 @@ function updateReaderProgress() {
   if (readerJump && Math.abs(readerJump.top - readerShell.scrollTop) > 1) readerJump = null;
   const index = readerJump?.index ?? (mark?.endId ? lines.length - 1 : mark?.segment ?? 0);
   const current = index + 1;
-  const location = lines.length ? `第 ${current} / ${lines.length} 段 · ${Math.round(ratio * 100)}%` : '';
+  const location = readerLocationText(current, lines.length, Math.round(ratio * 100));
   if (el('readerLocation').textContent !== location) el('readerLocation').textContent = location;
   return current - 1;
 }
@@ -4343,6 +4347,7 @@ function openReader(pid) {
   el('readerExport').style.display = canExport ? '' : 'none';
   el('readerTocButton').disabled = !st.segs;
   el('readerDetail').hidden = !st.segs;
+  el('readerLocation').dataset.longest = readerLocationText(st.segs, st.segs, 100);
   try {
     const n = Number(localStorage.getItem(READER_FONT_KEY) ?? 1);
     readerFont = READER_FONTS[n] ? n : 1;
