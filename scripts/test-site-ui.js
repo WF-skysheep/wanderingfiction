@@ -30,6 +30,7 @@ async function exercise(today, admin) {
   }
   const calls = name => frame.contentWindow.performance.getEntriesByType('resource')
     .filter(entry => new URL(entry.name).pathname === '/wf/api/' + name).length;
+  const hold = name => fetch('/hold/' + name, { method: 'POST' });
   function checkMasthead() {
     const header = q('.home-header').getBoundingClientRect();
     const label = frame.width + '×' + frame.height;
@@ -269,8 +270,27 @@ async function exercise(today, admin) {
     const rect = control.getBoundingClientRect();
     check(rect.left >= 0 && rect.right <= 320, '首页标题不应挤走助手的关闭或发送按钮');
   }
-  frame.width = 360;
   const assistantInput = q('.wfai-input');
+  const chat = q('.wfai-messages');
+  check(chat.tabIndex === 0 && chat.getAttribute('aria-label'), '键盘可进入对话阅读历史');
+  frame.width = 667;
+  frame.height = 320;
+  await tick();
+  assistantInput.value = '长问题和多行粘贴\n'.repeat(20);
+  assistantInput.dispatchEvent(new Event('input'));
+  check(chat.clientHeight >= 140, '横屏写长问题也能看到先前回答');
+  check([...doc().querySelectorAll('.wfai-panel button, .wfai-input')]
+    .every(node => node.offsetWidth >= 44 && node.offsetHeight >= 44), '横屏助手保留 44px 触控目标');
+  check(assistantInput.scrollHeight - assistantInput.scrollTop - assistantInput.clientHeight <= 2, '多行输入应显示末尾光标');
+  assistantInput.setSelectionRange(2, 2);
+  assistantInput.scrollTop = 0;
+  assistantInput.dispatchEvent(new Event('input'));
+  check(!assistantInput.scrollTop && assistantInput.selectionStart === 2, '修改前文不自动跳到末尾');
+  assistantInput.value = '';
+  assistantInput.dispatchEvent(new Event('input'));
+  frame.width = 360;
+  frame.height = 740;
+  await tick();
   const ask = text => {
     assistantInput.value = text;
     q('.wfai-composer').requestSubmit();
@@ -282,12 +302,27 @@ async function exercise(today, admin) {
   ask(question);
   await until(() => q('.wfai-messages').textContent.includes('最后一行'), '原样重试成功且历史没有带上失败问题');
   check(doc().querySelectorAll('.wfai-message-user').length === 1, '重试只有一个问题');
+  const answerInset = () => chat.lastElementChild.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+  await until(() => answerInset() >= 0 && answerInset() <= 22, '长回答收到时应从第一行开始阅读');
+  chat.scrollTo({ top: 284, behavior: 'instant' });
+  q('.wfai-icon-button[aria-label="关闭助手"]').click();
+  q('#assistantToggle').click();
+  await tick();
+  check(Math.abs(chat.scrollTop - 284) < 2, '临时关闭助手后保留阅读位置');
+  await hold('assistant');
+  ask('继续说明');
+  await until(() => chat.scrollHeight - chat.clientHeight - chat.scrollTop < 2, '发出新问题后能看到等待提示');
+  chat.scrollTo({ top: 313, behavior: 'instant' });
+  await hold('release');
+  await until(() => chat.textContent.includes('下一条回答'), '接收后续回答');
+  await tick();
+  check(Math.abs(chat.scrollTop - 313) < 2, '等待期间回看上文，回复到达后保留原位');
   ask('暂不发送');
   check(q('.wfai-send').getAttribute('aria-label') === '停止等待', '等待时发送按钮可以终止本次等待');
   q('.wfai-send').click();
   check(assistantInput.value === '暂不发送' && !visible('.wfai-typing'), '停止等待后恢复问题');
   const conversationKey = Object.keys(localStorage).find(key => key.startsWith('wf_site_assistant_history_v2:'));
-  check(conversationKey && JSON.parse(localStorage.getItem(conversationKey)).length === 2, '本机只保存完整的一对问答');
+  check(conversationKey && JSON.parse(localStorage.getItem(conversationKey)).length === 4, '本机只保存两组完整问答');
   localStorage.setItem(conversationKey, '[]');
   await until(() => !q('.wfai-messages').textContent.includes(question), '另一窗口清空对话后本页同步清空');
   check(assistantInput.value === '暂不发送', '另一页清空对话不丢弃尚未发送的输入');
@@ -340,7 +375,6 @@ async function exercise(today, admin) {
 
   // Hold a single route in the isolated server. The footer must not be a
   // clickable placeholder for the list, even on a warm session.
-  const hold = name => fetch('/hold/' + name, { method: 'POST' });
   await hold('tree');
   await load('life.html', '#whoami');
   await until(() => q('#whoami').textContent.includes('正在读取清单'), '清单加载状态');
@@ -775,8 +809,12 @@ async function main() {
         .then(result => fetch('/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result) }));
     </script>`));
     let attempts = 0;
-    app.post('/wf/api/assistant/chat', express.json(), (req, res) => {
+    app.post('/wf/api/assistant/chat', express.json(), async (req, res) => {
       if (!attempts++) return res.status(503).json({ error: '助手暂不可用' });
+      if (req.body.question === '继续说明' && req.body.history.length === 2) {
+        await held?.ready;
+        return res.json({ answer: '下一条回答' });
+      }
       if (req.body.history.length) return res.status(400).json({ error: '历史包含未成功的提问' });
       res.json({ answer: '进度说明'.repeat(350) + '最后一行' });
     });
@@ -787,7 +825,8 @@ async function main() {
         held = null;
       } else {
         const key = req.params.key;
-        const path = key.startsWith('story-') ? '/wf/api/projects/' + key.slice(6)
+        const path = key === 'assistant' ? '/wf/api/assistant/chat'
+          : key.startsWith('story-') ? '/wf/api/projects/' + key.slice(6)
           : key === 'tree' ? '/wf/api/life/tree' : '/wf/api/projects';
         held = { path };
         held.ready = new Promise(resolve => { held.release = resolve; });

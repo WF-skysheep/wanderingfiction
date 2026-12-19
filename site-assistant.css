@@ -26,13 +26,16 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
 .wfai-panel:not([open]) { display: none; }
 .wfai-panel::backdrop { background: rgb(0 0 0 / 24%); }
 .wfai-panel {
+  --wfai-gap: 18px;
+  --wfai-edge: min(var(--wfai-gap), calc(var(--wfai-visible, 100dvh) * .035));
+  --wfai-bottom: max(var(--wfai-edge), calc(env(safe-area-inset-bottom) - var(--wfai-lift, 0px)));
   position: fixed;
   top: auto;
   left: auto;
-  right: max(18px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
+  right: max(var(--wfai-gap), env(safe-area-inset-right));
+  bottom: calc(var(--wfai-bottom) + var(--wfai-lift, 0px));
   max-width: none;
-  max-height: none;
+  max-height: calc(var(--wfai-visible, 100dvh) - max(var(--wfai-edge), env(safe-area-inset-top)) - var(--wfai-bottom));
   padding: 0;
   margin: 0;
   color: inherit;
@@ -40,6 +43,7 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
   width: min(384px, calc(100vw - 32px));
   height: min(590px, calc(100dvh - 48px));
   min-height: 0;
+  container: wfai / size;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
@@ -100,10 +104,13 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
   gap: 4px;
 }
 
+body[data-wf-page] dialog.wfai-panel .wfai-icon-button {
+  width: 44px;
+  height: 44px;
+}
+
 .wfai-icon-button {
   display: grid;
-  width: 34px;
-  height: 34px;
   padding: 0;
   place-items: center;
   border: 1px solid transparent;
@@ -133,6 +140,11 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
   scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
   scrollbar-width: thin;
   background: var(--wf-field);
+}
+
+.wfai-messages:focus-visible {
+  outline: 2px solid var(--wf-ui-focus);
+  outline-offset: -2px;
 }
 
 .wfai-message {
@@ -207,11 +219,12 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
   background: var(--home-surface, #171a21);
 }
 
-.wfai-input {
+.wfai-root .wfai-panel .wfai-composer .wfai-input {
   width: 100%;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   max-height: 116px;
+  max-height: clamp(44px, 24cqh, 116px);
   resize: none;
   flex: 1;
   padding: 10px 11px;
@@ -221,8 +234,8 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
   color: var(--home-text, #f2ece1);
   background: var(--wf-field);
   font: inherit;
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 16px;
+  line-height: 1.375;
   transition: border-color 160ms ease, background-color 160ms ease;
 }
 
@@ -230,17 +243,16 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
   color: var(--wf-faint);
 }
 
-.wfai-input:focus {
-  outline: none;
+.wfai-root .wfai-panel .wfai-composer .wfai-input:focus {
   border-color: var(--home-accent-ink, #f08060);
   background: var(--wf-field);
 }
 
 .wfai-send {
   display: grid;
-  width: 42px;
-  height: 42px;
-  flex: 0 0 42px;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
   padding: 0;
   place-items: center;
   border: 1px solid var(--home-accent, #c94628);
@@ -276,19 +288,19 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
   }
 }
 
-@media (max-width: 660px) {
-  .wfai-root, .wfai-panel {
+@media (max-width: 660px), (max-width: 940px) and (max-height: 560px) {
+  .wfai-root {
     right: max(10px, env(safe-area-inset-right));
     bottom: max(10px, env(safe-area-inset-bottom));
   }
 
   .wfai-panel {
-    width: calc(100vw - 20px);
+    --wfai-gap: 10px;
+    width: min(720px, calc(100vw - max(10px, env(safe-area-inset-left)) - max(10px, env(safe-area-inset-right))));
     height: min(78dvh, 610px);
     min-height: 0;
   }
 
-  .wfai-send { flex-basis: 44px; }
   .wfai-header {
     min-height: 64px;
   }
@@ -299,14 +311,28 @@ html:has(.wfai-panel[open]) { overflow: hidden; }
 
   .wfai-bubble {
     max-width: 90%;
-    font-size: 13px;
   }
 }
 
 @media (max-height: 560px) {
-  .wfai-panel {
-    height: calc(100dvh - 36px);
-  }
+  .wfai-panel { height: 100dvh; }
+}
+
+/* 横屏和软键盘都会压缩可读空间，按面板本身高度收起副标题。 */
+@container wfai (max-height: 400px) {
+  .wfai-header { min-height: 0; padding: 2px 6px 2px 12px; }
+  .wfai-context { display: none; }
+  .wfai-messages { padding: 10px; }
+  .wfai-composer { padding: 6px 8px; }
+  .wfai-bubble { padding: 7px 11px; }
+}
+
+@container wfai (max-height: 200px) {
+  .wfai-header { padding-block: 0; }
+  .wfai-composer { padding-block: 2px; }
+  .wfai-messages { padding-block: 3px; }
+  .wfai-message { margin-bottom: 4px; }
+  .wfai-bubble { padding-block: 3px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

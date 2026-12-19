@@ -120,7 +120,9 @@
   header.append(heading, headerActions);
 
   const messages = element('div', 'wfai-messages');
+  messages.tabIndex = 0;
   messages.setAttribute('role', 'log');
+  messages.setAttribute('aria-label', '助手对话');
   messages.setAttribute('aria-live', 'polite');
   messages.setAttribute('aria-relevant', 'additions');
 
@@ -149,13 +151,36 @@
   if (!launcher.isConnected) root.append(launcher);
   document.body.append(root);
 
-  let scrollFrame;
-  function scrollToLatest() {
-    if (scrollFrame) return;
-    scrollFrame = window.requestAnimationFrame(() => {
-      scrollFrame = null;
-      messages.scrollTop = messages.scrollHeight;
-    });
+  // 只记住本页面板的阅读位置。用可见消息定位，避免裁掉旧问答时带动正在看的内容。
+  let closedView = null;
+  function readingView() {
+    if (!panel.open) return closedView;
+    const top = messages.getBoundingClientRect().top;
+    const row = [...messages.children].find(node => node.getBoundingClientRect().bottom > top);
+    if (!row) return null;
+    return {
+      row,
+      inset: row.getBoundingClientRect().top - top,
+      atEnd: messages.scrollHeight - messages.scrollTop - messages.clientHeight <= 16,
+    };
+  }
+
+  function positionConversation(view, animate = false) {
+    if (!panel.open) {
+      closedView = view;
+      return;
+    }
+    const last = messages.lastElementChild;
+    if (!last) return;
+    // 跨标签同步可能替换节点。仅当原消息仍在时保留该位置。
+    const saved = view && (messages.contains(view.row) ? view.row : [...messages.children].find(
+      row => row.className === view.row.className && row.textContent === view.row.textContent
+    ));
+    const row = saved || last;
+    const offset = row.getBoundingClientRect().top - messages.getBoundingClientRect().top;
+    // 短回答完整露出，超出一屏的回答从第一行开始。
+    const top = messages.scrollTop + offset - (saved ? view.inset : 10);
+    messages.scrollTo({ top, behavior: !saved && animate ? 'auto' : 'instant' });
   }
 
   function renderMessage(role, content, options = {}) {
@@ -163,7 +188,6 @@
     const bubble = element('div', 'wfai-bubble', content);
     row.append(bubble);
     messages.append(row);
-    scrollToLatest();
     return row;
   }
 
@@ -175,30 +199,54 @@
     bubble.append(element('span'), element('span'), element('span'));
     row.append(bubble);
     messages.append(row);
-    scrollToLatest();
+    positionConversation(null);
     return row;
   }
 
-  function renderConversation() {
+  function renderConversation(view = null) {
     refreshConversation();
     messages.replaceChildren();
     if (!conversation.length) {
       renderMessage('assistant', '你好，我可以解答 WF 各项功能和操作问题。');
-      conversationRendered = true;
-      return;
-    }
-    for (const message of conversation) {
-      renderMessage(message.role, message.content);
+    } else {
+      for (const message of conversation) renderMessage(message.role, message.content);
     }
     conversationRendered = true;
+    positionConversation(view);
   }
 
   function ensureConversationRendered() {
-    if (!conversationRendered) renderConversation();
+    if (!conversationRendered) {
+      const view = readingView();
+      renderConversation(view?.atEnd ? null : view);
+    }
+  }
+
+  // 软键盘可能只缩小 visualViewport，固定定位仍以布局视口为准。
+  function fitPanel() {
+    const viewport = window.visualViewport;
+    if (!panel.open || !viewport) return;
+    const adjust = Math.abs(viewport.scale - 1) < .01 && viewport.height < window.innerHeight - 1;
+    const height = adjust ? Math.floor(viewport.height) + 'px' : '';
+    const lift = adjust ? Math.max(0, Math.ceil(window.innerHeight - viewport.height - viewport.offsetTop)) + 'px' : '';
+    if (panel.style.getPropertyValue('--wfai-visible') === height &&
+        panel.style.getPropertyValue('--wfai-lift') === lift) return;
+    const follow = readingView()?.atEnd;
+    const followInput = input.scrollHeight - input.clientHeight - input.scrollTop <= 2;
+    panel.style.setProperty('--wfai-visible', height);
+    panel.style.setProperty('--wfai-lift', lift);
+    if (followInput && input.value && input.selectionStart === input.value.length) input.scrollTop = input.scrollHeight;
+    if (follow) positionConversation(null);
   }
 
   function setOpen(open) {
-    if (!open && panel.open) panel.close();
+    if (!open && panel.open) {
+      closedView = readingView();
+      panel.close();
+      window.visualViewport?.removeEventListener('resize', fitPanel);
+      window.visualViewport?.removeEventListener('scroll', fitPanel);
+      window.removeEventListener('resize', resizeInput);
+    }
     root.classList.toggle('wfai-open', open);
     if (open && !panel.open) panel.showModal();
     if (!open) launcher.focus({ preventScroll: true });
@@ -206,10 +254,15 @@
     launcher.setAttribute('aria-label', open ? '关闭 WF AI 助手' : '打开 WF AI 助手');
     launcher.title = open ? '关闭 WF AI 助手' : '打开 WF AI 助手';
     if (open) {
+      fitPanel();
+      window.visualViewport?.addEventListener('resize', fitPanel);
+      window.visualViewport?.addEventListener('scroll', fitPanel);
+      window.addEventListener('resize', resizeInput);
       refreshConversation();
-      if (!pending) ensureConversationRendered();
       if (input.value) resizeInput();
-      scrollToLatest();
+      if (!pending && !conversationRendered) renderConversation(closedView?.atEnd ? null : closedView);
+      else positionConversation(closedView);
+      closedView = null;
       if (input.disabled) sendButton.focus();
       else input.focus();
     }
@@ -233,15 +286,23 @@
   }
 
   function resizeInput() {
+    if (!panel.open) return;
+    const follow = messages.scrollHeight - messages.scrollTop - messages.clientHeight <= 2;
     input.style.height = 'auto';
-    input.style.height = `${Math.min(input.scrollHeight, 116)}px`;
+    if (input.value) input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
+    // WebKit 在多行粘贴后可能仍停在首行。仅光标位于末尾时跟随输入。
+    if (input.value && input.selectionStart === input.value.length) input.scrollTop = input.scrollHeight;
+    if (follow) messages.scrollTo({ top: messages.scrollHeight, behavior: 'instant' });
   }
 
   function restoreQuestion(text, error) {
-    renderConversation();
-    if (error) renderMessage('assistant', error, { error: true });
     input.value = text;
     resizeInput();
+    renderConversation();
+    if (error) {
+      renderMessage('assistant', error, { error: true });
+      positionConversation(null);
+    }
     if (panel.open) input.focus();
   }
 
@@ -294,6 +355,7 @@
     conversation = null;
     conversationRendered = false;
     messages.replaceChildren();
+    closedView = null;
     if (switching) {
       input.value = '';
       input.style.height = '';
@@ -346,12 +408,15 @@
       conversation.push({ role: 'user', content: question }, { role: 'assistant', content: answer });
       conversation = conversation.slice(-MAX_STORED_MESSAGES);
       saveConversation();
+      const view = readingView();
+      const anchor = view?.atEnd ? null : view;
       if (conversationRendered) {
         // Append just the new reply so screen readers don't repeat the entire chat.
         typing.remove();
         renderMessage('assistant', answer);
         while (messages.childElementCount > MAX_STORED_MESSAGES) messages.firstElementChild.remove();
-      } else renderConversation();
+        positionConversation(anchor, true);
+      } else renderConversation(anchor);
     } catch (error) {
       if (pending !== request) return;
       const message = controller.signal.aborted ? '等待回复超时，请重试。'
