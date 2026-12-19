@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 18:41:22 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "26d950d"
 summary: "流浪小说从书架打开短篇与直链统一标题落点，转屏跟随标题或原书，搜索未完可返回筛选"
 files_changed:
@@ -37,7 +37,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 和 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 浏览器套件通过。
 - 隔离数据库与独立作者、读者，Chromium / WebKit 覆盖 320 至 1280px 共七种视口。390×844 两端加载、回执、重开均距顶 10px，横屏主要按钮 44px，桌面两栏不受影响。
 - 普通及减少动态效果复测直链迟到书架、迟到工作台、转屏、提前返回和继续阅读。主动滚动 255px 后详情维持在 -245px，搜索中返回时焦点在当前筛选。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `e8f041b78c` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r12-e8f041b7.Pg61LD4V`。
+- 静态发布，部署前后 SHA-256 一致。公网六个页面地址、22 个资源与提交字节匹配，wf.html 旧 ETag 返回 200，新 ETag 返回 304，四个服务探针正常。
+- Chromium 和 WebKit 无登录访问五个页面无脚本或资源错误，注册、忘记密码页仍可见垃圾箱提醒。现无可用真实登录，线上书架、正文与绑定流程未实登验收，未发邮件，未改线上用户数据。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
