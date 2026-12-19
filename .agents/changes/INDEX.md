@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 18:41 | `frontend` | `committed-local` | 流浪小说从书架打开短篇与直链统一标题落点，转屏跟随标题或原书，搜索未完可返回筛选 | [2026-12-19-1841-novel-story-entry.md](./2026-12-19-1841-novel-story-entry.md) |
 | 2026-12-19 18:29 | `frontend` | `deployed-aliyun` | 积分栏滚动将到顶时切换分区保持对齐，避免浏览器在转屏后跟随入场内容 | [2026-12-19-1829-life-wallet-tab-anchor.md](./2026-12-19-1829-life-wallet-tab-anchor.md) |
 | 2026-12-19 18:22 | `fullstack` | `deployed-aliyun` | 查看练笔档案和墨滴无需出题，精简空档案，旧稿独立读取正确倍率并保留弱项预选 | [2026-12-19-1822-practice-on-demand-archive.md](./2026-12-19-1822-practice-on-demand-archive.md) |
 | 2026-12-19 18:13 | `fullstack` | `deployed-aliyun` | 练笔旧页保存和送评先核对版本，支持并排查看差异、保留未同步稿与明确选择 | [2026-12-19-1813-practice-draft-versions.md](./2026-12-19-1813-practice-draft-versions.md) |

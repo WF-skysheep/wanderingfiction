@@ -186,19 +186,21 @@ async function bootstrap() {
   if (openOpeningRequested) openComposer();
   if (!direct) return loading;
   el('returnProjectList').hidden = false;
-  focusProjectPanel();
-  await keepStoryInView(requestedProjectId, loading);
+  const headingFocus = focusProjectPanel();
+  await keepStoryInView(requestedProjectId, loading, headingFocus);
 }
 
 // A slow shelf can grow *above* the first paragraph. Some browsers compensate
 // for this automatically. Correct only the remaining displacement while the
 // initial requests are outstanding, following the reader's own scrolling.
-async function keepStoryInView(projectId, loading) {
+async function keepStoryInView(projectId, loading, headingFocus) {
   if (typeof ResizeObserver !== 'function') return loading;
   const panel = el('projectDetailPanel');
   const top = () => panel.getBoundingClientRect().top;
   let position = top();
-  const remember = () => { position = top(); };
+  const remember = () => {
+    if (!headingFocus || headingFocus.aborted) position = top();
+  };
   const adjust = () => {
     if (state.selectedProjectId !== projectId || document.activeElement !== el('projectDetailTitle') ||
         position > 24 || window.matchMedia('(min-width: 980px)').matches) return;
@@ -222,10 +224,46 @@ function scrollToSection(target) {
   target?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
 }
 
+let storyAlignment;
 function focusProjectPanel() {
   if (window.matchMedia('(min-width: 980px)').matches) return;
-  el('projectDetailTitle').focus({ preventScroll: true });
-  el('projectDetailPanel').scrollIntoView({ block: 'start', behavior: 'instant' });
+  // 与正文直链共享高度。替换为加载占位或短篇时，下面仍要有空间让标题停在页首。
+  el('appArea').classList.add('story-entry');
+  return focusStoryTarget(el('projectDetailTitle'), el('projectDetailPanel'));
+}
+
+// 窄屏书架在正文上方。转屏时按原书或标题定位，用户开始阅读、切焦点或滚动后即停止。
+function focusStoryTarget(target, panel = null) {
+  storyAlignment?.abort();
+  target.focus({ preventScroll: true });
+  const id = target.dataset.projectBriefId;
+  const controller = new AbortController();
+  storyAlignment = controller;
+  const { signal } = controller;
+  const stop = () => controller.abort();
+  // 正文回执会更新书卡。相同作品的新按钮仍是同一焦点。
+  const active = () => document.activeElement === target || (id && document.activeElement?.dataset.projectBriefId === id);
+  const view = () => panel || document.activeElement;
+  let width, height, start;
+  const align = () => {
+    if (!active() || window.matchMedia('(min-width: 980px)').matches) return stop();
+    view().scrollIntoView({ block: panel ? 'start' : 'center', behavior: 'instant' });
+    width = window.innerWidth;
+    height = window.innerHeight;
+    start = view().getBoundingClientRect().top;
+  };
+  align();
+  for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
+    window.addEventListener(type, stop, { capture: true, passive: true, signal });
+  }
+  window.addEventListener('focusin', () => { if (!active()) stop(); }, { signal });
+  window.addEventListener('scroll', () => {
+    // 迟到的书架会改变 scrollY，却不一定移动屏幕上的标题。
+    if (window.innerWidth === width && window.innerHeight === height &&
+        (!active() || Math.abs(view().getBoundingClientRect().top - start) > 1)) stop();
+  }, { signal, passive: true });
+  window.addEventListener('resize', align, { signal });
+  return signal;
 }
 
 async function selectProjectById(projectId) {
@@ -834,10 +872,10 @@ function renderProjectBriefList() {
 }
 
 el('returnProjectList').onclick = () => {
-  const selected = el('projectBriefList').querySelector('[aria-pressed="true"]');
+  const list = el('projectBriefList');
+  const selected = !list.inert && list.querySelector('[aria-pressed="true"]');
   const target = selected || document.querySelector('[data-lobby-scope][aria-pressed="true"]');
-  target.focus({ preventScroll: true });
-  target.scrollIntoView({ block: 'center', behavior: 'instant' });
+  focusStoryTarget(target);
 };
 
 function countEffectiveChars(text) {

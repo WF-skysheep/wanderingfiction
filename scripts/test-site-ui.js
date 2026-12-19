@@ -168,7 +168,7 @@ async function exercise(today, admin) {
     }
     const expected = 'school-of-athens-home' + (w < 1000 ? '-mobile' : '') + '.jpg';
     const artwork = art.querySelector('img');
-    await until(() => new URL(artwork.currentSrc).pathname.endsWith(expected), '按视口选择合适的首页壁画资源');
+    await until(() => artwork.currentSrc && new URL(artwork.currentSrc).pathname.endsWith(expected), '按视口选择合适的首页壁画资源');
     await until(() => artwork.complete && artwork.naturalWidth > 0, '首页壁画图片应真实加载成功');
     check(artwork.alt.trim() && artwork.fetchPriority === 'high', '首页壁画需提供可访问说明并优先加载');
     const vignette = getComputedStyle(art.querySelector('picture'), '::after');
@@ -319,12 +319,18 @@ async function exercise(today, admin) {
   await until(() => visible('.project-brief') && !q('#writingAwardStrip').hasAttribute('aria-busy'), '其余内容就绪');
   await tick();
   check(Math.abs(storyTop() - firstTop) <= 2, '书架迟到不推动已可读的正文');
+  for (const [width, height] of [[667, 375], [360, 740]]) {
+    frame.width = width;
+    frame.height = height;
+    await until(() => frame.contentWindow.innerWidth === width && frame.contentWindow.innerHeight === height &&
+      Math.abs(storyTop() - firstTop) <= 2, '书架就绪后转屏仍对齐直链正文');
+  }
   q('.js-reader').click();
   check(q('#readerShell').clientWidth <= Number(frame.width) && q('#readerClose').getBoundingClientRect().right <= Number(frame.width),
     '无空格长书名也能在手机上读到完整一行并点到关闭');
   q('#readerShell').scrollTop = 360;
   q('#readerClose').click();
-  await post('projects', { name: '另一本书', openingMode: 'manual', openingText: '这是另一本书。' });
+  const otherBook = await post('projects', { name: '另一本书', openingMode: 'manual', openingText: '这是另一本书。' });
   await load('wf.html', '#resumeRead');
   check(q('#resumeTitle').textContent === novelName && q('#projectDetail h3').textContent.includes('来自链接的书'), '大厅记得上次阅读');
   q('#resumeRead').click();
@@ -332,6 +338,43 @@ async function exercise(today, admin) {
   q('#readerClose').click();
   check(calls('projects/' + novel.projectId) === 1, '直接续读无需再次请求正文');
   q('#clearRecentRead').click();
+  const bookButton = id => q('[data-project-brief-id="' + id + '"]');
+  const atStoryStart = () => Math.abs(storyTop() - 10) <= 1;
+  await until(() => bookButton(otherBook.projectId), '书架显示新作品');
+  await hold('story-' + otherBook.projectId);
+  bookButton(otherBook.projectId).click();
+  await until(() => visible('.story-loading'), '新书待加载');
+  check(atStoryStart(), '书架首次打开短篇时占位区也应对齐详情页首，实际 ' + storyTop());
+  frame.width = 844;
+  frame.height = 390;
+  await until(() => frame.contentWindow.innerWidth === 844 && atStoryStart(), '正文等待期间转屏保持标题位置');
+  await hold('release');
+  await until(() => q('#projectDetail h3')?.textContent.includes('另一本书'), '短篇正文加载完成');
+  check(atStoryStart() && q('#returnProjectList').offsetHeight >= 44 && q('.js-reader').offsetHeight >= 44,
+    '横屏短篇不跳动，返回和阅读控件便于触摸');
+  frame.width = 360;
+  frame.height = 740;
+  await until(() => frame.contentWindow.innerWidth === 360 && atStoryStart(), '短篇转回竖屏仍停在标题');
+  q('#returnProjectList').click();
+  check(doc().activeElement === bookButton(otherBook.projectId), '从详情返回后定位到刚读过的作品');
+  frame.width = 667;
+  frame.height = 375;
+  await until(() => {
+    const card = bookButton(otherBook.projectId).getBoundingClientRect();
+    return frame.contentWindow.innerWidth === 667 && card.top >= 0 && card.bottom <= 375;
+  }, '返回书架后横屏仍看得见刚才的书');
+  bookButton(otherBook.projectId).click();
+  check(atStoryStart() && calls('projects/' + otherBook.projectId) === 1, '重开同一本书保持位置并复用已读内容');
+  frame.contentWindow.dispatchEvent(new frame.contentWindow.WheelEvent('wheel', { deltaY: -160 }));
+  frame.contentWindow.scrollBy({ top: -160, behavior: 'instant' });
+  frame.width = 360;
+  frame.height = 740;
+  await until(() => frame.contentWindow.innerWidth === 360, '恢复竖屏');
+  await tick();
+  check(storyTop() > 60, '主动翻回书架后不因转屏跳回正文');
+  q('#returnProjectList').click();
+  bookButton(novel.projectId).click();
+  await until(() => q('#projectDetail h3')?.textContent.includes('来自链接的书'), '回到长篇');
   // Each unfinished paragraph edit is scoped to this account, tab, story and paragraph.
   const edit = (id, value, type = 'input') => {
     q(id).value = value;
@@ -644,7 +687,9 @@ async function main() {
         held.release();
         held = null;
       } else {
-        const path = req.params.key === 'tree' ? '/wf/api/life/tree' : '/wf/api/projects';
+        const key = req.params.key;
+        const path = key.startsWith('story-') ? '/wf/api/projects/' + key.slice(6)
+          : key === 'tree' ? '/wf/api/life/tree' : '/wf/api/projects';
         held = { path };
         held.ready = new Promise(resolve => { held.release = resolve; });
       }

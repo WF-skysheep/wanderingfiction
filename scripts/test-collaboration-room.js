@@ -49,7 +49,10 @@ async function browserTest() {
   };
   search.dispatchEvent(new InputEvent('input', {isComposing:true}));
   check(!calls.length, 'no partial IME request');
-  submit('旧'); submit('  甲&乙  '); await tick();
+  submit('旧');
+  el('returnProjectList').click();
+  check(lobby.inert && document.activeElement.dataset.lobbyScope === 'all', 'return during a search focuses the active filter while the list is disabled');
+  submit('  甲&乙  '); await tick();
   resolveSlow({projects:[items(88)]}); await tick();
   check(lobby.textContent.includes('<测试> 1') && lobby.textContent.includes('甲&乙') && !lobby.querySelector('测试'), 'late results ignored, rendered as text');
   filter('open'); await tick(); toggle.click(); await tick();
