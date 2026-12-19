@@ -873,6 +873,30 @@ async function run() {
     assert.equal(nodeById(removedTask.data.tree, cRoot).earnedPoints, 16);
     assert.deepEqual((await call('/wf/api/life/shop', { cookie: carol })).data.wallet, walletBeforeDelete);
 
+    // 网页任务列表会隐藏其他类型与完成状态，排序只交换相邻的可见项。
+    const list = await createNode(carol, { track: 'side', kind: 'goal', title: '分组排序', isOngoing: true });
+    const entry = (title, kind = 'task') => createNode(carol, { parentId: list, kind, title, points: 0 });
+    const activeA = await entry('任务一');
+    const goalA = await entry('目标一', 'goal');
+    const finished = await entry('已完成项');
+    const activeB = await entry('任务二');
+    const goalB = await entry('目标二', 'goal');
+    const activeC = await entry('任务三');
+    assert.equal((await call(`/wf/api/life/nodes/${finished}/complete`, { method: 'POST', cookie: carol })).response.status, 200);
+    const shift = (id, neighborId, direction = 'up') => call(`/wf/api/life/nodes/${id}/move`, {
+      method: 'POST', cookie: carol, body: { direction, neighborId },
+    });
+    assert.equal((await shift(activeB, activeA)).data.moved, true);
+    assert.deepEqual(await titlesUnder(list), ['任务二', '目标一', '已完成项', '任务一', '目标二', '任务三']);
+    assert.equal((await shift(activeB, activeA)).response.status, 409, '相邻关系过期不能重复移动');
+    assert.equal((await shift(activeC, activeB)).response.status, 409, '不能越过另一项待办');
+    assert.equal((await shift(activeA, finished)).response.status, 409, '不能与已完成项交换');
+    assert.equal((await shift(goalB, activeA)).response.status, 409, '不能跨任务与目标排序');
+    assert.equal((await shift(goalB, cA)).response.status, 409, '不能越过父节点');
+    assert.equal((await shift(activeB, '')).response.status, 400);
+    assert.equal((await shift(goalA, goalB, 'down')).data.moved, true);
+    assert.deepEqual(await titlesUnder(list), ['任务二', '目标二', '已完成项', '任务一', '目标一', '任务三']);
+
     // 把事情改为目标后，旧清单按钮不能绕过未完成的子项领取积分。
     const converted = await createNode(bob, { track: 'side', kind: 'task', title: '整理书房', points: 12, planDate: today });
     const original = itemFor((await call(`/wf/api/life/day/${today}`, { cookie: bob })).data.day, converted);

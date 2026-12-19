@@ -528,6 +528,12 @@ async function runBrowser(width, today) {
     await until(() => text('#goalDetail h2') === '终身成长', '主线未选中展示');
     check(text('#goalDetail .goal-pill.ongoing').includes('长期目标') && text('#goalDetail .goal-earned-big').includes('0'), '长期目标头部展示有误');
     check(!q('#goalDetail [data-action="complete-node"]'), '长期目标不应有完成按钮');
+    check(text('.goal-quiet').includes('近 30 天') && !q('.goal-spark14'), '近期无记录时不给出虚假首次进度');
+    if (width <= 660) {
+      check(!q('.goal-quick-form button[type="submit"]').getClientRects().length, '空白快加行应为任务留出空间');
+      q('.goal-quick-title').focus();
+      check(q('.goal-quick-form button[type="submit"]').offsetHeight >= 44, '点入后可以直接添加');
+    }
     fits();
 
     // 行内新建子长期目标「身体健康」并进入
@@ -551,6 +557,30 @@ async function runBrowser(width, today) {
     q('.goal-quick-repeat').dispatchEvent(new Event('change', { bubbles: true }));
     click('.goal-quick-form button[type="submit"]');
     await until(() => text('.goal-task-list').includes('力量训练'), '可重复事情未保存');
+
+    // 连续移动时保留焦点与操作栏。等待请求期间重复点击不会挪错第二项。
+    const taskRows = () => qa('#goalDetail .goal-task-row');
+    const second = taskRows()[1];
+    second.querySelector('.more-item').click();
+    const up = second.querySelector('[data-direction="up"]');
+    const moveRoute = `POST /wf/api/life/nodes/${second.dataset.nodeId}/move`;
+    const pauseMove = network().hold(moveRoute);
+    up.click();
+    up.click();
+    await pauseMove.ready;
+    check(network().requests.filter(key => key === moveRoute).length === 1, '同一次排序请求只能提交一次');
+    pauseMove.resume();
+    await until(() => taskRows()[0].dataset.nodeId === second.dataset.nodeId, '一次上移到第一行');
+    const down = taskRows()[0].querySelector('[data-direction="down"]');
+    check(frame.contentDocument.activeElement === down && taskRows()[0].querySelector('[data-direction="up"]').disabled &&
+      taskRows()[0].querySelector('.more-item').getAttribute('aria-expanded') === 'true', '到顶后焦点应落在下移，保留操作栏');
+    down.click();
+    await until(() => taskRows()[1].dataset.nodeId === second.dataset.nodeId, '可以接着下移');
+    const movedRow = taskRows()[1];
+    movedRow.querySelector('[data-direction="up"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check(frame.contentDocument.activeElement === movedRow.querySelector('.more-item') &&
+      movedRow.querySelector('.item-actions').classList.contains('hidden'), '按 Esc 返回当前行更多操作');
+    fits();
 
     // 切回今日清单：两件事都不在今日清单里（规划与执行分离！）
     click('#tab-day');
@@ -590,8 +620,16 @@ async function runBrowser(width, today) {
       qa('.goal-nav-item').find(b => b.textContent.includes('身体健康')).click();
     }
     const liftRow = qa('.goal-task-row').find(r => r.textContent.includes('力量训练'));
-    liftRow.querySelector('[data-action="schedule-node"]').click();
+    const statusRect = q('.goal-task-row .chip.done').getBoundingClientRect();
+    const scheduleRect = liftRow.querySelector('[data-action="schedule-node"]').getBoundingClientRect();
+    check(Math.abs(statusRect.left - scheduleRect.left) < 1 && Math.abs(statusRect.right - scheduleRect.right) < 1,
+      '已在清单和排入今日共享固定操作列');
+    const scheduleTask = liftRow.querySelector('[data-action="schedule-node"]');
+    scheduleTask.focus();
+    scheduleTask.click();
     await until(() => qa('.goal-task-row').find(r => r.textContent.includes('力量训练'))?.textContent.includes('已在清单'), '目标行内排入今日失败');
+    check(frame.contentDocument.activeElement.closest('.goal-task-row')?.dataset.nodeId === liftRow.dataset.nodeId,
+      '排期操作变成状态后焦点仍在本行');
 
     // 在今日清单完成两件事，验证积分滚入长期目标且已完成项折叠
     click('#tab-day');

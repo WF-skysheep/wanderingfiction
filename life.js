@@ -1229,7 +1229,7 @@
       <div class="goal-nav-group" data-track="side">
         <div class="goal-nav-head">
           <h3>支线</h3>
-          <button class="small link" type="button" data-action="add-root" data-track="side">＋ 新建</button>
+          ${sideItems || looseHtml ? '<button class="small link" type="button" data-action="add-root" data-track="side">＋ 新建</button>' : ''}
         </div>
         <div class="goal-nav-list">
           ${sideItems}${looseHtml}
@@ -1280,13 +1280,13 @@
       metaParts.push('需添加一次性子项');
     } else if (node.readyToClaim) {
       metaParts.push(`可领取 ${node.points} 分`);
-    } else if (progress.total > 0) {
-      metaParts.push(`${progress.done}/${progress.total} · ${percent}%`);
+    } else if (node.childCount && progress.total > 0) {
+      metaParts.push(`完成 ${progress.done}/${progress.total} · ${percent}%`);
     } else {
-      metaParts.push(`阶段 ${node.points} 分`);
+      metaParts.push(`阶段目标 · ${node.points} 分`);
     }
-    metaParts.push(`已获 ${earnedOf(node)} 分`);
-    const miniMeter = !ongoing && progress.total > 0
+    if (earnedOf(node)) metaParts.push(`已获 ${earnedOf(node)} 分`);
+    const miniMeter = !ongoing && node.childCount && progress.total > 0
       ? `<span class="subgoal-mini-meter" aria-hidden="true"><span class="meter-track"><span class="meter-fill" style="width:${percent}%"></span></span></span>`
       : '';
     return `
@@ -1299,11 +1299,17 @@
       </button>`;
   }
 
-  function renderGoalTaskRow(task, scheduled, siblings) {
+  function moveControls(node, index, group) {
+    if (group.length < 2 || index < 0) return '';
+    const move = (direction, label, neighbor) => `
+      <button class="small ghost" type="button" data-action="move-node" data-id="${node.id}"
+        data-direction="${direction}" ${neighbor ? `data-neighbor-id="${neighbor.id}"` : 'disabled'}>${label}</button>`;
+    return move('up', '↑ 上移', group[index - 1]) + move('down', '↓ 下移', group[index + 1]);
+  }
+
+  function renderGoalTaskRow(task, scheduled, index, group) {
     const done = task.status === 'completed';
     const repeat = task.repeat === 'daily';
-    const index = siblings.findIndex((row) => row.id === task.id);
-    const canMove = siblings.length > 1;
     const leftControl = repeat
       ? '<span class="repeat-glyph" title="可重复执行（在清单里打卡计分）" aria-hidden="true">↻</span>'
       : `<button class="task-check" type="button" aria-pressed="${done}"
@@ -1315,27 +1321,26 @@
     const scheduleControl = !done
       ? (scheduled.has(task.id)
         ? '<span class="chip done">已在清单</span>'
-        : `<button class="small soft" type="button" data-action="schedule-node" data-id="${task.id}" ${state.day ? '' : 'disabled'}>${scheduleLabel()}</button>`)
+        : `<button class="small soft" type="button" data-action="schedule-node" data-id="${task.id}" aria-label="${scheduleLabel()}：${escapeHtml(task.title)}" ${state.day ? '' : 'disabled'}>${scheduleLabel()}</button>`)
       : '';
     return `
       <div class="goal-task-row ${done ? 'done' : ''}" data-track="${task.track}" data-node-id="${task.id}">
         ${leftControl}
         <div class="goal-task-main">
-          <div class="goal-task-title-line">
-            <strong>${escapeHtml(task.title)}</strong>
+          <strong>${escapeHtml(task.title)}</strong>
+          <div class="goal-task-meta">
             ${chips}
+            <span class="day-points">${done ? '+' + earnedOf(task) : task.points} 分</span>
           </div>
           ${task.description ? `<details class="day-note"><summary>备注</summary><p>${escapeHtml(task.description)}</p></details>` : ''}
         </div>
         <div class="goal-task-side">
-          <span class="day-points">${done ? '+' + earnedOf(task) : task.points} 分</span>
           ${scheduleControl}
           <button class="small link more-item" type="button" data-action="more-goal-task" aria-label="更多操作：${escapeHtml(task.title)}" aria-expanded="false">•••</button>
         </div>
         <div class="item-actions hidden">
-          <button class="small soft" type="button" data-action="wrap-node" data-id="${task.id}">⤴ 套上层目标</button>
-          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${task.id}" data-direction="up" ${index <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
-          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${task.id}" data-direction="down" ${index >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
+          ${moveControls(task, index, group)}
+          <button class="small soft" type="button" data-action="wrap-node" data-id="${task.id}">套上层目标</button>
           ${done ? `<button class="small ghost" type="button" data-action="reopen-node" data-id="${task.id}">撤销完成</button>` : ''}
           <button class="small ghost" type="button" data-action="edit-node" data-id="${task.id}">编辑</button>
           <button class="small danger" type="button" data-action="delete-node" data-id="${task.id}">删除</button>
@@ -1346,9 +1351,9 @@
   function renderGoalTaskQuickAdd(goal) {
     const draft = goalTaskDraftFor(goal.id);
     return `
-      <form class="quick-add-form goal-quick-form" data-goal-id="${goal.id}" data-track="${goal.track}">
+      <form class="quick-add-form goal-quick-form${draft.busy || draft.repeat || draft.points !== '10' ? ' expanded' : ''}" data-goal-id="${goal.id}" data-track="${goal.track}">
         <input class="quick-title goal-quick-title" type="text" maxlength="120" autocomplete="off" aria-label="添加具体事情"
-          placeholder="添加具体事情，回车保存到目标..." value="${escapeHtml(draft.title)}">
+          placeholder="添加具体事情" value="${escapeHtml(draft.title)}">
         <input class="quick-points goal-quick-points" type="number" min="0" max="100000" step="1" aria-label="完成积分"
           title="完成积分" value="${escapeHtml(draft.points)}">
         <span class="quick-unit">分</span>
@@ -1401,12 +1406,12 @@
         <div class="goal-section">
           <div class="goal-section-head"><h3>具体事情 <span>${activeTasks.length}</span></h3></div>
           <div class="goal-task-list">
-            ${activeTasks.map((task) => renderGoalTaskRow(task, scheduled, tasks)).join('') || '<div class="empty">暂无待办事情</div>'}
+            ${activeTasks.map((task, index, group) => renderGoalTaskRow(task, scheduled, index, group)).join('') || '<div class="empty">暂无待办事情</div>'}
           </div>
           ${doneTasks.length ? `
             <details class="done-fold" data-goal-done-fold="${SIDE_LOOSE_ID}" ${state.goalDoneOpen.has(SIDE_LOOSE_ID) ? 'open' : ''}>
               <summary class="done-fold-summary"><span>已完成 <b>${doneTasks.length}</b> 项</span></summary>
-              <div class="done-fold-list">${doneTasks.map((task) => renderGoalTaskRow(task, scheduled, tasks)).join('')}</div>
+              <div class="done-fold-list goal-task-list">${doneTasks.map((task, index, group) => renderGoalTaskRow(task, scheduled, index, group)).join('')}</div>
             </details>` : ''}
         </div>`;
       return;
@@ -1431,9 +1436,8 @@
     const doneTasks = tasks.filter((t) => t.status === 'completed');
     const needsNonRepeatingChild = !ongoing && Boolean(goal.repeatOnly);
 
-    const siblings = siblingsOf(goal);
+    const siblings = siblingsOf(goal).filter(node => node.kind === 'goal');
     const siblingIdx = siblings.findIndex((row) => row.id === goal.id);
-    const canMove = !(goal.track === 'main' && !goal.parentId) && siblings.length > 1;
     const canAddSubgoal = !done && (goal.depth || 0) < 9;
 
     const breadcrumbs = ancestors.length
@@ -1478,14 +1482,10 @@
     const doneTaskPoints = doneTasks.reduce((sum, task) => sum + earnedOf(task), 0);
 
     let heroProgressHtml = '';
-    if (ongoing) {
-      const recent = goal.recent || {
-        points7: 0,
-        points30: 0,
-        activeDays30: 0,
-        spark14: Array(14).fill(0),
-        spark14Active: Array(14).fill(0),
-      };
+    if (ongoing && !goal.recent?.activeDays30 && !goal.recent?.points30) {
+      heroProgressHtml = '<p class="goal-quiet">近 30 天暂无完成记录</p>';
+    } else if (ongoing) {
+      const recent = goal.recent;
       const spark14 = Array.isArray(recent.spark14) && recent.spark14.length === 14 ? recent.spark14 : Array(14).fill(0);
       const spark14Active = Array.isArray(recent.spark14Active) && recent.spark14Active.length === 14
         ? recent.spark14Active
@@ -1494,9 +1494,7 @@
       const activeIn7 = spark14Active.slice(-7).some(Boolean) || recent.points7 > 0;
       const momentumState = activeIn7
         ? { cls: 'active', label: '近期推进中' }
-        : recent.activeDays30 > 0
-          ? { cls: 'idle', label: '近 7 天暂无推进' }
-          : { cls: 'quiet', label: '等待首次推进' };
+        : { cls: 'idle', label: '近 7 天暂无推进' };
       const baseToday = state.treeToday || shanghaiDate();
       const barsHtml = spark14.map((pts, idx) => {
         const dayKey = addDays(baseToday, idx - 13);
@@ -1563,9 +1561,8 @@
           </div>
         </div>
         <div class="goal-more-bar${state.goalMoreOpen ? '' : ' hidden'}">
-          <button class="small soft" type="button" data-action="wrap-node" data-id="${goal.id}">⤴ 套上层目标</button>
-          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="up" ${siblingIdx <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
-          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="down" ${siblingIdx >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
+          ${moveControls(goal, siblingIdx, siblings)}
+          <button class="small soft" type="button" data-action="wrap-node" data-id="${goal.id}">套上层目标</button>
           <button class="small danger" type="button" data-action="delete-node" data-id="${goal.id}">删除此目标</button>
         </div>
         ${heroProgressHtml}
@@ -1579,7 +1576,7 @@
         </div>
         ${!done ? renderGoalTaskQuickAdd(goal) : ''}
         ${activeTasks.length
-          ? `<div class="goal-task-list">${activeTasks.map((task) => renderGoalTaskRow(task, scheduled, kids)).join('')}</div>`
+          ? `<div class="goal-task-list">${activeTasks.map((task, index, group) => renderGoalTaskRow(task, scheduled, index, group)).join('')}</div>`
           : `<div class="empty">${done ? '该阶段目标已完成' : '还没有具体事情，直接在上方输入回车添加。'}</div>`}
         ${doneTasks.length ? `
           <details class="done-fold" data-goal-done-fold="${goal.id}" ${state.goalDoneOpen.has(goal.id) ? 'open' : ''}>
@@ -1588,7 +1585,7 @@
               ${doneTaskPoints > 0 ? `<small>+${doneTaskPoints} 分</small>` : ''}
             </summary>
             <div class="done-fold-list goal-task-list">
-              ${doneTasks.map((task) => renderGoalTaskRow(task, scheduled, kids)).join('')}
+              ${doneTasks.map((task, index, group) => renderGoalTaskRow(task, scheduled, index, group)).join('')}
             </div>
           </details>` : ''}
       </div>`;
@@ -3018,7 +3015,9 @@
     try {
       // Scheduling does not change goal progress. Only the updated day is needed.
       await writeDay(date, '/items', 'POST', { nodeId, includeTree: false });
+      const keepRow = document.activeElement === button && button.closest('.goal-task-row') && state.day?.date === date;
       renderAll();
+      if (keepRow) el('goalDetail').querySelector(`[data-node-id="${nodeId}"] .more-item`)?.focus({ preventScroll: true });
       toast(`「${node ? node.title : '事情'}」已排入${date === shanghaiDate() ? '今日' : shortDate(date)}`);
     } finally {
       pendingSchedules.delete(key);
@@ -3036,6 +3035,48 @@
     button.setAttribute('aria-expanded', String(open));
     button.focus({ preventScroll: true });
     (open ? actions : button).scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
+
+  let movingNode = false;
+  async function moveNode(button) {
+    const { id, direction, neighborId } = button.dataset;
+    if (movingNode || !neighborId) return;
+    movingNode = true;
+    const revision = lifeRevision;
+    const controls = button.parentElement;
+    controls.setAttribute('aria-busy', 'true');
+    button.focus({ preventScroll: true });
+    try {
+      const data = await api(`/life/nodes/${id}/move`, { method: 'POST', body: { direction, neighborId } });
+      if (revision + 1 === lifeRevision) applyTree(data);
+      else await loadTree();
+      if (state.tab !== 'goals') return;
+      const follow = document.activeElement === button && button.getClientRects().length &&
+        button.getBoundingClientRect().bottom > 0 && button.getBoundingClientRect().top < window.innerHeight;
+      renderAll();
+      if (!follow) return;
+      // 保留正在调整的这一行。到达端点时焦点交给仍可使用的方向键。
+      const row = el('goalDetail').querySelector(`[data-node-id="${id}"]`);
+      if (!row?.getClientRects().length) return;
+      const trigger = row.querySelector('.more-item');
+      const actions = row.querySelector('.item-actions, .goal-more-bar');
+      actions.classList.remove('hidden');
+      trigger.setAttribute('aria-expanded', 'true');
+      const next = actions.querySelector(`[data-direction="${direction}"]:enabled`) ||
+        actions.querySelector('[data-direction]:enabled') || trigger;
+      next.focus({ preventScroll: true });
+      const target = row.offsetHeight + 72 > window.innerHeight ? actions : row;
+      target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    } catch (error) {
+      if (error.status === 409 || error.status === 404) {
+        await loadTree();
+        if (state.tab === 'goals') renderAll();
+      }
+      throw error;
+    } finally {
+      controls.removeAttribute('aria-busy');
+      movingNode = false;
+    }
   }
 
   async function handleAction(action, button) {
@@ -3189,14 +3230,8 @@
       case 'add-root':
         openNodeModal({ mode: 'create', track: button.dataset.track, rootGoalOnly: true });
         return;
-      case 'move-node': {
-        const direction = button.dataset.direction === 'down' ? 'down' : 'up';
-        const data = await api(`/life/nodes/${id}/move`, { method: 'POST', body: { direction } });
-        applyTree(data);
-        renderAll();
-        if (!data.moved) toast(direction === 'up' ? '已在最上方' : '已在最下方');
-        return;
-      }
+      case 'move-node':
+        return moveNode(button);
       case 'edit-node':
         openNodeModal({ mode: 'edit', nodeId: id });
         return;
@@ -3424,8 +3459,8 @@
 
   // Keep the controls in place until the next render. Collapsing on blur can move
   // the task the user is tapping between pointerdown and click.
-  el('quickAdd').addEventListener('focusin', event => {
-    event.target.closest('.daily-quick-form')?.classList.add('expanded');
+  el('lifeApp').addEventListener('focusin', event => {
+    event.target.closest('.quick-add-form')?.classList.add('expanded');
   });
 
   function captureQuickInput(target) {

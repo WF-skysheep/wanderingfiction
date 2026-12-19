@@ -802,8 +802,7 @@ body[data-wf-page="life"] .more-item { min-width: 32px; min-height: 32px; color:
 .goal-nav-head h3 {
   margin: 0;
   color: var(--track);
-  font: 700 12.5px/1.2 var(--life-serif);
-  letter-spacing: 0.08em;
+  font: 600 14px/1.4 var(--life-sans);
 }
 
 .goal-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
@@ -891,6 +890,7 @@ body[data-wf-page="life"] .goal-nav-add:hover:not(:disabled) {
 
 /* 右侧：目标工作台详情 */
 .goal-detail {
+  container: goal-detail / inline-size;
   min-width: 0;
   display: grid;
   gap: 22px;
@@ -976,9 +976,10 @@ body[data-wf-page="life"] .goal-breadcrumbs button:hover { color: var(--track); 
 }
 
 .goal-hero-side {
-  display: grid;
-  justify-items: end;
-  gap: 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 
 .goal-earned-big {
@@ -1045,6 +1046,7 @@ body[data-wf-page="life"] .goal-breadcrumbs button:hover { color: var(--track); 
 .goal-meter { height: 6px; }
 .goal-progress-card.done .goal-meter .meter-fill { background: var(--life-ok); }
 
+.goal-quiet { margin: 0; font-size: 13px; color: var(--life-muted); }
 .goal-momentum-card {
   display: flex;
   align-items: center;
@@ -1147,13 +1149,11 @@ body[data-wf-page="life"] .goal-breadcrumbs button:hover { color: var(--track); 
   align-items: center;
   gap: 7px;
   margin: 0;
-  color: var(--life-muted);
-  font-size: 12.5px;
+  color: var(--life-text);
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
-.goal-section-head h3 span { font-variant-numeric: tabular-nums; font-weight: 600; }
+.goal-section-head h3 span { font: 600 13px var(--life-sans); color: var(--life-muted); font-variant-numeric: tabular-nums; }
 
 .subgoal-inline-form {
   display: flex;
@@ -1183,16 +1183,18 @@ body[data-wf-page="life"] .subgoal-inline-form .subgoal-points-input {
   text-align: center;
 }
 
-.subgoal-list { display: grid; gap: 6px; }
+.subgoal-list { display: grid; min-width: 0; }
 body[data-wf-page="life"] .subgoal-row {
   width: 100%;
+  min-height: 44px;
   justify-content: flex-start;
   gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--life-border);
-  border-radius: var(--wf-radius-sm);
+  padding: 9px 6px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--life-border) 75%, transparent);
+  border-radius: 0;
   color: var(--life-text);
-  background: var(--life-surface);
+  background: transparent;
   box-shadow: none;
   font-weight: 500;
   text-align: left;
@@ -1204,18 +1206,25 @@ body[data-wf-page="life"] .subgoal-row:hover:not(:disabled) {
 }
 body[data-wf-page="life"] .subgoal-row.done { opacity: .66; }
 .subgoal-row-title { flex: 1 1 0; min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-.subgoal-row-meta { flex: 0 0 auto; color: var(--life-muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.subgoal-row-meta { color: var(--life-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
 .subgoal-row-arrow { color: var(--life-muted); font-size: 15px; }
 
 /* 目标下的扁平事情列表 */
-.goal-task-list { display: grid; min-width: 0; }
+.goal-task-list {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
 
 .goal-task-row {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 11px 6px;
+  column-gap: 12px;
+  padding: 8px 6px;
+  scroll-margin-block: 60px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--life-border) 75%, transparent);
   transition: background 140ms ease;
 }
@@ -1235,21 +1244,55 @@ body[data-wf-page="life"] .subgoal-row.done { opacity: .66; }
   font-size: 13px;
 }
 
-.goal-task-main { flex: 1 1 160px; min-width: 0; display: grid; gap: 3px; }
-.goal-task-title-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
-.goal-task-title-line strong { font-size: 14.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.goal-task-row.done .goal-task-title-line strong {
+.goal-task-main {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+.goal-task-meta { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.goal-task-main strong { font-size: 14.5px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.goal-task-main .day-note { grid-column: 1 / -1; }
+.goal-task-row.done .goal-task-main strong {
   color: var(--life-muted);
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
-.goal-task-side {
-  flex: 0 0 auto;
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.goal-task-side { display: contents; }
+.goal-task-side .chip.done { justify-self: stretch; justify-content: center; min-width: 70px; min-height: 30px; }
+.goal-task-side .more-item { grid-column: 4; }
+.goal-task-row .item-actions { grid-column: 1 / -1; }
+.goal-task-row:has(.more-item[aria-expanded="true"]) { background: var(--life-surface); }
+body[data-wf-page="life"] :is(.goal-task-side, .goal-hero-actions, .goal-more-bar, .item-actions, .goal-section-head, .quick-add-form) button {
+  min-height: 36px;
+}
+body[data-wf-page="life"] .goal-detail .more-item { min-width: 36px; }
+body[data-wf-page="life"] .more-item[aria-expanded="true"] {
+  background: var(--track-soft);
+  color: var(--track);
+}
+body[data-wf-page="life"] [aria-busy="true"] button[data-direction] { cursor: progress; opacity: .55; }
+@container goal-detail (max-width: 28rem) {
+  body[data-wf-page="life"] .subgoal-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 3px 8px;
+  }
+  .subgoal-row .goal-glyph { grid-area: 1 / 1 / 3 / 2; }
+  .subgoal-row .subgoal-mini-meter { display: none; }
+  .subgoal-row-meta { grid-area: 2 / 2; text-align: left; }
+  .subgoal-row-arrow { grid-area: 1 / 3 / 3 / 4; }
+  .goal-task-main { grid-template-columns: minmax(0, 1fr); }
+  .goal-task-meta { flex-direction: row-reverse; justify-content: flex-end; }
+  :is(.goal-more-bar, .goal-task-row .item-actions) button { flex: 1 0 auto; }
+  :is(.goal-more-bar, .goal-task-row .item-actions) button[data-direction] { flex-basis: 40%; }
+}
+@container goal-detail (max-width: 19rem) {
+  .goal-task-main { grid-column: 2 / span 2; }
+  .goal-task-side .more-item { grid-area: 1 / 4; }
+  .goal-task-side > :not(.more-item) { grid-area: 2 / 2 / 3 / -1; }
 }
 
 .goal-empty-state {
@@ -2120,7 +2163,8 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   body[data-wf-page="life"] .done-fold-summary,
   body[data-wf-page="life"] button.more-item { min-height: 44px; }
   body[data-wf-page="life"] .date-controls .date-step,
-  body[data-wf-page="life"] .more-item,
+  body[data-wf-page="life"] button.more-item,
+  body[data-wf-page="life"] .goal-detail .more-item,
   body[data-wf-page="life"] .quick-add-form button { min-width: 44px; }
   body[data-wf-page="life"] .quick-add-form :is(.quick-title, .quick-points),
   body[data-wf-page="life"] .date-controls input { font-size: 16px; }
@@ -2177,7 +2221,7 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   }
   .form-grid { grid-template-columns: 1fr; }
   .day-review { grid-template-columns: minmax(0, 1fr); }
-  .goal-hero-side { justify-items: start; width: 100%; }
+  .goal-hero-side { justify-content: space-between; width: 100%; }
   .goal-hero-actions { justify-content: flex-start; }
 }
 
@@ -2260,13 +2304,23 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   body[data-wf-page="life"] .quick-add-form .quick-title { flex: 1 1 100%; font-size: 16px; }
   body[data-wf-page="life"] .quick-add-form .quick-points { flex: 0 0 64px; font-size: 16px; }
   .quick-add-form button[type="submit"] { flex: 1 1 auto; }
+  @container goal-detail (max-width: 19rem) {
+    .goal-quick-form {
+      display: grid;
+      grid-template-columns: 66px auto 1fr minmax(44px, auto) minmax(44px, auto);
+      gap: 4px;
+      padding: 6px;
+    }
+    .goal-quick-form .quick-title { grid-column: 1 / -1; }
+    body[data-wf-page="life"] .goal-quick-form :is(button, .quick-toggle) { padding-inline: 2px; justify-content: center; }
+  }
 
   /* Leave room for tasks on a small screen. Restored drafts stay fully visible. */
-  .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown) {
+  .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown) {
     position: relative;
     padding: 0;
   }
-  .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown)::before {
+  .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown)::before {
     content: '＋';
     position: absolute;
     left: 12px;
@@ -2274,11 +2328,11 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
     color: var(--wf-primary-ink);
     pointer-events: none;
   }
-  body[data-wf-page="life"] .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown) .quick-title {
+  body[data-wf-page="life"] .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown) .quick-title {
     min-height: 44px;
     padding-left: 40px;
   }
-  body[data-wf-page="life"] .daily-quick-form:not(.expanded):has(.quick-title:placeholder-shown) > :not(.quick-title) {
+  body[data-wf-page="life"] .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown) > :not(.quick-title) {
     display: none;
   }
 
@@ -2287,6 +2341,7 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   body[data-wf-page="life"] .subgoal-inline-form .subgoal-points-input { font-size: 16px; }
 
   .day-item, .goal-task-row { gap: 8px; padding: 6px 4px; }
+  .goal-task-row { row-gap: 4px; }
   .day-item-main { flex-basis: 96px; }
 
   .modal-mask { align-items: flex-end; padding: 0; }

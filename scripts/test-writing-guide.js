@@ -118,6 +118,12 @@ test('网页配色、管理作品与清单进度', async () => {
   assert.match(await ask('手机如何查看清单进度？'), /完成比例.*回到清单/);
 });
 
+test('网页目标工作台的快加与可见列表排序', async () => {
+  for (const text of [CORE_GUIDE, await ask('待办怎么上移？'), await ask('手机如何添加具体事情？')]) {
+    assert.match(text, /添加具体事情.*展开积分.*上移.*下移.*待办和已完成.*相邻项交换.*Esc/);
+  }
+});
+
 test('清单换日、排期与阶段目标计分', async () => {
   for (const text of [CORE_GUIDE, await ask('为什么过了零点仍然是昨天的清单？')]) {
     assert.match(text, /北京时间换日.*保留原日期/);

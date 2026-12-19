@@ -210,7 +210,7 @@ function registerLifeRoutes(app, ctx) {
   function loadSiblings(userId, parentId, track) {
     return db
       .prepare(
-        `SELECT id FROM life_nodes
+        `SELECT id, kind, status FROM life_nodes
          WHERE owner_id = ? AND parent_id IS ? AND track = ?
          ORDER BY sort_order ASC, created_at ASC, id ASC`
       )
@@ -1484,17 +1484,29 @@ function registerLifeRoutes(app, ctx) {
     const nodeId = String(req.params.id || '');
     const direction = String(req.body?.direction || '');
     if (direction !== 'up' && direction !== 'down') return fail(res, 400, '移动方向无效');
+    const neighborId = req.body?.neighborId;
+    if (neighborId !== undefined && (typeof neighborId !== 'string' || !neighborId)) return fail(res, 400, '相邻项无效');
 
     const tx = db.transaction(() => {
       const node = getOwnedNode(nodeId, userId);
       if (!node) return { ok: false, code: 404, error: '节点不存在' };
       if (node.track === 'daily') return { ok: false, code: 409, error: '日常只在每天的清单里新建' };
-      const ids = loadSiblings(userId, node.parent_id, node.track).map((row) => row.id);
+      const siblings = loadSiblings(userId, node.parent_id, node.track);
+      const ids = siblings.map((row) => row.id);
       const index = ids.indexOf(node.id);
-      const target = direction === 'up' ? index - 1 : index + 1;
+      const step = direction === 'up' ? -1 : 1;
+      let target = index + step;
+      if (neighborId !== undefined) {
+        // 网页目录只列目标，具体事情分待办和已完成。未传相邻项的旧客户端仍按整棵树移动。
+        while (siblings[target]) {
+          const row = siblings[target];
+          if (row.kind === node.kind && (row.kind === 'goal' || row.status === node.status)) break;
+          target += step;
+        }
+        if (ids[target] !== neighborId) return { ok: false, code: 409, error: '列表顺序已变化，请核对后再移动' };
+      }
       if (index < 0 || target < 0 || target >= ids.length) return { ok: true, moved: false };
-      ids.splice(index, 1);
-      ids.splice(target, 0, node.id);
+      [ids[index], ids[target]] = [ids[target], ids[index]];
       writeSiblingOrder(userId, ids);
       return { ok: true, moved: true };
     });
