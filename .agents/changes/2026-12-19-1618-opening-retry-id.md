@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 16:18:09 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "e8ceecf"
 summary: "开篇创建结果未确认时保留原提交编号，切换方式、撤销和刷新重试不重复发稿"
 files_changed:
@@ -36,7 +36,8 @@ files_changed:
 - 原版浏览器回归在重试后检测到重复项目。修复后 `git diff --check`、`npm run check`、`npm test` 及 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 六组独立浏览器回归通过。
 - 隔离 SQLite、真实本地路由和 Chromium、WebKit 各 20 个案例通过。覆盖 320、390、667、1280px，投稿前失败、确认失败、手写、预填 AI 稿、切换模式、撤销、重大修改、刷新、远端新稿和迟到的自动保存。移动尺寸为浏览器模拟。故障注入只在本机运行。
 - `codex/opening-retry-1219` 基于已核验的线上版本 `e8ceecf`，只部署 `wf.js`、`wf.html` 和本次交接。主分支另有 `cb4f2c8` 与 `f989c08` 的未上线改动，不能覆盖到线上。
-- **线上部署状态** `committed-local`，待分支推送及阿里云发布验收。
+- **线上部署状态** `deployed-aliyun`。代码 `6de07dd` 已先推送 GitHub 并复核远程分支，再更新 `39.97.40.93:/var/www/wanderingfiction`。部署前后复核 SHA-256，备份在 `/home/tianyang/backups/wf-opening-release-6de07dd4.r9YYCJgj`。公网页面及 12 个脚本和样式逐字节一致，普通和压缩请求下旧 ETag 返回 200 新正文、新 ETag 返回 304。健康检查、登录配置和助手状态正常。
+- **正式登录验收** Chrome 已加载 `wf.js?v=49` 和线上 `wf.css?v=41`。核对无同名项目、无原稿后，以本轮临时开篇切换手写与 AI 辅助，核实内容保留并同步账号，成功创建一部作品、发表一条评论。删除评论后重新打开评论区确认空白，核对只有本轮正文、1 位作者、无追更后删除临时作品。刷新按完整书名重搜无结果，未残留测试开篇。未触碰既有作品，线上没有模拟断网。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
