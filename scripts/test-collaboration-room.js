@@ -18,12 +18,28 @@ async function browserTest() {
   state.projects = Array.from({length:50}, (_,i)=>items(i));
   state.projectsHasMore = true; state.projectsPage = 1;
   const pages = [];
-  api = async url => { const page=Number(new URL(url,'https://test.invalid').searchParams.get('page')); pages.push(page); return {projects:[items(page+48)],hasMore:page===2}; };
+  let finishLastPage;
+  api = async url => {
+    const page = Number(new URL(url,'https://test.invalid').searchParams.get('page'));
+    pages.push(page);
+    if (page === 3) return new Promise(resolve => { finishLastPage = resolve; });
+    return {projects:[items(49), items(50)], hasMore:true};
+  };
   renderProjectBriefList();
   const lobby = el('projectBriefList'), toggle = el('loadMoreProjectsBtn');
   check(lobby.children.length===7 && !toggle.hidden,'compact lobby with expand control');
   toggle.click(); await new Promise(resolve=>setTimeout(resolve,0));
+  check(lobby.children.length === 51 && lobby.getAttribute('aria-busy') === 'true' && !lobby.inert,
+    'a slow third page does not delay the usable, deduplicated second page');
+  const secondPageCard = lobby.lastElementChild;
+  finishLastPage({projects:[items(51)], hasMore:false});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(lobby.children[50] === secondPageCard && lobby.getAttribute('aria-busy') === 'false',
+    'the next page appends without rebuilding earlier results');
   check(pages.join() === '2,3' && lobby.children.length === 52 && toggle.getAttribute('aria-expanded')==='true','one click expands all pages');
+  const counts = Array.from(lobby.children).filter(row => row.offsetTop === lobby.firstChild.offsetTop).length;
+  check(counts === (innerWidth < 600 ? 1 : 3) && toggle.parentElement === el('lobbyTools') &&
+    lobby.querySelectorAll('.shelf-spine[aria-hidden=true]').length === 52, 'expanded titles form a readable grid with one shared collapse control');
   check(lobby.scrollHeight<=lobby.clientHeight+1 && getComputedStyle(lobby).overflowY==='visible','no inner scrolling');
   toggle.click(); check(lobby.children.length===7,'collapse without losing cached projects');
   toggle.click(); check(lobby.children.length===52 && pages.length===2,'reopen from cache');
@@ -89,9 +105,15 @@ async function browserTest() {
   filter('open'); await tick(); toggle.click(); await tick();
   check(calls.at(-1).join() === '甲&乙,open,2' && lobby.children.length === 2, 'expand keeps scope and query');
   filter('mine'); await tick();
-  check(!el('resetLobby').hidden && !lobby.children.length && toggle.hidden, 'failed query can be retried');
+  check(!el('resetLobby').hidden && !lobby.children.length && !toggle.hidden &&
+    toggle.textContent === '收起项目' && el('resetLobby').textContent === '重新加载', 'failed query can be retried or collapsed');
   el('resetLobby').click(); await tick();
   check(calls.at(-1).join() === '甲&乙,mine,1' && lobby.children.length === 1, 'retry preserves scope');
+  check(toggle.getAttribute('aria-expanded') === 'true' && el('resetLobby').textContent === '加载其余作品',
+    'new filter only loads one page and keeps the wide shelf');
+  el('resetLobby').click(); await tick();
+  check(calls.at(-1).join() === '甲&乙,mine,2' && lobby.children.length === 2 && el('resetLobby').hidden,
+    'load remaining results for the new scope on demand');
   el('clearProjectSearch').click(); await tick();
   check(calls.at(-1).join() === ',mine,1' && !search.value, 'clear keeps current scope');
   submit('空'); await tick();
@@ -101,6 +123,9 @@ async function browserTest() {
   el('resetLobby').click(); await tick();
   check(calls.at(-1).join() === ',,1' && !search.value, 'reset clears all filters');
   check(detail === el('projectDetail').firstElementChild && projectById('0') === firstStory, 'queries never replace detail or discard its data');
+  toggle.click();
+  check(toggle.parentElement === el('lobbyShelf') && toggle.getAttribute('aria-expanded') === 'false',
+    'collapse returns the same control below the preview');
   // The card's entrance translation can round a 44px box to 43.99997px.
   const filters = [...document.querySelectorAll('[data-lobby-scope]')];
   check(filters.length === 4 && filters.every(b => b.offsetHeight >= 44 &&

@@ -191,7 +191,7 @@ async function bootstrap() {
 }
 
 function restoreStoryTop(panel, position) {
-  if (position > 24 || window.matchMedia('(min-width: 980px)').matches) return;
+  if (position > 24 || (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches)) return;
   const delta = panel.getBoundingClientRect().top - position;
   if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
 }
@@ -232,7 +232,7 @@ function scrollToSection(target) {
 let storyAlignment;
 function focusProjectPanel() {
   const panel = el('projectDetailPanel');
-  if (window.matchMedia('(min-width: 980px)').matches) {
+  if (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches) {
     const top = panel.getBoundingClientRect().top;
     if (top >= 0 && top < window.innerHeight / 2) return;
   }
@@ -615,11 +615,13 @@ function lobbyPath(page) {
 
 function syncLoadMoreProjectsButton() {
   const btn = el('loadMoreProjectsBtn');
-  btn.hidden = lobbyLoading || lobbyFailed || (!state.projectsHasMore && state.projects.length <= LOBBY_PREVIEW_SIZE);
+  btn.hidden = !lobbyExpanded && (lobbyLoading || lobbyFailed || (!state.projectsHasMore && state.projects.length <= LOBBY_PREVIEW_SIZE));
   btn.setAttribute('aria-expanded', String(lobbyExpanded));
-  el('appArea').classList.toggle('shelf-expanded', lobbyExpanded && !btn.hidden);
-  btn.disabled = state.projectsLoadingMore;
-  btn.textContent = state.projectsLoadingMore ? '正在展开全部项目…' : lobbyRetry ? '重试加载其余项目' : lobbyExpanded ? '收起项目' : '展开全部项目';
+  el('appArea').classList.toggle('shelf-expanded', lobbyExpanded);
+  // 共用一个按钮，展开后留在搜索旁。不要在每次选书时重挂节点。
+  if (lobbyExpanded && btn.parentElement !== el('lobbyTools')) el('lobbyTools').append(btn);
+  if (!lobbyExpanded && btn.parentElement !== el('lobbyShelf')) el('lobbyShelf').append(btn);
+  btn.textContent = lobbyExpanded ? '收起项目' : '展开全部项目';
 }
 
 function syncLobbyStatus() {
@@ -630,25 +632,38 @@ function syncLobbyStatus() {
   const list = el('projectBriefList');
   list.setAttribute('aria-busy', String(lobbyLoading || state.projectsLoadingMore));
   list.inert = lobbyLoading;
-  reset.hidden = !lobbyFailed && (!filtered || lobbyLoading || count > 0);
-  reset.textContent = lobbyFailed ? '重新加载' : '查看全部作品';
+  const more = lobbyExpanded && count && state.projectsHasMore;
+  reset.hidden = lobbyLoading || !(lobbyFailed || lobbyRetry || more || (filtered && !count));
+  // 继续加载时保留键盘焦点，收到新的一页后再把焦点交给首个新增项。
+  reset.setAttribute('aria-disabled', String(state.projectsLoadingMore));
+  reset.textContent = state.projectsLoadingMore ? '正在加载其余作品…' :
+    lobbyRetry ? '重试加载其余项目' : lobbyFailed ? '重新加载' : more ? '加载其余作品' : '查看全部作品';
   syncLoadMoreProjectsButton();
-  if (lobbyLoading) status.textContent = list.childElementCount ? '' : '正在查找作品…';
+  status.classList.toggle('lobby-empty', !lobbyLoading && (lobbyFailed || !count));
+  if (lobbyLoading) status.textContent = list.childElementCount && !lobbyExpanded ? '' : '正在查找作品…';
   else if (lobbyFailed) status.textContent = '暂时无法加载作品，请重试。';
+  else if (lobbyRetry) status.textContent = `已显示 ${count} 部作品，其余作品加载失败。`;
+  else if (state.projectsLoadingMore) status.textContent = '正在加载其余作品，已显示的作品可以打开。';
   else if (!count) {
     const empty = {
-      all: '还没有作品，写个开篇吧。',
-      open: '暂无空笔作品，稍后再来看看吧。',
-      subscribed: '还没有追更作品。可在作品详情中点「追更作品」。',
-      mine: '这里会显示你发起或续写过的作品。',
+      all: ['还没有作品', '点「写新开篇」，从第一段开始。'],
+      open: ['暂时没有可接力的作品', '先读读其他作品，稍后再来看看。'],
+      subscribed: ['还没有追更作品', '在作品详情中点「追更作品」，就能在这里找到它。'],
+      mine: ['还没有参与创作的作品', '这里会显示你发起或续写过的作品。'],
     };
-    status.textContent = lobbyQuery ? '没有匹配的作品，试试其他书名或创建者。' : empty[lobbyScope];
+    const [title, hint] = lobbyQuery ? ['没有匹配的作品', lobbyScope === 'all'
+      ? '试试更短的书名，或输入创建者的用户名。'
+      : '点「全部」在所有作品中查找，也可以换个关键词。'] : empty[lobbyScope];
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    status.replaceChildren(heading, hint);
   } else {
-    status.textContent = filtered ? (state.projectsHasMore ? `已找到至少 ${count} 部作品` : `找到 ${count} 部作品`) : '';
+    status.textContent = !filtered && !lobbyExpanded ? '' :
+      state.projectsHasMore ? `已找到至少 ${count} 部作品` : `${filtered ? '找到' : '共'} ${count} 部作品`;
   }
 }
 
-async function refreshLobby() {
+async function refreshLobby({ firstPageOnly = false } = {}) {
   clearTimeout(lobbyTimer);
   const generation = ++lobbyGeneration;
   lobbyLoading = true;
@@ -675,7 +690,7 @@ async function refreshLobby() {
   renderProjectBriefList();
   await Promise.all([
     first && loadProjectDetail(first.id),
-    lobbyExpanded && state.projectsHasMore && loadRemainingProjects(),
+    !firstPageOnly && lobbyExpanded && state.projectsHasMore && loadRemainingProjects(),
   ]);
 }
 
@@ -691,7 +706,10 @@ function searchLobby(scope, delay = 0) {
   ++lobbyGeneration; // Invalidate even during debounce, including old page-two responses.
   lobbyQuery = field.value.trim();
   lobbyScope = scope;
-  lobbyExpanded = false;
+  lobbyRetry = state.projectsLoadingMore = false;
+  if (lobbyExpanded && el('lobbyShelf').getBoundingClientRect().top < 0) {
+    el('lobbyShelf').scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
   lobbyLoading = true;
   lobbyFailed = false;
   el('clearProjectSearch').hidden = !field.value;
@@ -699,8 +717,10 @@ function searchLobby(scope, delay = 0) {
     button.setAttribute('aria-pressed', String(button.dataset.lobbyScope === scope));
   });
   renderProjectBriefList();
-  if (delay) lobbyTimer = setTimeout(refreshLobby, delay);
-  else refreshLobby();
+  // 人仍在输入时，只读取新条件的第一页。保留宽书架与手动加载入口。
+  const run = () => refreshLobby({ firstPageOnly: true });
+  if (delay) lobbyTimer = setTimeout(run, delay);
+  else run();
 }
 
 const projectSearch = el('projectSearch');
@@ -722,6 +742,11 @@ document.querySelectorAll('[data-lobby-scope]').forEach(button => {
   button.onclick = () => searchLobby(button.dataset.lobbyScope);
 });
 el('resetLobby').onclick = () => {
+  if (lobbyLoading || state.projectsLoadingMore) return;
+  if (!lobbyFailed && lobbyExpanded && state.projectsHasMore) {
+    loadRemainingProjects();
+    return;
+  }
   if (!lobbyFailed) projectSearch.value = '';
   searchLobby(lobbyFailed ? lobbyScope : 'all');
   projectSearch.focus({ preventScroll: true });
@@ -729,6 +754,8 @@ el('resetLobby').onclick = () => {
 
 async function loadRemainingProjects() {
   const generation = lobbyGeneration;
+  const panel = el('projectDetailPanel');
+  const list = el('projectBriefList');
   state.projectsLoadingMore = true;
   lobbyRetry = false;
   syncLobbyStatus();
@@ -738,30 +765,53 @@ async function loadRemainingProjects() {
       const page = state.projectsPage + 1;
       const data = await api(lobbyPath(page), { readGroup: 'lobby' });
       if (generation !== lobbyGeneration) return;
+      const additions = [];
       for (const project of data.projects || []) {
-        if (!ids.has(project.id)) { state.projects.push(project); ids.add(project.id); }
+        if (ids.has(project.id)) continue;
+        state.projects.push(project);
+        ids.add(project.id);
+        additions.push(projectBriefButton(project));
       }
       state.projectsPage = page;
       state.projectsHasMore = Boolean(data.hasMore);
+      // 分页就绪便可选书。只附加本次收到的书卡，不反复计算前面各页的布局。
+      if (additions.length) {
+        const before = panel.getBoundingClientRect().top;
+        list.append(...additions);
+        restoreStoryTop(panel, before);
+        if (document.activeElement === el('resetLobby')) additions[0].focus({ preventScroll: true });
+      }
     }
   } catch (error) {
-    if (generation === lobbyGeneration) { lobbyRetry = true; toast(userErrorMessage(error), true); }
+    if (generation === lobbyGeneration) lobbyRetry = true;
   } finally {
-    if (generation === lobbyGeneration) { state.projectsLoadingMore = false; renderProjectBriefList(); }
+    if (generation === lobbyGeneration) {
+      const before = panel.getBoundingClientRect().top;
+      state.projectsLoadingMore = false;
+      syncLobbyStatus();
+      restoreStoryTop(panel, before);
+    }
   }
 }
 
 function toggleLobby() {
-  if (lobbyLoading || lobbyFailed || state.projectsLoadingMore) return;
-  lobbyExpanded = lobbyRetry || !lobbyExpanded;
+  if (!lobbyExpanded && (lobbyLoading || lobbyFailed)) return;
+  if (state.projectsLoadingMore) {
+    ++lobbyGeneration;
+    window.WF_SITE_CONFIG?.cancelRead?.('lobby');
+    state.projectsLoadingMore = false;
+  }
+  lobbyRetry = false;
+  lobbyExpanded = !lobbyExpanded;
   renderProjectBriefList();
-  if (lobbyExpanded && state.projectsHasMore) loadRemainingProjects();
-  if (!lobbyExpanded) {
-    const button = el('loadMoreProjectsBtn');
-    const rect = button.getBoundingClientRect();
-    if (rect.top < 0 || rect.bottom > window.innerHeight) {
-      button.scrollIntoView({ block: 'center', behavior: 'instant' });
-    }
+  const button = el('loadMoreProjectsBtn');
+  if (lobbyExpanded) {
+    button.focus({ preventScroll: true });
+    el('lobbyShelf').scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (state.projectsHasMore) loadRemainingProjects();
+  } else {
+    const current = el('projectBriefList').querySelector('[aria-pressed="true"]');
+    focusStoryTarget(lobbyLoading || button.hidden ? el('projectSearch') : current || button);
   }
 }
 
@@ -836,21 +886,46 @@ function projectBriefMarkup(p) {
   const open = p.status === 'in_progress' && !p.currentWriterId;
   const status = p.status === 'completed' ? '已完结' : open ? '可接力' :
     p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
+  const initial = lobbyExpanded && (String(p.name).match(/[\p{L}\p{N}]/u)?.[0] || '书');
+  // 最窄卡片有约 12 个全角字的标题空间。长标题和置顶标识按实际高度排版。
+  const wrap = lobbyExpanded && (p.isPinned || String(p.name).length > 12);
   return `
+    ${initial ? `<span class="shelf-spine" aria-hidden="true" data-ink="${initial.codePointAt(0) % 5}">${escapeHtml(initial)}</span>` : ''}
     ${p.activeBoost ? '<span class="boost-badge project-brief-boost">限时置顶</span>' : ''}
-    <span class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
-    ${lobbyQuery ? `<span class="project-brief-byline">创建者 · ${escapeHtml(p.creatorName)}</span>` : ''}
-    <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
+    <span class="project-brief-name${wrap ? ' long-title' : ''}">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
+    <span class="project-brief-info">
+      ${lobbyQuery || lobbyExpanded ? `<span class="project-brief-byline"><span>创建者 · </span>${escapeHtml(p.creatorName || '已删除用户')}</span>` : ''}
+      <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
+    </span>
   `;
 }
 
 const briefContent = new WeakMap();
+function projectBriefButton(p, card) {
+  if (!card) {
+    card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'project-brief';
+    card.dataset.projectBriefId = p.id;
+  }
+  const active = p.id === state.selectedProjectId;
+  if (card.getAttribute('aria-pressed') !== String(active)) {
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-pressed', String(active));
+  }
+  const markup = projectBriefMarkup(p);
+  if (briefContent.get(card) !== markup) {
+    card.innerHTML = markup;
+    briefContent.set(card, markup);
+  }
+  return card;
+}
+
 function renderProjectBriefList() {
   const list = el('projectBriefList');
-  // 剩余页仍在加载时读者可以先打开正文。后到的书卡不能把正在读的段落挤出视口。
+  // 余页到达和同一张书卡的执笔人、置顶状态变化，都可能改变正文上方的行高。
   const panel = el('projectDetailPanel');
-  const before = lobbyExpanded && list.childElementCount !== state.projects.length
-    ? panel.getBoundingClientRect().top : null;
+  const before = lobbyExpanded ? panel.getBoundingClientRect().top : null;
   const focused = list.contains(document.activeElement) ? document.activeElement : null;
   syncLobbyStatus();
   el('returnProjectList').hidden = !state.selectedProjectId && !state.projects.length;
@@ -870,23 +945,7 @@ function renderProjectBriefList() {
   const cards = new Map(Array.from(list.children, node => [node.dataset.projectBriefId, node]));
   let next = list.firstElementChild;
   for (const p of visible) {
-    let card = cards.get(p.id);
-    if (!card) {
-      card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'project-brief';
-      card.dataset.projectBriefId = p.id;
-    }
-    const active = p.id === state.selectedProjectId;
-    if (card.getAttribute('aria-pressed') !== String(active)) {
-      card.classList.toggle('active', active);
-      card.setAttribute('aria-pressed', String(active));
-    }
-    const markup = projectBriefMarkup(p);
-    if (briefContent.get(card) !== markup) {
-      card.innerHTML = markup;
-      briefContent.set(card, markup);
-    }
+    const card = projectBriefButton(p, cards.get(p.id));
     if (card === next) next = next.nextElementSibling;
     else list.insertBefore(card, next);
   }

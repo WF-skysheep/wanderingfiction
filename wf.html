@@ -13,7 +13,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=50">
+  <link rel="stylesheet" href="./wf.css?v=51">
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-entry1">
@@ -212,21 +212,25 @@
           </button>
           <button id="clearRecentRead" type="button" aria-label="移除继续阅读入口，保留书中进度" title="移除入口，保留进度">×</button>
         </div>
-        <form id="projectSearchForm" role="search" aria-label="查找作品">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-          <input type="search" id="projectSearch" placeholder="搜索书名或创建者" aria-label="搜索书名或创建者用户名" maxlength="80" autocomplete="off" enterkeyhint="search" aria-controls="projectBriefList">
-          <button id="clearProjectSearch" type="button" hidden aria-label="清空搜索">×</button>
-        </form>
-        <div class="lobby-filters" role="group" aria-label="筛选作品">
-          <button type="button" data-lobby-scope="all" aria-pressed="true">全部</button>
-          <button type="button" data-lobby-scope="open" aria-pressed="false">可接力</button>
-          <button type="button" data-lobby-scope="subscribed" aria-pressed="false">追更中</button>
-          <button type="button" data-lobby-scope="mine" aria-pressed="false">我写过</button>
+        <div id="lobbyShelf">
+          <div id="lobbyTools">
+            <form id="projectSearchForm" role="search" aria-label="查找作品">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+              <input type="search" id="projectSearch" placeholder="搜索书名或创建者" aria-label="搜索书名或创建者用户名" maxlength="80" autocomplete="off" enterkeyhint="search" aria-controls="projectBriefList">
+              <button id="clearProjectSearch" type="button" hidden aria-label="清空搜索">×</button>
+            </form>
+            <div class="lobby-filters" role="group" aria-label="筛选作品">
+              <button type="button" data-lobby-scope="all" aria-pressed="true">全部</button>
+              <button type="button" data-lobby-scope="open" aria-pressed="false">可接力</button>
+              <button type="button" data-lobby-scope="subscribed" aria-pressed="false">追更中</button>
+              <button type="button" data-lobby-scope="mine" aria-pressed="false">我写过</button>
+            </div>
+          </div>
+          <p id="lobbyStatus" class="muted" role="status"></p>
+          <div id="projectBriefList" class="project-brief-list"></div>
+          <button id="resetLobby" class="ghost" type="button" hidden>查看全部作品</button>
+          <button id="loadMoreProjectsBtn" class="ghost" type="button" aria-controls="projectBriefList" aria-expanded="false" hidden>展开全部项目</button>
         </div>
-        <p id="lobbyStatus" class="muted" role="status"></p>
-        <div id="projectBriefList" class="project-brief-list"></div>
-        <button id="resetLobby" class="ghost" type="button" hidden>查看全部作品</button>
-        <button id="loadMoreProjectsBtn" class="ghost" type="button" aria-controls="projectBriefList" aria-expanded="false" hidden>展开全部项目</button>
       </div>
 
       <div>
@@ -581,6 +585,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=59"></script>
+  <script defer src="./wf.js?v=60"></script>
 </body>
 </html>
