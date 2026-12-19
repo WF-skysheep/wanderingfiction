@@ -52,10 +52,11 @@
     activeTab: 'write',
     tabLoaded: { write: false, history: false, store: false, ledger: false },
     selectedPromptId: '',
+    fromHistory: false,
     editorPromptId: '',
     detail: null,
     reportAttemptNo: null,
-    draft: { dirty: false, saving: false, timer: null, lastSaved: '' },
+    draft: { dirty: false, pending: new Map(), timer: null, lastSaved: '' },
     submitting: false,
     generatingCustom: false,
     promptRequest: 0,
@@ -281,16 +282,18 @@
   }
 
   function resetWorkspace() {
+    ++state.promptRequest;
     clearTimeout(state.draft.timer);
     state.draft.timer = null;
     state.home = null;
     state.overviewPractice = null;
     state.detail = null;
     state.selectedPromptId = '';
+    state.fromHistory = false;
     state.editorPromptId = '';
     state.reportAttemptNo = null;
     state.draft.dirty = false;
-    state.draft.saving = false;
+    state.draft.pending.clear();
     state.draft.lastSaved = '';
     state.submitting = false;
     state.generatingCustom = false;
@@ -309,6 +312,8 @@
     const editor = $('draftEditor');
     if (editor) editor.value = '';
     $('workbench').classList.add('hidden');
+    $('editorBlock').hidden = true;
+    $('promptSource').textContent = '';
     $('reportBlock').classList.add('hidden');
     $('submitMessage').classList.add('hidden');
     $('storeNotice').classList.add('hidden');
@@ -550,30 +555,37 @@
     const bestScore = session && session.bestScore !== null && session.bestScore !== undefined ? Number(session.bestScore) : null;
     const totalInk = Number(session && session.totalInkAwarded) || 0;
     const active = state.selectedPromptId === prompt.id;
-    const openButton = node('button', { type: 'button', class: 'prompt-link', text: prompt.title || '未命名题目' });
+    const title = prompt.title || '未命名题目';
+    const label = STATUS_LABELS[status] || '待练';
+    const source = isDaily && prompt.slot ? '第 ' + prompt.slot + ' 题' : '自选题';
+    const difficulty = prompt.difficultyLabel || prompt.difficulty || '';
+    const tags = [prompt.genreLabel || prompt.genre, prompt.skillLabel || prompt.skill].filter(Boolean).join(' · ');
     return node('article', {
       class: 'prompt-card' + (active ? ' active' : ''),
       dataset: { promptId: prompt.id },
-      onclick: (event) => {
-        event.preventDefault();
-        openPrompt(prompt.id);
-      },
     },
-      node('div', { class: 'prompt-card-top' },
-        node('span', { class: 'status-badge status-' + status, text: STATUS_LABELS[status] || '待练' }),
-        isDaily && prompt.slot ? node('span', { class: 'tag', text: '第 ' + prompt.slot + ' 题' }) : null,
-        bestScore !== null ? node('span', { class: 'score-chip', text: '最高 ' + bestScore + ' 分' }) : null
-      ),
-      node('h3', { class: 'prompt-title' }, openButton),
-      node('div', { class: 'tag-row' },
-        node('span', { class: 'tag', text: prompt.genreLabel || prompt.genre || '' }),
-        node('span', { class: 'tag', text: prompt.skillLabel || prompt.skill || '' }),
-        node('span', { class: 'tag', text: prompt.difficultyLabel || prompt.difficulty || '' })
-      ),
-      node('p', { class: 'prompt-excerpt', text: excerpt(prompt.passage, 96) }),
-      node('div', { class: 'prompt-card-foot' },
-        node('span', { class: 'ink-hint', text: '满分可获 ' + maxInkFor(prompt) + ' 墨滴' }),
-        totalInk > 0 ? node('span', { class: 'earned', text: '已获 ' + totalInk + ' 墨滴' }) : null
+      node('button', {
+        type: 'button', class: 'prompt-link',
+        'aria-controls': 'workbench', 'aria-current': active ? 'true' : null,
+        'aria-label': [title, source, label, difficulty, tags].filter(Boolean).join('，'),
+        onclick: () => openPrompt(prompt.id),
+      },
+        node('span', { class: 'prompt-card-top' },
+          node('span', { class: 'prompt-source', text: [source, difficulty].filter(Boolean).join(' · ') }),
+          bestScore !== null ? node('span', { class: 'prompt-best', text: '最高 ' + bestScore + ' 分' }) : null,
+          node('span', { class: 'status-badge status-' + status, text: label })
+        ),
+        node('span', { class: 'prompt-title' },
+          node('span', { text: title }),
+          node('span', { class: 'prompt-arrow', 'aria-hidden': 'true', text: '→' })
+        ),
+        node('span', { class: 'prompt-excerpt', text: excerpt(prompt.passage, 96) }),
+        node('span', { class: 'prompt-card-foot' },
+          node('span', { text: tags }),
+          totalInk > 0
+            ? node('span', { class: 'earned', text: '已获 ' + totalInk + ' / ' + maxInkFor(prompt) + ' 墨滴' })
+            : node('span', { class: 'ink-hint', text: '满分 ' + maxInkFor(prompt) + ' 墨滴' })
+        )
       )
     );
   }
@@ -608,8 +620,12 @@
   }
 
   function refreshPromptLists() {
-    renderDailyList();
-    renderCustomList();
+    const focused = document.activeElement?.closest('.prompt-card');
+    keepReadingPosition(() => {
+      renderDailyList();
+      renderCustomList();
+    });
+    if (focused) promptButton(focused.dataset.promptId)?.focus({ preventScroll: true });
   }
 
   function updateHomeSession(promptId, session) {
@@ -625,6 +641,13 @@
   }
 
   async function loadHome() {
+    const list = $('dailyList');
+    if (!state.home) {
+      $('customSection').hidden = true;
+      $('dailyDateNote').textContent = '正在读取今日题目…';
+      list.setAttribute('aria-busy', 'true');
+      list.replaceChildren(...Array.from({ length: 3 }, () => node('div', { class: 'prompt-placeholder', 'aria-hidden': 'true' })));
+    }
     try {
       const data = await api('/practice/home', { readGroup: 'home' });
       state.home = data;
@@ -636,13 +659,22 @@
       renderInkPill();
       renderQuota();
       fillCustomCatalogs();
-      renderDailyList();
-      renderCustomList();
+      keepReadingPosition(() => {
+        $('customSection').hidden = false;
+        renderDailyList();
+        renderCustomList();
+        $('dailyDateNote').textContent = data.dateKey ? '北京时间 ' + data.dateKey : '';
+      });
       updateWhoami();
-      $('dailyDateNote').textContent = data.dateKey ? '北京时间 ' + data.dateKey : '';
     } catch (error) {
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       showDailyError('今日题目加载失败：' + userErrorMessage(error));
+    } finally {
+      list.removeAttribute('aria-busy');
+      if (!state.home) {
+        list.replaceChildren();
+        $('dailyDateNote').textContent = '';
+      }
     }
   }
 
@@ -689,6 +721,8 @@
       return;
     }
     state.generatingCustom = true;
+    const previousRequest = state.promptRequest;
+    const previousText = $('draftEditor').value;
     const button = $('customGenerateBtn');
     button.disabled = true;
     button.textContent = 'AI 正在出题…';
@@ -706,11 +740,17 @@
         const entry = Object.assign({}, data.prompt, { session, status: sessionStatus(session) });
         state.home.recentCustomPrompts = [entry].concat((state.home.recentCustomPrompts || []).filter((item) => item.id !== entry.id)).slice(0, 12);
       }
-      renderCustomList();
-      $('customInspiration').value = '';
-      setCustomStatus('专属题已生成，已为你打开下方练笔工作台。', false, true);
+      const unchanged = $('customInspiration').value === inspirationRaw && $('customGenre').value === genre &&
+        $('customSkill').value === skill && $('customDifficulty').value === difficulty;
+      if (unchanged) $('customInspiration').value = '';
+      const openNow = unchanged && state.activeTab === 'write' && previousRequest === state.promptRequest &&
+        previousText === $('draftEditor').value && document.activeElement !== $('draftEditor');
+      keepReadingPosition(() => {
+        renderCustomList();
+        setCustomStatus(openNow ? '专属题已生成，已为你打开下方练笔工作台。' : '专属题已生成，可在「最近自选题」中打开。', false, true);
+      });
       toast('AI 已生成专属题');
-      await openPrompt(data.prompt.id, { prompt: data.prompt, session, attempts: [] });
+      if (openNow) await openPrompt(data.prompt.id, { prompt: data.prompt, session, attempts: [] });
     } catch (error) {
       state.generatingCustom = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
@@ -727,30 +767,59 @@
 
   // ---------- 工作台：题面 / 编辑 / 批改报告 ----------
 
+  // 异步回执会改变上方题库的高度。仅补偿正在阅读的工作台在本次更新内实际产生的位移。
+  function keepReadingPosition(update) {
+    const workbench = $('workbench');
+    const before = workbench.getBoundingClientRect();
+    const reading = before.bottom > 0 && (before.top <= 80 || workbench.contains(document.activeElement));
+    update();
+    if (!reading) return;
+    const delta = workbench.getBoundingClientRect().top - before.top;
+    if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
+  }
+
   function scrollToWorkbench() {
     const workbench = $('workbench');
     if (!workbench || workbench.classList.contains('hidden')) return;
+    workbench.focus({ preventScroll: true });
     workbench.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  function promptButton(id) {
+    const card = Array.from(document.querySelectorAll('.prompt-card')).find(el => el.dataset.promptId === String(id));
+    return card?.querySelector('.prompt-link');
+  }
+
+  function backToPrompts() {
+    const history = state.fromHistory;
+    if (history) activateTab('history');
+    const source = history
+      ? Array.from($('historyList').querySelectorAll('.history-row')).find(el => el.dataset.promptId === String(state.selectedPromptId))
+      : promptButton(state.selectedPromptId);
+    const target = source || $(history ? 'tab-history' : 'tab-write');
+    target.focus({ preventScroll: true });
+    (source || $('practiceApp')).scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: source ? 'center' : 'start' });
   }
 
   function keepPromptOnRotation() {
     if (typeof ResizeObserver !== 'function') return;
     const workbench = $('workbench');
+    // 题库增减时工作台自身宽高不变，观察整个练笔分区才能记录新的题首坐标。
     let previous;
     new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
-      if (!width) {
+      if (!width || workbench.classList.contains('hidden')) {
         previous = null;
         return;
       }
       // 横竖屏切换会改变上方题库的高度。只校正刚好停在题首的视图，不打断滚动或编辑。
       if (previous && previous.width !== width && Math.abs(window.scrollY - previous.offset) <= 10 &&
-          !workbench.contains(document.activeElement)) {
+          (document.activeElement === workbench || !workbench.contains(document.activeElement))) {
         workbench.scrollIntoView({ behavior: 'instant', block: 'start' });
       }
       const margin = parseFloat(getComputedStyle(workbench).scrollMarginTop);
       previous = { width, offset: window.scrollY + workbench.getBoundingClientRect().top - margin };
-    }).observe(workbench);
+    }).observe($('panel-write'));
   }
 
   function setDraftStatus(message, isError) {
@@ -778,24 +847,28 @@
   function flushDraftQuietly() {
     clearTimeout(state.draft.timer);
     state.draft.timer = null;
-    if (state.draft.dirty && !state.draft.saving && !state.submitting && state.detail && state.selectedPromptId) {
+    if (state.draft.dirty && !state.submitting && state.detail && state.selectedPromptId) {
       saveDraft(false);
     }
   }
 
-  async function openPrompt(promptId, preloaded) {
+  async function openPrompt(promptId, preloaded, fromHistory = state.activeTab === 'history') {
     if (!promptId) return;
+    if (state.activeTab !== 'write') activateTab('write');
+    state.fromHistory = fromHistory;
+    $('promptBackBtn').textContent = fromHistory ? '← 返回档案' : '← 返回选题';
+    const requestId = ++state.promptRequest;
     if (state.detail && state.detail.prompt && state.detail.prompt.id === promptId && state.selectedPromptId === promptId) {
       scrollToWorkbench();
       return;
     }
     if (state.selectedPromptId) flushDraftQuietly();
-    if (state.activeTab !== 'write') activateTab('write');
     state.selectedPromptId = promptId;
     state.reportAttemptNo = null;
     hideSubmitMessage();
     const workbench = $('workbench');
     workbench.classList.remove('hidden');
+    $('workbenchPrompt').removeAttribute('aria-busy');
     if (preloaded && preloaded.prompt) {
       state.detail = { prompt: preloaded.prompt, session: preloaded.session || null, attempts: Array.isArray(preloaded.attempts) ? preloaded.attempts : [] };
       state.editorPromptId = '';
@@ -806,28 +879,33 @@
     }
     state.detail = null;
     state.editorPromptId = '';
+    $('editorBlock').hidden = true;
+    $('promptSource').textContent = '';
     const holder = clear($('workbenchPrompt'));
+    holder.setAttribute('aria-busy', 'true');
     holder.append(node('div', { class: 'empty-state', role: 'status', text: '正在加载题目与批改记录…' }));
     $('reportBlock').classList.add('hidden');
     refreshPromptLists();
-    const requestId = ++state.promptRequest;
+    // 只在用户选题时定位。网络慢、切分区或已返回列表时，回包不再改变焦点与滚动位置。
+    scrollToWorkbench();
     try {
       const data = await api('/practice/prompts/' + encodeURIComponent(promptId), { readGroup: 'prompt' });
       if (requestId !== state.promptRequest || state.selectedPromptId !== promptId) return;
+      holder.removeAttribute('aria-busy');
       state.detail = data;
       state.inkBalance = Number(data.inkBalance !== undefined ? data.inkBalance : state.inkBalance) || 0;
       state.dailyAiUsage = data.dailyAiUsage || state.dailyAiUsage;
       renderInkPill();
       renderQuota();
       renderWorkbench();
-      scrollToWorkbench();
     } catch (error) {
       if (requestId !== state.promptRequest) return;
+      holder.removeAttribute('aria-busy');
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       const box = clear($('workbenchPrompt'));
       box.append(node('div', { class: 'notice-box is-error', role: 'alert' },
         node('p', { text: '题目加载失败：' + userErrorMessage(error) }),
-        node('button', { type: 'button', class: 'soft', text: '重试', onclick: () => openPrompt(promptId) })
+        node('button', { type: 'button', class: 'soft', text: '重试', onclick: () => openPrompt(promptId, null, fromHistory) })
       ));
       $('reportBlock').classList.add('hidden');
     }
@@ -838,14 +916,12 @@
     const detail = state.detail;
     if (!holder || !detail || !detail.prompt) return;
     const prompt = detail.prompt;
+    $('promptSource').textContent = (prompt.source === 'daily' ? '每日精选 · 第 ' + (prompt.slot || 1) + ' 题' : '自选专属题') + (prompt.dateKey ? ' · ' + prompt.dateKey : '');
     const diff = difficultyMeta(prompt.difficulty);
     const mult = Number(diff.inkMultiplier) || 1;
     holder.append(node('div', { class: 'prompt-sheet' },
       node('div', { class: 'prompt-sheet-head' },
-        node('div', {},
-          node('p', { class: 'section-kicker', text: (prompt.source === 'daily' ? '每日精选 · 第 ' + (prompt.slot || 1) + ' 题' : '自选专属题') + (prompt.dateKey ? ' · ' + prompt.dateKey : '') }),
-          node('h2', { id: 'workbenchTitle', text: prompt.title || '练笔题目' })
-        ),
+        node('h2', { id: 'workbenchTitle', text: prompt.title || '练笔题目' }),
         node('div', { class: 'tag-row' },
           node('span', { class: 'tag', text: prompt.genreLabel || prompt.genre || '' }),
           node('span', { class: 'tag', text: prompt.skillLabel || prompt.skill || '' }),
@@ -902,6 +978,11 @@
       button.textContent = 'AI 正在批改，请稍候…';
       return;
     }
+    if (state.draft.pending.has(state.selectedPromptId)) {
+      button.disabled = true;
+      button.textContent = '正在保存草稿…';
+      return;
+    }
     if (attemptsCount >= maxAttempts) {
       button.disabled = true;
       button.textContent = '已用完 ' + maxAttempts + ' 次提交机会';
@@ -930,6 +1011,7 @@
     const workbench = $('workbench');
     if (!detail || !detail.prompt) { workbench.classList.add('hidden'); return; }
     workbench.classList.remove('hidden');
+    $('editorBlock').hidden = false;
     renderPromptSheet();
     const promptId = detail.prompt.id;
     if (state.editorPromptId !== promptId) {
@@ -937,9 +1019,12 @@
       const editor = $('draftEditor');
       const serverDraft = String((detail.session && detail.session.draftContent) || '');
       const local = readLocalDraft(promptId);
+      const pending = state.draft.pending.get(promptId);
       let content = serverDraft;
       let restoredLocal = false;
-      if (local && typeof local.content === 'string' && local.content && local.content !== serverDraft) {
+      if (pending) {
+        content = pending.next ?? pending.content;
+      } else if (local && local.content && local.content !== serverDraft) {
         content = local.content;
         restoredLocal = true;
       } else if (local && local.content === serverDraft) {
@@ -948,10 +1033,12 @@
       editor.value = content;
       state.draft.lastSaved = serverDraft;
       state.draft.dirty = content !== serverDraft;
-      state.draft.saving = false;
+      setButtonBusy($('saveDraftBtn'), !!pending || state.submitting, pending ? '保存中…' : '保存草稿');
       clearTimeout(state.draft.timer);
       state.draft.timer = null;
-      if (restoredLocal) {
+      if (pending) {
+        setDraftStatus('正在保存草稿…');
+      } else if (restoredLocal) {
         writeLocalDraft(promptId, content);
         setDraftStatus('已恢复本机暂存草稿，正在同步到云端…');
         scheduleAutosave();
@@ -975,69 +1062,96 @@
   function onEditorInput() {
     if (!state.detail || !state.selectedPromptId) return;
     const content = $('draftEditor').value;
+    const pending = state.draft.pending.get(state.selectedPromptId);
     state.draft.dirty = content !== state.draft.lastSaved;
-    writeLocalDraft(state.selectedPromptId, content);
+    if (pending) pending.next = content;
+    if (pending || state.draft.dirty) writeLocalDraft(state.selectedPromptId, content);
+    else clearLocalDraft(state.selectedPromptId);
     updateCounter();
     if (state.submitting) return;
+    if (pending) {
+      setDraftStatus('正在保存，最新修改会接着同步…');
+      return;
+    }
+    clearTimeout(state.draft.timer);
     setDraftStatus(state.draft.dirty ? '本机已暂存，正在等待云端自动保存…' : '内容与云端草稿一致');
-    scheduleAutosave();
+    if (state.draft.dirty) scheduleAutosave();
   }
 
-  async function saveDraft(manual) {
+  function saveDraft(manual) {
     const promptId = state.selectedPromptId;
     const editor = $('draftEditor');
-    if (!promptId || !state.detail || state.submitting || !editor) return false;
+    if (!promptId || !state.detail || state.submitting || !editor) return;
     const content = editor.value;
     if (content.length > 4000) {
       if (manual) setDraftStatus('草稿总长度不能超过 4000 个字符', true);
-      return false;
+      return;
     }
-    if (state.draft.saving) return false;
     clearTimeout(state.draft.timer);
     state.draft.timer = null;
-    state.draft.saving = true;
-    const saveBtn = $('saveDraftBtn');
-    if (manual) setButtonBusy(saveBtn, true, '保存中…');
-    setDraftStatus('正在保存草稿…');
+    const pending = state.draft.pending.get(promptId);
+    if (pending) {
+      pending.next = content;
+      return;
+    }
+    writeLocalDraft(promptId, content);
+    persistDraft(promptId, content, manual);
+  }
+
+  // 每题至多一笔云端写入。等待时只合并最新正文，切题不会复用另一道题的按钮、队列或回执。
+  async function persistDraft(promptId, content, manual) {
+    const job = { content };
+    const pending = state.draft.pending;
+    pending.set(promptId, job);
+    const active = () => state.detail && state.editorPromptId === promptId && state.selectedPromptId === promptId;
+    if (active()) {
+      setButtonBusy($('saveDraftBtn'), true, '保存中…');
+      setDraftStatus('正在保存草稿…');
+      updateSubmitButton();
+    }
     try {
       const data = await api('/practice/prompts/' + encodeURIComponent(promptId) + '/draft', { method: 'PUT', body: { content } });
-      state.draft.saving = false;
-      if (manual) setButtonBusy(saveBtn, false, '保存草稿');
-      const session = data && data.session;
+      if (pending.get(promptId) !== job) return;
+      const session = data.session;
       updateHomeSession(promptId, session);
-      if (state.detail && state.selectedPromptId === promptId) {
-        state.detail.session = session || state.detail.session;
-        state.draft.lastSaved = content;
-        const current = editor.value;
-        state.draft.dirty = current !== content;
-        if (state.draft.dirty) {
-          writeLocalDraft(promptId, current);
-          scheduleAutosave();
-        } else {
-          clearLocalDraft(promptId);
-        }
-        setDraftStatus(content ? '草稿已保存 · ' + formatTime(session && session.updatedAt) : '草稿已清空');
-        updateWorkbenchMeta();
-      } else if (editor.value === content) {
+      // 同题重新打开时 GET 可能早于 PUT，保留暂存到题面核对完成。
+      if (readLocalDraft(promptId)?.content === content && (active() || state.selectedPromptId !== promptId)) {
         clearLocalDraft(promptId);
       }
+      if (active()) {
+        state.detail.session = session;
+        state.draft.lastSaved = content;
+        state.draft.dirty = $('draftEditor').value !== content;
+        if (!state.draft.dirty) setDraftStatus(content ? '草稿已保存 · ' + formatTime(session.updatedAt) : '草稿已清空');
+      }
       refreshPromptLists();
-      return true;
     } catch (error) {
-      state.draft.saving = false;
-      if (manual) setButtonBusy(saveBtn, false, '保存草稿');
-      if (error && error.accountMismatch) { handleAccountMismatch(); return false; }
-      writeLocalDraft(promptId, content);
-      if (state.detail && state.selectedPromptId === promptId) {
+      if (pending.get(promptId) !== job) return;
+      if (error && error.accountMismatch) {
+        delete job.next;
+        handleAccountMismatch();
+        return;
+      }
+      // 发起请求前已保存原文，此时不能把请求的旧正文写回本机。
+      if (active()) {
         state.draft.dirty = true;
         setDraftStatus('云端保存失败，草稿已暂存在本机' + (manual ? '：' + userErrorMessage(error) : ''), true);
       }
-      return false;
+    } finally {
+      if (pending.get(promptId) === job) {
+        pending.delete(promptId);
+        if (job.next !== undefined && job.next !== content) {
+          persistDraft(promptId, job.next, false);
+        } else if (active()) {
+          setButtonBusy($('saveDraftBtn'), false, '保存草稿');
+          updateWorkbenchMeta();
+        }
+      }
     }
   }
 
   async function submitAttempt() {
-    if (state.submitting || !state.detail || !state.detail.prompt) return;
+    if (state.submitting || state.draft.pending.has(state.selectedPromptId) || !state.detail || !state.detail.prompt) return;
     const promptId = state.detail.prompt.id;
     if (state.selectedPromptId !== promptId) return;
     const editor = $('draftEditor');
@@ -1285,10 +1399,7 @@
     if (!latest) return;
     const editor = $('draftEditor');
     editor.value = String(latest.content || '');
-    state.draft.dirty = editor.value !== state.draft.lastSaved;
-    if (state.draft.dirty) writeLocalDraft(state.selectedPromptId, editor.value);
-    else clearLocalDraft(state.selectedPromptId);
-    updateCounter();
+    onEditorInput();
     hideSubmitMessage();
     setDraftStatus('已带入最新稿正文，可按批改意见继续修订');
     $('editorBlock').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
@@ -1641,6 +1752,12 @@
   }
 
   function practiceWeakness(dimensionKey) {
+    if (!state.home) {
+      activateTab('write');
+      if ($('dailyUnavailable').classList.contains('hidden')) toast('正在读取题目，请稍后再选择薄弱项');
+      else $('dailyRetryBtn').focus();
+      return;
+    }
     const skillKey = WEAKEST_SKILL[dimensionKey] || 'general';
     const skills = (state.catalogs && state.catalogs.skills) || [];
     const skill = skills.find((item) => item.key === skillKey);
@@ -2215,6 +2332,7 @@
 
   function init() {
     keepPromptOnRotation();
+    $('promptBackBtn').addEventListener('click', backToPrompts);
     for (const key of TABS) {
       const button = $('tab-' + key);
       if (button) button.addEventListener('click', () => activateTab(key));

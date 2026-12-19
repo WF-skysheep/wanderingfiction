@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261216-stable1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./practice.css?v=4">
+  <link rel="stylesheet" href="./practice.css?v=5">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=6"></script>
   <script defer src="./site-tabs.js?v=1"></script>
   <script defer src="./site-assistant.js?v=reply1"></script>
   <script defer src="./site-notices.js?v=entry9"></script>
-  <script defer src="./practice.js?v=2"></script>
+  <script defer src="./practice.js?v=3"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -107,7 +107,7 @@
               <p class="section-kicker">DAILY PROMPTS</p>
               <h2 id="dailyTitle">每日精选</h2>
             </div>
-            <span class="section-note" id="dailyDateNote"></span>
+            <span class="section-note" id="dailyDateNote" role="status"></span>
           </div>
           <div id="dailyUnavailable" class="notice-box hidden" role="status">
             <p id="dailyUnavailableText">今日题目暂时无法生成，AI 出题服务可能正忙，请稍后重试。</p>
@@ -116,7 +116,7 @@
           <div id="dailyList" class="prompt-grid" aria-live="polite"></div>
         </section>
 
-        <section class="panel practice-section" id="customSection" aria-labelledby="customTitle">
+        <section class="panel practice-section" id="customSection" aria-labelledby="customTitle" hidden>
           <div class="custom-details" id="customDetails">
             <div class="custom-summary">
               <span class="custom-summary-main">
@@ -152,9 +152,13 @@
           <div id="customList" class="prompt-grid" aria-live="polite"></div>
         </section>
 
-        <section class="panel practice-section workbench hidden" id="workbench" aria-labelledby="workbenchTitle" tabindex="-1">
+        <section class="panel practice-section workbench hidden" id="workbench" aria-label="练笔工作台" aria-labelledby="workbenchTitle" tabindex="-1">
+          <div class="prompt-toolbar">
+            <button type="button" class="ghost" id="promptBackBtn">← 返回选题</button>
+            <p class="section-kicker" id="promptSource"></p>
+          </div>
           <div id="workbenchPrompt"></div>
-          <div class="editor-block" id="editorBlock">
+          <div class="editor-block" id="editorBlock" hidden>
             <div class="editor-head">
               <label for="draftEditor" class="editor-label">续写正文</label>
               <span class="muted" id="attemptHint"></span>

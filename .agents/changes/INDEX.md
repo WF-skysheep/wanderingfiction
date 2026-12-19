@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 16:48 | `fullstack` | `committed-local` | 练笔整卡选题与返回定位，隔离慢网下的题面和草稿回执，保护等待期间的新输入 | [2026-12-19-1648-practice-prompt-navigation-and-drafts.md](./2026-12-19-1648-practice-prompt-navigation-and-drafts.md) |
 | 2026-12-19 16:33 | `fullstack` | `deployed-aliyun` | 补齐首页排版与窄横屏入口，阶段目标展示和领取共用直接子项判定，减少写事务查询 | [2026-12-19-1633-home-and-stage-requirements.md](./2026-12-19-1633-home-and-stage-requirements.md) |
 | 2026-12-19 16:18 | `frontend` | `deployed-aliyun` | 开篇创建结果未确认时保留原提交编号，切换方式、撤销和刷新重试不重复发稿 | [2026-12-19-1618-opening-retry-id.md](./2026-12-19-1618-opening-retry-id.md) |
 | 2026-12-19 01:11 | `fullstack` | `deployed-aliyun` | 每日重复子项不再让阶段目标自动变为可领取，网页与安卓同步提示 | [2026-12-19-0111-fix-repeat-only-stage-goal-claim.md](./2026-12-19-0111-fix-repeat-only-stage-goal-claim.md) |

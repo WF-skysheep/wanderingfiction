@@ -125,6 +125,10 @@ async function exercise(account, other, texts) {
     '窄屏标签应保持单行且不溢出');
   await until(() => qa('#dailyList .prompt-card').length === 3, '每日三题应加载完成');
   check(!visible('#dailyUnavailable'), 'AI 出题可用时不应显示重试提示');
+  check(qa('#dailyList .prompt-link').every(btn => btn.offsetHeight >= 44 &&
+    btn.offsetHeight === btn.parentElement.offsetHeight && btn.offsetWidth === btn.parentElement.offsetWidth),
+    '整张题卡应作为同一个原生按钮响应键盘和触屏');
+  check(visible('#customForm') && !q('#dailyList').hasAttribute('aria-busy'), '加载后开放自选表单');
 
   // ── 3. 自选出题 ──
   q('#customGenre').value = 'urban';
@@ -134,16 +138,60 @@ async function exercise(account, other, texts) {
   q('#customGenerateBtn').click();
   await until(() => qa('#customList .prompt-card').length === 1, '自选题应生成');
   check(text('#customStatus').includes('专属题已生成'), '应提示专属题已生成');
+  q('#promptBackBtn').click();
+  check(doc().activeElement === q('#customList .prompt-link'), '从新生成的题面返回时焦点应落在自选题卡');
 
   // ── 4. 打开题目并提交初稿 ──
-  qa('#dailyList .prompt-card .prompt-link')[0].click();
+  const win = frame.contentWindow;
+  const originalFetch = win.fetch;
+  let failDetail;
+  win.fetch = (url, options) => {
+    if (String(url).includes('/practice/prompts/') && options.method === 'GET') {
+      return new Promise(resolve => {
+        failDetail = () => resolve(new win.Response('{"error":"暂时不可用"}', {
+          status: 503, headers: { 'Content-Type': 'application/json' },
+        }));
+      });
+    }
+    return originalFetch.call(win, url, options);
+  };
+  q('#dailyList .prompt-link').click();
   await until(() => visible('#workbench'), '工作台应打开');
+  await until(() => failDetail, '已请求新题面');
+  check(!visible('#draftEditor') && !visible('#reportBlock') && doc().activeElement === q('#workbench'),
+    '等待新题时立即定位到工作台，不得继续编辑上一题或查看旧报告');
+  win.fetch = originalFetch;
+  failDetail();
+  await until(() => visible('#workbenchPrompt [role="alert"] button'), '失败时题面提供重试');
+  check(!visible('#editorBlock'), '加载失败不能写入或提交残留的草稿');
+  q('#workbenchPrompt [role="alert"] button').click();
   await until(() => text('#workbenchTitle').includes('每日精选'), '工作台应切换到每日精选题目');
+  check(visible('#draftEditor') && q('#draftEditor').value === '', '重试成功显示本题编辑器');
+  const firstPrompt = q('#dailyList .prompt-card').dataset.promptId;
   const aligned = () => {
     const gap = q('#workbench').getBoundingClientRect().top - q('#tabBar').getBoundingClientRect().bottom;
     return gap >= 8 && gap <= 18;
   };
   await until(aligned, '题面不应被吸顶栏覆盖');
+  // 上方的题库更新时，不要挪动正在读的题面或清空下一次的灵感。
+  let deliverCustom;
+  win.fetch = async (url, options) => {
+    const response = await originalFetch.call(win, url, options);
+    if (String(url).endsWith('/practice/prompts/custom')) {
+      await new Promise(resolve => { deliverCustom = resolve; });
+    }
+    return response;
+  };
+  type('#customInspiration', '第二题灵感');
+  q('#customGenerateBtn').click();
+  await until(() => deliverCustom, '等到专属题生成');
+  win.fetch = originalFetch;
+  type('#customInspiration', '下一题灵感');
+  deliverCustom();
+  await until(() => qa('#customList .prompt-card').length === 2, '自选题应加入最近题目');
+  await tick();
+  check(q('#customInspiration').value === '下一题灵感', '保留等待期间输入的新灵感');
+  check(text('#workbenchTitle').includes('每日精选') && aligned(), '迟到的自选题不能带走当前题面或改变阅读位置');
   async function rotate(width, height) {
     frame.width = width;
     frame.height = height;
@@ -154,6 +202,45 @@ async function exercise(account, other, texts) {
   await until(aligned, '切换横屏后仍应显示题首');
   await rotate(390, 844);
   await until(aligned, '切回竖屏后仍应显示题首');
+  const daily = n => qa('#dailyList .prompt-link')[n];
+  const secondPrompt = daily(1).parentElement.dataset.promptId;
+  let failSave;
+  let savedNext = false;
+  win.fetch = async (url, options) => {
+    if (String(url).endsWith('/prompts/' + firstPrompt + '/draft') && options.method === 'PUT') {
+      if (!failSave) {
+        return new Promise(resolve => {
+          failSave = () => resolve(new win.Response('{"error":"保存失败"}', {
+            status: 503, headers: { 'Content-Type': 'application/json' },
+          }));
+        });
+      }
+      const result = await originalFetch.call(win, url, options);
+      savedNext = result.ok;
+      return result;
+    }
+    return originalFetch.call(win, url, options);
+  };
+  type('#draftEditor', '第一句');
+  q('#saveDraftBtn').click();
+  await until(() => failSave, '第一笔保存请求已发出');
+  type('#draftEditor', '第一句和后写的第二句');
+  daily(1).click();
+  await until(() => visible('#draftEditor'), '加载另一道题');
+  check(!q('#saveDraftBtn').disabled, '第一题仍在保存不能锁住第二题');
+  type('#draftEditor', '另一题的独立草稿');
+  q('#saveDraftBtn').click();
+  await until(() => text('#draftStatus').includes('草稿已保存'), '第二题保存成功');
+  failSave();
+  await until(() => savedNext, '首笔失败后继续保存等待期间的最新版本');
+  win.fetch = originalFetch;
+  check(q('#draftEditor').value === '另一题的独立草稿' && text('#draftStatus').includes('草稿已保存'), '迟到的保存回执不能影响另一道题');
+  const readDraft = async id => (await api('practice/prompts/' + id)).session.draftContent;
+  check(await readDraft(firstPrompt) === '第一句和后写的第二句' && await readDraft(secondPrompt) === '另一题的独立草稿',
+    '两道题的云端草稿都保留最新文字');
+  daily(0).click();
+  await until(() => visible('#draftEditor'), '回到第一道题');
+  check(q('#draftEditor').value === '第一句和后写的第二句', '回到原题没有被失败的旧稿覆盖');
   const inkBefore = ink();
   q('#draftEditor').focus();
   type('#draftEditor', DRAFT_ONE);
@@ -229,6 +316,14 @@ async function exercise(account, other, texts) {
   await until(() => text('#dimensionChart').includes('衔接'), '五维均分图应展示');
   check(qa('#trendList .trend-row').length >= 2, '近期趋势应展示两稿');
   check(Boolean(q('#weaknessPracticeBtn')), '应提供针对薄弱项出题入口');
+  const selectedRecord = () => qa('#historyList .history-row').find(row => row.dataset.promptId === firstPrompt);
+  const currentDraft = q('#draftEditor').value;
+  selectedRecord().click();
+  check(visible('#panel-write') && visible('#workbench') && doc().activeElement === q('#workbench'),
+    '从档案重开当前题也应切换到写作分区并将焦点移到题面');
+  check(q('#draftEditor').value === currentDraft && text('#promptBackBtn').includes('返回档案'), '原稿保持不变，可返回档案');
+  q('#promptBackBtn').click();
+  check(visible('#panel-history') && doc().activeElement === selectedRecord(), '返回档案时恢复原记录的键盘焦点');
   q('#tab-ledger').click();
   await until(() => qa('#ledgerList li').length >= 2, '墨滴流水应有记录');
 

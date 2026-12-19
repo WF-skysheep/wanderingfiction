@@ -415,75 +415,77 @@ body[data-wf-page="practice"] .tab[aria-selected="true"] {
   gap: 12px;
 }
 #customList.prompt-grid { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-
-.prompt-card {
-  display: grid;
-  gap: 8px;
-  align-content: start;
-  min-width: 0;
-  padding: 14px;
+.prompt-grid .empty-state { grid-column: 1 / -1; }
+.prompt-placeholder {
+  min-height: 184px;
   border: 1px solid var(--pr-border);
-  border-top: 2px solid var(--pr-gold);
   border-radius: var(--wf-radius-sm);
-  background: var(--pr-surface);
-  cursor: pointer;
-  transition: border-color var(--wf-dur-fast) ease, background-color var(--wf-dur-fast) ease;
+  background:
+    linear-gradient(var(--pr-border-strong) 0 0) 16px 18px / 24% 10px no-repeat,
+    linear-gradient(var(--pr-border-strong) 0 0) 16px 46px / 48% 18px no-repeat,
+    repeating-linear-gradient(var(--pr-border) 0 10px, transparent 10px 22px) 16px 84px / calc(100% - 32px) 44px no-repeat,
+    var(--pr-surface);
 }
-.prompt-card:hover { border-color: var(--pr-gold-line); }
-.prompt-card.active {
-  border-color: var(--wf-primary-line);
-  border-top-color: var(--wf-primary);
-  background: var(--wf-primary-soft);
-}
-.prompt-card-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.prompt-title { margin: 0; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; }
+
+.prompt-card { min-width: 0; }
 body[data-wf-page="practice"] .prompt-link {
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  align-items: start;
+  justify-content: stretch;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--pr-border-strong);
+  background: var(--pr-surface);
   color: var(--pr-text);
-  background: transparent;
-  box-shadow: none;
-  font: 700 17px/1.4 var(--wf-font-serif);
+  font: 400 13px/1.55 var(--wf-font-sans);
+  white-space: normal;
   text-align: left;
   overflow-wrap: anywhere;
+  scroll-margin-top: 64px;
 }
 body[data-wf-page="practice"] .prompt-link:hover:not(:disabled) {
-  color: var(--pr-gold);
-  background: transparent;
+  border-color: var(--pr-gold-line);
   box-shadow: none;
+  background: var(--pr-surface-2);
 }
-.prompt-excerpt {
-  margin: 0;
+body[data-wf-page="practice"] .prompt-card.active .prompt-link {
+  border-color: var(--wf-primary-line);
+  background: var(--wf-primary-soft);
+}
+.prompt-card-top, .prompt-card-foot, .prompt-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.prompt-card-top, .prompt-card-foot {
+  flex-wrap: wrap;
   color: var(--pr-muted);
-  font-size: 13px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.prompt-source { margin-right: auto; font-weight: 700; color: var(--pr-gold); }
+.prompt-title { font: 700 18px/1.4 var(--wf-font-serif); }
+.prompt-arrow { color: var(--pr-gold); font: 400 20px/1 var(--wf-font-serif); }
+.prompt-excerpt {
+  color: var(--pr-muted);
   line-height: 1.65;
-  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.prompt-card-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 10px;
-  margin-top: 2px;
-  padding-top: 8px;
-  border-top: 1px solid var(--pr-border);
-  font-size: 12px;
-  color: var(--pr-muted);
-}
 .prompt-card-foot .earned { color: var(--pr-gold); font-weight: 700; }
-.prompt-card-foot .ink-hint { font-variant-numeric: tabular-nums; }
+@media (max-width: 940px) {
+  .prompt-placeholder { min-height: 150px; }
+  body[data-wf-page="practice"] .prompt-link { gap: 6px; padding: 12px 14px; }
+  .prompt-excerpt { -webkit-line-clamp: 2; line-height: 1.55; }
+}
 
 .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag,
@@ -566,8 +568,12 @@ body[data-wf-page="practice"] .prompt-link:hover:not(:disabled) {
 
 /* ---------- 专注练笔工作台 ---------- */
 
-.workbench { gap: 16px; }
+.workbench { gap: 16px; align-content: start; min-height: calc(100svh - 64px); }
 .workbench:focus { outline: none; }
+.prompt-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.prompt-toolbar .section-kicker { margin: 0; letter-spacing: .04em; text-align: right; }
+body[data-wf-page="practice"] #promptBackBtn { min-height: 44px; flex: none; padding: 8px 12px; }
+.history-row { scroll-margin-top: 64px; }
 
 .prompt-sheet { display: grid; gap: 12px; min-width: 0; }
 .prompt-sheet-head {

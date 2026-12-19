@@ -142,10 +142,15 @@ async function runBrowser(width, today) {
     check(!q('#weekStrip') && !q('#daySearch') && !q('#dayTriage'), '不应保留周视图、搜索和厚重整理条');
     check(Boolean(q('#daySummary .day-dial svg')), '应保留三环进度图');
     if (width <= 660) {
+      const header = q('.topbar.writing-page-banner');
+      // 平移动画的子像素舍入会把 44px 报成 43.999985。先验布局，再验入场后的实际触控范围。
+      const targets = qa('#walletBar .wallet-item, #mainLine');
+      check(targets.length === 4 && targets.every(item => item.offsetHeight >= 44), '手机页首四个触控区布局高度至少 44px');
+      await Promise.all(header.getAnimations().filter(animation => animation.animationName === 'wfCardUp')
+        .map(animation => animation.finished));
       const walletItems = qa('#walletBar .wallet-item');
       check(walletItems.length === 3 && walletItems.every(item => item.getBoundingClientRect().height >= 44),
         '手机页首应保留三类余额及至少 44px 的触控范围');
-      const header = q('.topbar.writing-page-banner');
       check(header.getBoundingClientRect().height <= 100,
         '手机登录页首应保持轻量（' + Math.round(header.getBoundingClientRect().height) + 'px）');
       check(q('.brand h1').getClientRects().length && q('#mainLine').getClientRects().length,
