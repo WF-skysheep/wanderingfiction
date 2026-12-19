@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 00:10:33 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "1b80bd4"
 summary: "练笔商城按分类展示，按余额提示差额，保留原商品焦点并避免重复扣款操作"
 files_changed:
@@ -34,7 +34,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、`node scripts/test-{practice-ui,site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 各脚本通过。
 - 隔离 SQLite + Chrome、WebKit 各 21 组 320–1920px，另测 9 组临界宽度、8 组长用户名与八位数余额、深色及普通动效。四类切换共用一次读取，无横溢，卡片按钮同排底边一致。1280×800 首屏完整主题由 4 到 6，390×844 主题页高度从 5002 到 1733px，首个操作纵坐标从 786 到 577px。
 - 两浏览器验证初次失败重试、无作品、无余额、转屏方向键、从流水返回、主题状态同步、确认取消与付款后原位、阻塞购买后换分类、佩戴卸下、回读失败后重试。确认前后切换作品及连续操作只对选中作品扣一次，1000 墨滴依次扣 80、120、80 后读取账户为 720，总消费 280。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `3f7dd64be3` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r35-3f7dd64b.oKA3IijB`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 6 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`practice.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
