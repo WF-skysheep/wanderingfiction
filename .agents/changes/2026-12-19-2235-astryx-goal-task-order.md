@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 22:35:54 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "87177a2"
 summary: "目标工作台对齐排期和积分，手机快加与清单统一，修复上下移动时被隐藏项占位和失焦"
 files_changed:
@@ -38,7 +38,9 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 以及 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 全通过。`test-life-progress.js` 覆盖跨隐藏项、过期和无效相邻项、旧接口。`test-life-ui.js` 覆盖等待回执连点、移动到边界、Esc、排期和焦点，`test-writing-guide.js` 检查助手。
 - 本地隔离 SQLite 和临时账号在 Chrome、WebKit 下验证 21 组 320–1920px 长标题、六位积分、指定日期和布局，另测 10 组触控边缘、6 组夜间连续移动，390 与 1280 验证其他页先调序、慢响应切换到清单再输入，保持选区及草稿。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `d30055a1b2` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r29-d30055a1.SwowB15x`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 8 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`life.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
