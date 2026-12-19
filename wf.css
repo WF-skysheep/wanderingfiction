@@ -531,8 +531,8 @@ body #main:has(.account-panel:not(.hidden)) {
 .project-detail-heading h2 { margin: 0; }
 #projectDetailPanel { scroll-margin-top: 10px; }
 @media (min-width: 980px) {
-  #returnProjectList { display: none; }
-  #projectDetailPanel:has(.project) > .project-detail-heading {
+  #appArea:not(.shelf-expanded) #returnProjectList { display: none; }
+  #appArea:not(.shelf-expanded) #projectDetailPanel:has(.project) > .project-detail-heading {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -681,8 +681,11 @@ body #main:has(.account-panel:not(.hidden)) {
   transform: none;
   transition: none;
 }
-/* The seven preview cards determine the initial scroll offset of a linked story.
-   Only defer layout for the extra rows of an expanded shelf. */
+/* 普通可接力作品只有书名和摘要两行。首屏、置顶和可能换行的书卡始终按实际高度布局。 */
+.writing-page #projectBriefList .project-brief {
+  contain-intrinsic-block-size: auto calc(16px * 1.35 + 6px + 12px * 1.4);
+}
+.writing-page #projectBriefList .project-brief:has(.project-brief-boost, .project-brief-byline, .project-brief-meta > :not(.project-brief-status)),
 .writing-page #projectBriefList .project-brief:nth-child(-n+7),
 .writing-page #projectBriefList .project-brief[aria-pressed="true"] { content-visibility: visible; }
 .writing-page #projectBriefList .project-brief[aria-pressed="true"] {

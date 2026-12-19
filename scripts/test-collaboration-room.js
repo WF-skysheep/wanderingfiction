@@ -28,6 +28,37 @@ async function browserTest() {
   toggle.click(); check(lobby.children.length===7,'collapse without losing cached projects');
   toggle.click(); check(lobby.children.length===52 && pages.length===2,'reopen from cache');
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  // Select a story near the end before the last page of the shelf arrives.
+  toggle.click();
+  state.projectsHasMore = true;
+  let finishShelf;
+  api = async url => url.includes('summary=1')
+    ? new Promise(resolve => { finishShelf = resolve; })
+    : {project: {...items(46), name:'第 46 部修订版', status:'completed', creatorId:'writer', continuations:[]}};
+  toggle.click();
+  const rows = Array.from(lobby.children), chosen = rows[46];
+  const panelTop = () => el('projectDetailPanel').getBoundingClientRect().top;
+  chosen.scrollIntoView({ block:'center', behavior:'instant' });
+  chosen.querySelector('.project-brief-name').click();
+  await tick();
+  check(el('projectDetail').textContent.includes('第 46 部修订版') && Math.abs(panelTop() - 10) <= 2,
+    'opening a story from the end of a long shelf brings its title into view');
+  check(rows.every((row, i) => row === lobby.children[i]) && chosen.textContent.includes('第 46 部修订版') &&
+    chosen.getAttribute('aria-pressed') === 'true', 'only the changed summary and selection need updates');
+  document.documentElement.style.overflowAnchor = 'none';
+  finishShelf({ projects:[items(51), items(52), items(53)], hasMore:false });
+  await tick();
+  check(lobby.children.length === 54 && Math.abs(panelTop() - 10) <= 2, 'late shelf rows preserve the reading position');
+  document.documentElement.style.overflowAnchor = '';
+  check(el('returnProjectList').offsetHeight > 0, 'expanded shelf provides a return path on both layouts');
+  el('returnProjectList').click();
+  check(document.activeElement === chosen && chosen.getBoundingClientRect().top >= 0 &&
+    chosen.getBoundingClientRect().bottom <= innerHeight, 'return finds the same book');
+  toggle.scrollIntoView({block:'center', behavior:'instant'});
+  toggle.click();
+  check(lobby.children.length === 7 && lobby.lastElementChild === chosen &&
+    chosen.getBoundingClientRect().top >= 0 && chosen.getBoundingClientRect().bottom <= innerHeight,
+    'collapse keeps the selected book in the visible preview');
   const firstStory = {...items(0), status:'completed', creatorId:'writer', continuations:[]};
   state.selectedProjectId = firstStory.id;
   state.detail = firstStory;
@@ -70,7 +101,10 @@ async function browserTest() {
   el('resetLobby').click(); await tick();
   check(calls.at(-1).join() === ',,1' && !search.value, 'reset clears all filters');
   check(detail === el('projectDetail').firstElementChild && projectById('0') === firstStory, 'queries never replace detail or discard its data');
-  check([...document.querySelectorAll('[data-lobby-scope]')].every(b => b.getBoundingClientRect().height>=44), 'tap targets');
+  // The card's entrance translation can round a 44px box to 43.99997px.
+  const filters = [...document.querySelectorAll('[data-lobby-scope]')];
+  check(filters.length === 4 && filters.every(b => b.offsetHeight >= 44 &&
+    Math.round(b.getBoundingClientRect().height * 100) >= 4400), 'four 44px filter tap targets');
   state.projects = Array.from({length:50}, (_,i)=>items(i));
   state.projectsHasMore = true;
   renderProjectBriefList();

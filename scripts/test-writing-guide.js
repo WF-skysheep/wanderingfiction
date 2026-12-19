@@ -11,6 +11,9 @@ test('网页大厅筛选与本机阅读进度', async () => {
     assert.match(text, /书名或创建者用户名/);
     assert.match(text, /可接力.*追更中.*我写过/);
   }
+  for (const text of [CORE_GUIDE, await ask('项目大厅怎么查看其余作品？')]) {
+    assert.match(text, /七部作品.*展开全部项目.*返回作品列表.*收起项目/);
+  }
   for (const text of [CORE_GUIDE, await ask('如何恢复阅读进度？')]) {
     assert.match(text, /目录.*从头读.*最新一段/);
     assert.match(text, /当前浏览器.*不跨设备/);

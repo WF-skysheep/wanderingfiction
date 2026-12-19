@@ -190,6 +190,12 @@ async function bootstrap() {
   await keepStoryInView(requestedProjectId, loading, headingFocus);
 }
 
+function restoreStoryTop(panel, position) {
+  if (position > 24 || window.matchMedia('(min-width: 980px)').matches) return;
+  const delta = panel.getBoundingClientRect().top - position;
+  if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
+}
+
 // A slow shelf can grow *above* the first paragraph. Some browsers compensate
 // for this automatically. Correct only the remaining displacement while the
 // initial requests are outstanding, following the reader's own scrolling.
@@ -202,10 +208,9 @@ async function keepStoryInView(projectId, loading, headingFocus) {
     if (!headingFocus || headingFocus.aborted) position = top();
   };
   const adjust = () => {
-    if (state.selectedProjectId !== projectId || document.activeElement !== el('projectDetailTitle') ||
-        position > 24 || window.matchMedia('(min-width: 980px)').matches) return;
-    const delta = top() - position;
-    if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
+    if (state.selectedProjectId === projectId && document.activeElement === el('projectDetailTitle')) {
+      restoreStoryTop(panel, position);
+    }
   };
   const observer = new ResizeObserver(adjust);
   for (const id of ['writingAwardStrip', 'creatorWorkspace', 'projectsPanel']) observer.observe(el(id));
@@ -226,31 +231,33 @@ function scrollToSection(target) {
 
 let storyAlignment;
 function focusProjectPanel() {
-  if (window.matchMedia('(min-width: 980px)').matches) return;
+  const panel = el('projectDetailPanel');
+  if (window.matchMedia('(min-width: 980px)').matches) {
+    const top = panel.getBoundingClientRect().top;
+    if (top >= 0 && top < window.innerHeight / 2) return;
+  }
   // 与正文直链共享高度。替换为加载占位或短篇时，下面仍要有空间让标题停在页首。
   el('appArea').classList.add('story-entry');
-  return focusStoryTarget(el('projectDetailTitle'), el('projectDetailPanel'));
+  return focusStoryTarget(el('projectDetailTitle'), panel);
 }
 
-// 窄屏书架在正文上方。转屏时按原书或标题定位，用户开始阅读、切焦点或滚动后即停止。
+// 转屏时按原书或标题定位，用户开始阅读、切焦点或滚动后即停止。
 function focusStoryTarget(target, panel = null) {
   storyAlignment?.abort();
   target.focus({ preventScroll: true });
-  const id = target.dataset.projectBriefId;
+  const view = panel || target;
   const controller = new AbortController();
   storyAlignment = controller;
   const { signal } = controller;
   const stop = () => controller.abort();
-  // 正文回执会更新书卡。相同作品的新按钮仍是同一焦点。
-  const active = () => document.activeElement === target || (id && document.activeElement?.dataset.projectBriefId === id);
-  const view = () => panel || document.activeElement;
+  const active = () => document.activeElement === target;
   let width, height, start;
   const align = () => {
-    if (!active() || window.matchMedia('(min-width: 980px)').matches) return stop();
-    view().scrollIntoView({ block: panel ? 'start' : 'center', behavior: 'instant' });
+    if (!active()) return stop();
+    view.scrollIntoView({ block: panel ? 'start' : 'center', behavior: 'instant' });
     width = window.innerWidth;
     height = window.innerHeight;
-    start = view().getBoundingClientRect().top;
+    start = view.getBoundingClientRect().top;
   };
   align();
   for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
@@ -260,7 +267,7 @@ function focusStoryTarget(target, panel = null) {
   window.addEventListener('scroll', () => {
     // 迟到的书架会改变 scrollY，却不一定移动屏幕上的标题。
     if (window.innerWidth === width && window.innerHeight === height &&
-        (!active() || Math.abs(view().getBoundingClientRect().top - start) > 1)) stop();
+        (!active() || Math.abs(view.getBoundingClientRect().top - start) > 1)) stop();
   }, { signal, passive: true });
   window.addEventListener('resize', align, { signal });
   return signal;
@@ -607,6 +614,7 @@ function syncLoadMoreProjectsButton() {
   const btn = el('loadMoreProjectsBtn');
   btn.hidden = lobbyLoading || lobbyFailed || (!state.projectsHasMore && state.projects.length <= LOBBY_PREVIEW_SIZE);
   btn.setAttribute('aria-expanded', String(lobbyExpanded));
+  el('appArea').classList.toggle('shelf-expanded', lobbyExpanded && !btn.hidden);
   btn.disabled = state.projectsLoadingMore;
   btn.textContent = state.projectsLoadingMore ? '正在展开全部项目…' : lobbyRetry ? '重试加载其余项目' : lobbyExpanded ? '收起项目' : '展开全部项目';
 }
@@ -745,6 +753,13 @@ function toggleLobby() {
   lobbyExpanded = lobbyRetry || !lobbyExpanded;
   renderProjectBriefList();
   if (lobbyExpanded && state.projectsHasMore) loadRemainingProjects();
+  if (!lobbyExpanded) {
+    const button = el('loadMoreProjectsBtn');
+    const rect = button.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > window.innerHeight) {
+      button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
+  }
 }
 
 async function refreshProjectsAndWorkspace() {
@@ -813,9 +828,27 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
   return true;
 }
 
+function projectBriefMarkup(p) {
+  const st = projectStats(p);
+  const open = p.status === 'in_progress' && !p.currentWriterId;
+  const status = p.status === 'completed' ? '已完结' : open ? '可接力' :
+    p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
+  return `
+    ${p.activeBoost ? '<span class="boost-badge project-brief-boost">限时置顶</span>' : ''}
+    <span class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
+    ${lobbyQuery ? `<span class="project-brief-byline">创建者 · ${escapeHtml(p.creatorName)}</span>` : ''}
+    <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
+  `;
+}
+
+const briefContent = new WeakMap();
 function renderProjectBriefList() {
   const list = el('projectBriefList');
-  const focusedId = document.activeElement?.dataset.projectBriefId;
+  // 剩余页仍在加载时读者可以先打开正文。后到的书卡不能把正在读的段落挤出视口。
+  const panel = el('projectDetailPanel');
+  const before = lobbyExpanded && list.childElementCount !== state.projects.length
+    ? panel.getBoundingClientRect().top : null;
+  const focused = list.contains(document.activeElement) ? document.activeElement : null;
   syncLobbyStatus();
   el('returnProjectList').hidden = !state.selectedProjectId && !state.projects.length;
   if (lobbyLoading) return;
@@ -830,46 +863,57 @@ function renderProjectBriefList() {
     const selected = offPage ? projectById(state.selectedProjectId) : state.projects.find(p => p.id === state.selectedProjectId);
     if (selected) visible[visible.length - 1] = selected;
   }
-  list.innerHTML = visible.map(p => {
+  // 只更新发生变化的书卡。保留已测量的行高、焦点和阅读位置。
+  const cards = new Map(Array.from(list.children, node => [node.dataset.projectBriefId, node]));
+  let next = list.firstElementChild;
+  for (const p of visible) {
+    let card = cards.get(p.id);
+    if (!card) {
+      card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'project-brief';
+      card.dataset.projectBriefId = p.id;
+    }
     const active = p.id === state.selectedProjectId;
-    const st = projectStats(p);
-    const open = p.status === 'in_progress' && !p.currentWriterId;
-    const status = p.status === 'completed' ? '已完结' : open ? '可接力' :
-      p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
-    return `
-      <button class="project-brief ${active ? 'active' : ''}" type="button" aria-pressed="${active}" data-project-brief-id="${escapeHtml(p.id)}">
-        ${p.activeBoost ? '<span class="boost-badge project-brief-boost">限时置顶</span>' : ''}
-        <span class="project-brief-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
-        ${lobbyQuery ? `<span class="project-brief-byline">创建者 · ${escapeHtml(p.creatorName)}</span>` : ''}
-        <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
-      </button>
-    `;
-  }).join('');
-
-  list.querySelectorAll('[data-project-brief-id]').forEach(btn => {
-    if (btn.dataset.projectBriefId === focusedId) btn.focus({ preventScroll: true });
-    btn.onclick = () => {
-      const projectId = btn.dataset.projectBriefId;
-      focusProjectPanel();
-      if (state.selectedProjectId === projectId && loadingDetail?.projectId === projectId) {
-        updateProjectUrl(projectId);
-        return;
-      }
-      if (state.selectedProjectId === projectId && state.detail?.id === projectId && !loadingDetail) {
-        const summary = state.projects.find(p => p.id === projectId);
-        if (!summary || (
-          ['updatedAt', 'status', 'currentWriterId', 'isSubscribed'].every(key => summary[key] === state.detail[key]) &&
-          (summary.activeBoost?.id || '') === (state.detail.activeBoost?.id || '') &&
-          (summary.boostCooldownUntil || '') === (state.detail.boostCooldownUntil || '')
-        )) {
-          updateProjectUrl(projectId);
-          return;
-        }
-      }
-      selectProjectById(projectId);
-    };
-  });
+    if (card.getAttribute('aria-pressed') !== String(active)) {
+      card.classList.toggle('active', active);
+      card.setAttribute('aria-pressed', String(active));
+    }
+    const markup = projectBriefMarkup(p);
+    if (briefContent.get(card) !== markup) {
+      card.innerHTML = markup;
+      briefContent.set(card, markup);
+    }
+    if (card === next) next = next.nextElementSibling;
+    else list.insertBefore(card, next);
+  }
+  while (list.childElementCount > visible.length) list.lastElementChild.remove();
+  if (before !== null) restoreStoryTop(panel, before);
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
 }
+
+el('projectBriefList').onclick = event => {
+  if (event.currentTarget.inert) return;
+  const projectId = event.target.closest('[data-project-brief-id]')?.dataset.projectBriefId;
+  if (!projectId) return;
+  focusProjectPanel();
+  if (state.selectedProjectId === projectId && loadingDetail?.projectId === projectId) {
+    updateProjectUrl(projectId);
+    return;
+  }
+  if (state.selectedProjectId === projectId && state.detail?.id === projectId && !loadingDetail) {
+    const summary = state.projects.find(p => p.id === projectId);
+    if (!summary || (
+      ['updatedAt', 'status', 'currentWriterId', 'isSubscribed'].every(key => summary[key] === state.detail[key]) &&
+      (summary.activeBoost?.id || '') === (state.detail.activeBoost?.id || '') &&
+      (summary.boostCooldownUntil || '') === (state.detail.boostCooldownUntil || '')
+    )) {
+      updateProjectUrl(projectId);
+      return;
+    }
+  }
+  selectProjectById(projectId);
+};
 
 el('returnProjectList').onclick = () => {
   const list = el('projectBriefList');
