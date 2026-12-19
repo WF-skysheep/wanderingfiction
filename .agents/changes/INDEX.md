@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19 20:53 | `fullstack` | `committed-local` | 参考 Meta Astryx 改造展开书架，自适应书卡与吸顶搜索、分批选书、断点续载并保留正文 | [2026-12-19-2053-astryx-library-grid.md](./2026-12-19-2053-astryx-library-grid.md) |
+| 2026-12-19 20:53 | `fullstack` | `deployed-aliyun` | 参考 Meta Astryx 改造展开书架，自适应书卡与吸顶搜索、分批选书、断点续载并保留正文 | [2026-12-19-2053-astryx-library-grid.md](./2026-12-19-2053-astryx-library-grid.md) |
 | 2026-12-19 20:34 | `fullstack` | `deployed-aliyun` | 账号表单就近纠错，发信回执紧贴验证码并保留垃圾箱提醒，横屏自动露出提示 | [2026-12-19-2034-astryx-inline-account-feedback.md](./2026-12-19-2034-astryx-inline-account-feedback.md) |
 | 2026-12-19 20:23 | `fullstack` | `deployed-aliyun` | 参考 Meta Astryx 统一三页账号入口，先选分区再登录，保留导航和助手上下文 | [2026-12-19-2023-astryx-account-entry.md](./2026-12-19-2023-astryx-account-entry.md) |
 | 2026-12-19 20:04 | `fullstack` | `deployed-aliyun` | 统一三页手机标题、进度与正文位置，窄横屏导航一行，练笔显示剩余批改并修正跨页题卡状态 | [2026-12-19-2004-three-module-summary-and-practice-progress.md](./2026-12-19-2004-three-module-summary-and-practice-progress.md) |

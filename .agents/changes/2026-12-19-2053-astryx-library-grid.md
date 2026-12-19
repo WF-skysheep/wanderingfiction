@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 20:53:12 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "10a18ef"
 summary: "参考 Meta Astryx 改造展开书架，自适应书卡与吸顶搜索、分批选书、断点续载并保留正文"
 files_changed:
@@ -38,7 +38,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、站点、续写、协作、接力引用、人生和练笔浏览器测试通过。`scripts/test-collaboration-room.js` 增加首批可用、去重、延迟末页、筛选保持布局和加载其余作品。冒烟、接力、续写和指引测试核对版本与交互。
 - 隔离 Chrome / WebKit 用 160 部测试作品覆盖单列、两列、三列、长作者、置顶、回正文、转屏和返回。1280px 展开高度 10460 → 5606，390px 为 10397。选书保留全部 160 张卡。慢页到达前后题首、阅读中、主动离开与返回保持位置。
 - 320、390、480、1280px 从第 146 部处换搜索只读首页，模拟分页失败重试并保留正文。中途收起再展开请求页序 1、2、3、3、4，未重读已完成的页。640 部隔离数据后续分 12 批，单批插入及布局观测最长 Chrome 3.4ms、WebKit 8ms，不含网络与绘制。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `64c64966d1` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r23-64c64966.a1DXWzqi`。
+- 阿里云已逐项比对 SHA-256，备份 SQLite 并完成完整性检查。公网 6 个页面地址、22 个资源地址和服务健康检查通过，wf.html 旧 ETag 返回 200，新 ETag 返回 304。
+- 线上匿名 Chrome 与 WebKit 检查 5 页、4 种尺寸以及账号入口空值提示，无页面脚本及资源错误，未发写入请求。原有登录客户端连接仍不可用，真实账号展开书架、选书返回和搜索待验，隔离测试结果未计入线上登录验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
