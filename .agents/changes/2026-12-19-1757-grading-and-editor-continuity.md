@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 17:57:12 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "8d783f5"
 summary: "练笔批改不覆盖新稿，等待时可写其他题，返回选题和切回账号时保留位置及选区"
 files_changed:
@@ -43,7 +43,10 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 与 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 全部通过。热力图尺寸检查曾偶发失败，独立检查 300 个动画时点复现 Chromium 平移时将 24px 报作 23.99994px。登录和热力图几何检查等待入场结束，尺寸阈值不变。新增用例先重现慢批改覆盖和切换账号清空，再验证回读草稿、评改原稿、选区、档案刷新和跨题保存。
 - 本地 Chrome 和 WebKit 真实渲染，独立临时库与测试 AI。验证 320 至 1440px 的切题、返回选题、批改失败、另一页更新、重开原题、档案更新、减少动态和正常动效。切换测试账号后旧页遮罩保留输入，刷新只见新账号，恢复原账号后选区不变、暂停期间零写入、恢复后单次写入。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `2ba34c738a` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r8-2ba34c73.S6rCPxqw`。
+- 发布前备份 SQLite 并通过 quick_check，重载后服务健康。服务器 12 个文件与 GitHub 提交 SHA-256 一致。五页旧 ETag 命中 200，新 ETag 命中 304。核对 6 个页面地址、22 个资源地址和 4 项服务响应。
+- 线上 Chrome、WebKit 打开五个公开页面，320、390、667 宽无横溢或页面错误。练笔分区进入登录后，四种尺寸登录页和注册、找回邮件提醒正常。无非读取请求。
+- 应用更新后缺少连接已登录浏览器的工具，线上真实账号批改、跨账号恢复与档案验收仍待补。隔离用例仅用于行为回归，未操作线上账号、草稿、积分或作品。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

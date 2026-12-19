@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19 17:57 | `fullstack` | `committed-local` | 练笔批改不覆盖新稿，等待时可写其他题，返回选题和切回账号时保留位置及选区 | [2026-12-19-1757-grading-and-editor-continuity.md](./2026-12-19-1757-grading-and-editor-continuity.md) |
+| 2026-12-19 17:57 | `fullstack` | `deployed-aliyun` | 练笔批改不覆盖新稿，等待时可写其他题，返回选题和切回账号时保留位置及选区 | [2026-12-19-1757-grading-and-editor-continuity.md](./2026-12-19-1757-grading-and-editor-continuity.md) |
 | 2026-12-19 17:43 | `fullstack` | `deployed-aliyun` | 注册、绑定与找回均提醒检查垃圾箱，修复小屏登录、练笔分区回跳和墨滴流水不刷新 | [2026-12-19-1743-email-delivery-and-practice-return.md](./2026-12-19-1743-email-delivery-and-practice-return.md) |
 | 2026-12-19 17:29 | `frontend` | `deployed-aliyun` | 修复点选练笔题目后立即转屏时错过题首的问题，保留手动滚动和输入优先权 | [2026-12-19-1729-practice-rotation-during-navigation.md](./2026-12-19-1729-practice-rotation-during-navigation.md) |
 | 2026-12-19 17:25 | `frontend` | `deployed-aliyun` | 修复复盘长目标横溢和进度条比例失真，对齐统计卡数字并扩大筛选触控范围 | [2026-12-19-1725-life-review-goal-width-share.md](./2026-12-19-1725-life-review-goal-width-share.md) |
