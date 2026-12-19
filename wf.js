@@ -9,13 +9,11 @@ let state = {
   projectsLoadingMore: false,
   selectedProjectId: null,
   detail: null,
-  canCloseMessageModal: false,
   activeApiBase: API_CANDIDATES[0] || '',
   projectDetailRequest: 0,
   focusWriteAfterRender: null,
   workspace: null,
   workspaceRequest: 0,
-  messages: [],
   inkBalance: null,
 };
 
@@ -2737,31 +2735,23 @@ el('saveRevision').onclick = async () => {
   }
 };
 
+function messageHasTarget(message) {
+  return message.action === 'community' || message.action === 'awards' ||
+    (message.action === 'worldbook' && (message.projectId || message.targetId)) ||
+    (message.projectId && ['project', 'comments', 'reviews', 'revisions'].includes(message.action));
+}
+
 async function openNotificationTarget(message) {
   if (!message) return;
-  const navigationId = (openNotificationTarget.requestId || 0) + 1;
-  openNotificationTarget.requestId = navigationId;
-  if (!message.isRead) {
-    await api('/messages/' + encodeURIComponent(message.id) + '/read', {
-      method: 'POST',
-    });
-    message.isRead = true;
-    if (navigationId !== openNotificationTarget.requestId) return;
+  // 段落通知也能从列表外直达。等待已读回执时，更新的跳转优先。
+  const id = el('msgModal').open ? beginMessageRequest() : ++messageRequestId;
+  if (!id || (!message.isRead && !await saveReadReceipt(id, message))) return;
+  if (!messageHasTarget(message)) {
+    if (el('msgModal').open) endMessageRequest();
+    return openMessageCenter();
   }
-  refreshUnreadDot().catch(() => {});
-  refreshCreatorWorkspace().catch(() => {});
-
-  const action = message.action || '';
-  const projectId = message.projectId || '';
-  if (!action) {
-    if (navigationId !== openNotificationTarget.requestId) return;
-    await openMessageCenter(true);
-    return;
-  }
-
-  if (navigationId !== openNotificationTarget.requestId) return;
+  const { action, projectId } = message;
   closeMessageModal();
-  state.canCloseMessageModal = true;
   if (action === 'community') {
     if (message.kind === 'collaboration' && projectId) {
       openCollaboration(projectId, message.targetId || '');
@@ -2785,10 +2775,6 @@ async function openNotificationTarget(message) {
       location.href = './worldbook.html?book=' + encodeURIComponent(message.targetId);
       return;
     }
-  }
-  if (!projectId) {
-    await openMessageCenter(true);
-    return;
   }
   if (action === 'comments' || action === 'reviews') {
     if (!message.targetId) throw new Error('通知缺少段落信息。');
@@ -2817,108 +2803,204 @@ function closeOverlay(id) {
   if (dialog.open) dialog.close();
 }
 
+const MESSAGE_PAGE_SIZE = 20;
 let messageRequestId = 0;
+let messageView = null;
+let messageRefreshNeeded = false;
 
 function closeMessageModal() {
   if (!el('msgModal').open) return;
   ++messageRequestId;
-  openNotificationTarget.requestId = (openNotificationTarget.requestId || 0) + 1;
   closeOverlay('msgModal');
+  messageView = null;
+  messageRefreshNeeded = false;
+  el('msgList').replaceChildren();
+  el('messageRetry').onclick = null;
 }
 
-const MESSAGE_PAGE_SIZE = 20;
-async function openMessageCenter(forceOpen, unreadOnly = false, page = 0) {
-  if (!forceOpen && !el('msgModal').open) return;
-  const requestId = ++messageRequestId;
-  state.canCloseMessageModal = true;
-  const list = el('msgList');
-  const status = el('msgLockTip');
-  const mark = el('markAllRead');
-  const retry = el('messageRetry');
-  state.messages = [];
-  list.replaceChildren();
-  const older = el('olderUnread');
-  const pager = el('messagePages');
-  const prev = el('previousMessages');
-  const next = el('nextMessages');
-  mark.disabled = mark.hidden = retry.hidden = pager.hidden = true;
-  list.parentElement.scrollTop = 0;
-  let unread = 0;
-  let total = 0;
-  status.hidden = false;
-  status.textContent = '正在读取通知…';
+function openMessageCenter() {
+  el('msgUnread').hidden = el('messagePages').hidden = el('markAllRead').hidden = true;
+  el('messageBody').removeAttribute('aria-busy');
   showOverlay('msgModal', 'closeMsg');
-  try {
-    const data = await api(`/messages?limit=${MESSAGE_PAGE_SIZE}&offset=${page * MESSAGE_PAGE_SIZE}${unreadOnly ? '&unread=1' : ''}`);
-    if (requestId !== messageRequestId) return;
-    if (!Array.isArray(data.messages)) throw new Error('通知暂时无法显示');
-    total = data.total ?? data.messages.length;
-    if (!data.messages.length && page > 0) return openMessageCenter(true, unreadOnly, 0);
-    state.messages = data.messages;
-    unread = data.unreadCount ?? state.messages.filter(message => !message.isRead).length;
-    el('msgDot').classList.toggle('show', unread > 0);
-  } catch (error) {
-    if (requestId !== messageRequestId) return;
-    status.textContent = userErrorMessage(error);
-    retry.hidden = false;
-    retry.onclick = () => openMessageCenter(true, unreadOnly, page);
-    return;
-  }
+  loadMessagePage(false, 0);
+}
+
+// 读取和写入共用一条请求序列。可以随时关闭，旧回执不能在另一次打开后跳转。
+function beginMessageRequest() {
+  const body = el('messageBody');
+  if (!el('msgModal').open || body.hasAttribute('aria-busy')) return 0;
+  body.setAttribute('aria-busy', 'true');
+  el('messagePages').setAttribute('aria-disabled', 'true');
+  el('markAllRead').disabled = true;
+  el('messageRetry').hidden = true;
+  el('msgLockTip').textContent = '';
+  return ++messageRequestId;
+}
+
+function endMessageRequest() {
+  el('messageBody').removeAttribute('aria-busy');
+  el('messagePages').removeAttribute('aria-disabled');
+  el('markAllRead').disabled = el('markAllRead').hidden;
+  if (messageRefreshNeeded) queueMicrotask(refreshOpenMessages);
+}
+
+// 上次打开时发出的写入可能刚刚提交。只刷新现在看的这一页，不恢复旧操作。
+function refreshOpenMessages() {
+  if (!el('msgModal').open) return;
+  messageRefreshNeeded = el('messageBody').hasAttribute('aria-busy');
+  if (!messageRefreshNeeded && messageView) loadMessagePage(messageView.unreadOnly, messageView.page, true);
+}
+
+function messageRow(message) {
+  const target = messageHasTarget(message);
+  const title = message.title || message.kindLabel || '创作通知';
+  const sender = message.senderName || '系统';
+  const source = message.projectName
+    ? (sender === '系统' ? '' : sender + ' · ') + '《' + message.projectName + '》'
+    : sender;
+  const label = target ? message.actionLabel || '打开' : '标为已读';
+  return `
+    <article class="notification" data-kind="${escapeHtml(message.kind)}" data-unread="${!message.isRead}" tabindex="-1">
+      <div class="notification-head">
+        <strong>${escapeHtml(title)}</strong>
+        ${message.kindLabel && title !== message.kindLabel ? `<span>${escapeHtml(message.kindLabel)}</span>` : ''}
+      </div>
+      <p class="notification-copy">${escapeHtml(message.content)}</p>
+      <p class="notification-meta"><span>${message.isRead ? '已读' : '未读'}</span>
+        <span>${escapeHtml(source)}</span><time>${escapeHtml(fmtTime(message.createdAt).slice(0, 16))}</time>
+      </p>
+      ${target || !message.isRead ? `
+        <button type="button" class="ghost" data-message-action="${escapeHtml(message.id)}"
+          aria-label="${escapeHtml(label + '，' + title)}">${escapeHtml(label)}</button>` : ''}
+    </article>`;
+}
+
+function renderMessagePage() {
+  const { items, unread, total, page, unreadOnly } = messageView;
   const pages = Math.ceil(total / MESSAGE_PAGE_SIZE);
-  status.hidden = pages <= 1;
-  if (!status.hidden) status.textContent = `第 ${page + 1} / ${pages} 页 · 共 ${unread} 条未读`;
-  pager.hidden = !unreadOnly && pages <= 1;
+  el('msgDot').classList.toggle('show', unread > 0);
+  el('msgUnread').hidden = el('markAllRead').hidden = !unread;
+  el('msgCount').textContent = unread > 999 ? '999+' : unread;
+  el('msgUnread').title = unread + ' 条未读';
+  const older = el('olderUnread');
   older.hidden = !unreadOnly && (!unread || unread === total);
   older.textContent = unreadOnly ? '全部通知' : '只看未读';
-  older.onclick = () => openMessageCenter(true, !unreadOnly);
-  prev.hidden = next.hidden = pages <= 1;
-  prev.disabled = page === 0;
+  el('messagePages').hidden = older.hidden && pages <= 1;
+  const prev = el('previousMessages');
+  const next = el('nextMessages');
+  const position = el('messagePage');
+  prev.hidden = next.hidden = position.hidden = pages <= 1;
+  prev.disabled = !page;
   next.disabled = page + 1 >= pages;
-  prev.onclick = () => openMessageCenter(true, unreadOnly, page - 1);
-  next.onclick = () => openMessageCenter(true, unreadOnly, page + 1);
-  mark.disabled = mark.hidden = !unread;
-  if (!state.messages.length) {
-    list.innerHTML = '<p class="muted">暂无消息。</p>';
+  position.textContent = pages > 1 ? `${page + 1} / ${pages}` : '';
+  const list = el('msgList');
+  if (items.length || total) {
+    list.innerHTML = items.map(messageRow).join('');
   } else {
-    list.innerHTML = state.messages.map((message) => {
-      const actionable = message.action === 'community' || message.action === 'awards' ||
-        (message.action === 'worldbook' && Boolean(message.projectId || message.targetId)) ||
-        (message.projectId &&
-          ['project', 'comments', 'reviews', 'revisions']
-            .includes(message.action));
-      return `
-      <article class="notification" data-kind="${escapeHtml(message.kind || 'system')}">
-        <div class="notification-head">
-          <strong>${escapeHtml(message.title || message.kindLabel || '创作通知')}</strong>
-          ${message.kindLabel && message.title && message.title !== message.kindLabel
-            ? `<span class="badge">${escapeHtml(message.kindLabel)}</span>` : ''}
-        </div>
-        <p class="meta">
-          ${escapeHtml(message.senderName || '系统')} · ${fmtTime(message.createdAt)}
-          ${message.projectName ? ` · 《${escapeHtml(message.projectName)}》` : ''}
-          ${message.isRead ? ' · 已读' : ' · 未读'}
-        </p>
-        <p class="line-content">${escapeHtml(message.content)}</p>
-        ${actionable ? `
-          <div class="notification-actions">
-            <button type="button" data-message-action="${escapeHtml(message.id)}">
-              ${escapeHtml(message.actionLabel || '打开')}
-            </button>
-          </div>
-        ` : ''}
-      </article>
-    `;
-    }).join('');
-    list.querySelectorAll('[data-message-action]').forEach((button) => {
-      button.onclick = () => {
-        const message = state.messages.find(
-          (item) => item.id === button.dataset.messageAction
-        );
-        openNotificationTarget(message).catch((error) => toast(userErrorMessage(error), true));
-      };
-    });
+    list.innerHTML = unreadOnly
+      ? '<p class="message-empty"><strong>没有未读消息</strong>点「全部通知」可回看已读消息。</p>'
+      : '<p class="message-empty"><strong>暂无消息</strong>作品更新、段落评论和协作通知会显示在这里。</p>';
   }
 }
+
+async function loadMessagePage(unreadOnly, page, keepPosition = false) {
+  const id = beginMessageRequest();
+  if (!id) return;
+  const body = el('messageBody');
+  const retry = el('messageRetry');
+  const status = el('msgLockTip');
+  status.textContent = '正在读取消息…';
+  try {
+    const data = await api(`/messages?limit=${MESSAGE_PAGE_SIZE}&offset=${page * MESSAGE_PAGE_SIZE}${unreadOnly ? '&unread=1' : ''}`);
+    if (id !== messageRequestId) return;
+    if (!Array.isArray(data.messages)) throw new Error('消息暂时无法显示');
+    if (!data.messages.length && page > 0) {
+      endMessageRequest();
+      return loadMessagePage(unreadOnly, 0);
+    }
+    const scroll = keepPosition ? body.scrollTop : 0;
+    const focus = document.activeElement;
+    messageView = {
+      page, unreadOnly, items: data.messages,
+      total: data.total ?? data.messages.length,
+      unread: data.unreadCount ?? data.messages.filter(item => !item.isRead).length,
+    };
+    renderMessagePage();
+    status.textContent = '';
+    body.scrollTop = scroll;
+    endMessageRequest();
+    if (focus !== el('closeMsg') && (!keepPosition || !focus.isConnected || !focus.offsetHeight || focus === document.body)) {
+      body.focus({ preventScroll: true });
+    }
+  } catch (error) {
+    if (id !== messageRequestId) return;
+    endMessageRequest();
+    status.textContent = userErrorMessage(error);
+    retry.hidden = false;
+    retry.onclick = () => loadMessagePage(unreadOnly, page, keepPosition);
+    retry.focus({ preventScroll: true });
+  }
+}
+
+async function saveReadReceipt(id, message) {
+  const path = message ? '/messages/' + encodeURIComponent(message.id) + '/read' : '/messages/mark-all-read';
+  try {
+    await api(path, { method: 'POST' });
+  } catch (error) {
+    if (id === messageRequestId) {
+      if (el('msgModal').open) endMessageRequest();
+      toast(userErrorMessage(error), true);
+    }
+    return false;
+  }
+  refreshUnreadDot().catch(() => {});
+  if (id !== messageRequestId) {
+    refreshOpenMessages();
+    return false;
+  }
+  if (message) message.isRead = true;
+  return true;
+}
+
+async function readMessages(message) {
+  const id = beginMessageRequest();
+  if (!id || !await saveReadReceipt(id, message)) return;
+  const all = !message;
+  const view = messageView;
+  const index = view.items.indexOf(message);
+  // 先展示已确认的写入。只在未读分页有缺口时补读，补读失败不能重复写入。
+  view.unread = all ? 0 : Math.max(0, view.unread - 1);
+  if (all) for (const item of view.items) item.isRead = true;
+  if (view.unreadOnly) {
+    view.total = view.unread;
+    view.items = view.items.filter(item => !item.isRead);
+    if (!view.items.length) view.page = Math.max(0, Math.ceil(view.total / MESSAGE_PAGE_SIZE) - 1);
+  }
+  const scroll = el('messageBody').scrollTop;
+  renderMessagePage();
+  el('messageBody').scrollTop = scroll;
+  endMessageRequest();
+  const rows = el('msgList').children;
+  const focus = !all && view.items.length && rows[Math.min(index, rows.length - 1)];
+  (focus || el('messageBody')).focus({ preventScroll: true });
+  if (all) toast('已全部标记为已读');
+  if (view.unreadOnly && view.total && (!view.items.length || view.page * MESSAGE_PAGE_SIZE + view.items.length < view.total)) {
+    await loadMessagePage(true, view.page, view.items.length > 0);
+  }
+}
+
+el('msgList').onclick = event => {
+  const button = event.target.closest('[data-message-action]');
+  if (!button) return;
+  const message = messageView?.items.find(item => item.id === button.dataset.messageAction);
+  if (!message) return;
+  if (messageHasTarget(message)) openNotificationTarget(message).catch(error => toast(userErrorMessage(error), true));
+  else readMessages(message);
+};
+el('markAllRead').onclick = () => { if (messageView?.unread) readMessages(); };
+el('olderUnread').onclick = () => loadMessagePage(!messageView.unreadOnly, 0);
+el('previousMessages').onclick = () => loadMessagePage(messageView.unreadOnly, messageView.page - 1);
+el('nextMessages').onclick = () => loadMessagePage(messageView.unreadOnly, messageView.page + 1);
 
 // 管理台按需获取当前分类的一页。多查一行来判断是否还有下一页，保留旧客户端的接口格式。
 const ADMIN_PAGE_SIZE = 12;
@@ -4065,7 +4147,7 @@ function bindNovelShortcut(id, activate) {
 bindNovelShortcut('btnCommunity', () => openCommunity('plaza'));
 bindNovelShortcut('btnActivity', () => openCommunity('activity'));
 bindNovelShortcut('btnMyWorks', () => openCommunity('works', true, el('myWorksTitle')));
-bindNovelShortcut('btnMessages', () => openMessageCenter(true));
+bindNovelShortcut('btnMessages', openMessageCenter);
 el('closeCommunity').onclick = closeCommunity;
 el('communityModal').addEventListener('click', (event) => {
   if (event.target === el('communityModal')) closeCommunity();
@@ -4918,7 +5000,7 @@ window.addEventListener('resize', syncReaderViewport);
 for (const [id, close] of [['communityModal', closeCommunity], ['collaborationModal', closeCollaboration], ['msgModal', closeMessageModal]]) {
   el(id).addEventListener('cancel', event => {
     event.preventDefault();
-    if (id !== 'msgModal' || state.canCloseMessageModal) close();
+    close();
   });
 }
 el('readerCopy').onclick = async () => {
@@ -6581,30 +6663,9 @@ el('btnAdmin').onclick = async () => {
   await refreshAdminData();
 };
 
-el('markAllRead').onclick = async () => {
-  const mark = el('markAllRead');
-  if (!el('msgModal').open || mark.disabled) return;
-  const requestId = messageRequestId;
-  mark.disabled = true;
-  try {
-    await api('/messages/mark-all-read', { method: 'POST' });
-    refreshUnreadDot().catch(() => {});
-    refreshCreatorWorkspace().catch(() => {});
-    if (requestId !== messageRequestId) return;
-    toast('已全部标记为已读');
-    await openMessageCenter(false);
-  } catch (error) {
-    if (requestId !== messageRequestId) return;
-    mark.disabled = false;
-    toast(userErrorMessage(error), true);
-  }
-};
-
-el('closeMsg').onclick = () => {
-  if (state.canCloseMessageModal) closeMessageModal();
-};
+el('closeMsg').onclick = closeMessageModal;
 el('msgModal').addEventListener('click', (event) => {
-  if (event.target === el('msgModal') && state.canCloseMessageModal) closeMessageModal();
+  if (event.target === el('msgModal')) closeMessageModal();
 });
 
 el('adminMessageCancel').onclick = () => messageDialog.close();

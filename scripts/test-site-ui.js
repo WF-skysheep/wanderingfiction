@@ -890,8 +890,42 @@ async function exercise(today, admin) {
   check(!q('.entry-notices').open && q('#msgDot.show') && !calls('messages') &&
     !new URL(doc().URL).searchParams.has('from') && doc().activeElement === q('#projectDetailTitle'),
     '消息链接直达正文，不重复弹窗或清除未读状态');
+  frame.width = 320;
+  frame.height = 568;
+  await hold('messages');
+  q('#btnMessages').click();
+  await until(() => visible('#messageBody[aria-busy]') && doc().documentElement.clientWidth === 320, '手机消息中心等待载入');
+  const inboxSize = () => [q('.messages-modal').offsetHeight, q('#closeMsg').offsetTop].join('/');
+  const waitingInbox = inboxSize();
+  await hold('release');
+  await until(() => visible('#olderUnread'), '消息中心可筛选早期未读');
+  check(q('#msgCount').textContent === '21' && q('#msgModalTitle').scrollWidth <= q('#msgModalTitle').clientWidth + 1 &&
+    inboxSize() === waitingInbox, '小屏完整显示未读数，读取时关闭按钮保持原位');
+  q('#olderUnread').click();
+  const inboxRows = () => doc().querySelectorAll('#msgList .notification');
+  await until(() => visible('[data-message-action=notice_19]') && q('#messagePage').textContent === '1 / 2', '查看未读第一页');
+  const firstNotice = inboxRows()[0];
+  const inboxBody = q('#messageBody');
+  inboxBody.scrollTop = 239;
+  await fetch('/fail-once/messages', { method: 'POST' });
+  q('#nextMessages').click();
+  await until(() => visible('#messageRetry'), '翻页失败可重试');
+  check(inboxRows()[0] === firstNotice && inboxBody.scrollTop === 239 && q('#messagePage').textContent === '1 / 2',
+    '失败后保留之前的列表、滚动位置与页码');
+  q('#messageRetry').click();
+  await until(() => inboxRows().length === 1 && visible('[data-message-action=notice_0]'), '重试显示最早的未读消息');
+  const readOne = q('[data-message-action=notice_0]');
+  check(readOne.textContent === '标为已读' && readOne.offsetHeight >= 44, '普通消息可以单独标为已读');
+  readOne.click();
+  readOne.click();
+  await until(() => inboxRows().length === 20 && !visible('#messagePage') && q('#msgCount').textContent === '20',
+    '标记末页唯一一条后返回有内容的前一页');
+  check(calls('messages/notice_0/read') === 1 && !calls('messages/mark-all-read') &&
+    q('#msgDot.show') && q('#olderUnread').textContent === '全部通知', '单条已读去重，不影响其余未读和筛选');
+  q('#closeMsg').click();
+  check(doc().activeElement === q('#btnMessages'), '关闭消息中心时焦点回到原按钮');
   await load('wf.html?project=fixture_1', '.entry-notices-list article');
-  check(noticeRows() === 20, '正常访问仍然展示未读');
+  check(noticeRows() === 20 && !visible('.entry-notices [data-more]'), '正常访问仍然展示余下未读');
   footer().click();
   await until(() => !q('.entry-notices').open, '隔离账号全部已读');
   frame.width = 320;

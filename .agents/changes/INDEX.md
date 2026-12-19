@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 23:18 | `fullstack` | `committed-local` | 对齐消息中心的操作列，支持单条已读，翻页失败保留内容并修正迟到回执 | [2026-12-19-2318-astryx-creative-inbox.md](./2026-12-19-2318-astryx-creative-inbox.md) |
 | 2026-12-19 23:03 | `fullstack` | `deployed-aliyun` | 未读弹窗固定操作区，消息链接直达作品，修复短书架在手机横屏推走正文 | [2026-12-19-2303-astryx-unread-dialog-and-story-links.md](./2026-12-19-2303-astryx-unread-dialog-and-story-links.md) |
 | 2026-12-19 22:48 | `frontend` | `deployed-aliyun` | 三页登录检查预留标题和导航位置，稳定流浪小说书架与预览切换 | [2026-12-19-2248-astryx-stable-workspace-loading.md](./2026-12-19-2248-astryx-stable-workspace-loading.md) |
 | 2026-12-19 22:35 | `fullstack` | `deployed-aliyun` | 目标工作台对齐排期和积分，手机快加与清单统一，修复上下移动时被隐藏项占位和失焦 | [2026-12-19-2235-astryx-goal-task-order.md](./2026-12-19-2235-astryx-goal-task-order.md) |

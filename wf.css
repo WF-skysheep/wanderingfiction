@@ -1153,24 +1153,6 @@ input:focus, select:focus, textarea:focus {
   .line-content { margin-top: 9px; }
 }
 
-/* Notifications */
-.notification {
-  margin-bottom: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--wf-border);
-  border-left: 3px solid #758094;
-  border-radius: var(--wf-radius-sm);
-  background: var(--surface);
-}
-.notification[data-kind="collaboration"] { border-left-color: var(--wf-gold); }
-.notification[data-kind="task"] { border-left-color: #63a4f5; }
-.notification[data-kind="discussion"] { border-left-color: #b48cf2; }
-.notification[data-kind="review"], .notification[data-kind="comments"] { border-left-color: #46c2cb; }
-.notification[data-kind="revision"] { border-left-color: #5ca4e6; }
-.notification[data-kind="continuation"] { border-left-color: #e3b152; }
-.notification[data-kind="project"] { border-left-color: var(--wf-primary); }
-.notification[data-kind="award"] { border-left-color: var(--wf-gold); }
-
 /* Writing Word-Count Awards & Titles (Nocturne Atelier) */
 .award-strip {
   grid-column: 1 / -1;
@@ -1425,19 +1407,6 @@ input:focus, select:focus, textarea:focus {
     max-width: none;
   }
 }
-.notification[data-kind="feedback"] { border-left-color: #4ad09b; }
-.notification:last-child { margin-bottom: 0; }
-.notification-head {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.notification-head strong { min-width: 0; overflow-wrap: anywhere; color: var(--wf-text); }
-.notification p { margin: 7px 0 0; color: var(--wf-text); }
-.notification-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
-
 .hidden { display: none !important; }
 
 /* Give the browser control of modal focus. Only the inner body scrolls. */
@@ -1473,7 +1442,6 @@ html:has(dialog[open]) { overflow: hidden; }
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.messages-modal .collaboration-head .row { flex: none; }
 .modal {
   width: min(780px, 100%);
   max-height: min(90vh, 100%);
@@ -1908,6 +1876,143 @@ button.ghost.root-disclosure:hover {
   box-shadow: none;
 }
 
+/* 消息中心。普通消息和作品通知共用同一操作列，翻页时保留已读到的内容。 */
+.messages-modal {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+  width: min(900px, 100%);
+  height: min(744px, 100%);
+  max-height: 100%;
+  border: 1px solid var(--wf-border);
+  font: 14px/1.5 var(--wf-font-sans);
+}
+.messages-modal .collaboration-head { background: var(--wf-panel); padding: 14px 22px; }
+.messages-modal .collaboration-head .row { flex: none; flex-wrap: nowrap; }
+.messages-modal #msgModalTitle { display: flex; align-items: center; gap: 8px; font-size: 22px; white-space: nowrap; }
+#msgUnread {
+  color: var(--wf-primary-ink);
+  background: var(--wf-primary-soft);
+  border-radius: var(--wf-radius-sm);
+  font: 600 13px/1.5 var(--wf-font-sans);
+  padding: 2px 7px;
+}
+#msgModal .messages-modal button { min-height: 44px; }
+#msgModal #markAllRead { background: transparent; border-color: transparent; color: var(--wf-primary-ink); }
+#msgModal #markAllRead:hover { background: var(--wf-primary-soft); }
+.message-status {
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.message-status:has(#msgLockTip:empty + [hidden]) { display: none; }
+#msgLockTip { margin: 0; overflow-wrap: anywhere; }
+#messageRetry { flex: none; }
+#messageBody {
+  grid-row: 2;
+  min-width: 0;
+  padding: 0 22px;
+  border-top: none;
+  container-type: inline-size;
+}
+#messageBody:focus-visible, .notification:focus-visible {
+  outline: 2px solid var(--wf-primary-ink);
+  outline-offset: -2px;
+}
+#messageBody[aria-busy] #msgList:empty {
+  height: 100%;
+  background:
+    linear-gradient(transparent 18px, var(--wf-border) 18px 32px, transparent 32px) left top / 34% 102px repeat-y,
+    linear-gradient(transparent 46px, var(--wf-border) 46px 56px, transparent 56px) left top / 76% 102px repeat-y,
+    linear-gradient(transparent 70px, var(--wf-border) 70px 78px, transparent 78px) left top / 48% 102px repeat-y;
+}
+.messages-modal:has(#msgList:empty) .message-status:has(#messageRetry:not([hidden])) { grid-area: 2 / 1; }
+#messageBody:not([aria-busy]):has(#msgList:empty) { display: none; }
+#msgList:has(.message-empty) { min-height: 85%; display: grid; place-items: center; }
+.message-empty {
+  max-width: 20em;
+  margin: 12px auto;
+  color: var(--wf-muted);
+  line-height: 1.7;
+  text-align: center;
+  text-wrap: balance;
+}
+.message-empty strong { display: block; margin-bottom: 5px; color: var(--wf-text); font-size: 17px; }
+#messagePages:not([hidden]) {
+  grid-row: 4;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 10px 22px;
+  border-top: 1px solid var(--wf-border);
+}
+#msgModal #messagePages button { padding-inline: 10px; }
+#olderUnread { margin-right: auto; }
+#messagePage { color: var(--wf-muted); font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 4px; }
+.messages-modal:has([aria-busy]) :is(#msgList, #messagePages) button { cursor: progress; opacity: .6; }
+.notification {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px;
+  gap: 4px 20px;
+  padding: 14px 4px 14px 20px;
+  overflow-wrap: anywhere;
+}
+.notification + .notification { border-top: 1px solid var(--wf-border); }
+.notification[data-unread=true]::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  left: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wf-primary);
+}
+.notification-head { display: flex; align-items: baseline; gap: 10px; }
+.notification-head strong { min-width: 0; font-size: 15px; font-weight: 550; }
+.notification-head span { flex: none; color: var(--wf-muted); font-size: 12px; }
+.notification-copy, .notification-meta { margin: 0; grid-column: 1; }
+.notification-copy { white-space: pre-wrap; line-height: 1.6; }
+.notification-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--wf-muted); font-size: 12px; }
+.notification-meta :is(time, span:first-child) { white-space: nowrap; }
+.notification[data-unread=true] strong { font-weight: 700; }
+.notification[data-unread=true] .notification-meta span:first-child { color: var(--wf-primary-ink); font-weight: 600; }
+.notification [data-message-action] { grid-area: 1 / 2 / 4; align-self: center; }
+@container (width < 480px) {
+  .notification { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; padding: 12px 3px 12px 16px; }
+  .notification[data-unread=true]::before { left: 1px; top: 20px; }
+  .notification-head, .notification-copy { grid-column: 1 / -1; }
+  .notification-head { justify-content: space-between; }
+  .notification-meta { align-self: center; }
+  .notification:not(:has(button)) .notification-meta { grid-column: 1 / -1; }
+  #msgList [data-message-action] { grid-area: 3 / 2; width: 100px; padding-inline: 6px; }
+}
+@media (max-width: 660px), (max-height: 500px) {
+  #messageBody { padding-inline: 12px; }
+  #messagePages:not([hidden]) { padding: 6px 12px; gap: 4px; }
+  #msgModal #messagePages button { padding-inline: 7px; }
+  .messages-modal #msgModalTitle { gap: 5px; font-size: 17px; }
+  #msgModal .collaboration-head .row button { min-width: 44px; padding-inline: 6px; }
+  #msgUnread { padding: 2px 4px; font-size: 12px; }
+}
+@container (width < 350px) {
+  #msgModal .collaboration-head { padding-inline: 9px; gap: 4px; }
+  #msgUnread > span:last-child { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+}
+@media (max-height: 400px) {
+  #msgModal { padding-block: 4px; }
+  #msgModal .collaboration-head, #messagePages:not([hidden]) { padding-block: 2px; }
+  .notification { padding-block: 9px; }
+  .notification[data-unread=true]::before { top: 17px; }
+}
+
 /* Community Modal */
 /* 分区切换只替换右侧正文。关闭、导航和正文都在各自的网格里。 */
 .community-modal {
@@ -1998,17 +2103,6 @@ button.ghost.root-disclosure:hover {
   #communityModal .collaboration-head { padding-block: 1px; }
   .community-modal > .collaboration-tabs { padding-block: 3px; }
 }
-#messagePages:not([hidden]) {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 5px;
-  border-top: 1px solid var(--wf-border);
-  padding: 8px;
-}
-#messagePages button { padding-inline: 9px; }
-#olderUnread { margin-right: auto; }
 .community-body {
   position: relative;
   min-width: 0;
