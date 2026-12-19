@@ -299,9 +299,9 @@ async function exercise(today, admin) {
   check(calls('projects/' + novel.projectId) === 1, '直接续读无需再次请求正文');
   q('#clearRecentRead').click();
   // Each unfinished paragraph edit is scoped to this account, tab, story and paragraph.
-  const edit = (id, value) => {
+  const edit = (id, value, type = 'input') => {
     q(id).value = value;
-    q(id).dispatchEvent(new Event('input', { bubbles: true }));
+    q(id).dispatchEvent(new Event(type, { bubbles: true }));
   };
   q('.js-comment-line').click();
   await until(() => visible('#continuationCommentContent'), '段落评论可输入');
@@ -395,8 +395,49 @@ async function exercise(today, admin) {
   await fetch('/drop-opening-response', { method: 'POST' });
   q('#createProject').click();
   await until(() => !q('#composerMask').open && q('#projectDetail h3')?.textContent.includes(publishedTitle), '创建回执中断后找回原项目');
-  const listed = await (await fetch('/wf/api/projects?summary=1')).json();
-  check(listed.projects.filter(p => p.name === publishedTitle).length === 1 && !(await remoteDraft()), '发布只创建一个项目且不复活开篇草稿');
+  const publishedIds = async () => {
+    const listed = await (await fetch('/wf/api/projects?summary=1')).json();
+    return listed.projects.filter(p => p.name === publishedTitle).map(p => p.id).sort();
+  };
+  let previousIds = await publishedIds();
+  check(previousIds.length === 1 && !(await remoteDraft()), '发布只创建一个项目且不复活开篇草稿');
+
+  // 同名同文的新开篇可以正常创建。只有尚未确认的这一次提交应复用原作品。
+  for (const reopen of [false, true]) {
+    q('#openComposerBtn').click();
+    await until(() => !q('#openingFields').disabled, '新开篇应能独立提交');
+    edit('#newProjectName', publishedTitle);
+    edit('#openingText', '发布前最后一次改动');
+    await fetch('/drop-opening-response', { method: 'POST' });
+    await fetch('/fail-once/opening', { method: 'POST' });
+    q('#createProject').click();
+    await until(() => q('#openingDraftTip').textContent.includes('创建未确认'), '创建及核对同时中断时保留原稿');
+    const created = await publishedIds();
+    const newId = created.find(id => !previousIds.includes(id));
+    check(newId && created.length === previousIds.length + 1, '上次确认后应允许另写同名同文新作');
+    if (!reopen) await otherDevice('另一个未发表的开篇');
+    edit('#openingMode', 'ai', 'change');
+    edit('#openingMode', 'manual', 'change');
+    check(q('#createProject').textContent === '重试创建', '切回原稿时显示可重试');
+    edit('#openingText', '发布前最后一次改动，暂改');
+    check(q('#createProject').textContent === '创建项目', '实质改稿应允许作为新作提交');
+    edit('#openingText', '发布前最后一次改动  ');
+    check(q('#createProject').textContent === '重试创建', '撤销后保留重试入口');
+    if (reopen) {
+      q('#composerClose').click();
+      await load('wf.html', '#openComposerBtn');
+      q('#openComposerBtn').click();
+    } else {
+      q('#createProject').click();
+    }
+    await until(() => !q('#composerMask').open && q('#projectDetail h3')?.textContent.includes(publishedTitle),
+      '重试或刷新重开时应直接找回已创建的作品');
+    check((await publishedIds()).join() === created.join(), '切换模式、撤销及首尾空格不应导致重复发布');
+    check(new URL(frame.contentWindow.location.href).searchParams.get('project') === newId, '返回本次实际发表的作品');
+    const remaining = await remoteDraft();
+    check(reopen ? !remaining : remaining?.content === '另一个未发表的开篇', '重试不复活原稿，也不删除另一设备的新稿');
+    previousIds = created;
+  }
   await fetch('/fail-once/worldbooks', { method: 'POST' });
   await load('worldbook.html', '#archiveRetry');
   check(!visible('#emptyState') && !visible('#detailView'), '读取失败不假报空归档');
@@ -443,7 +484,7 @@ async function exercise(today, admin) {
   await until(() => countRows() === 12, '管理员项目分页');
   check(!calls('admin/users') && q('#adminPrev').disabled && !q('#adminNext').disabled, '项目页按需加载');
   q('#adminNext').click();
-  await until(() => countRows() === 5 && q('#adminNext').disabled, '最后一页应有 5 条，含单次回执中断的项目');
+  await until(() => countRows() === 7 && q('#adminNext').disabled, '最后一页应含三次独立创建的项目');
   const search = value => {
     q('#adminSearch').value = value;
     q('#adminSearch').dispatchEvent(new Event('input', { bubbles: true }));
@@ -595,7 +636,7 @@ async function main() {
       next();
     });
     const unavailable = new Set();
-    for (const route of ['auth/me', 'worldbooks', 'messages', 'community/profile']) {
+    for (const route of ['auth/me', 'worldbooks', 'messages', 'community/profile', 'writing-drafts/opening']) {
       app.post('/fail-once/' + route.split('/').pop(), (_, res) => {
         unavailable.add(route);
         res.sendStatus(204);

@@ -4979,6 +4979,7 @@ async function openGiftHistory(lineId, seq) {
 // ===== 开篇创作 =====
 const LEGACY_OPENING_DRAFT_KEY = 'wf_opening_draft';
 let pendingOpeningDraft = null;
+let unconfirmedOpening = null;
 let openingCloudTimer = null;
 let openingCloudPromise = null;
 let openingRestoreController = null;
@@ -5106,6 +5107,33 @@ function sameOpening(local, cloud) {
   return ['openingMode', 'title', 'content', 'aiRequirement'].every(key => (local[key] || '') === (cloud[key] || ''));
 }
 
+// 发布接口只比较去掉首尾空白的书名和正文。草稿同步仍要逐字比较，包括创作要求。
+function openingRetryId(draft) {
+  if (!unconfirmedOpening || unconfirmedOpening.ownerId !== state.user?.id) return;
+  const { title, content, publishId } = unconfirmedOpening;
+  if (draft.title.trim() === title && draft.content.trim() === content) return publishId;
+}
+
+function rememberOpeningRetry(draft) {
+  unconfirmedOpening = state.user && draft?.publishId ? {
+    ownerId: state.user.id, publishId: draft.publishId,
+    title: String(draft.title || '').trim(), content: String(draft.content || '').trim(),
+  } : null;
+}
+
+function showUnconfirmedOpening(stored) {
+  if (!openingAccountReadFailed) el('retryOpeningDraft').hidden = true;
+  setOpeningDraftTip(stored ? '创建未确认，原稿已保留，可重试' : '创建未确认，请保留此页并重试');
+}
+
+function retainOpeningSubmission(record) {
+  const existing = readOpeningDraft(false);
+  const preserveOtherEdit = existing?.needsSync && !sameOpening(existing, record) &&
+    (!pendingOpeningDraft || !sameOpening(existing, pendingOpeningDraft));
+  pendingOpeningDraft = record;
+  return !preserveOtherEdit && writeOpeningRecord(record);
+}
+
 function focusOpeningFields() {
   el('openingFields').disabled = false;
   const ai = el('openingMode').value === 'ai';
@@ -5155,6 +5183,7 @@ function receiveCloudOpening(snapshot) {
 function resolveOpeningConflict(keepLocal) {
   if (!openingConflict) return;
   const { local, snapshot } = openingConflict;
+  unconfirmedOpening = null;
   openingBaseVersion = snapshot.version;
   resetOpeningConflict();
   if (keepLocal) {
@@ -5171,10 +5200,19 @@ el('useOpeningCloud').onclick = () => resolveOpeningConflict(false);
 
 function scheduleOpeningDraft() {
   if (openingConflict) return;
-  pendingOpeningDraft = { ...currentOpeningDraft(), baseVersion: openingBaseVersion, needsSync: true };
+  clearTimeout(openingCloudTimer);
+  const draft = { ...currentOpeningDraft(), baseVersion: openingBaseVersion, needsSync: true };
+  const publishId = openingRetryId(draft);
+  if (unconfirmedOpening) syncCreateButton(publishId);
+  if (publishId) {
+    // 切换开篇方式、输入法重复提交或撤销改动后，原样重试仍属于同一次发布。
+    const stored = retainOpeningSubmission({ ...draft, publishId });
+    showUnconfirmedOpening(stored);
+    return;
+  }
+  pendingOpeningDraft = draft;
   const stored = writeOpeningRecord(pendingOpeningDraft);
   setOpeningDraftTip(stored ? '已保存在本机' : '本机存储不可用，等待账号同步');
-  clearTimeout(openingCloudTimer);
   openingCloudTimer = setTimeout(syncOpeningDraft, 1200);
 }
 
@@ -5186,7 +5224,7 @@ function syncOpeningDraft() {
   if (openingConflict || openingCloudPromise || !pendingOpeningDraft || openingDraftSubmitted || openingAccountReadFailed || !state.user) return openingCloudPromise;
   const ownerId = state.user.id;
   openingCloudPromise = (async () => {
-    while (pendingOpeningDraft && !openingDraftSubmitted && state.user?.id === ownerId) {
+    while (pendingOpeningDraft && !pendingOpeningDraft.publishId && !openingDraftSubmitted && state.user?.id === ownerId) {
       const draft = pendingOpeningDraft;
       pendingOpeningDraft = null;
       setOpeningDraftTip('正在同步…');
@@ -5217,7 +5255,7 @@ function syncOpeningDraft() {
         setOpeningDraftTip(data.draft ? '已同步到账号' : '账号草稿已清除');
         el('retryOpeningDraft').hidden = true;
       } catch (error) {
-        if (state.user?.id !== ownerId) return;
+        if (state.user?.id !== ownerId || pendingOpeningDraft?.publishId) return;
         if (!pendingOpeningDraft) pendingOpeningDraft = draft;
         if (error.snapshot) {
           // A previous response can have been lost even though the write succeeded.
@@ -5272,6 +5310,7 @@ async function restoreOpeningDraft() {
   if (token !== openingLoadToken) return;
   resetOpeningConflict();
   const localDraft = pendingOpeningDraft || readOpeningDraft();
+  rememberOpeningRetry(localDraft);
   openingBaseVersion = localDraft?.baseVersion;
   applyOpeningDraft({ manualTitle: '' });
   if (localDraft) applyOpeningDraft(localDraft);
@@ -5365,11 +5404,18 @@ function setButtonBusy(button, busy, text) {
   button.textContent = busy ? text : button.dataset.idleText;
 }
 
+function syncCreateButton(retryId) {
+  const text = el('openingMode').value === 'ai' ? '用这版草稿创建项目' : '创建项目';
+  const button = el('createProject');
+  const label = retryId ? '重试创建' : text;
+  if (button.textContent !== label) button.textContent = label;
+}
+
 function syncCreateMode() {
   const mode = el('openingMode').value;
   el('manualCreatePanel').classList.toggle('hidden', mode !== 'manual');
   el('aiCreatePanel').classList.toggle('hidden', mode !== 'ai');
-  el('createProject').textContent = mode === 'ai' ? '用这版草稿创建项目' : '创建项目';
+  syncCreateButton(openingRetryId(currentOpeningDraft()));
 }
 
 async function generateProjectDraft() {
@@ -5398,6 +5444,7 @@ async function generateProjectDraft() {
 function clearCreateFields(publishId) {
   clearTimeout(openingCloudTimer);
   pendingOpeningDraft = null;
+  unconfirmedOpening = null;
   el('newProjectName').value = '';
   el('openingText').value = '';
   el('aiRequirement').value = '';
@@ -5849,14 +5896,9 @@ function showCreatedOpening(result, publishId) {
 
 async function publishOpening(body) {
   const draft = currentOpeningDraft();
-  const retry = pendingOpeningDraft?.publishId && sameOpening(pendingOpeningDraft, draft);
-  const publishId = retry ? pendingOpeningDraft.publishId : newRequestId();
+  const publishId = openingRetryId(draft) || newRequestId();
   const record = { ...draft, baseVersion: openingBaseVersion, needsSync: true, publishId };
-  const existing = readOpeningDraft(false);
-  const preserveOtherEdit = existing?.needsSync && !sameOpening(existing, draft) &&
-    (!pendingOpeningDraft || !sameOpening(existing, pendingOpeningDraft));
-  pendingOpeningDraft = record;
-  const stored = !preserveOtherEdit && writeOpeningRecord(record);
+  const stored = retainOpeningSubmission(record);
   el('retryOpeningDraft').hidden = true;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
@@ -5874,8 +5916,9 @@ async function publishOpening(body) {
     setOpeningDraftTip('正在核对创建结果…');
     const snapshot = await fetchOpeningDraft(publishId).catch(() => null);
     if (!snapshot?.publishedProjectId) {
+      rememberOpeningRetry(record);
       openingDraftSubmitted = false;
-      setOpeningDraftTip(stored ? '创建未确认，原稿已保留，可重试' : '创建未确认，请保留此页并重试');
+      showUnconfirmedOpening(stored);
       return;
     }
     result = { projectId: snapshot.publishedProjectId };
