@@ -105,10 +105,10 @@
             <div class="captcha-row">
               <img id="resetCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
               <button id="btnRefreshResetCaptcha" class="ghost" type="button">换一张</button>
-              <input id="resetCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
+              <input id="resetCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
             </div>
             <div class="code-row">
-              <input id="resetEmailCode" aria-describedby="resetEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+              <input id="resetEmailCode" aria-describedby="resetEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
               <button id="btnSendResetCode" type="button">发送验证码</button>
             </div>
             <p id="resetEmailCodeHint" class="muted email-hint">验证码 10 分钟内有效。<span>验证邮件可能在垃圾箱里。</span></p>
@@ -142,10 +142,10 @@
             <div class="captcha-row">
               <img id="regCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
               <button id="btnRefreshRegCaptcha" class="ghost" type="button">换一张</button>
-              <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
+              <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
             </div>
             <div class="code-row">
-              <input id="regEmailCode" aria-describedby="regEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+              <input id="regEmailCode" aria-describedby="regEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
               <button id="btnSendRegCode" type="button">发送验证码</button>
             </div>
             <p id="regEmailCodeHint" class="muted email-hint">验证码 10 分钟内有效。<span>验证邮件可能在垃圾箱里。</span><br>每个邮箱限绑一个账号，绑定后无法更换。</p>
@@ -165,10 +165,10 @@
         <div class="captcha-row">
           <img id="bindCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
           <button id="btnRefreshBindCaptcha" class="ghost" type="button">换一张</button>
-          <input id="bindCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
+          <input id="bindCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
         </div>
         <div class="code-row">
-          <input id="bindEmailCode" aria-describedby="bindEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+          <input id="bindEmailCode" aria-describedby="bindEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
           <button id="btnSendBindCode" type="button">发送验证码</button>
         </div>
         <p id="bindEmailCodeHint" class="muted email-hint">验证码 10 分钟内有效。<span>验证邮件可能在垃圾箱里。</span><br>绑定后邮箱不可更换或解绑。</p>
@@ -566,6 +566,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=54"></script>
+  <script defer src="./wf.js?v=55"></script>
 </body>
 </html>

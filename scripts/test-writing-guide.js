@@ -6,6 +6,12 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const provider = createAIProvider({ WF_AI_PROVIDER: 'mock' });
 const ask = (question) => provider.answerSiteAssistant({ question });
 
+test('网页邮件验证码与重发流程', async () => {
+  for (const text of [CORE_GUIDE, await ask('邮箱验证码收不到怎么办？')]) {
+    assert.match(text, /图形验证码.*发送验证码.*六位数字.*10 分钟.*垃圾箱.*重新发送.*图形验证码/);
+  }
+});
+
 test('网页大厅筛选与本机阅读进度', async () => {
   for (const text of [CORE_GUIDE, await ask('在哪里找我写过的小说？')]) {
     assert.match(text, /书名或创建者用户名/);

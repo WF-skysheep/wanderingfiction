@@ -5640,7 +5640,6 @@ const emailAuth = {
   configRequest: null,
   captchaRequests: {},
   captchas: { reg: null, reset: null, bind: null },
-  cooldownTimers: { reg: null, reset: null, bind: null },
 };
 
 const EMAIL_PANELS = {
@@ -5692,7 +5691,8 @@ function applyAuthConfig() {
   // 仅当接口明确返回 requireRegisterEmail === false 时才隐藏邮箱区并取消必填
   const requireEmail = emailAuth.config ? emailAuth.config.requireRegisterEmail !== false : true;
   section.classList.toggle('hidden', !requireEmail);
-  for (const id of ['regEmail', 'regCaptchaAnswer', 'regEmailCode']) {
+  // 图形码只在请求发信时校验。最终提交需要邮箱和邮件中的六位码。
+  for (const id of ['regEmail', 'regEmailCode']) {
     const node = el(id);
     if (node) node.required = requireEmail;
   }
@@ -5716,6 +5716,8 @@ async function loadAuthConfig() {
 }
 
 function loadCaptcha(kind) {
+  const input = el(EMAIL_PANELS[kind].captchaAnswer);
+  if (input.readOnly || input.closest('.captcha-row').classList.contains('hidden')) return Promise.resolve(false);
   if (!emailAuth.captchaRequests[kind]) {
     emailAuth.captchaRequests[kind] = fetchCaptcha(kind)
       .finally(() => { delete emailAuth.captchaRequests[kind]; });
@@ -5746,24 +5748,26 @@ async function fetchCaptcha(kind) {
 }
 
 function startSendCooldown(kind, seconds) {
-  const panel = EMAIL_PANELS[kind];
-  const button = panel && el(panel.sendBtn);
-  if (!button) return;
-  clearInterval(emailAuth.cooldownTimers[kind]);
-  let remaining = Math.max(1, Math.floor(Number(seconds) || 60));
+  const button = el(EMAIL_PANELS[kind].sendBtn);
+  const until = Date.now() + Math.max(1, Number(seconds) || 60) * 1000;
   button.disabled = true;
-  button.textContent = `重新发送（${remaining}s）`;
-  emailAuth.cooldownTimers[kind] = setInterval(() => {
-    remaining -= 1;
-    if (remaining <= 0) {
-      clearInterval(emailAuth.cooldownTimers[kind]);
-      emailAuth.cooldownTimers[kind] = null;
-      button.disabled = false;
-      button.textContent = '发送验证码';
+  // 手机切去收信时定时器可能暂停。回来后按实际经过的时间显示。
+  const update = () => {
+    const remaining = Math.ceil((until - Date.now()) / 1000);
+    if (remaining > 0) {
+      button.textContent = `重新发送（${remaining}s）`;
       return;
     }
-    button.textContent = `重新发送（${remaining}s）`;
-  }, 1000);
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', update);
+    window.removeEventListener('pageshow', update);
+    button.disabled = false;
+    button.textContent = '重新发送';
+  };
+  const timer = setInterval(update, 1000);
+  document.addEventListener('visibilitychange', update);
+  window.addEventListener('pageshow', update);
+  update();
 }
 
 async function sendEmailCode(kind) {
@@ -5771,14 +5775,25 @@ async function sendEmailCode(kind) {
   if (!panel) return;
   const emailInput = el(panel.emailInput);
   const answerInput = el(panel.captchaAnswer);
+  const captchaRow = answerInput.closest('.captcha-row');
+  const codeInput = el(panel.emailInput + 'Code');
   const statusNode = el(panel.status);
   const button = el(panel.sendBtn);
-  if (!emailInput || !answerInput || !statusNode || !button) return;
+  if (button.disabled) return;
   const email = emailInput.value.trim();
   const captchaAnswer = answerInput.value.trim().toUpperCase();
   if (!email) {
     statusNode.textContent = '请先填写邮箱地址';
     emailInput.focus();
+    return;
+  }
+  if (!emailInput.reportValidity()) return;
+  if (captchaRow.classList.contains('hidden')) {
+    captchaRow.classList.remove('hidden');
+    statusNode.textContent = '请填写新的图形验证码后再发送。';
+    button.textContent = '发送验证码';
+    answerInput.focus();
+    if (!await loadCaptcha(kind)) statusNode.textContent = '图形验证码加载失败，请点击“换一张”重试';
     return;
   }
   if (!captchaAnswer) {
@@ -5799,20 +5814,35 @@ async function sendEmailCode(kind) {
     return;
   }
   button.disabled = true;
+  button.textContent = '发送中…';
+  answerInput.readOnly = true;
+  el(panel.refreshBtn).disabled = true;
+  emailAuth.captchas[kind] = null;
   try {
     const result = await api('/auth/email/send-code', {
       method: 'POST',
       body: { email, purpose: panel.purpose, captchaId, captchaAnswer },
     });
-    statusNode.textContent = '验证码已发送，请查收邮件。';
+    const sameEmail = emailInput.value.trim() === email;
+    statusNode.textContent = sameEmail ? '验证码已发送，请查收邮件。' : '邮箱已修改，验证码发送到了修改前的邮箱。';
     answerInput.value = '';
+    captchaRow.classList.add('hidden');
+    el(panel.captchaImg).src = CAPTCHA_PLACEHOLDER_SRC;
     startSendCooldown(kind, result?.cooldownSeconds || 60);
+    if (sameEmail && !document.hidden && codeInput.getClientRects().length &&
+        [document.body, button, answerInput].includes(document.activeElement)) {
+      codeInput.focus();
+      if (codeInput.value) codeInput.select();
+    }
   } catch (error) {
     statusNode.textContent = userErrorMessage(error);
     button.disabled = false;
+    button.textContent = '发送验证码';
   } finally {
-    // 后端图形验证码一次性消费：无论成功失败都必须换一张
-    loadCaptcha(kind).catch(() => {});
+    answerInput.readOnly = false;
+    el(panel.refreshBtn).disabled = false;
+    // 每张图形码仅可用一次。失败时立即换图，成功后等用户主动重发。
+    if (!button.disabled) loadCaptcha(kind).catch(() => {});
   }
 }
 
@@ -5839,6 +5869,11 @@ for (const [kind, panel] of Object.entries(EMAIL_PANELS)) {
   if (img) img.onclick = () => { loadCaptcha(kind).catch(() => {}); };
   const send = el(panel.sendBtn);
   if (send) send.onclick = () => { sendEmailCode(kind).catch(() => {}); };
+  el(panel.emailInput).addEventListener('input', () => {
+    if (el(panel.captchaAnswer).closest('.captcha-row').classList.contains('hidden')) {
+      el(panel.status).textContent = '邮箱已修改，请使用当前邮箱收到的验证码。';
+    }
+  });
 }
 
 function setPasswordVisibility(button, visible) {

@@ -98,6 +98,77 @@ async function exercise(today, admin) {
   }
   frame.width = 360;
 
+  // Only exercise native form validation here. No email, account or session changes.
+  await load('wf.html', '#loginForm');
+  const authWindow = frame.contentWindow;
+  let mailRequests = 0;
+  authWindow.api = async (path, options) => {
+    if (path === '/auth/config') return { ok: true, requireRegisterEmail: true };
+    if (path === '/auth/captcha') return { captchaId: 'test-image', svgDataUrl: q('#bindCaptchaImg').src };
+    if (path === '/auth/email/send-code') {
+      check(options.body.captchaId && options.body.captchaAnswer, '请求发信需要图形码');
+      mailRequests++;
+      return { ok: true, cooldownSeconds: 60 };
+    }
+    throw Error('意外的表单请求');
+  };
+  for (const kind of ['reg', 'reset', 'bind']) {
+    if (kind === 'reg') {
+      await authWindow.showAuthPanel(true);
+      q('#regUser').value = '界面测试';
+      q('#regPass').value = crypto.randomUUID();
+    } else if (kind === 'reset') {
+      await authWindow.showAuthPanel(false);
+      q('#btnShowReset').click();
+      q('#resetNewPass').value = crypto.randomUUID();
+    } else authWindow.applyMandatoryBindGate(true);
+    await tick();
+    const email = q('#' + kind + 'Email'), form = email.form;
+    const image = q('#' + kind + 'CaptchaAnswer');
+    const code = q('#' + kind + 'EmailCode');
+    const send = form.querySelector('.code-row button');
+    let submissions = 0;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      submissions++;
+    }, true);
+    email.value = 'form@example.test';
+    const before = mailRequests;
+    send.click();
+    check(mailRequests === before && doc().activeElement === image, kind + ' 发信前必须填写图形验证码');
+    image.value = 'TEST';
+    send.focus();
+    send.click();
+    await tick();
+    check(mailRequests === before + 1 && send.disabled && !image.value, kind + ' 发信后冷却并清空图形码');
+    check(!form.checkValidity() && code.validity.valueMissing, kind + ' 邮件验证码仍为必填项');
+    code.value = '12345';
+    check(!code.checkValidity(), kind + ' 邮件验证码应为六位数字');
+    code.value = '123456';
+    form.requestSubmit();
+    check(submissions === 1, kind + ' 收到邮件后提交无需填写第二张图形码');
+    check(!image.offsetWidth && doc().activeElement === code, kind + ' 收起图形码并定位到邮件验证码');
+    const now = authWindow.Date.now;
+    try {
+      authWindow.Date.now = () => now() + 61000;
+      authWindow.dispatchEvent(new authWindow.Event('pageshow'));
+    } finally {
+      authWindow.Date.now = now;
+    }
+    check(!send.disabled && !image.offsetWidth, kind + ' 收信返回后倒计时按经过的时间恢复');
+    send.click();
+    await tick();
+    check(mailRequests === before + 1 && image.offsetWidth && doc().activeElement === image &&
+      code.value === '123456', kind + ' 重发先提供新图形码且保留已填内容');
+    image.value = 'TEST';
+    send.focus();
+    send.click();
+    await tick();
+    check(mailRequests === before + 2 && code.selectionStart === 0 && code.selectionEnd === 6,
+      kind + ' 重发成功后可直接输入新验证码');
+  }
+
   await load('wf.html', '#loginForm');
   check(!visible('#registerForm') && !calls('auth/config') && !calls('auth/captcha'), '普通登录不预取注册资源');
   for (const prefix of ['reg', 'bind', 'reset']) {
