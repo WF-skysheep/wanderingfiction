@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 01:59:46 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "d4fe22f"
 summary: "练笔断线恢复与开篇覆盖核对、文房赠礼幂等及跨设备任务编辑保护"
 files_changed:
@@ -48,7 +48,9 @@ files_changed:
 
 - `npm run check`、`npm test`、站点、续写、协作室、接力参考、人生及练笔六组浏览器测试通过。新增覆盖开篇二次冲突、退回本机稿、赠礼同编号重放、任务同字段冲突及过期删除。
 - 隔离 SQLite 临时用户配合模拟 AI。Chrome、WebKit 在 320×568、390×844、568×320、1366×768 测试断网重开、禁用存储、丢回执、刷新重试和双窗口交叉保存。回读确认赠礼收支、消息数和任务最终字段。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `0bb2999381` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r41-0bb29993.QutNIxgz`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 14 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`practice.html、life.html、wf.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
