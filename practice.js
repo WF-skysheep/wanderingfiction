@@ -356,13 +356,16 @@
     state.submission = null;
     state.generatingCustom = false;
     state.history = { items: [], total: 0, hasMore: false, loading: false, stats: null };
+    if (confirmResolver) settleConfirm(false);
     state.store = { data: null, loading: false, busy: false, projectId: '' };
+    selectStoreTab($('store-themes'));
+    $('storeNotice').classList.add('hidden');
     state.ledger = emptyLedger();
     state.tabLoaded = { history: false, store: false, ledger: false };
     state.transfer = { promptId: '', busy: false, conflict: false };
     const containers = ['dailyList', 'customList', 'workbenchPrompt', 'reportTabs', 'reportBody', 'reportActions',
       'growthStats', 'dimensionChart', 'trendList', 'historyList', 'inkAccountCard', 'themeStore',
-      'titleSlotPreview', 'titleStore', 'namecardStore', 'boostTiers', 'ledgerList'];
+      'titleSlotPreview', 'titleStore', 'namecardStore', 'boostTiers', 'boostStatus', 'boostProject', 'storeNotice', 'ledgerList'];
     for (const id of containers) {
       const el = $(id);
       if (el) el.replaceChildren();
@@ -2136,25 +2139,96 @@
 
   // ---------- 墨滴权益商城 ----------
 
-  async function loadStore(projectId) {
+  function storeTab() {
+    return $('storeMenu').querySelector('[aria-selected="true"]');
+  }
+
+  function selectStoreTab(selected) {
+    for (const tab of $('storeMenu').querySelectorAll('[role="tab"]')) {
+      const active = tab === selected;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      $(tab.getAttribute('aria-controls')).hidden = !active;
+    }
+    renderStore();
+  }
+
+  function bindStoreMenu() {
+    const menu = $('storeMenu');
+    const tabs = Array.from(menu.querySelectorAll('[role="tab"]'));
+    const sidebar = window.matchMedia('(min-width: 980px)');
+    const orient = () => menu.setAttribute('aria-orientation', sidebar.matches ? 'vertical' : 'horizontal');
+    orient();
+    sidebar.addEventListener('change', orient);
+    function choose(tab) {
+      if (tab !== storeTab()) selectStoreTab(tab);
+      const first = $(tab.getAttribute('aria-controls')).querySelector('select, .perk-actions');
+      if (!sidebar.matches && first && first.getBoundingClientRect().bottom > window.innerHeight &&
+          menu.getBoundingClientRect().top > 56) {
+        menu.scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
+      } else if (sidebar.matches && $('panel-store').getBoundingClientRect().top < $('tabBar').getBoundingClientRect().bottom) {
+        $('practiceApp').scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    }
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => choose(tab));
+      tab.addEventListener('keydown', (event) => {
+        const previous = sidebar.matches ? 'ArrowUp' : 'ArrowLeft';
+        const next = sidebar.matches ? 'ArrowDown' : 'ArrowRight';
+        let target;
+        if (event.key === previous) target = tabs[(index + tabs.length - 1) % tabs.length];
+        else if (event.key === next) target = tabs[(index + 1) % tabs.length];
+        else if (event.key === 'Home') target = tabs[0];
+        else if (event.key === 'End') target = tabs[tabs.length - 1];
+        if (!target) return;
+        event.preventDefault();
+        choose(target);
+        target.focus({ preventScroll: true });
+      });
+    });
+    // 顶栏与其他标签页也可以换肤，只刷新正在查看的主题列表。
+    new MutationObserver(() => {
+      if (state.activeTab !== 'store' || state.store.busy || state.store.loading || $('shop-themes').hidden) return;
+      const active = $('themeStore').querySelector('.is-equipped');
+      if (active?.dataset.perkKey !== document.documentElement.dataset.appearance) renderStore();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-appearance'] });
+  }
+
+  function storeUnavailable() {
+    return state.store.busy || state.store.loading || !state.tabLoaded.store;
+  }
+
+  function syncStoreControls() {
+    const panel = $('panel-store');
+    panel.classList.toggle('is-loading', !state.store.data);
+    $('storeLoading').hidden = Boolean(state.store.data) || !state.store.loading;
+    const busy = storeUnavailable();
+    for (const button of panel.querySelectorAll('.perk-actions button:enabled')) {
+      if (busy) button.setAttribute('aria-disabled', 'true');
+      else button.removeAttribute('aria-disabled');
+    }
+    const select = $('boostProject');
+    select.disabled = busy || !state.store.data?.projects?.length;
+  }
+
+  async function loadStore() {
     const store = state.store;
     if (store.loading) return;
     store.loading = true;
     const notice = $('storeNotice');
+    if (notice.contains(document.activeElement)) storeTab().focus({ preventScroll: true });
     notice.classList.add('hidden');
     notice.replaceChildren();
-    if (!store.data) {
-      clear($('themeStore')).append(node('div', { class: 'empty-state', text: '正在读取墨滴权益商城…' }));
-    }
-    const pid = projectId !== undefined ? projectId : store.projectId;
+    syncStoreControls();
+    const pid = store.projectId;
     try {
       const previousBalance = state.inkBalance;
       const data = await api('/ink/store' + (pid ? '?projectId=' + encodeURIComponent(pid) : ''), { readGroup: 'store' });
       if (store !== state.store) return;
       store.loading = false;
-      if (state.inkBalance !== previousBalance) return loadStore(pid);
+      if (state.inkBalance !== previousBalance) return loadStore();
       store.data = data;
-      store.projectId = (data.project && data.project.id) || pid || '';
+      store.projectId = data.project?.id || data.projects?.[0]?.id || '';
       updateInkBalance(data.account?.balance, { fromStore: true });
       if (typeof SITE.setUnlockedThemes === 'function') SITE.setUnlockedThemes(data.unlockedKeys || []);
       state.tabLoaded.store = true;
@@ -2163,40 +2237,66 @@
       if (store !== state.store) return;
       store.loading = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
-      const box = clear($('storeNotice'));
-      box.append(node('p', { text: '权益商城加载失败：' + userErrorMessage(error) }));
-      box.append(node('button', { type: 'button', class: 'soft', text: '重试', onclick: () => loadStore() }));
-      box.classList.remove('hidden');
-      if (!store.data && $('themeStore').children.length === 0) {
-        clear($('themeStore')).append(node('div', { class: 'empty-state', text: '暂未读取到权益目录，请稍后重试。' }));
-      }
+      const hadData = Boolean(store.data);
+      const retryFocus = $('panel-store').querySelector('.store-pane:focus-within');
+      // 扣款或切换账号后，不能再拿旧余额和旧按钮发起下一次操作。
+      store.data = null;
+      state.tabLoaded.store = false;
+      clear($('inkAccountCard'));
+      syncStoreControls();
+      notice.append(node('p', { text: (hadData ? '商城信息未更新，重试后可继续操作。' : '权益商城加载失败：') + userErrorMessage(error) }));
+      notice.append(node('button', { type: 'button', class: 'soft', text: '重试', onclick: () => loadStore() }));
+      notice.classList.remove('hidden');
+      if (retryFocus && state.activeTab === 'store') notice.querySelector('button').focus();
     }
   }
 
   function renderStore() {
     const data = state.store.data;
     if (!data) return;
+    const selected = storeTab();
+    const pane = $(selected.getAttribute('aria-controls'));
+    const focused = document.activeElement;
+    const card = pane.contains(focused) && focused.closest('.perk-card');
+    const slotLink = $('titleSlotPreview').contains(focused);
     renderAccountCard(data);
-    renderThemeStore(data);
-    renderTitleStore(data);
-    renderNamecardStore(data);
-    renderBoostStore(data);
+    const render = { themes: renderThemeStore, titles: renderTitleStore, cards: renderNamecardStore, boost: renderBoostStore };
+    render[selected.dataset.shop](data);
+    syncStoreControls();
+    if (state.activeTab !== 'store' || focused.isConnected || $('confirmDialog').open) return;
+    // 只替换仍停留在原商品上的焦点，切换分类或离开商城后不抢回。
+    if (card) {
+      const replacement = Array.from(pane.querySelectorAll('.perk-card')).find((item) =>
+        (item.dataset.perkKey || item.dataset.tierKey) === (card.dataset.perkKey || card.dataset.tierKey));
+      if (replacement) {
+        replacement.tabIndex = -1;
+        (replacement.querySelector('button:enabled') || replacement).focus({ preventScroll: true });
+      }
+    } else if (slotLink) {
+      $('titleSlotPreview').querySelector('a')?.focus({ preventScroll: true });
+    }
   }
 
   function renderAccountCard(data) {
     const holder = clear($('inkAccountCard'));
     const account = data.account || {};
-    const cards = [
-      { label: '当前余额', value: toLocale(account.balance), suffix: '墨滴' },
-      { label: '累计获得', value: toLocale(account.totalEarned), suffix: '墨滴' },
-      { label: '累计消耗', value: toLocale(account.totalSpent), suffix: '墨滴' },
-    ];
-    for (const item of cards) {
-      holder.append(node('div', { class: 'stat-card' },
-        node('strong', {}, item.value, node('small', { text: item.suffix })),
-        node('span', { text: item.label })
-      ));
+    const cards = [['当前余额', state.inkBalance], ['累计获得', account.totalEarned], ['累计消耗', account.totalSpent]];
+    for (const [label, value] of cards) {
+      holder.append(node('div', {}, node('span', { text: label }), node('strong', { text: toLocale(value) })));
     }
+  }
+
+  function purchaseButton(item, project) {
+    const boost = project !== undefined;
+    const unavailable = boost && !project?.canBoost;
+    const lack = Number(item.costInk) - state.inkBalance;
+    const label = unavailable ? '暂不可置顶' : lack > 0 ? '还差 ' + toLocale(lack) + ' 墨滴' : boost ? '助力置顶' : '解锁';
+    return node('button', {
+      type: 'button', text: label, disabled: unavailable || lack > 0,
+      dataset: { action: boost ? 'boost' : 'unlock', key: item.key },
+      'aria-label': label + ' · ' + item.title + ' · ' + item.costInk + ' 墨滴',
+      onclick: () => boost ? confirmBoost(project, item) : confirmUnlock(item),
+    });
   }
 
   function renderThemeStore(data) {
@@ -2226,57 +2326,42 @@
         cell.style.backgroundColor = color;
         swatch.append(cell);
       }
-      const actions = node('div', { class: 'perk-actions' });
+      const actions = node('div', { class: 'perk-actions' },
+        node('span', { class: 'perk-hint', text: theme.mode === 'light' ? '浅色' : '深色' }));
       if (active) {
-        actions.append(node('span', { class: 'perk-state', text: '当前生效中' }));
-        actions.append(node('button', { type: 'button', class: 'ghost', text: '使用中', disabled: true }));
+        actions.append(node('button', { type: 'button', text: '使用中', 'aria-label': theme.title + '使用中', disabled: true }));
       } else if (owned) {
         actions.append(node('button', {
-          type: 'button',
-          class: 'soft',
-          dataset: { action: 'apply-theme', key: theme.key },
-          text: '立即应用',
-          disabled: Boolean(state.store.busy),
+          type: 'button', class: 'soft', dataset: { action: 'apply-theme', key: theme.key },
+          text: '立即应用', 'aria-label': '立即应用' + theme.title,
           onclick: () => applyTheme(theme.key, theme.title),
         }));
-      } else {
-        actions.append(node('button', {
-          type: 'button',
-          dataset: { action: 'unlock', key: theme.key },
-          text: '解锁（' + theme.costInk + ' 墨滴）',
-          disabled: Boolean(state.store.busy),
-          onclick: () => confirmUnlock(theme),
-        }));
-      }
+      } else actions.append(purchaseButton(theme));
       holder.append(node('article', { class: 'perk-card' + (active ? ' is-equipped' : ''), dataset: { perkKey: theme.key } },
         swatch,
         node('div', { class: 'perk-head' },
           node('h3', { class: 'perk-title', text: theme.title }),
-          node('span', { class: 'perk-cost' + (isBuiltin ? ' is-free' : ''), text: isBuiltin ? '内置免费' : theme.costInk + ' 墨滴' })
+          node('span', { class: 'perk-cost' + (owned ? ' is-free' : ''), text: isBuiltin ? '内置免费' : owned ? '已解锁' : theme.costInk + ' 墨滴' })
         ),
         node('p', { class: 'perk-desc', text: theme.description || ((theme.mode === 'light' ? '浅色' : '深色') + '主题皮肤') }),
-        node('div', { class: 'tag-row' },
-          node('span', { class: 'tag', text: theme.mode === 'light' ? '浅色主题' : '深色主题' }),
-          node('span', { class: 'tag', text: isBuiltin ? '全站默认可用' : (owned ? '已永久解锁' : '限定皮肤') })
-        ),
         actions
       ));
     }
   }
 
   function applyTheme(key, title) {
-    if (state.store.busy) return;
+    if (storeUnavailable()) return;
     if (typeof SITE.setAppearance === 'function') SITE.setAppearance(key, { sync: true });
     else document.documentElement.dataset.appearance = key;
     if (state.store.data) {
       state.store.data.preferences = Object.assign({}, state.store.data.preferences || {}, { activeTheme: key });
-      renderThemeStore(state.store.data);
+      renderStore();
     }
     toast('已切换到「' + (title || key) + '」');
   }
 
   async function confirmUnlock(perk) {
-    if (state.store.busy) return;
+    if (storeUnavailable()) return;
     const balance = Number(state.inkBalance) || 0;
     const cost = Number(perk.costInk) || 0;
     if (balance < cost) {
@@ -2292,46 +2377,64 @@
     await unlockPerk(perk);
   }
 
-  async function unlockPerk(perk) {
-    if (state.store.busy) return;
-    state.store.busy = true;
-    renderStore();
+  async function writeStore(path, body, onSuccess) {
+    if (storeUnavailable()) return;
+    const store = state.store;
+    store.busy = true;
+    syncStoreControls();
+    let refresh = false;
     try {
-      const data = await api('/ink/perks/unlock', { method: 'POST', body: { perkKey: perk.key } });
-      updateInkBalance(data.inkBalance);
-      if (state.store.data && Array.isArray(data.unlockedKeys)) state.store.data.unlockedKeys = data.unlockedKeys;
-      if (typeof SITE.setUnlockedThemes === 'function') SITE.setUnlockedThemes(data.unlockedKeys || []);
-      toast('已解锁「' + perk.title + '」，消耗 ' + perk.costInk + ' 墨滴');
-      state.store.busy = false;
-      await loadStore(state.store.projectId);
-    } catch (error) {
-      if (error && error.accountMismatch) { handleAccountMismatch(); return; }
-      toast(userErrorMessage(error) || '解锁失败，请稍后重试', true);
-      if (error && error.status === 409) {
-        state.store.busy = false;
-        await loadStore(state.store.projectId);
+      const data = await api(path, { method: 'POST', body });
+      if (store !== state.store) return;
+      onSuccess(data);
+      if (data.inkBalance !== undefined) {
+        updateInkBalance(data.inkBalance);
+        refresh = true;
       }
+    } catch (error) {
+      if (store !== state.store) return;
+      if (error && error.accountMismatch) { handleAccountMismatch(); return; }
+      if (error?.status === 409 && error.data?.cooldownUntil) {
+        toast((error.message || '该作品处于冷却期') + '（冷却至 ' + formatTime(error.data.cooldownUntil) + '，北京时间）', true);
+      } else {
+        toast(userErrorMessage(error) || '操作失败，请稍后重试', true);
+      }
+      refresh = error?.status === 409;
     } finally {
-      state.store.busy = false;
-      renderStore();
+      if (store === state.store) store.busy = false;
     }
+    if (store !== state.store) return;
+    if (refresh || !state.tabLoaded.store) {
+      state.tabLoaded.store = false;
+      await loadStore();
+    } else renderStore();
   }
 
-  async function equipPerk(type, key, title) {
-    if (state.store.busy) return;
-    state.store.busy = true;
-    renderStore();
-    try {
-      const data = await api('/ink/perks/equip', { method: 'POST', body: { type, key: key || '' } });
-      if (state.store.data) state.store.data.preferences = data.preferences || state.store.data.preferences;
+  function unlockPerk(perk) {
+    return writeStore('/ink/perks/unlock', { perkKey: perk.key }, data => {
+      if (Array.isArray(data.unlockedKeys)) state.store.data.unlockedKeys = data.unlockedKeys;
+      if (typeof SITE.setUnlockedThemes === 'function') SITE.setUnlockedThemes(data.unlockedKeys || []);
+      toast('已解锁「' + perk.title + '」，消耗 ' + perk.costInk + ' 墨滴');
+    });
+  }
+
+  function equipPerk(type, key, title) {
+    return writeStore('/ink/perks/equip', { type, key: key || '' }, data => {
+      state.store.data.preferences = data.preferences || state.store.data.preferences;
       toast(key ? '已佩戴「' + title + '」' : '已卸下「' + title + '」');
-    } catch (error) {
-      if (error && error.accountMismatch) { handleAccountMismatch(); return; }
-      toast(userErrorMessage(error) || '操作失败，请稍后重试', true);
-    } finally {
-      state.store.busy = false;
-      renderStore();
-    }
+    });
+  }
+
+  function accessoryActions(type, item, owned, equipped, hint) {
+    const actions = node('div', { class: 'perk-actions' });
+    if (equipped) actions.append(node('span', { class: 'perk-state', text: '佩戴中' }));
+    else if (hint) actions.append(node('span', { class: 'perk-hint', text: hint }));
+    const label = equipped ? '卸下' : '佩戴';
+    actions.append(owned || equipped ? node('button', {
+      type: 'button', class: equipped ? 'ghost' : 'soft', text: label, 'aria-label': label + item.title,
+      onclick: () => equipPerk(type, equipped ? '' : item.key, item.title),
+    }) : purchaseButton(item));
+    return actions;
   }
 
   function renderTitleStore(data) {
@@ -2342,18 +2445,10 @@
     const equippedTitle = titles.find((item) => item.key === equippedKey) || null;
 
     const slotHolder = clear($('titleSlotPreview'));
-    slotHolder.append(node('div', { class: 'slot-box' },
-      node('span', { text: '练笔称号槽位' }),
-      equippedTitle
-        ? node('span', {}, node('span', { class: 'title-badge tier-' + (equippedTitle.tier || 'bronze'), text: equippedTitle.title }))
-        : node('span', { class: 'title-badge is-muted', text: '未佩戴练笔称号' }),
-      node('span', { class: 'slot-note', text: equippedTitle ? '可在下方随时佩戴或卸下。' : '解锁后点击「佩戴」即可展示。' })
-    ));
-    slotHolder.append(node('div', { class: 'slot-box' },
-      node('span', { text: '小说勋章槽位' }),
-      node('span', { class: 'title-badge is-muted', text: '流浪小说字数 / 连更勋章' }),
-      node('span', { class: 'slot-note' }, '与练笔称号并列展示、互不占用；小说勋章请在 ', node('a', { href: 'wf.html', text: '流浪小说' }), ' 查看与佩戴。')
-    ));
+    slotHolder.append(node('span', {}, '当前称号', equippedTitle
+      ? node('span', { class: 'title-badge tier-' + (equippedTitle.tier || 'bronze'), text: equippedTitle.title })
+      : node('span', { class: 'title-badge is-muted', text: '未佩戴' })),
+      node('a', { href: 'wf.html', text: '前往流浪小说 →', title: '在个人资料里管理字数和连更勋章' }));
 
     const holder = clear($('titleStore'));
     if (!titles.length) {
@@ -2364,32 +2459,12 @@
       const owned = unlocked.has(title.key);
       const equipped = equippedKey === title.key;
       const tierLabel = TIER_LABELS[title.tier] || '限定';
-      const actions = node('div', { class: 'perk-actions' });
-      if (equipped) {
-        actions.append(node('span', { class: 'perk-state', text: '佩戴中' }));
-        actions.append(node('button', {
-          type: 'button', class: 'ghost', text: '卸下', disabled: Boolean(state.store.busy),
-          onclick: () => equipPerk('title', '', title.title),
-        }));
-      } else if (owned) {
-        actions.append(node('button', {
-          type: 'button', class: 'soft', text: '佩戴', disabled: Boolean(state.store.busy),
-          onclick: () => equipPerk('title', title.key, title.title),
-        }));
-      } else {
-        actions.append(node('button', {
-          type: 'button', text: '解锁（' + title.costInk + ' 墨滴）', disabled: Boolean(state.store.busy),
-          onclick: () => confirmUnlock(title),
-        }));
-      }
       holder.append(node('article', { class: 'perk-card' + (equipped ? ' is-equipped' : ''), dataset: { perkKey: title.key } },
-        node('div', { class: 'tag-row' }, node('span', { class: 'title-badge tier-' + (title.tier || 'bronze'), text: title.title })),
         node('div', { class: 'perk-head' },
-          node('h3', { class: 'perk-title', text: title.title }),
+          node('h3', { class: 'perk-title' }, node('span', { class: 'title-badge tier-' + (title.tier || 'bronze'), text: title.title })),
           node('span', { class: 'perk-cost' + (owned ? ' is-free' : ''), text: owned ? '已解锁' : title.costInk + ' 墨滴' })
         ),
-        node('p', { class: 'perk-desc', text: tierLabel + '限定称号 · 佩戴后展示在作者名片与社区作者卡上。' }),
-        actions
+        accessoryActions('title', title, owned, equipped, tierLabel)
       ));
     }
   }
@@ -2423,32 +2498,13 @@
           )
         )
       );
-      const actions = node('div', { class: 'perk-actions' });
-      if (equipped) {
-        actions.append(node('span', { class: 'perk-state', text: '佩戴中' }));
-        actions.append(node('button', {
-          type: 'button', class: 'ghost', text: '卸下', disabled: Boolean(state.store.busy),
-          onclick: () => equipPerk('namecard', '', card.title),
-        }));
-      } else if (owned) {
-        actions.append(node('button', {
-          type: 'button', class: 'soft', text: '佩戴', disabled: Boolean(state.store.busy),
-          onclick: () => equipPerk('namecard', card.key, card.title),
-        }));
-      } else {
-        actions.append(node('button', {
-          type: 'button', text: '解锁（' + card.costInk + ' 墨滴）', disabled: Boolean(state.store.busy),
-          onclick: () => confirmUnlock(card),
-        }));
-      }
       holder.append(node('article', { class: 'perk-card' + (equipped ? ' is-equipped' : ''), dataset: { perkKey: card.key } },
         mini,
         node('div', { class: 'perk-head' },
           node('h3', { class: 'perk-title', text: card.title }),
           node('span', { class: 'perk-cost' + (owned ? ' is-free' : ''), text: owned ? '已解锁' : card.costInk + ' 墨滴' })
         ),
-        node('p', { class: 'perk-desc', text: '作者名片微缩预览：佩戴后社区作者卡与段落署名处展示同款风格。' }),
-        actions
+        accessoryActions('namecard', card, owned, equipped, '')
       ));
     }
   }
@@ -2518,28 +2574,19 @@
       tiersHolder.append(node('div', { class: 'empty-state', text: '暂无置顶档位可购买。' }));
       return;
     }
-    const canBoost = Boolean(project && project.canBoost);
     for (const tier of tiers) {
       tiersHolder.append(node('article', { class: 'perk-card', dataset: { tierKey: tier.key } },
         node('div', { class: 'perk-head' },
           node('h3', { class: 'perk-title', text: tier.title }),
           node('span', { class: 'perk-cost', text: tier.costInk + ' 墨滴' })
         ),
-        node('p', { class: 'perk-desc', text: '持续置顶曝光 ' + tier.hours + ' 小时，结束后需等待冷却期结束才可再次置顶。' }),
-        node('div', { class: 'perk-actions' },
-          node('button', {
-            type: 'button',
-            text: '立即助力置顶（' + tier.costInk + ' 墨滴）',
-            disabled: Boolean(state.store.busy) || !canBoost,
-            onclick: () => confirmBoost(project, tier),
-          })
-        )
+        node('div', { class: 'perk-actions' }, purchaseButton(tier, project))
       ));
     }
   }
 
   async function confirmBoost(project, tier) {
-    if (state.store.busy || !project || !project.canBoost) return;
+    if (storeUnavailable() || !project || !project.canBoost) return;
     const balance = Number(state.inkBalance) || 0;
     const cost = Number(tier.costInk) || 0;
     if (balance < cost) {
@@ -2552,35 +2599,9 @@
       confirmText: '确认助力（' + cost + ' 墨滴）',
     });
     if (!ok) return;
-    await boostProject(project.id, tier);
-  }
-
-  async function boostProject(projectId, tier) {
-    if (state.store.busy) return;
-    state.store.busy = true;
-    renderBoostDetail();
-    try {
-      const data = await api('/projects/' + encodeURIComponent(projectId) + '/boost', { method: 'POST', body: { tierKey: tier.key } });
-      updateInkBalance(data.inkBalance);
+    await writeStore('/projects/' + encodeURIComponent(project.id) + '/boost', { tierKey: tier.key }, () => {
       toast('已为作品使用「' + tier.title + '」');
-      state.store.busy = false;
-      state.store.projectId = projectId;
-      await loadStore(projectId);
-    } catch (error) {
-      if (error && error.accountMismatch) { handleAccountMismatch(); return; }
-      if (error && error.status === 409 && error.data && error.data.cooldownUntil) {
-        toast((error.message || '该作品处于冷却期') + '（冷却至 ' + formatTime(error.data.cooldownUntil) + '，北京时间）', true);
-      } else {
-        toast(userErrorMessage(error) || '置顶失败，请稍后重试', true);
-      }
-      if (error && error.status === 409) {
-        state.store.busy = false;
-        await loadStore(projectId);
-      }
-    } finally {
-      state.store.busy = false;
-      renderStore();
-    }
+    });
   }
 
   // ---------- 墨滴流水 ----------
@@ -2694,6 +2715,7 @@
   // ---------- 初始化与事件绑定 ----------
 
   function init() {
+    bindStoreMenu();
     $('promptBackBtn').addEventListener('click', backToPrompts);
     $('jumpToDraft').addEventListener('click', focusDraftEditor);
     $('reviewPrompt').addEventListener('click', scrollToWorkbench);

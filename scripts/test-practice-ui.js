@@ -574,12 +574,21 @@ async function exercise(account, other, texts) {
   q('#tab-store').click();
   await until(() => storeBalance() === ink() && ink() > 3000, '已浏览的商城应反映练笔后的新余额');
   await until(() => qa('#themeStore .perk-card').length === 6, '应展示 2 套内置 + 4 套限定皮肤');
-  buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '解锁').click();
+  const unlockTheme = buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '解锁');
+  unlockTheme.focus();
+  const balanceBefore = storeBalance();
+  unlockTheme.click();
+  await until(() => q('#confirmDialog').open, '确认扣除前可以取消');
+  q('#confirmCancelBtn').click();
+  check(!q('#confirmDialog').open && storeBalance() === balanceBefore && doc().activeElement === unlockTheme, '取消解锁后余额不变，焦点回到商品');
+  unlockTheme.click();
   await until(() => q('#confirmDialog').open, '解锁应弹出确认');
   q('#confirmOkBtn').click();
   await until(() => !q('#confirmDialog').open, '确认后弹窗应关闭');
   await until(() => buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '立即应用'), '解锁后应可应用');
-  buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '立即应用').click();
+  const applyTheme = buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '立即应用');
+  check(doc().activeElement === applyTheme && storeBalance() < balanceBefore, '解锁后回到原商品的新按钮');
+  applyTheme.click();
   await until(() => theme() === 'celadon', '应即时换肤');
   check(doc().documentElement.scrollWidth <= 390, '换肤后不应横向溢出');
   q('#tab-ledger').click();
@@ -613,7 +622,9 @@ async function exercise(account, other, texts) {
 
   // ── 9. 解锁并佩戴限定称号与名片装扮 ──
   q('#tab-store').click();
+  q('#store-titles').click();
   await until(() => qa('#titleStore .perk-card').length === 5, '应展示 5 档限定称号');
+  check(visible('#shop-titles') && !visible('#shop-themes') && q('#store-titles').tabIndex === 0, '加载中切换分类，响应后独立显示称号');
   buttonByText(q('#titleStore .perk-card[data-perk-key="title_ink_apprentice"]'), '解锁').click();
   await until(() => q('#confirmDialog').open, '称号解锁应确认');
   q('#confirmOkBtn').click();
@@ -621,6 +632,8 @@ async function exercise(account, other, texts) {
   await until(() => buttonByText(q('#titleStore .perk-card[data-perk-key="title_ink_apprentice"]'), '佩戴'), '解锁后应可佩戴');
   buttonByText(q('#titleStore .perk-card[data-perk-key="title_ink_apprentice"]'), '佩戴').click();
   await until(() => visible('#titleStore .perk-card[data-perk-key="title_ink_apprentice"] .perk-state'), '应显示佩戴中');
+  q('#store-cards').click();
+  check(!visible('#shop-titles') && visible('#shop-cards'), '名片分类独立显示');
   await until(() => qa('#namecardStore .perk-card').length === 3, '应展示 3 款名片装扮');
   buttonByText(q('#namecardStore .perk-card[data-perk-key="card_vermilion_seal"]'), '解锁').click();
   await until(() => q('#confirmDialog').open, '名片解锁应确认');

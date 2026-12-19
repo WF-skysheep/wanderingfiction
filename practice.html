@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-width1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=14">
+  <link rel="stylesheet" href="./practice.css?v=15">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-notices.js?v=entry11"></script>
-  <script defer src="./practice.js?v=11"></script>
+  <script defer src="./practice.js?v=12"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -232,64 +232,70 @@
       </section>
 
       <section id="panel-store" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-store">
-        <div id="storeNotice" class="notice-box hidden" role="alert" tabindex="-1"></div>
-        <section class="panel practice-section" aria-labelledby="inkAccountTitle">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">INK WALLET</p>
-              <h2 id="inkAccountTitle">墨滴账户</h2>
-            </div>
-            <span class="muted">练笔独立积分，无上限、不涉及现金</span>
+        <section class="panel store-directory" aria-labelledby="inkAccountTitle">
+          <div class="store-balance">
+            <h2 id="inkAccountTitle">墨滴账户</h2>
+            <div id="inkAccountCard"></div>
+            <p class="muted">练笔积分无上限，不涉及现金</p>
           </div>
-          <div id="inkAccountCard" class="stat-grid"></div>
+          <div id="storeMenu" role="tablist" aria-label="墨滴商城分类">
+            <button type="button" id="store-themes" role="tab" data-shop="themes" aria-controls="shop-themes" aria-label="主题皮肤" aria-selected="true" tabindex="0">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.6A6.4 6.4 0 1 0 8 14.4c2 0 2.4-1.7 1.5-2.6C8.4 10.6 9 9 10.6 9h1.2c2.2 0 3.1-1.9 2.3-3.7A6.5 6.5 0 0 0 8 1.6Z M4.4 8h.2M6 5h.2m3.2-.4h.2"/></svg>
+              <span>主题<span>皮肤</span></span>
+            </button>
+            <button type="button" id="store-titles" role="tab" data-shop="titles" aria-controls="shop-titles" aria-label="练笔称号" aria-selected="false" tabindex="-1">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10.4a4.3 4.3 0 1 0 0-8.6 4.3 4.3 0 0 0 0 8.6ZM5.2 9.4l-1 5 3.8-2 3.8 2-1-5"/></svg>
+              <span><span>练笔</span>称号</span>
+            </button>
+            <button type="button" id="store-cards" role="tab" data-shop="cards" aria-controls="shop-cards" aria-label="作者名片" aria-selected="false" tabindex="-1">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.9h10c1 0 1.5.6 1.5 1.6v7c0 1-.5 1.6-1.5 1.6H3c-1 0-1.5-.6-1.5-1.6v-7c0-1 .5-1.6 1.5-1.6ZM5.8 8a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8ZM3.8 10.7c.3-1.8 3.7-1.8 4 0M10 6.5h2.1M10 9.5h1.4"/></svg>
+              <span><span>作者</span>名片</span>
+            </button>
+            <button type="button" id="store-boost" role="tab" data-shop="boost" aria-controls="shop-boost" aria-label="作品置顶" aria-selected="false" tabindex="-1">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.2h10M8 14V5M4 9l4-4 4 4"/></svg>
+              <span><span>作品</span>置顶</span>
+            </button>
+          </div>
         </section>
-        <section class="panel practice-section" aria-labelledby="themeStoreTitle">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">THEMES</p>
-              <h2 id="themeStoreTitle">全站限定主题皮肤</h2>
+        <div class="panel practice-section store-catalog">
+          <div id="storeNotice" class="notice-box hidden" role="alert" tabindex="-1"></div>
+          <div id="storeLoading" class="empty-state" role="status">正在读取墨滴权益商城…</div>
+          <section id="shop-themes" class="store-pane" role="tabpanel" aria-labelledby="store-themes">
+            <div class="section-head">
+              <h2 id="themeStoreTitle">全站主题</h2>
+              <span class="muted">解锁后永久拥有，可随时切换</span>
             </div>
-            <span class="muted">解锁后永久拥有，全站即时换肤并同步云端</span>
-          </div>
-          <div id="themeStore" class="perk-grid"></div>
-        </section>
-        <section class="panel practice-section" aria-labelledby="titleStoreTitle">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">TITLES</p>
-              <h2 id="titleStoreTitle">限定练笔称号（双称号槽位）</h2>
+            <div id="themeStore" class="perk-grid"></div>
+          </section>
+          <section id="shop-titles" class="store-pane" role="tabpanel" aria-labelledby="store-titles" hidden>
+            <div class="section-head">
+              <h2 id="titleStoreTitle">练笔称号</h2>
+              <span class="muted">与小说勋章并列展示</span>
             </div>
-            <span class="muted">可与流浪小说字数/连更勋章并列展示</span>
-          </div>
-          <div id="titleSlotPreview" class="title-slot-preview"></div>
-          <div id="titleStore" class="perk-grid"></div>
-        </section>
-        <section class="panel practice-section" aria-labelledby="namecardStoreTitle">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">NAMECARD</p>
-              <h2 id="namecardStoreTitle">作者名片装扮</h2>
+            <div id="titleSlotPreview" class="title-slot-preview"></div>
+            <div id="titleStore" class="perk-grid"></div>
+          </section>
+          <section id="shop-cards" class="store-pane" role="tabpanel" aria-labelledby="store-cards" hidden>
+            <div class="section-head">
+              <h2 id="namecardStoreTitle">作者名片</h2>
+              <span class="muted">在社区作者卡和段落署名处展示</span>
             </div>
-            <span class="muted">社区作者卡与段落署名展示</span>
-          </div>
-          <div id="namecardStore" class="perk-grid"></div>
-        </section>
-        <section class="panel practice-section" aria-labelledby="boostStoreTitle">
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">BOOST</p>
-              <h2 id="boostStoreTitle">流浪小说作品限时置顶</h2>
+            <div id="namecardStore" class="perk-grid"></div>
+          </section>
+          <section id="shop-boost" class="store-pane" role="tabpanel" aria-labelledby="store-boost" hidden>
+            <div class="section-head">
+              <h2 id="boostStoreTitle">限时置顶</h2>
+              <span class="muted">仅限连载中作品，结束后有冷却期</span>
             </div>
-            <span class="muted">为连载中的作品助力，获得更久曝光</span>
-          </div>
-          <div class="boost-controls">
-            <label>选择连载中作品
-              <select id="boostProject"></select>
-            </label>
-            <div id="boostStatus" class="boost-status muted" role="status"></div>
-          </div>
-          <div id="boostTiers" class="boost-tiers"></div>
-        </section>
+            <div class="boost-controls">
+              <label>选择连载中作品
+                <select id="boostProject"></select>
+              </label>
+              <div id="boostStatus" class="boost-status muted" role="status"></div>
+            </div>
+            <div id="boostTiers" class="boost-tiers"></div>
+          </section>
+        </div>
       </section>
 
       <section id="panel-ledger" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-ledger">
