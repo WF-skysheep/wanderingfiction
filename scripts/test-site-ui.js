@@ -607,9 +607,18 @@ async function exercise(today, admin) {
   await Promise.all([q('main'), q('#projectDetailPanel')].flatMap(node =>
     node.getAnimations().map(animation => animation.finished)));
   check(Math.abs(storyTop() - firstTop) <= 1, '直达正文时入场动画不能带偏阅读位置');
+  // 在下一次 ResizeObserver 之前检查，避免短书架引起的滚动被误当成用户滚动。
+  let storyAtFirstBook;
+  const shelfObserver = new MutationObserver(() => {
+    if (!q('.project-brief')) return;
+    storyAtFirstBook = storyTop();
+    shelfObserver.disconnect();
+  });
+  shelfObserver.observe(q('#projectBriefList'), { childList: true });
   await hold('release');
   await until(() => visible('.project-brief') && !q('#writingAwardStrip').hasAttribute('aria-busy'), '其余内容就绪');
   await tick();
+  check(Math.abs(storyAtFirstBook - firstTop) <= 2, '短书架替换占位的同一帧就保留正文位置');
   check(Math.abs(shelfOffset() - pendingShelf) <= 1, '加载提示退出时第一本书保持原位');
   check(Math.abs(storyTop() - firstTop) <= 2, '书架迟到不推动已可读的正文');
   for (const [width, height] of [[667, 375], [360, 740]]) {
@@ -855,14 +864,35 @@ async function exercise(today, admin) {
   await post('auth/login', admin);
   frame.width = 667;
   frame.height = 375;
-  await load('index.html', '.entry-notices-list strong');
-  const noticeRows = () => doc().querySelectorAll('.entry-notices-list strong').length;
+  await hold('messages');
+  await fetch('/fail-once/messages', { method: 'POST' });
+  await load('index.html', '.entry-notices-list[aria-busy]');
+  const noticeRows = () => doc().querySelectorAll('.entry-notices-list article').length;
+  const footer = () => q('.entry-notices [data-read]');
+  const noticeLayout = () => [q('.entry-notices').offsetHeight, footer().offsetTop, footer().offsetHeight].join('/');
+  const waitingLayout = noticeLayout();
+  check(footer().disabled && doc().activeElement === q('#entry-notices-title'), '等待未读时聚焦标题且禁用全部已读');
+  await hold('release');
+  await until(() => visible('.entry-notices [data-more]') && q('.entry-notices [data-more]').textContent === '重试', '消息失败可重试');
+  check(footer().disabled && noticeLayout() === waitingLayout, '加载失败时固定底部操作位置');
+  q('.entry-notices [data-more]').click();
+  await until(() => noticeRows() === 20, '重试加载未读第一页');
   check(noticeRows() === 20 && visible('.entry-notices [data-more]'), '先筛选未读，再展示前二十条');
-  check(q('.entry-notices [data-read]').getBoundingClientRect().bottom <= 375, '横屏也能看到全部已读按钮');
+  check(noticeLayout() === waitingLayout && footer().offsetHeight >= 44 && footer().getBoundingClientRect().bottom <= 375,
+    '横屏已读按钮可见且加载前后位置稳定');
   q('.entry-notices [data-more]').click();
   await until(() => noticeRows() === 21 && !visible('.entry-notices [data-more]'), '加载最早未读消息');
-  check(q('.entry-notices-list p:last-child').textContent === '旧消息0', '最近两百条以外的未读消息仍然可见');
-  q('.entry-notices [data-read]').click();
+  check(noticeLayout() === waitingLayout && q('.entry-notices-list article:last-child p').textContent === '旧消息0',
+    '最近两百条以外的未读消息仍然可见，末页底部操作不移动');
+  const projectLink = q('.entry-notices-list a');
+  check(projectLink.offsetHeight >= 44 && q('.entry-notices-list time'), '未读消息含时间和可触控的作品链接');
+  await load(projectLink.getAttribute('href'), '#projectDetail .project');
+  check(!q('.entry-notices').open && q('#msgDot.show') && !calls('messages') &&
+    !new URL(doc().URL).searchParams.has('from') && doc().activeElement === q('#projectDetailTitle'),
+    '消息链接直达正文，不重复弹窗或清除未读状态');
+  await load('wf.html?project=fixture_1', '.entry-notices-list article');
+  check(noticeRows() === 20, '正常访问仍然展示未读');
+  footer().click();
   await until(() => !q('.entry-notices').open, '隔离账号全部已读');
   frame.width = 320;
   frame.height = 740;
@@ -1035,6 +1065,7 @@ async function main() {
       for (let i = 0; i < 225; i++) {
         message.run('notice_' + i, '旧消息' + i, new Date(Date.UTC(2000, 0, i + 1)).toISOString(), Number(i >= 21));
       }
+      db.prepare("UPDATE messages SET project_id='fixture_1', action='project' WHERE id='notice_20'").run();
     })();
     const app = express();
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
@@ -1075,6 +1106,7 @@ async function main() {
         const key = req.params.key;
         const path = key === 'assistant' ? '/wf/api/assistant/chat'
           : key === 'me' ? '/wf/api/auth/me'
+          : key === 'messages' ? '/wf/api/messages'
           : key.startsWith('story-') ? '/wf/api/projects/' + key.slice(6)
           : key === 'tree' ? '/wf/api/life/tree' : '/wf/api/projects';
         held = { path };

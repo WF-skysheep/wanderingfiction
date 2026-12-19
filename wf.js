@@ -934,17 +934,16 @@ function renderProjectBriefList() {
   const list = el('projectBriefList');
   // 余页到达和同一张书卡的执笔人、置顶状态变化，都可能改变正文上方的行高。
   const panel = el('projectDetailPanel');
-  const before = lobbyExpanded ? panel.getBoundingClientRect().top : null;
+  // 短书架替换大占位时，WebKit 能在 ResizeObserver 回调前就缩短可滚动范围。
+  // 直达正文仍持有焦点时，同步补偿本次换行，避免把浏览器的滚动误记为主动阅读。
+  const before = lobbyExpanded || document.activeElement === el('projectDetailTitle')
+    ? panel.getBoundingClientRect().top : null;
   const focused = list.contains(document.activeElement) ? document.activeElement : null;
   syncLobbyStatus();
   el('returnProjectList').hidden = !state.selectedProjectId && !state.projects.length;
   if (lobbyLoading) return;
   el('appArea').classList.remove('lobby-pending');
-  if (lobbyFailed) {
-    list.replaceChildren();
-    return;
-  }
-  const visible = lobbyExpanded ? state.projects : state.projects.slice(0, LOBBY_PREVIEW_SIZE);
+  const visible = lobbyFailed ? [] : lobbyExpanded ? state.projects : state.projects.slice(0, LOBBY_PREVIEW_SIZE);
   if (!lobbyExpanded && visible.length && !visible.some(p => p.id === state.selectedProjectId)) {
     const offPage = !lobbyQuery && lobbyScope === 'all' && state.projectsHasMore;
     const selected = offPage ? projectById(state.selectedProjectId) : state.projects.find(p => p.id === state.selectedProjectId);

@@ -22,7 +22,7 @@
   dialog.className = 'entry-notices';
   dialog.setAttribute('aria-labelledby', 'entry-notices-title');
   dialog.innerHTML = `
-    <h2 id="entry-notices-title">新消息</h2>
+    <h2 id="entry-notices-title" tabindex="-1" autofocus>未读消息 <span></span></h2>
     <div class="entry-notices-list" tabindex="0" role="region" aria-label="未读消息"></div>
     <div class="entry-notices-progress">
       <span role="status"></span>
@@ -205,13 +205,44 @@
 
   let noticeVersion = 0;
   let noticeTotal = 0;
+  // WebKit may return focus to the dialog itself when a button is disabled.
+  function noticeFocusLost() {
+    return document.activeElement === dialog || !dialog.contains(document.activeElement);
+  }
+
+  function noticeItem(message) {
+    const row = document.createElement('article');
+    const project = message.action === 'project' && message.projectId;
+    const title = document.createElement(project ? 'a' : 'strong');
+    title.textContent = message.title || '站内消息';
+    if (project) {
+      title.href = 'wf.html?project=' + encodeURIComponent(message.projectId) + '&from=notice';
+      title.setAttribute('aria-label', title.textContent + '，打开作品' + (message.projectName || ''));
+    }
+    row.append(title);
+    const stamp = String(message.createdAt || '');
+    if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(stamp)) {
+      const time = document.createElement('time');
+      time.dateTime = stamp.replace(' ', 'T');
+      time.title = stamp.replace('T', ' ').slice(0, 16);
+      time.textContent = time.title.slice(5);
+      row.append(time);
+    }
+    const body = document.createElement('p');
+    body.textContent = message.content;
+    row.append(body);
+    return row;
+  }
+
   function showUnread(initialCount) {
     const version = ++noticeVersion;
-    const heading = dialog.querySelector('h2');
+    const count = dialog.querySelector('h2 span');
     const seen = new Set();
     let offset = 0;
     noticeTotal = initialCount;
-    heading.textContent = `你有 ${noticeTotal} 条未读消息`;
+    count.textContent = noticeTotal;
+    // Keep the controls under the pointer while data, retries and later pages arrive.
+    dialog.dataset.rows = Math.min(4, initialCount);
     list.replaceChildren();
     list.scrollTop = 0;
     more.hidden = true;
@@ -220,39 +251,32 @@
 
     // Filter on the server before applying the page limit. The oldest unread
     // message may be hundreds of rows behind the most recent read messages.
-    async function loadPage() {
+    async function loadPage(event) {
       more.disabled = read.disabled = true;
+      list.setAttribute('aria-busy', 'true');
       status.textContent = '正在读取消息…';
       try {
         const data = await api(`messages?unread=1&limit=20&offset=${offset}`);
         if (version !== noticeVersion || !dialog.open) return;
         if (!Array.isArray(data.messages)) throw new Error('消息读取失败');
         noticeTotal = data.unreadCount ?? noticeTotal;
-        const append = offset > 0;
         let firstNew;
         for (const message of data.messages) {
           if (message.isRead || seen.has(message.id)) continue;
           seen.add(message.id);
-          // 赞赏赠礼 / 作品置顶等作品类通知，点击可跳回对应作品。
-          const title = message.action === 'project' && message.projectId
-            ? document.createElement('a')
-            : document.createElement('strong');
-          if (title.tagName === 'A') title.href = 'wf.html?project=' + encodeURIComponent(message.projectId);
-          title.textContent = message.title || '站内消息';
-          const body = document.createElement('p');
-          body.textContent = message.content;
-          list.append(title, body);
-          firstNew ||= title;
+          const row = noticeItem(message);
+          list.append(row);
+          firstNew ||= row;
         }
         if (!seen.size || !noticeTotal) return dialog.close();
         offset += data.messages.length;
-        heading.textContent = `你有 ${noticeTotal} 条未读消息`;
+        count.textContent = noticeTotal;
         more.hidden = !data.messages.length || offset >= noticeTotal;
         more.textContent = '加载更多';
         status.textContent = more.hidden ? '' : `已显示 ${seen.size} 条`;
-        if (append && firstNew) {
-          list.focus({ preventScroll: true });
-          firstNew.scrollIntoView({ block: 'start' });
+        if (event && firstNew) {
+          if (document.activeElement === more || noticeFocusLost()) list.focus({ preventScroll: true });
+          firstNew.scrollIntoView({ block: 'start', behavior: 'instant' });
         }
       } catch {
         if (version !== noticeVersion || !dialog.open) return;
@@ -261,8 +285,10 @@
         more.hidden = false;
       } finally {
         if (version === noticeVersion) {
+          list.removeAttribute('aria-busy');
           more.disabled = false;
           read.disabled = !seen.size;
+          if (event && dialog.open && !more.hidden && noticeFocusLost()) more.focus();
         }
       }
     }
@@ -284,7 +310,18 @@
         renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
       }
       // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
-      if (!me.loggedIn || me.emailBindRequired || !me.unreadCount) { dialog.close(); return; }
+      if (!me.loggedIn || me.emailBindRequired) { dialog.close(); return; }
+      // A link in the unread list should land on the story. Leave the unread
+      // badge intact and consume the hint so normal visits still show notices.
+      if (!quiet && document.body.dataset.wfPage === 'novel') {
+        const url = new URL(location.href);
+        if (url.searchParams.get('from') === 'notice' && url.searchParams.get('project')) {
+          url.searchParams.delete('from');
+          try { history.replaceState(history.state, '', url); } catch { /* Restricted frames. */ }
+          return;
+        }
+      }
+      if (!me.unreadCount) { dialog.close(); return; }
       // Refreshing the home summary should preserve an open list's page and scroll position.
       if (!quiet || (dialog.open && me.unreadCount !== noticeTotal)) showUnread(me.unreadCount);
     } catch {
@@ -318,7 +355,10 @@
     } catch {
       if (version === noticeVersion) status.textContent = '未能标记为已读，请重试。';
     } finally {
-      if (version === noticeVersion) more.disabled = read.disabled = false;
+      if (version === noticeVersion) {
+        more.disabled = read.disabled = false;
+        if (dialog.open && noticeFocusLost()) read.focus();
+      }
     }
   };
   let resumeOverview = false;
