@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 00:23:15 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "b62cc0a"
 summary: "置顶支持搜索全部连载和我的作品，区分同名作品，确认前不扣墨滴"
 files_changed:
@@ -38,7 +38,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、`node scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui,practice-ui}.js` 各脚本通过。修正上述测量误差后另跑 site-ui 两次均通过。
 - 隔离 SQLite 的 Chrome、WebKit 各跑 14 组常规、14 组紧凑视口，覆盖 320px、桌面、横屏、暗色、长书名、减弱动效和 44px 操作。另模拟 215–374px 可见高度与不同顶部偏移，重新定位后首行可点，中文组词仅提交最终内容一次。
 - 55 部中 5 部完结，20→40→50 无漏重。测试第 2 页失败保留首屏后重试、发起人和我的作品、无结果、慢请求后切范围或关闭重开、同名作品、确认取消与迟到响应。较早的一部连续操作只扣 80，600 变 520，另一同名作品未获置顶。确认前临时完结时原作品仍显示，余额不变。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `2767025502` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r36-27670255.hSZam2cC`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 7 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`practice.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
