@@ -422,13 +422,22 @@ async function exercise(today, admin) {
   check(doc().activeElement === q('#activityTab'), '动态标签接收焦点');
   q('#closeCommunity').click();
   check(doc().activeElement === q('#btnActivity'), '回到追更动态入口');
-  await fetch('/fail-once/profile', { method: 'POST' });
+  await fetch('/fail-once/projects', { method: 'POST' });
   q('#btnMyWorks').click();
   await until(() => visible('#communityRetry'), '我的作品请求失败可以重试');
   q('#communityRetry').click();
   await until(() => doc().activeElement === q('#myWorksTitle') &&
     q('#myWorksTitle').getBoundingClientRect().bottom <= q('.community-body').getBoundingClientRect().bottom + 1,
     '我的作品重试后定位到作品列表');
+  check(q('#communityTitle').textContent === '我的作品' && visible('#communityWorksPanel') && !visible('#communityProfilePanel'),
+    '作品和资料分别显示，标题与入口一致');
+  check(!calls('community/profile') && !calls('writing-awards/me'), '查看作品无需读取资料和勋章');
+  if (q('#communityMyProjects').childElementCount) {
+    check(q('#myWorksTitle').getBoundingClientRect().top <= q('.community-body').getBoundingClientRect().top + 24,
+      '作品列表从视口顶部开始');
+  } else {
+    check(visible('#myWorksStart') && !visible('#moreMyWorks'), '无作品时可以直接写开篇');
+  }
   q('#closeCommunity').click();
   check(doc().activeElement === q('#btnMyWorks'), '回到我的作品入口');
   await fetch('/fail-once/profile', { method: 'POST' });
@@ -448,7 +457,10 @@ async function exercise(today, admin) {
   q('#closeCommunity').click();
   check(doc().activeElement === q('#btnCommunity'), '关闭后焦点还给广场入口');
   q('#btnMyWorks').click();
-  check(doc().activeElement === q('#myWorksTitle') && q('#communityBio').value === '暂未保存', '快捷查看我的作品不会清空未保存资料');
+  await until(() => doc().activeElement === q('#myWorksTitle') && q('#communityBio').value === '暂未保存',
+    '快捷查看我的作品不会清空未保存资料');
+  q('#profileTab').click();
+  await until(() => visible('#communityBio') && q('#communityBio').value === '暂未保存', '切回个人资料保留签名');
   q('#closeCommunity').click();
   await fetch('/fail-once/messages', { method: 'POST' });
   q('#btnMessages').click();
@@ -836,10 +848,25 @@ async function exercise(today, admin) {
   check(q('#exportTxtBtn').getBoundingClientRect().right <= 320, '长词条不挤走导出按钮');
   await load('wf.html', '#btnAdmin');
   check(!calls('admin/users') && !calls('admin/projects'), '管理台未打开时不加载列表');
+  q('#btnMyWorks').click();
+  const works = () => [...doc().querySelectorAll('#communityMyProjects .my-work-link')];
+  await until(() => works().length === 24 && visible('#moreMyWorks'), '首次仅加载 24 部自己的作品');
+  await fetch('/fail-once/projects', { method: 'POST' });
+  q('#moreMyWorks').click();
+  await until(() => q('#moreMyWorks').textContent === '重试加载更多', '后续页失败可重试');
+  check(works().length === 24 && visible('#myWorksStatus'), '翻页出错保留已有作品');
+  q('#moreMyWorks').click();
+  q('#moreMyWorks').click();
+  await until(() => works().length === 25 && !visible('#moreMyWorks'), '最后一页追加且隐藏加载按钮');
+  check(new Set(works().map(row => row.dataset.projectId)).size === 25 && doc().activeElement === works()[24],
+    '翻页后作品不重复，焦点移动到新载入的作品');
+  q('#closeCommunity').click();
   q('#btnAdmin').click();
   const countRows = () => doc().querySelectorAll('.admin-record').length;
   await until(() => countRows() === 12, '管理员项目分页');
   check(!calls('admin/users') && q('#adminPrev').disabled && !q('#adminNext').disabled, '项目页按需加载');
+  q('#adminNext').click();
+  await until(() => countRows() === 12 && !q('#adminPrev').disabled && !q('#adminNext').disabled, '中间页双向翻页');
   q('#adminNext').click();
   await until(() => countRows() === 7 && q('#adminNext').disabled, '最后一页应含三次独立创建的项目');
   const search = value => {
@@ -925,7 +952,7 @@ async function main() {
     entry.run('bay', 'location', '港湾', JSON.stringify(['海岸']), stamp, stamp);
     entry.run('sailor', 'character', '船长', '[]', stamp, stamp);
     const insert = db.prepare("INSERT INTO projects (id,name,creator_id,created_at,updated_at) VALUES (?,?,'admin_ui',?,?)");
-    for (let i = 1; i <= 13; i++) {
+    for (let i = 1; i <= 25; i++) {
       const date = new Date(2000, 0, i).toISOString();
       insert.run('fixture_' + i, '早期作品' + i, date, date);
     }
@@ -1002,7 +1029,7 @@ async function main() {
       next();
     });
     const unavailable = new Set();
-    for (const route of ['auth/me', 'worldbooks', 'messages', 'community/profile', 'writing-drafts/opening']) {
+    for (const route of ['auth/me', 'worldbooks', 'messages', 'projects', 'community/profile', 'writing-drafts/opening']) {
       app.post('/fail-once/' + route.split('/').pop(), (_, res) => {
         unavailable.add(route);
         res.sendStatus(204);

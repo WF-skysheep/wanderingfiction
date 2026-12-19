@@ -208,7 +208,7 @@ async function browserTest() {
   strip.querySelector('.js-open-awards').click();
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
-  check(el('communityModal').classList.contains('show') && communityTab === 'profile', 'award strip opens the plaza modal on the profile tab');
+  check(el('communityModal').classList.contains('show') && communityTab === 'profile' && el('communityTitle').textContent === '个人资料', 'award strip opens the plaza modal on the profile tab');
   check(el('communityProfileAwards').textContent.includes('半百传世') && el('communityProfileAwards').textContent.includes('周岁恒星'), 'awards wall renders word (500k) and streak (365d) milestones');
   check(el('communityProfileAwards').textContent.includes('2,400') && el('communityProfileAwards').textContent.includes('写作勋章与称号'), 'awards wall renders summary metrics and heading');
   check(!document.getElementById('communitySpecialties'), 'minimal profile form drops the specialties field');
@@ -226,7 +226,6 @@ async function browserTest() {
   renderCommunityCreatorDetail();
   check(el('communityCreatorDetail').textContent.includes('同舟笔友 · 合写过 1 部作品') && el('communityCreatorDetail').textContent.includes('我 2 段 · TA 1 段'), 'co-written block highlights shared novels');
   communityProfile = { ...sampleCreator, isSelf: true, archivedWorldbookCount: 2 };
-  communityProfileProjects = [];
   fillCommunityProfile();
   check(!el('communityProfileArchive').classList.contains('hidden') && el('communityProfileArchive').textContent.includes('2 本历史世界书'), 'self profile shows archive link when user owns archived worldbooks');
   communityProfile = { ...sampleCreator, isSelf: true, archivedWorldbookCount: 0 };
@@ -239,7 +238,9 @@ async function browserTest() {
   check(document.querySelectorAll('[data-relay-tab]').length === 0, 'relay reference has no worldbook tab');
   check(typeof renderProjectFeedbackItems === 'undefined', 'project feedback renderer completely removed');
   const communityTabs = [...document.querySelectorAll('[data-community-tab]')];
-  check(communityTabs.map(b => b.dataset.communityTab).join() === 'plaza,activity,profile', 'plaza modal exposes plaza/activity/profile tabs');
+  check(communityTabs.map(b => b.dataset.communityTab).join() === 'plaza,activity,works,profile', 'plaza exposes a separate works tab');
+  check(communityTabs[0].parentElement.getAttribute('aria-orientation') === (innerWidth > 720 ? 'vertical' : 'horizontal'), 'plaza tab orientation follows the layout');
+  await setCommunityTab('plaza', false);
   check(el('communityTitle').textContent === '接力广场' && el('communityPlazaPanel').textContent.includes('等你接力') && el('communityPlazaPanel').textContent.includes('全站新鲜接力流'), 'plaza modal title and two plaza sections');
   check(!document.getElementById('communityDiscoverPanel') && !document.getElementById('communitySearch'), 'creator search directory is removed');
   check(normalizeCommunityTab('feed') === 'activity' && normalizeCommunityTab('subscriptions') === 'activity', 'legacy activity tabs map to activity');

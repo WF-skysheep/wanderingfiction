@@ -380,7 +380,7 @@ function giftSummaryHtml(line, seq) {
 function announceUnlockedAwards(awards) {
   if (!Array.isArray(awards) || !awards.length) return;
   const titles = awards.map((item) => `「${item.title}」`).join('、');
-  toast(`恭喜解锁写作称号${titles}！可在「接力广场 · 我的」中佩戴展示`);
+  toast(`恭喜解锁写作称号${titles}！可在「接力广场 · 个人资料」中佩戴展示`);
   refreshUnreadDot().catch(() => {});
 }
 
@@ -420,7 +420,7 @@ function renderWritingAwardStrip(summary) {
     </div>
     <button type="button" class="soft js-open-awards">写作勋章</button>
   `;
-  // 整条进度条可点：直达「接力广场 → 我的 → 写作勋章墙」。
+  // 整条进度条可点，直达「接力广场 → 个人资料 → 写作勋章墙」。
   strip.onclick = () => {
     strip.querySelector('.js-open-awards').focus({ preventScroll: true });
     openProfileSection('communityProfileAwards');
@@ -881,16 +881,20 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
   return true;
 }
 
+function bookSpine(name) {
+  const initial = String(name).match(/[\p{L}\p{N}]/u)?.[0] || '书';
+  return `<span class="shelf-spine" aria-hidden="true" data-ink="${initial.codePointAt(0) % 5}">${escapeHtml(initial)}</span>`;
+}
+
 function projectBriefMarkup(p) {
   const st = projectStats(p);
   const open = p.status === 'in_progress' && !p.currentWriterId;
   const status = p.status === 'completed' ? '已完结' : open ? '可接力' :
     p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
-  const initial = lobbyExpanded && (String(p.name).match(/[\p{L}\p{N}]/u)?.[0] || '书');
   // 最窄卡片有约 12 个全角字的标题空间。长标题和置顶标识按实际高度排版。
   const wrap = lobbyExpanded && (p.isPinned || String(p.name).length > 12);
   return `
-    ${initial ? `<span class="shelf-spine" aria-hidden="true" data-ink="${initial.codePointAt(0) % 5}">${escapeHtml(initial)}</span>` : ''}
+    ${lobbyExpanded ? bookSpine(p.name) : ''}
     ${p.activeBoost ? '<span class="boost-badge project-brief-boost">限时置顶</span>' : ''}
     <span class="project-brief-name${wrap ? ' long-title' : ''}">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
     <span class="project-brief-info">
@@ -3152,18 +3156,21 @@ function bindCollaborationRequestActions(root, refresh) {
 }
 
 // ===== 接力广场 =====
-const COMMUNITY_TABS = new Set(['plaza', 'activity', 'profile']);
+const COMMUNITY_TABS = new Set(['plaza', 'activity', 'works', 'profile']);
 const COMMUNITY_META = {
-  plaza: '挑个故事接下一棒，或看看谁刚写完新一段',
-  activity: '正在追更的作品与已关注创作者的近期动态',
-  profile: '笔名、一句话签名、写作勋章与我的作品',
+  plaza: '挑个故事接下一棒，或看看刚写完的段落',
+  activity: '追更的故事和关注的作者有了哪些新进展',
+  works: '你发起或参与续写的故事',
+  profile: '编辑笔名与签名，查看写作勋章',
 };
 let communityTab = 'plaza';
 let communityOpenRelays = [];
 let communityRecentRelays = [];
 let communitySubscriptions = [];
 let communityProfile = null;
-let communityProfileProjects = [];
+let myWorksRequestId = 0;
+let myWorksPage = 0;
+const myWorkIds = new Set();
 let communityDetail = null;
 let communityDetailReturnTab = '';
 let communityCollaboration = null;
@@ -3354,7 +3361,7 @@ async function loadCommunityPlaza() {
   communityLoaded.add('plaza');
 }
 
-// ---------- Tab 2：追更与动态 ----------
+// ---------- 追更动态 ----------
 
 function communitySubscriptionCardHtml(item) {
   return `
@@ -3440,21 +3447,89 @@ async function loadCommunityActivity() {
   communityLoaded.add('activity');
 }
 
-// ---------- Tab 3：我的 ----------
+// ---------- 我的作品：沿用大厅「我写过」的分页范围，不依赖个人资料和勋章 ----------
 
-function renderCommunityMyProjects() {
-  const root = el('communityMyProjects');
-  if (!root) return;
-  root.innerHTML = communityProfileProjects.length
-    ? communityProfileProjects.map((project) => `
-        <button class="ghost community-project-link js-community-project" type="button" data-project-id="${escapeHtml(project.id)}">
-          <span>《${escapeHtml(project.name)}》</span>
-          <span class="meta">${project.status === 'completed' ? '已完结' : '连载中'} · ${Number(project.continuationCount || 0)} 段${project.isCreator ? ' · 我发起' : ` · 我写 ${Number(project.myCount || 0)} 段`}</span>
-        </button>
-      `).join('')
-    : '<p class="community-empty">你还没有发起或参与任何作品。</p>';
-  bindCommunityActions(root);
+function myWorkRow(project) {
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'my-work-link js-community-project';
+  row.dataset.projectId = project.id;
+  const role = project.creatorId === state.user?.id ? '我发起' : '参与续写';
+  const count = project.myCount == null ? '' : ` <span>· 我写 ${Number(project.myCount)} 段</span>`;
+  const status = project.status === 'completed' ? '已完结' :
+    project.currentWriterId === state.user?.id ? '我在写' : '连载中';
+  row.innerHTML = `
+    ${bookSpine(project.name)}
+    <span class="work-info">
+      <strong>${escapeHtml(project.name)}</strong>
+      <span class="meta">${role} <span>· 共 ${Number(project.continuationCount || 0)} 段</span>${count}</span>
+    </span>
+    <span class="work-status">${status}</span>
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>`;
+  row.onclick = () => openCommunityProject(project.id);
+  return row;
 }
+
+async function loadMyWorks(append = false) {
+  const root = el('communityMyProjects');
+  const more = el('moreMyWorks');
+  const status = el('myWorksStatus');
+  if (append && (more.hidden || more.hasAttribute('aria-busy'))) return;
+  const requestId = ++myWorksRequestId;
+  const page = append ? myWorksPage + 1 : 1;
+  status.textContent = '';
+  more.setAttribute('aria-busy', 'true');
+  more.textContent = '正在加载…';
+  try {
+    const result = await api(`/projects?summary=1&scope=mine&page=${page}&limit=24`);
+    if (requestId !== myWorksRequestId) return;
+    if (!Array.isArray(result?.projects)) throw new Error('暂时无法读取我的作品');
+    if (!append) {
+      root.replaceChildren();
+      myWorkIds.clear();
+    }
+    const rows = document.createDocumentFragment();
+    for (const project of result.projects) {
+      if (myWorkIds.has(project.id)) continue;
+      myWorkIds.add(project.id);
+      rows.append(myWorkRow(project));
+    }
+    const first = rows.firstElementChild;
+    root.append(rows);
+    myWorksPage = page;
+    const count = myWorkIds.size;
+    el('myWorksTitle').textContent = count
+      ? `${result.hasMore ? '已显示' : '共'} ${count} 部作品` : '还没有作品';
+    el('myWorksStart').hidden = count > 0;
+    if (!count) status.textContent = '写下故事的开头，或去接力广场续写一段。发布后，作品就会出现在这里。';
+    if (append && document.activeElement === more) {
+      const target = first || (result.hasMore ? null : root.lastElementChild);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+    more.hidden = !result.hasMore;
+    more.textContent = '加载更多作品';
+    communityLoaded.add('works');
+  } catch (error) {
+    if (requestId !== myWorksRequestId) return;
+    if (!append) throw error;
+    status.textContent = userErrorMessage(error);
+    more.textContent = '重试加载更多';
+  } finally {
+    if (requestId === myWorksRequestId) more.removeAttribute('aria-busy');
+  }
+}
+
+el('moreMyWorks').onclick = (event) => {
+  event.currentTarget.focus({ preventScroll: true });
+  loadMyWorks(true);
+};
+el('myWorksStart').onclick = () => {
+  closeCommunity();
+  openComposer();
+};
+
+// ---------- 个人资料与勋章 ----------
 
 function fillCommunityProfile() {
   const profile = communityProfile;
@@ -3490,7 +3565,6 @@ function fillCommunityProfile() {
     state.inkBalance = Number(profile.inkBalance || 0);
   }
   renderCommunityMyPerks();
-  renderCommunityMyProjects();
 }
 
 async function loadCommunityProfile() {
@@ -3502,7 +3576,6 @@ async function loadCommunityProfile() {
   if (requestId !== communityProfileRequestId) return;
   if (!profileData?.profile) throw new Error('资料暂时无法显示');
   communityProfile = profileData.profile;
-  communityProfileProjects = Array.isArray(profileData.projects) ? profileData.projects : [];
   writingAwardsData = awardsData;
   if (state.workspace) state.workspace.writingAwards = awardsData.summary;
   renderWritingAwardStrip(awardsData.summary);
@@ -3621,7 +3694,8 @@ async function showCommunityCreator(creatorId) {
   });
   root.classList.remove('hidden');
   root.innerHTML = '<p class="community-empty">正在读取创作者名片...</p>';
-  el('communityMeta').textContent = '创作者名片';
+  el('communityTitle').textContent = '创作者名片';
+  el('communityMeta').textContent = '作品、写作勋章与合写记录';
   try {
     const data = await api('/community/creators/' + encodeURIComponent(creatorId));
     if (requestId !== communityDetailRequestId) return;
@@ -3645,7 +3719,7 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
     });
     communityLoaded.delete('activity');
     communityLoaded.delete('plaza');
-    toast(isFollowing ? '已取消关注' : '已关注，之后可在「追更与动态」看到 TA 的创作');
+    toast(isFollowing ? '已取消关注' : '已关注，之后可在「追更动态」看到 TA 的创作');
     if (communityDetail?.profile?.id === creatorId) {
       communityDetail.profile = data.profile;
       renderCommunityCreatorDetail();
@@ -3716,7 +3790,7 @@ async function openRelayProject(projectId, continuationId) {
 
 let communityViewId = 0;
 
-async function setCommunityTab(tab, load = true, section = null) {
+async function setCommunityTab(tab, load = true, section = null, opening = false) {
   const viewId = ++communityViewId;
   communityTab = normalizeCommunityTab(tab);
   if (communityDetailReturnTab) {
@@ -3740,25 +3814,28 @@ async function setCommunityTab(tab, load = true, section = null) {
     el(communityTab + 'Tab').focus({ preventScroll: true });
     setCommunityTab(communityTab, true, section);
   };
+  el('communityTitle').textContent = el(communityTab + 'Tab').textContent.trim();
   el('communityMeta').textContent = COMMUNITY_META[communityTab];
   document.querySelectorAll('[data-community-panel]').forEach(node => {
     node.classList.toggle('hidden', node !== panel || !communityLoaded.has(communityTab));
   });
   status.classList.add('hidden');
   retry.hidden = true;
+  // 在原生对话框取得焦点前同步标题与所选标签，避免读出上次打开的分区。
+  if (opening) showOverlay('communityModal', communityTab + 'Tab');
   panel.parentElement.scrollTop = 0;
   function locateSection() {
     if (!section || !panel.contains(section) || !el('communityModal').open ||
         communityDetailReturnTab || document.activeElement !== el(communityTab + 'Tab')) return;
     if (section.hasAttribute('tabindex')) section.focus({ preventScroll: true });
-    scrollToSection(section);
+    if (section !== el('myWorksTitle')) scrollToSection(section);
   }
   if (!load) return;
   if (communityLoaded.has(communityTab)) return locateSection();
-  status.textContent = { plaza: '正在读取接力广场…', activity: '正在读取追更与动态…', profile: '正在读取你的资料与写作勋章…' }[communityTab];
+  status.textContent = '正在读取' + el('communityTitle').textContent + '…';
   status.classList.remove('hidden');
   try {
-    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, profile: loadCommunityProfile }[communityTab]();
+    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, works: loadMyWorks, profile: loadCommunityProfile }[communityTab]();
     if (viewId !== communityViewId) return;
     status.classList.add('hidden');
     panel.classList.remove('hidden');
@@ -3771,8 +3848,7 @@ async function setCommunityTab(tab, load = true, section = null) {
 }
 
 function openCommunity(tab = 'plaza', load = true, section = null) {
-  showOverlay('communityModal', normalizeCommunityTab(tab) + 'Tab');
-  return setCommunityTab(tab, load, section);
+  return setCommunityTab(tab, load, section, true);
 }
 
 function communityProfileEdited() {
@@ -3782,7 +3858,7 @@ function communityProfileEdited() {
     el('communityBio').value !== (bio || '');
 }
 
-// 直达作品和勋章时，不覆盖同一页面中尚未保存的笔名和签名。
+// 直达勋章时，不覆盖同一页面中尚未保存的笔名和签名。
 function openProfileSection(id) {
   if (!communityProfileEdited()) communityLoaded.delete('profile');
   return openCommunity('profile', true, el(id));
@@ -3796,6 +3872,8 @@ function closeCommunity() {
   ++communityViewId;
   communityLoaded.delete('plaza');
   communityLoaded.delete('activity');
+  communityLoaded.delete('works');
+  myWorksRequestId++;
   if (!communityProfileEdited()) communityLoaded.delete('profile');
   communityPlazaRequestId++;
   communityFeedRequestId++;
@@ -3810,11 +3888,18 @@ function closeCommunity() {
 }
 
 const communityTabs = Array.from(document.querySelectorAll('[data-community-tab]'));
+const communityWide = window.matchMedia('not all and (max-width: 720px)');
+function syncCommunityOrientation() {
+  communityTabs[0].parentElement.setAttribute('aria-orientation', communityWide.matches ? 'vertical' : 'horizontal');
+}
+syncCommunityOrientation();
+communityWide.addEventListener('change', syncCommunityOrientation);
 communityTabs.forEach((button, index) => {
   button.onclick = () => setCommunityTab(button.dataset.communityTab);
   button.onkeydown = (event) => {
     const count = communityTabs.length;
-    const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[event.key];
+    const key = communityWide.matches ? ({ ArrowDown: 'ArrowRight', ArrowUp: 'ArrowLeft' }[event.key] || event.key) : event.key;
+    const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[key];
     if (next === undefined) return;
     event.preventDefault();
     communityTabs[next].focus();
@@ -3831,7 +3916,7 @@ function bindNovelShortcut(id, activate) {
 }
 bindNovelShortcut('btnCommunity', () => openCommunity('plaza'));
 bindNovelShortcut('btnActivity', () => openCommunity('activity'));
-bindNovelShortcut('btnMyWorks', () => openProfileSection('myWorksTitle'));
+bindNovelShortcut('btnMyWorks', () => openCommunity('works', true, el('myWorksTitle')));
 bindNovelShortcut('btnMessages', () => openMessageCenter(true));
 el('closeCommunity').onclick = closeCommunity;
 el('communityModal').addEventListener('click', (event) => {
@@ -3855,7 +3940,6 @@ el('saveCommunityProfile').onclick = async () => {
       },
     });
     communityProfile = data.profile || null;
-    if (Array.isArray(data.projects)) communityProfileProjects = data.projects;
     communityLoaded.delete('plaza');
     communityDetail = null;
     const edited = name.value !== submittedName || bio.value !== submittedBio;

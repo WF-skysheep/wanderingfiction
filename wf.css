@@ -1503,7 +1503,6 @@ html:has(dialog[open]) { overflow: hidden; }
   background: var(--wf-surface);
 }
 .collaboration-modal > .collaboration-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.community-modal > .collaboration-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .community-activity-section + .community-activity-section {
   margin-top: 22px;
   padding-top: 18px;
@@ -1910,7 +1909,95 @@ button.ghost.root-disclosure:hover {
 }
 
 /* Community Modal */
-.community-modal { width: min(980px, 100%); height: min(760px, 100%); }
+/* 分区切换只替换右侧正文。关闭、导航和正文都在各自的网格里。 */
+.community-modal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: min(1040px, 100%);
+  height: min(744px, 100%);
+  max-height: 100%;
+  border: 1px solid var(--wf-border);
+}
+.community-modal .collaboration-head {
+  min-width: 0;
+  padding: 18px 24px;
+  background: var(--wf-panel);
+}
+.community-modal #communityTitle { font-size: 24px; line-height: 1.25; }
+.community-modal #communityMeta { color: var(--wf-muted); font-size: 13px; }
+#closeCommunity, #communityRetry { min-height: 44px; }
+.community-modal > .collaboration-tabs {
+  min-width: 0;
+  gap: 4px;
+  padding: 6px;
+}
+.community-modal .collaboration-tabs .collaboration-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 2px;
+  border: none;
+  border-radius: var(--wf-radius-sm);
+  font-size: clamp(12px, 3.6vw, 14px);
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.community-modal .collaboration-tab svg, .my-work-link svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.45;
+}
+.community-modal .collaboration-tab svg { display: none; }
+.community-modal .collaboration-tabs .collaboration-tab:hover { color: var(--wf-text); background: var(--wf-panel); }
+.community-modal .collaboration-tabs .collaboration-tab.active {
+  color: var(--wf-primary-ink);
+  background: var(--wf-primary-soft);
+  font-weight: 700;
+}
+.community-modal .collaboration-tab:focus-visible { outline: 2px solid var(--wf-primary-ink); outline-offset: -2px; }
+@media not all and (max-width: 720px) {
+  .community-modal {
+    grid-template-columns: clamp(166px, 18vw, 202px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .community-modal > .collaboration-tabs {
+    grid-area: 1 / 1 / -1 / 2;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 6px;
+    min-height: 0;
+    padding: 16px 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
+    border-right: 1px solid var(--wf-border);
+  }
+  .community-modal .collaboration-tabs .collaboration-tab {
+    justify-content: flex-start;
+    padding-inline: 16px;
+    font-size: 15px;
+  }
+  .community-modal .collaboration-tab svg { display: block; }
+}
+@media (max-width: 720px), (max-height: 500px) {
+  #communityModal { padding: 8px; }
+  #communityModal .collaboration-head { padding: 6px 12px 6px 16px; }
+  #communityModal #communityTitle { font-size: 20px; }
+  #communityMeta { display: none; }
+}
+@media (max-height: 400px) {
+  #communityModal { padding-block: 4px; }
+  #communityModal .collaboration-head { padding-block: 1px; }
+  .community-modal > .collaboration-tabs { padding-block: 3px; }
+}
 #messagePages:not([hidden]) {
   flex: none;
   display: flex;
@@ -1923,10 +2010,11 @@ button.ghost.root-disclosure:hover {
 #messagePages button { padding-inline: 9px; }
 #olderUnread { margin-right: auto; }
 .community-body {
+  min-width: 0;
   min-height: 0;
   overscroll-behavior: contain;
   overflow: auto;
-  padding: 18px 20px 24px;
+  padding: 18px 24px 24px;
   scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
   scrollbar-width: thin;
 }
@@ -2036,6 +2124,9 @@ button.ghost.root-disclosure:hover {
 .community-activity { padding: 12px 2px; border-top: 1px solid var(--wf-border); }
 .community-activity:last-child { border-bottom: 1px solid var(--wf-border); }
 .community-activity p { margin: 6px 0 0; line-height: 1.65; white-space: pre-wrap; color: var(--wf-text); }
+.community-activity-head > div { min-width: 0; overflow-wrap: anywhere; }
+.community-activity-head > button { flex: none; min-height: 44px; white-space: nowrap; }
+.community-activity-head .meta { display: inline-block; }
 .community-profile-form { display: grid; gap: 10px; max-width: 720px; }
 .community-profile-form label { color: var(--wf-gold); font-size: 12px; font-weight: 700; }
 .community-profile-form input { min-width: 0; width: 100%; }
@@ -2046,13 +2137,76 @@ button.ghost.root-disclosure:hover {
   border-radius: var(--wf-radius-md);
   background: var(--surface);
 }
-.community-profile-card h3,
-.community-my-projects h3 {
+.community-profile-card h3 {
   margin: 0 0 10px;
   font-size: 16px;
   color: var(--wf-text);
 }
-.community-my-projects { margin-top: 18px; }
+#myWorksTitle {
+  margin: 0 0 8px;
+  color: var(--wf-muted);
+  font: 600 13px/1.55 var(--wf-font-sans);
+  font-variant-numeric: tabular-nums;
+}
+#myWorksTitle:focus-visible { outline: none; color: var(--wf-primary-ink); }
+#communityMyProjects { display: grid; grid-template-columns: minmax(0, 1fr); }
+#communityMyProjects .my-work-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 16px;
+  align-items: center;
+  justify-items: start;
+  gap: 14px;
+  min-width: 0;
+  padding: 13px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--wf-border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--wf-text);
+  box-shadow: none;
+  text-align: left;
+}
+#communityMyProjects .my-work-link:hover { background: var(--wf-surface); }
+#communityMyProjects .my-work-link:focus-visible {
+  outline: 2px solid var(--wf-primary-ink);
+  outline-offset: -2px;
+}
+.my-work-link .shelf-spine { grid-row: auto; width: 36px; height: 48px; font-size: 18px; }
+.work-info { display: grid; min-width: 0; gap: 4px; }
+.work-info strong { overflow-wrap: anywhere; font: 700 17px/1.45 var(--wf-font-serif); }
+.work-info .meta { font-weight: 400; line-height: 1.5; }
+.work-info .meta > span { display: inline-block; }
+.my-work-link svg, .work-status { color: var(--wf-muted); }
+.work-status { font-size: 12px; font-weight: 500; }
+#myWorksStatus:empty { margin: 0; }
+#communityWorksPanel:has(#myWorksStart:not([hidden])) {
+  padding: clamp(0px, 20vh - 76px, 112px) 8px;
+  text-align: center;
+}
+#communityWorksPanel:has(#myWorksStart:not([hidden])) #myWorksTitle {
+  font: 700 21px/1.4 var(--wf-font-serif);
+  color: var(--wf-text);
+}
+#myWorksStart { min-height: 44px; }
+#myWorksStart:not([hidden]) { margin-top: 16px; }
+#myWorksStart[hidden] { display: none; }
+#myWorksStatus:not(:empty) { max-width: 24em; margin: 12px auto 0; line-height: 1.7; text-wrap: balance; }
+#moreMyWorks { display: block; margin: 16px auto 0; min-height: 44px; }
+#moreMyWorks[hidden] { display: none; }
+#moreMyWorks[aria-busy] { cursor: progress; }
+@media (max-width: 660px) {
+  #communityMyProjects .my-work-link {
+    grid-template-rows: auto auto;
+    gap: 3px 9px;
+    padding-inline: 0;
+  }
+  .my-work-link .shelf-spine { grid-row: 1 / -1; width: 30px; height: 42px; font-size: 16px; }
+  .work-info { display: contents; }
+  .work-info strong { grid-area: 1 / 2; min-width: 0; font-size: 16px; }
+  .work-info .meta { grid-area: 2 / 2 / 3 / 4; font-size: 12px; }
+  .work-status { grid-area: 1 / 3; justify-self: end; }
+  .my-work-link svg { grid-area: 1 / 4 / -1; }
+}
 .community-detail-projects { display: grid; gap: 7px; margin-bottom: 16px; }
 .community-project-link {
   display: flex;
@@ -2298,8 +2452,6 @@ button.ghost.root-disclosure:hover {
   .collaboration-request-head { display: block; }
   .collaboration-request-status { display: block; margin-top: 4px; }
   .collaboration-membership { align-items: flex-start; flex-direction: column; }
-  .community-modal > .collaboration-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .community-modal > .collaboration-tabs .collaboration-tab { padding-inline: 4px; }
 }
 
 .lock-tip {

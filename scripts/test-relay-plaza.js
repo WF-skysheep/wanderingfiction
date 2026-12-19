@@ -32,10 +32,10 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=52', 'wf.js?v=60']) {
+  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=53', 'wf.js?v=61']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
-  for (const tab of ['plaza', 'activity', 'profile']) {
+  for (const tab of ['plaza', 'activity', 'works', 'profile']) {
     assert.ok(html.includes(`data-community-tab="${tab}"`), `wf.html 缺少 ${tab} 标签`);
   }
   assert.ok(!html.includes('创作者社区'), 'wf.html 不应再出现旧「创作者社区」文案');
@@ -246,6 +246,8 @@ async function main() {
     assert.deepEqual(await matchingIds(C, 'subscribed'), [p1]);
     assert.deepEqual(await matchingIds(B, 'subscribed'), []);
     assert.deepEqual(await matchingIds(B, 'mine', '雾港'), [p1]);
+    assert.equal((await summaries(B, {scope: 'mine', q: '雾港'})).projects[0].myCount, 1, '只统计自己已发表的段落');
+    assert.equal('myCount' in (await summaries(A, {scope: 'all'})).projects[0], false);
     assert.deepEqual(await matchingIds(C, 'mine'), []);
     assert.deepEqual(await matchingIds(A, 'all', '灯塔'), [p2]);
     assert.deepEqual(await matchingIds(A, 'mine', '%_'), []);
@@ -254,6 +256,7 @@ async function main() {
     const secondPage = await summaries(A, {...mine, page: 2});
     assert.equal(firstPage.hasMore, true);
     assert.equal(secondPage.hasMore, false);
+    assert.deepEqual([firstPage.projects[0].myCount, secondPage.projects[0].myCount], [1, 1], '翻页后仍包含自己的开篇数');
     assert.equal('continuations' in firstPage.projects[0], false);
     assert.deepEqual(new Set([firstPage.projects[0].id, secondPage.projects[0].id]), new Set([p1, p2]));
     const invalid = await request(baseUrl, '/wf/api/projects?summary=1&scope=unknown', {headers: { Cookie: A.cookie }});

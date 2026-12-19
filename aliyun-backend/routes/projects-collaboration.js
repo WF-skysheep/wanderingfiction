@@ -112,6 +112,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       payload.continuationCount = Number(project.continuation_count || 0);
       payload.characterCount = Number(project.character_count || 0);
       payload.authorCount = Number(project.author_count || 0);
+      if (project.my_count != null) payload.myCount = Number(project.my_count);
     }
     return payload;
   }
@@ -163,6 +164,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       } else if (scope !== 'all') {
         return fail(res, 400, '作品筛选条件无效');
       }
+      // 「我的作品」和大厅共用分页，在本页的段落聚合中算出本人贡献。
+      const mine = scope === 'mine';
       const rows = db
         .prepare(
           `WITH paged AS (
@@ -198,6 +201,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                     SELECT 1 FROM project_subscriptions ps
                     WHERE ps.project_id = p.id AND ps.subscriber_id = ?
                   ) AS is_subscribed,
+                  ${mine ? 'COUNT(CASE WHEN c.author_id = ? THEN 1 END) AS my_count,' : ''}
                   COUNT(DISTINCT CASE
                     WHEN c.id IS NULL THEN NULL
                     ELSE COALESCE(c.author_id, 'deleted-user')
@@ -215,7 +219,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                       ORDER BY b.started_at DESC, b.rowid DESC LIMIT 1) DESC,
                     p.updated_at DESC, p.id DESC`
         )
-        .all(query, query, query, ...scopeParams, limit + 1, offset, req.user.id);
+        .all(query, query, query, ...scopeParams, limit + 1, offset, req.user.id, ...(mine ? [req.user.id] : []));
       const hasMore = rows.length > limit;
       const boostMap = getProjectBoostFields(rows.map((project) => project.id));
       const summaries = rows.slice(0, limit).map((project) =>

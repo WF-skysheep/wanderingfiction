@@ -21,7 +21,11 @@ test('网页三大入口和桌面、手机导航与实际顺序相符', async ()
   }
   for (const text of [CORE_GUIDE, await ask('怎么打开我的作品？')]) {
     assert.match(text, /接力广场.*追更动态.*我的作品.*消息中心/);
+    assert.match(text, /我的作品.*24 部.*加载更多作品/);
   }
+  const question = '接力广场有什么？';
+  assert.match(await ask(question), /接力广场.*追更动态.*我的作品.*个人资料.*四个标签/);
+  assert.match(await provider.answerSiteAssistant({ question, android: true }), /追更与动态.*我的.*三个标签/);
 });
 
 test('网页访客可以先选分区再登录', async () => {
