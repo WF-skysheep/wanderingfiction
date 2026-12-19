@@ -557,6 +557,18 @@ async function exercise(account, other, texts) {
   await until(() => text('#dimensionChart').includes('衔接'), '五维均分图应展示');
   check(qa('#trendList .trend-row').length >= 2, '近期趋势应展示两稿');
   check(Boolean(q('#weaknessPracticeBtn')), '应提供针对薄弱项出题入口');
+  check(visible('#historyRecords') && !visible('#historyReport'), '窄屏优先显示练笔记录');
+  q('#showGrowth').click();
+  check(visible('#historyReport') && !visible('#historyRecords') && doc().activeElement === q('#growthTitle'), '窄屏可切到报告');
+  q('#returnHistory').click();
+  check(doc().activeElement === q('#historyTitle') && visible('#historyRecords'), '回到档案标题');
+  q('#historyFilter').value = 'transferred';
+  q('#historyFilter').dispatchEvent(new Event('change'));
+  await until(() => q('#historyList').getAttribute('aria-busy') === 'false', '筛选转入开篇的记录');
+  check(qa('#historyList .history-row').every(row => row.querySelector('.status-transferred')), '筛选状态准确');
+  q('#historyFilter').value = '';
+  q('#historyFilter').dispatchEvent(new Event('change'));
+  await until(() => q('#historyList').getAttribute('aria-busy') === 'false' && visible('#historyList .history-row'), '恢复全部记录');
   const selectedRecord = () => qa('#historyList .history-row').find(row => row.dataset.promptId === firstPrompt);
   const currentDraft = q('#draftEditor').value;
   selectedRecord().click();
@@ -605,6 +617,8 @@ async function exercise(account, other, texts) {
   check(homeRequests() === 0 && !visible('#dailySection') && text('.ink-rule').includes('×' + storedPrompt.inkMultiplier)
     && text('.ink-rule').includes('满分可得 ' + storedPrompt.maxInk + ' 墨滴'), '未加载今日题目也能按原题难度显示准确倍率和满分');
   q('#promptBackBtn').click();
+  await until(() => visible('#showGrowth'), '手机可从档案进入成长报告');
+  q('#showGrowth').click();
   await until(() => visible('#weaknessPracticeBtn'), '回到档案后可以针对薄弱项练习');
   q('#weaknessPracticeBtn').click();
   await until(() => visible('#customSkill') && text('#customStatus').includes('预选'), '题库首次加载后自动完成专项预选');

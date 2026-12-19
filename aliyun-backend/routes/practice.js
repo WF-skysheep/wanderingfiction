@@ -1066,29 +1066,54 @@ function registerPracticeRoutes(app, ctx) {
     const limit = rawLimit === null ? 20 : Math.max(1, Math.min(50, rawLimit));
     const offset = rawOffset === null ? 0 : Math.max(0, rawOffset);
 
-    const sessionRows = db
-      .prepare('SELECT * FROM practice_sessions WHERE user_id = ? ORDER BY updated_at DESC, rowid DESC LIMIT ? OFFSET ?')
-      .all(req.user.id, limit, offset);
-    const total = Number(
-      db.prepare('SELECT COUNT(*) AS c FROM practice_sessions WHERE user_id = ?').get(req.user.id).c || 0
-    );
+    const { scope = '', before = '', stamp = '' } = req.query;
+    const summary = req.query.summary === '1';
+    const conditions = ['user_id = ?'];
+    if (scope === 'pending') conditions.push('attempt_count = 0 AND transferred_at IS NULL');
+    else if (scope === 'graded') conditions.push('attempt_count > 0 AND transferred_at IS NULL');
+    else if (scope === 'transferred') conditions.push('transferred_at IS NOT NULL');
+    else if (scope !== '') return fail(res, 400, '档案筛选无效');
+    if (typeof before !== 'string' || typeof stamp !== 'string' || (before && offset)) {
+      return fail(res, 400, '档案翻页参数无效');
+    }
+    const countWhere = conditions.join(' AND ');
+    const args = [req.user.id];
+    if (before) {
+      const anchor = db.prepare(`SELECT rowid AS seq, updated_at FROM practice_sessions WHERE ${countWhere} AND id = ?`)
+        .get(req.user.id, before);
+      if (!anchor || anchor.updated_at !== stamp) return fail(res, 409, '这份练笔已经更新，请重新读取档案');
+      conditions.push('(updated_at, rowid) < (?, ?)');
+      args.push(anchor.updated_at, anchor.seq);
+    }
+    const rows = db.prepare(`SELECT * FROM practice_sessions WHERE ${conditions.join(' AND ')}
+      ORDER BY updated_at DESC, rowid DESC LIMIT ? OFFSET ?`).all(...args, limit + 1, offset);
+    const sessionRows = rows.slice(0, limit);
+    const total = Number(db.prepare(`SELECT COUNT(*) AS c FROM practice_sessions WHERE ${countWhere}`).get(req.user.id).c);
     const promptIds = sessionRows.map((row) => row.prompt_id);
     const promptMap = new Map();
     if (promptIds.length) {
       const placeholders = promptIds.map(() => '?').join(', ');
-      for (const row of db.prepare('SELECT * FROM practice_prompts WHERE id IN (' + placeholders + ')').all(...promptIds)) {
+      const fields = summary ? 'id, title, created_at, genre, skill, difficulty' : '*';
+      for (const row of db.prepare('SELECT ' + fields + ' FROM practice_prompts WHERE id IN (' + placeholders + ')').all(...promptIds)) {
         promptMap.set(row.id, row);
       }
     }
     const items = sessionRows
       .filter((row) => promptMap.has(row.prompt_id))
-      .map((row) => withSession(promptMap.get(row.prompt_id), row));
+      .map((row) => {
+        const item = withSession(promptMap.get(row.prompt_id), row);
+        if (!summary) return item;
+        // 列表用版本号识别多端改稿，需要读写时走单题详情，避免批量下发正文与草稿。
+        const { id, title, createdAt, genreLabel, skillLabel, difficultyLabel, status, session } = item;
+        delete session.draftContent;
+        return { id, title, createdAt, genreLabel, skillLabel, difficultyLabel, status, session };
+      });
 
     return res.json({
       items,
       total,
-      hasMore: offset + items.length < total,
-      stats: buildPracticeStats(req.user.id),
+      hasMore: rows.length > limit,
+      stats: summary && before ? undefined : buildPracticeStats(req.user.id),
     });
   });
 

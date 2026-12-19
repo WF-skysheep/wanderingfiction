@@ -813,6 +813,32 @@ async function main() {
     res = await request(base, '/wf/api/practice/history?limit=50&offset=0', { headers: h(scribe) });
     assert.equal(res.data.items.length, res.data.total);
     assert.equal(res.data.hasMore, false);
+    const allHistory = res.data.items;
+    const historyPage = (query, user = scribe) =>
+      request(base, '/wf/api/practice/history?summary=1&' + query, { headers: h(user) });
+    const firstHistory = (await historyPage('limit=2')).data;
+    assert.equal(firstHistory.items.length, 2);
+    assert.equal(firstHistory.stats.totalAttempts, stats.totalAttempts);
+    assert.ok('draftContent' in allHistory[0].session && 'passage' in allHistory[0]);
+    assert.ok(!('draftContent' in firstHistory.items[0].session) && !('passage' in firstHistory.items[0]));
+    assert.equal(firstHistory.items[0].session.draftVersion, allHistory[0].session.draftVersion);
+    const lastHistory = firstHistory.items[1].session;
+    const cursor = new URLSearchParams({ before: lastHistory.id, stamp: lastHistory.updatedAt });
+    const tailHistory = (await historyPage(cursor.toString())).data;
+    assert.equal(tailHistory.stats, undefined);
+    assert.equal(tailHistory.hasMore, false);
+    assert.deepEqual(tailHistory.items.map(i => i.id), allHistory.slice(2).map(i => i.id));
+    assert.equal((await historyPage(cursor.toString(), scribe2)).status, 409);
+    cursor.set('stamp', '2020-01-01 00:00:00');
+    assert.equal((await historyPage(cursor.toString())).status, 409);
+    assert.equal((await historyPage('scope=other')).status, 400);
+    for (const [scope, statuses] of [['pending', ['new', 'draft']], ['graded', ['graded']], ['transferred', ['transferred']]]) {
+      const filtered = (await historyPage('scope=' + scope)).data;
+      const matching = allHistory.filter(row => statuses.includes(row.status));
+      assert.equal(filtered.total, matching.length);
+      assert.equal(filtered.stats.totalSessions, allHistory.length);
+      assert.deepEqual(filtered.items.map(i => i.id), matching.map(i => i.id));
+    }
 
     // -------------------------------------------------------------
     // 15. 墨滴商城：解锁、佩戴、卸下与全站联动

@@ -65,7 +65,7 @@
     generatingCustom: false,
     promptRequest: 0,
     generation: 0,
-    history: { items: [], total: 0, hasMore: false, loading: false, stats: null },
+    history: emptyHistory(),
     store: { data: null, loading: false, busy: false, selected: null },
     ledger: emptyLedger(),
     transfer: { promptId: '', busy: false, conflict: false },
@@ -355,7 +355,10 @@
     setDraftConflict(false);
     state.submission = null;
     state.generatingCustom = false;
-    state.history = { items: [], total: 0, hasMore: false, loading: false, stats: null };
+    state.history = emptyHistory();
+    $('historyFilter').value = '';
+    $('historyFilter').hidden = $('historyReport').hidden = $('historyTop').hidden = $('showGrowth').hidden = true;
+    $('historyRecords').hidden = false;
     if (confirmResolver) settleConfirm(false);
     if ($('boostPicker').open) $('boostPicker').close();
     clearBoostPicker();
@@ -934,13 +937,24 @@
   function backToPrompts() {
     if (state.submission) state.submission.follow = false;
     const history = state.fromHistory;
-    if (history) activateTab('history');
+    if (history) {
+      const h = state.history;
+      h.report = false;
+      if (!state.tabLoaded.history && h.items.length) {
+        // 保存回执已更新该题时间。先按新时间摆好旧列表，再从服务端核对，
+        // 避免返回时先跳到几屏以外，随后表格刷新又把这道题移到顶部。
+        h.items.sort((a, b) => String(b.session?.updatedAt).localeCompare(String(a.session?.updatedAt)));
+        renderHistory();
+      }
+      activateTab('history');
+    }
     const source = history
       ? Array.from($('historyList').querySelectorAll('.history-row')).find(el => el.dataset.promptId === String(state.selectedPromptId))
       : promptButton(state.selectedPromptId);
     const target = source || $(history ? 'tab-history' : 'tab-write');
     target.focus({ preventScroll: true });
-    (source || $('practiceApp')).scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: source ? 'center' : 'start' });
+    const instant = prefersReducedMotion() || (history && !state.tabLoaded.history);
+    (source || $('practiceApp')).scrollIntoView({ behavior: instant ? 'instant' : 'smooth', block: source ? 'center' : 'start' });
   }
 
   function setDraftStatus(message, isError) {
@@ -1928,6 +1942,42 @@
 
   // ---------- 练笔档案与成长 ----------
 
+  function emptyHistory(scope = '', stats = null) {
+    return { items: [], total: 0, hasMore: false, loading: false, scope, stats, report: false, error: '', restart: false };
+  }
+
+  const narrowHistory = window.matchMedia('(max-width: 940px)');
+
+  function syncHistoryPanels() {
+    const h = state.history;
+    const graded = Number(h.stats?.totalAttempts) > 0;
+    const separate = graded && narrowHistory.matches;
+    $('showGrowth').hidden = $('returnHistory').hidden = !separate;
+    $('historyReport').hidden = !graded || (separate && !h.report);
+    $('historyRecords').hidden = separate && h.report;
+    $('historyFilter').hidden = !h.scope && !h.total;
+  }
+
+  function showHistoryPanel(report) {
+    state.history.report = report;
+    syncHistoryPanels();
+    const heading = $(report ? 'growthTitle' : 'historyTitle');
+    heading.focus({ preventScroll: true });
+    if ($('practiceApp').getBoundingClientRect().top <= 0 || window.innerHeight <= 480) {
+      $('practiceApp').scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }
+
+  narrowHistory.addEventListener('change', () => {
+    if (state.activeTab !== 'history') return;
+    if (narrowHistory.matches) state.history.report = $('historyReport').contains(document.activeElement);
+    const action = document.activeElement;
+    syncHistoryPanels();
+    if (action === $('returnHistory') || action === $('showGrowth')) {
+      $(action === $('returnHistory') ? 'growthTitle' : 'historyTitle').focus({ preventScroll: true });
+    }
+  });
+
   function invalidateHistory() {
     if (!state.tabLoaded.history && !state.history.loading) return;
     state.tabLoaded.history = false;
@@ -1936,44 +1986,73 @@
     if (state.activeTab === 'history') loadHistory(true);
   }
 
+  function syncHistoryFoot() {
+    const h = state.history;
+    const more = $('loadMoreHistoryBtn');
+    $('historyList').setAttribute('aria-busy', String(h.loading));
+    $('historyStatus').textContent = h.loading ? (h.items.length ? '正在加载更多…' : '正在读取练笔档案…')
+      : h.error || (h.items.length ? `已显示 ${h.items.length} 道${h.hasMore ? '' : '，已到末尾'}` : '');
+    if (!h.loading) more.hidden = !h.error && !h.hasMore;
+    more.setAttribute('aria-disabled', String(h.loading));
+    more.textContent = h.loading ? '加载中…' : h.restart ? '重新读取' : h.error ? '重试加载' : '加载更多';
+    $('historyTop').hidden = h.items.length < 6;
+    $('historyTop').textContent = h.stale ? '查看更新 ↑' : '回到顶部 ↑';
+  }
+
+  async function readHistory(h, reset) {
+    // 一次最多读 50 条。编辑深页记录后按原来已经展开的数量补齐，不能丢失后几页。
+    const wanted = reset ? Math.max(20, h.items.length) : 20;
+    let last = !reset && h.items.at(-1)?.session;
+    const items = [];
+    let stats, data;
+    do {
+      const query = new URLSearchParams({ limit: Math.min(50, wanted - items.length), summary: '1', scope: h.scope });
+      if (last) {
+        query.set('before', last.id);
+        query.set('stamp', last.updatedAt);
+      }
+      data = await api('/practice/history?' + query, { readGroup: 'history' });
+      if (h !== state.history) return;
+      if (data.stats) stats = data.stats;
+      items.push(...data.items);
+      last = data.items.at(-1)?.session;
+    } while (data.hasMore && last && items.length < wanted);
+    return { items, stats, total: Number(data.total) || 0, hasMore: Boolean(data.hasMore) };
+  }
+
   async function loadHistory(reset) {
     const h = state.history;
-    if (h.loading) return;
-    if (!reset && !h.hasMore) return;
+    if (h.loading || (!reset && !h.hasMore)) return;
     h.loading = true;
-    const moreBtn = $('loadMoreHistoryBtn');
-    if (moreBtn) moreBtn.disabled = true;
-    $('historyStatus').textContent = reset ? '正在读取练笔档案…' : '正在加载更多…';
-    if (reset) moreBtn.hidden = true;
-    const offset = reset ? 0 : h.items.length;
-    const limit = reset ? Math.min(50, Math.max(20, h.items.length)) : 20;
+    h.error = '';
+    syncHistoryFoot();
     try {
-      const data = await api('/practice/history?limit=' + limit + '&offset=' + offset, { readGroup: 'history' });
+      const data = await readHistory(h, reset);
       if (h !== state.history) return;
-      h.loading = false;
-      h.total = Number(data.total) || 0;
-      h.hasMore = Boolean(data.hasMore);
+      const focused = document.activeElement === $('loadMoreHistoryBtn');
+      const start = reset ? 0 : h.items.length;
+      h.stale = !reset && data.total !== h.total;
+      if (reset) h.total = data.total;
+      h.hasMore = data.hasMore;
       h.stats = data.stats || h.stats;
-      const items = Array.isArray(data.items) ? data.items : [];
-      h.items = reset ? items : h.items.concat(items);
+      h.items = reset ? data.items : h.items.concat(data.items);
+      h.restart = false;
       state.tabLoaded.history = true;
-      $('historyStatus').textContent = '';
-      if (moreBtn) {
-        moreBtn.disabled = false;
-        moreBtn.textContent = '加载更多';
-      }
       renderHistory();
+      if (focused && state.activeTab === 'history' && !$('historyRecords').hidden) {
+        const next = $('historyList').children[start];
+        const target = next?.matches('button') ? next : $('historyTitle');
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      }
     } catch (error) {
       if (h !== state.history) return;
-      h.loading = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
-      $('historyStatus').textContent = '练笔档案加载失败：' + userErrorMessage(error);
-      if (h.items.length) renderHistory();
-      if (moreBtn) {
-        moreBtn.hidden = false;
-        moreBtn.disabled = false;
-        moreBtn.textContent = '重试加载';
-      }
+      h.error = '练笔档案加载失败：' + userErrorMessage(error);
+      if (error?.status === 409) h.restart = true;
+    } finally {
+      h.loading = false;
+      if (h === state.history) syncHistoryFoot();
     }
   }
 
@@ -2018,7 +2097,7 @@
       const weakDim = DIMENSIONS.find((d) => d.key === weakest) || DIMENSIONS[0];
       const weakValue = Number(avg[weakest]) || 0;
       holder.append(node('div', { class: 'weakest-callout' },
-        node('span', {}, '当前最需提升：', node('strong', { text: weakDim.label }), '（五维均分 ' + weakValue + '）'),
+        node('span', {}, '当前最需提升：', node('strong', { text: weakDim.label }), '（该项均分 ' + weakValue + '）'),
         node('button', { type: 'button', class: 'soft', id: 'weaknessPracticeBtn', text: '针对该薄弱项出一题', onclick: () => practiceWeakness(weakDim.key) })
       ));
     }
@@ -2059,63 +2138,85 @@
 
   function renderHistoryList() {
     const holder = clear($('historyList'));
-    const items = state.history.items || [];
-    if (!items.length) {
-      holder.append(writeInvitation('div', '保存第一份草稿后，就能从这里接着写。提交批改后还能查看得分和修改建议。'));
+    const h = state.history;
+    if (!h.items.length) {
+      if (h.loading && !state.tabLoaded.history) return;
+      if (h.scope) {
+        holder.append(node('div', { class: 'empty-state write-invitation' }, '没有符合这个状态的练笔。',
+          node('button', { type: 'button', class: 'soft', text: '查看全部记录', onclick: () => {
+            $('historyFilter').value = '';
+            $('historyFilter').focus({ preventScroll: true });
+            filterHistory();
+          } })));
+      } else holder.append(writeInvitation('div', '保存第一份草稿后，就能从这里接着写。提交批改后还能查看得分和修改建议。'));
       return;
     }
-    for (const item of items) {
-      const session = item.session || null;
+    for (const item of h.items) {
+      const session = item.session;
       const status = grading(item.id) ? 'grading' : item.status || sessionStatus(session);
-      const best = session && session.bestScore !== null && session.bestScore !== undefined ? Number(session.bestScore) : null;
-      const attempts = Number(session && session.attemptCount) || 0;
-      const ink = Number(session && session.totalInkAwarded) || 0;
-      const updated = (session && session.updatedAt) || item.createdAt || '';
-      const metaParts = ['提交 ' + attempts + ' 稿' + (best !== null ? ' · 最高 ' + best + ' 分' : ' · 尚未批改')];
-      if (ink > 0) metaParts.push('已获 ' + ink + ' 墨滴');
-      if (updated) metaParts.push(formatTime(updated) + '（北京时间）');
+      const best = session?.bestScore;
+      const attempts = Number(session?.attemptCount) || 0;
+      const ink = Number(session?.totalInkAwarded) || 0;
+      const updated = formatTime(session?.updatedAt || item.createdAt);
+      const tags = [item.genreLabel, item.skillLabel, item.difficultyLabel].filter(Boolean);
+      const label = status === 'draft' ? '继续写' : status === 'new' ? '开始写' : '查看';
       holder.append(node('button', {
-        type: 'button',
-        class: 'history-row',
-        dataset: { promptId: item.id },
+        type: 'button', class: 'history-row', dataset: { promptId: item.id },
         onclick: () => openPrompt(item.id),
       },
-        node('span', { class: 'history-row-top' },
-          node('span', { class: 'status-badge status-' + status, text: STATUS_LABELS[status] || '待练' }),
-          node('span', { class: 'history-row-title', text: item.title || '未命名题目' })
+        node('span', { class: 'history-row-main' },
+          node('span', { class: 'history-row-top' },
+            node('span', { class: 'status-badge status-' + status, text: STATUS_LABELS[status] || '待练' }),
+            node('span', { class: 'history-row-title', text: item.title || '未命名题目' })
+          ),
+          node('span', { class: 'history-row-meta', text: tags.join(' · ') }),
+          node('span', { class: 'history-row-meta history-date', text: updated, title: '北京时间' })
         ),
-        node('span', { class: 'tag-row' },
-          node('span', { class: 'tag', text: item.genreLabel || item.genre || '' }),
-          node('span', { class: 'tag', text: item.skillLabel || item.skill || '' }),
-          node('span', { class: 'tag', text: item.difficultyLabel || item.difficulty || '' })
+        node('span', { class: 'history-result' },
+          node('strong', { text: best == null ? '尚未批改' : '最高 ' + best + ' 分' }),
+          attempts ? node('span', { text: attempts + ' 稿' + (ink ? ' · ' + ink + ' 墨滴' : '') }) : null
         ),
-        node('span', { class: 'history-row-meta', text: metaParts.join(' · ') })
+        node('span', { class: 'history-open', text: label + ' →' })
       ));
     }
+  }
+
+  function filterHistory() {
+    const scope = $('historyFilter').value;
+    if (scope === state.history.scope) return;
+    state.history = emptyHistory(scope, state.history.stats);
+    state.tabLoaded.history = false;
+    clear($('historyList'));
+    $('historyMeta').textContent = '';
+    $('loadMoreHistoryBtn').hidden = true;
+    loadHistory(true);
   }
 
   function renderHistory() {
     const h = state.history;
     const focused = document.activeElement?.closest('.history-row');
+    const previous = focused?.getBoundingClientRect();
+    const follow = previous && previous.bottom > 48 && previous.top < window.innerHeight;
+    const weakFocus = document.activeElement === $('weaknessPracticeBtn');
     const graded = Number(h.stats?.totalAttempts) > 0;
     $('growthSection').hidden = !graded;
     $('trendSection').hidden = !graded;
+    syncHistoryPanels();
     if (graded) {
       renderGrowthStats(h.stats);
       renderDimensionChart(h.stats);
       renderTrendList(h.stats);
+      if (weakFocus) $('weaknessPracticeBtn')?.focus({ preventScroll: true });
     }
     renderHistoryList();
     if (focused) {
       const row = Array.from($('historyList').children).find(item => item.dataset.promptId === focused.dataset.promptId);
-      row?.focus({ preventScroll: true });
+      const destination = row || $('historyTitle');
+      destination.focus({ preventScroll: true });
+      if (follow) destination.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     }
-    $('historyMeta').textContent = h.total ? '共 ' + h.total + ' 道练笔记录' : '';
-    const moreBtn = $('loadMoreHistoryBtn');
-    if (moreBtn) {
-      moreBtn.hidden = !h.hasMore;
-      if (!h.loading) moreBtn.disabled = false;
-    }
+    $('historyMeta').textContent = h.total ? '共 ' + h.total + ' 题' : '';
+    syncHistoryFoot();
   }
 
   function practiceWeakness(dimensionKey) {
@@ -2969,10 +3070,18 @@
       resolver(false);
     });
 
+    $('historyFilter').addEventListener('change', filterHistory);
+    $('showGrowth').addEventListener('click', () => showHistoryPanel(true));
+    $('returnHistory').addEventListener('click', () => showHistoryPanel(false));
+    $('historyTop').addEventListener('click', () => {
+      showHistoryPanel(false);
+      if (state.history.stale) loadHistory(true);
+    });
     $('loadMoreHistoryBtn').addEventListener('click', () => {
-      const reset = !state.tabLoaded.history || state.history.items.length === 0;
-      $('loadMoreHistoryBtn').textContent = '加载更多';
-      loadHistory(reset);
+      const h = state.history;
+      if (h.loading) return;
+      if (h.restart) showHistoryPanel(false);
+      loadHistory(h.restart || !state.tabLoaded.history || !h.items.length);
     });
     $('ledgerMoreBtn').addEventListener('click', () => {
       const reset = state.ledger.items.length === 0;

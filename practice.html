@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-width1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=16">
+  <link rel="stylesheet" href="./practice.css?v=17">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-notices.js?v=entry11"></script>
-  <script defer src="./practice.js?v=13"></script>
+  <script defer src="./practice.js?v=14"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -201,34 +201,44 @@
       </section>
 
       <section id="panel-history" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-history">
-        <section class="panel practice-section" id="growthSection" aria-labelledby="growthTitle" hidden>
-          <div class="section-head">
-            <div>
-              <p class="section-kicker">GROWTH</p>
-              <h2 id="growthTitle">成长总览</h2>
+        <section class="panel practice-section" id="historyRecords" aria-labelledby="historyTitle">
+          <div class="history-tools">
+            <div class="history-caption">
+              <h2 id="historyTitle" tabindex="-1">个人练笔档案</h2>
+              <span class="muted" id="historyMeta"></span>
             </div>
-          </div>
-          <div id="growthStats" class="stat-grid"></div>
-          <div id="dimensionChart" class="dimension-chart"></div>
-        </section>
-        <section class="panel practice-section" id="trendSection" aria-labelledby="trendTitle" hidden>
-          <div class="section-head">
-            <h2 id="trendTitle">近期得分趋势</h2>
-            <span class="muted">最近 15 稿</span>
-          </div>
-          <div id="trendList"></div>
-        </section>
-        <section class="panel practice-section" aria-labelledby="historyTitle">
-          <div class="section-head">
-            <h2 id="historyTitle">个人练笔档案</h2>
-            <span class="muted" id="historyMeta"></span>
+            <button type="button" class="soft" id="showGrowth" aria-controls="historyReport" hidden>成长报告 →</button>
+            <select id="historyFilter" aria-label="按练笔状态筛选" aria-controls="historyList" hidden>
+              <option value="">全部记录</option>
+              <option value="pending">未提交</option>
+              <option value="graded">已批改</option>
+              <option value="transferred">已转开篇</option>
+            </select>
           </div>
           <div id="historyList" class="history-list"></div>
           <div class="section-foot">
-            <button type="button" class="ghost" id="loadMoreHistoryBtn" hidden>加载更多</button>
             <span class="muted" id="historyStatus" role="status"></span>
+            <button type="button" class="soft" id="loadMoreHistoryBtn" hidden>加载更多</button>
+            <button type="button" class="ghost" id="historyTop" hidden>回到顶部 ↑</button>
           </div>
         </section>
+        <div class="history-report" id="historyReport" hidden>
+          <section class="panel practice-section" id="growthSection" aria-labelledby="growthTitle" hidden>
+            <div class="section-head">
+              <h2 id="growthTitle" tabindex="-1">成长总览</h2>
+              <button class="ghost" type="button" id="returnHistory" aria-controls="historyRecords">← 返回档案</button>
+            </div>
+            <div id="growthStats" class="stat-grid"></div>
+            <div id="dimensionChart" class="dimension-chart"></div>
+          </section>
+          <section class="panel practice-section" id="trendSection" aria-labelledby="trendTitle" hidden>
+            <div class="section-head">
+              <h2 id="trendTitle">近期得分趋势</h2>
+              <span class="muted">最近 15 稿</span>
+            </div>
+            <div id="trendList"></div>
+          </section>
+        </div>
       </section>
 
       <section id="panel-store" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-store">

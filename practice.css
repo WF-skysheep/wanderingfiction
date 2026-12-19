@@ -949,31 +949,126 @@ body[data-wf-page="practice"] .write-invitation button { min-height: 44px; paddi
 .trend-score strong { color: var(--pr-text); font: 700 18px/1 var(--wf-font-serif); font-variant-numeric: tabular-nums; }
 .trend-score .grade-badge { width: 30px; height: 30px; font-size: 15px; }
 
-.history-list { display: grid; gap: 8px; }
+/* 档案以继续写为主。宽屏把成长数据放在旁边，窄屏用同一组数据切换查看。 */
+#panel-history { align-items: start; }
+#historyRecords { container: practice-records / inline-size; }
+.history-report { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.history-tools, .history-caption, #growthSection .section-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.history-caption { min-width: 0; flex: 1 1 auto; }
+#historyTitle { margin: 0; color: var(--pr-text); font-size: clamp(19px, 2vw, 23px); }
+#historyMeta, #historyStatus, #trendSection .section-head .muted { color: var(--pr-muted); font-size: 13px; }
+#historyTitle, #growthTitle { scroll-margin-block: 74px 12px; }
+#historyFilter {
+  width: auto;
+  min-height: 44px;
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23cfa968' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px;
+}
+#panel-history :is(button,select) { min-height: 44px; scroll-margin-block: 64px 10px; }
+#panel-history .weakest-callout button { padding-inline: 12px; }
+#historyRecords .section-foot { justify-content: center; }
+#historyStatus { margin-right: auto; }
+#historyStatus:empty, #historyRecords .section-foot:has(#historyStatus:empty + [hidden] + [hidden]) { display: none; }
+#loadMoreHistoryBtn[aria-disabled="true"] { opacity: .68; cursor: wait; }
+.history-list { display: grid; min-width: 0; }
+.history-list:empty { display: none; }
 body[data-wf-page="practice"] .history-row {
   display: grid;
-  gap: 6px;
+  grid-template-columns: minmax(0,1fr) 108px 80px;
+  align-items: center;
+  justify-content: stretch;
+  gap: 6px clamp(12px, 1.6vw, 22px);
   width: 100%;
-  min-height: 44px;
-  padding: 12px 14px;
-  border: 1px solid var(--pr-border);
-  border-radius: var(--wf-radius-sm);
+  min-width: 0;
+  padding: 12px 6px;
+  border: none;
+  border-top: 1px solid var(--pr-border);
+  border-radius: 0;
   color: var(--pr-text);
-  background: var(--pr-surface);
+  background: transparent;
   box-shadow: none;
   font-weight: 400;
   text-align: left;
-  justify-content: stretch;
-  align-items: start;
+  white-space: normal;
 }
-body[data-wf-page="practice"] .history-row:hover:not(:disabled) {
-  border-color: var(--wf-primary-line);
+body[data-wf-page="practice"] .history-row:is(:hover,:focus-visible):not(:disabled) {
   background: var(--pr-surface-2);
   box-shadow: none;
 }
-.history-row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.history-row-title { color: var(--pr-text); font: 700 15px/1.4 var(--wf-font-serif); overflow-wrap: anywhere; }
-.history-row-meta { color: var(--pr-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.history-row-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 4px 14px;
+}
+.history-row-top { display: flex; width: 100%; min-width: 0; align-items: flex-start; gap: 8px; }
+.history-row-top .status-badge { flex: none; }
+.history-row-title { color: var(--pr-text); font: 700 15px/1.5 var(--wf-font-serif); overflow-wrap: anywhere; }
+.history-result, .history-row-meta { color: var(--pr-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.history-date { font-variant-numeric: tabular-nums; }
+@container practice-records (min-width: 568px) {
+  .history-row-main { display: grid; grid-template-columns: 172px minmax(0, 1fr); }
+  .history-row-top { grid-column: 1 / -1; }
+  .history-row-top .status-badge { min-width: calc(4em + 18px); justify-content: center; }
+}
+.history-result { display: grid; gap: 4px; text-align: right; font-variant-numeric: tabular-nums; }
+.history-result strong { color: var(--pr-text); font-size: 13px; }
+.history-result strong:only-child { color: var(--pr-muted); font-weight: 400; }
+.history-open {
+  color: var(--wf-primary-ink);
+  font-weight: 650;
+  font-size: var(--wf-text-sm);
+  justify-self: end;
+}
+#growthSection .weakest-callout { gap: 8px; }
+#growthSection .weakest-callout button { flex-grow: 1; }
+#historyReport .trend-list { gap: 0; }
+#historyReport .trend-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 0;
+  border: none;
+  border-top: 1px solid var(--pr-border);
+  border-radius: 0;
+  background: transparent;
+}
+@media (width > 940px) {
+  #panel-history:has(#historyReport:not([hidden])) { grid-template-columns: minmax(0, 1.72fr) minmax(334px, 1fr); }
+  #historyReport .practice-section { padding: 18px; gap: 12px; }
+  #historyReport .section-head { min-height: 44px; align-items: center; }
+  #historyReport .section-head h2 { font-size: 20px; }
+  #historyReport #growthStats { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  #historyReport .stat-card { padding: 8px 12px; gap: 2px; }
+  #historyReport .stat-card:last-child { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+  #historyReport .stat-card strong { font-size: 20px; }
+  #historyReport .dim-row { grid-template-columns: 76px minmax(0, 1fr) 42px; gap: 8px; }
+  #historyReport .weakest-callout { padding: 10px; }
+}
+@container practice-records (width < 500px) {
+  body[data-wf-page="practice"] .history-row { grid-template-columns: minmax(0,1fr) 88px; gap: 4px 8px; padding-inline: 0; }
+  .history-row-main { grid-row: 1 / span 2; }
+  .history-row-top { flex-wrap: wrap; gap: 4px 6px; }
+  .history-result { gap: 1px; align-self: start; }
+  .history-open { align-self: end; }
+  #historyRecords .section-foot { gap: 8px; }
+  #historyStatus { flex-basis: 100%; text-align: center; }
+}
+@container practice-records (width < 400px) {
+  .history-tools { justify-content: space-between; }
+  .history-caption { flex-basis: 100%; justify-content: space-between; }
+  #panel-history #showGrowth { padding-inline: 10px; }
+}
+
 
 /* ---------- 墨滴权益商城 ---------- */
 
