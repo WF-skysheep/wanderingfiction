@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 23:35:52 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "8181e16"
 summary: "对齐三页平板与短横屏入口，保留勋章按钮焦点，避免书架动画带偏正文锚点"
 files_changed:
@@ -45,7 +45,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 和浏览器专项 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 通过。首次 320 像素进度检查出现一次瞬时偏差，追加诊断后复测通过。
 - 本地隔离 SQLite 的 Chromium、WebKit 对照 20 个常规尺寸和 31 个带管理员、长用户名、8 位数字、三位计数和称号的组合。480–1440 的短横屏以及 721–979 平板均对齐。768×1024 三页 y=144，568×320 三页 y=116，按钮高 48。两引擎各 39 个等待会话到工作区的切换点无导航高度差。
 - 两引擎各 6 个尺寸触控进入写作勋章、墨滴商城和三个积分筛选，关闭恢复勋章按钮。长篇直链 WebKit 原 27 次中 12 次偏离，修后两个引擎各 27 次无偏离，另验短篇 22 次和横竖屏、读到半途、搜索返回、延迟响应。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `91be8ce37f` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r33-91be8ce3.drkWGjCm`。
+- 本轮静态发布，未重启服务。发布清单 12 个文件的 SHA-256 一致。五个 HTML 携带旧 ETag 返回 200，新 ETag 返回 304。公网 6 个页面地址、22 个资源地址哈希一致，4 个健康和配置端点正常。
+- 公网 Chromium、WebKit 桌面与移动访客首屏、练笔回跳、注册与找回提醒通过，无非读取请求。邮箱绑定仅核静态文案。没有可用的线上真实登录入口，本轮未以真实账号验收登录后状态，未创建线上作品、评论或发送邮件。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
