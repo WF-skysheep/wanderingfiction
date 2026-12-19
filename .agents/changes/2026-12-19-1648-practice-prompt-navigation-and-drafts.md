@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 16:48:17 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "338c0f0"
 summary: "练笔整卡选题与返回定位，隔离慢网下的题面和草稿回执，保护等待期间的新输入"
 files_changed:
@@ -35,7 +35,9 @@ files_changed:
 
 - `npm run check`、`npm test`、站点、续写、协作、接力参考、清单和练笔浏览器回归通过。清单断言改动后再跑语法与清单、练笔两套浏览器用例通过。
 - 隔离账户 Chrome 与 WebKit 覆盖 320、390、1280px 和减少动态偏好，迟到读写与转屏后题首间距 16–17px。模拟首笔保存 503，回读两份云端草稿均为新输入。390×844 下三题末端由 1002px 到 782px，延迟加载布局偏移合计 0.349 到 0。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `8e653b92f6` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r2-8e653b92.kBfEPHGL`。
+- SQLite 在线备份及 quick_check 通过。六个文件校验一致，练笔 HTML 旧 ETag 返回 200，新 ETag 返回 304，五个页面及 20 个资源 URL 字节一致，四项服务检查通过。
+- 正式站 Chrome 真实登录，390×844 三题均可见，末题底边约 781px。打开待练题后横竖屏 390/844/320/390px，吸顶顶端 0px，题首间距 13–16px，返回时焦点回到原卡片。档案页可打开，该账号当时没有练笔记录。未在线提交或生成，档案同题、保存失败和批改由隔离测试验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
