@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 21:56:19 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "5bed852"
 summary: "接力广场统一列表操作列，直达新段落，名片返回恢复原作者和滚动位置"
 files_changed:
@@ -41,7 +41,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`，浏览器 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 通过。
 - 逐帧核验 Chrome 移动端勋章条 CSS 与布局高度始终 46px，动画中的矩形高度偶有 45.999985 或 46.000015。`test-site-ui` 明确断言布局高 46、视图误差小于 0.001px 和隐藏进度详情。更新后另跑两次均通过。
 - Chrome 159、WebKit 27.2 在隔离库的 12 部作品、24 段接力流检查 320–1440px，包括横屏、触摸、夜间模式、减少动态效果。测试分组往返、关注或取消关注后刷新、重复作者、名片请求失败、跨屏旋转返回、直达末段或指定段、无领笔写入。1280×800 完整可见 2→4 条，390×844 为 2→3 条。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `51622420e6` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r26-51622420.YDFkPAXu`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 7 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`wf.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
