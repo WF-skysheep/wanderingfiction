@@ -202,12 +202,20 @@ async function browserTest() {
     awards:[{key:'words_500', title:'初试锋芒', tier:'bronze', threshold:500, unit:'字', unlockedAt:'2026-12-01 10:00:00'}],
     isSelf:false, isFollowing:false,
   };
+  let profileReads = 0, profileSaves = 0, equipWrites = 0, finishSave;
   api = async (url, opts) => {
     if (url === '/writing-awards/me') return structuredClone(mockAwardsPayload);
     if (url === '/community/creators/owner') return {profile: sampleCreator};
     if (url === '/community/plaza') return {openRelayProjects: communityOpenRelays, recentRelays: communityRecentRelays};
-    if (url === '/community/profile') return { profile: { ...sampleCreator, isSelf: true, archivedWorldbookCount: 0 }, projects: [] };
+    if (url === '/community/profile?projects=0') {
+      if (opts.method === 'POST') {
+        profileSaves++;
+        await new Promise(resolve => { finishSave = resolve; });
+      } else profileReads++;
+      return { profile: { ...sampleCreator, ...opts.body, isSelf: true, archivedWorldbookCount: 0 } };
+    }
     if (url === '/writing-awards/equip') {
+      equipWrites++;
       const key = opts?.body?.awardKey || '';
       const next = structuredClone(mockAwardsPayload);
       next.awards.forEach((a) => { a.equipped = a.key === key; });
@@ -226,11 +234,27 @@ async function browserTest() {
   check(el('communityProfileAwards').textContent.includes('半百传世') && el('communityProfileAwards').textContent.includes('周岁恒星'), 'awards wall renders word (500k) and streak (365d) milestones');
   check(el('communityProfileAwards').textContent.includes('2,400') && el('communityProfileAwards').textContent.includes('写作勋章与称号'), 'awards wall renders summary metrics and heading');
   check(!document.getElementById('communitySpecialties'), 'minimal profile form drops the specialties field');
-  el('communityProfileAwards').querySelector('[data-award-key="words_500"]').click();
+  check(!profileReads && el('profileOverview').hidden, 'opening awards does not read the editor');
+  const medal = el('communityProfileAwards').querySelector('[data-award-key="words_500"]');
+  medal.focus();
+  medal.click();
+  medal.click();
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
   check(el('writingAwardStrip').textContent.includes('初试锋芒'), 'equipping award updates strip live');
+  check(equipWrites === 1 && document.activeElement.closest('[data-medal]')?.dataset.medal === 'words_500', 'equip once and retain focus');
   check(strip.querySelector('.js-open-awards') === awardButton, 'profile and equip refresh keep the original award button');
+  el('returnProfile').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(profileReads === 1 && !el('profileColumns').hidden, 'open the profile editor from awards');
+  el('communityBio').value = '第一次签名';
+  el('profileForm').requestSubmit();
+  el('profileForm').requestSubmit();
+  el('communityBio').value = '后续修改';
+  finishSave();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(profileSaves === 1 && communityProfile.bio === '第一次签名' && el('communityBio').value === '后续修改',
+    'do not overwrite new input or submit a second profile write');
   closeCommunity();
   check(document.activeElement === awardButton, 'closing the awards wall returns focus to the trigger');
   communityDetail = { profile: sampleCreator, projects: [], coWrittenProjects: [], activities: [] };

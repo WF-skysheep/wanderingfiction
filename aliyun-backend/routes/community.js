@@ -106,11 +106,14 @@ function registerCommunityRoutes(app, ctx) {
     });
   });
 
+  // 网页的作品列表已独立分页。只有明确省略列表的请求才跳过旧版的作品聚合。
+  function ownProfile(req) {
+    const profile = getCreatorProfile(req.user.id, req.user.id);
+    return req.query.projects === '0' ? { profile } : { profile, projects: getCreatorProjects(req.user.id) };
+  }
+
   app.get('/wf/api/community/profile', requireAuth, (req, res) => {
-    res.json({
-      profile: getCreatorProfile(req.user.id, req.user.id),
-      projects: getCreatorProjects(req.user.id),
-    });
+    res.json(ownProfile(req));
   });
 
   app.post('/wf/api/community/profile', requireAuth, communityWriteLimiter, (req, res) => {
@@ -173,8 +176,7 @@ function registerCommunityRoutes(app, ctx) {
     );
     res.json({
       ok: true,
-      profile: getCreatorProfile(req.user.id, req.user.id),
-      projects: getCreatorProjects(req.user.id),
+      ...ownProfile(req),
     });
   });
 

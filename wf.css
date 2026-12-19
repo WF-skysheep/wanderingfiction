@@ -1348,109 +1348,113 @@ input:focus, select:focus, textarea:focus {
   align-items: center;
   gap: 6px;
 }
+/* 个人资料里的写作勋章按轨道分组，佩戴操作独占最后一列。 */
+.awards-heading, .awards-filter, .awards-equipped-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.awards-heading { margin-bottom: 10px; }
+#profileOverview:not([hidden]) + .community-profile-awards { margin-top: 20px; }
 .awards-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 14px;
-}
-.awards-stat-box {
-  padding: 11px 12px;
-  border: 1px solid var(--wf-border);
-  border-top: 2px solid rgba(207, 169, 104, 0.46);
+  gap: 12px;
+  padding: 14px 16px;
   border-radius: var(--wf-radius-sm);
   background: var(--wf-surface);
-  display: grid;
-  gap: 4px;
+  border: 1px solid var(--wf-border);
 }
-.awards-stat-box span {
-  font-size: 11.5px;
+.awards-summary-grid > div { display: grid; gap: 4px; }
+.awards-summary-grid span, .awards-equipped-info, .award-progress, .award-threshold, .award-lock-label {
   color: var(--wf-muted);
-}
-.awards-stat-box strong {
-  font-size: 18px;
-  color: var(--wf-text);
-  font-variant-numeric: tabular-nums;
-}
-.awards-equipped-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  margin-bottom: 16px;
-  border: 1px solid rgba(207, 169, 104, 0.26);
-  border-radius: var(--wf-radius-sm);
-  background: rgba(207, 169, 104, 0.06);
-}
-.awards-equipped-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.awards-section {
-  margin-bottom: 18px;
-}
-.awards-section-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.awards-section-head h3 {
-  margin: 0;
-  font-size: 16px;
-  color: var(--wf-text);
-}
-.awards-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-}
-.award-card {
-  padding: 12px 13px;
-  border: 1px solid var(--wf-border);
-  border-radius: var(--wf-radius-md);
-  background: var(--wf-panel);
-  display: grid;
-  gap: 8px;
-}
-.award-card.locked { border-style: dashed; }
-.award-card.unlocked {
-  border-color: rgba(207, 169, 104, 0.34);
-  background: var(--wf-surface);
-}
-.award-card.equipped {
-  border-color: rgba(232, 108, 76, 0.62);
-  box-shadow: inset 0 0 0 1px rgba(207, 169, 104, 0.24);
-}
-.award-card-head,
-.award-card-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.award-threshold {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--wf-gold);
   font-variant-numeric: tabular-nums;
 }
-.award-desc {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--wf-muted);
+.awards-summary-grid strong { font-size: 17px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.awards-summary-grid .stat-unit { display: none; }
+.awards-filter { margin: 10px 0 8px; }
+.awards-equipped-info { gap: 6px; min-height: 24px; }
+#awardTracks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  background: var(--wf-bg-elevated);
+  border-radius: var(--wf-radius-md);
+  border: 1px solid var(--wf-border);
 }
-.award-lock-label {
-  font-size: 11.5px;
+#awardTracks button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 12px;
   color: var(--wf-muted);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+#awardTracks button:hover { color: var(--wf-text); background: var(--wf-surface); }
+#awardTracks [aria-selected="true"] {
+  color: var(--wf-primary-ink);
+  border-color: var(--wf-primary-line);
+  background: var(--wf-primary-soft);
+}
+#awardTracks span { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.award-card {
+  display: grid;
+  grid-template-columns: 102px minmax(0, 1fr) 154px 90px;
+  gap: 6px clamp(12px, 1.5vw, 24px);
+  align-items: center;
+  padding: 12px 10px;
+  border-top: 1px solid var(--wf-border);
+  scroll-margin-block: 10px;
+}
+.award-card:is(:hover,:focus-within) { background: var(--wf-bg-elevated); }
+.award-card.equipped { background: var(--wf-primary-soft); }
+.award-identity, .award-progress { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.award-identity { justify-items: start; }
+.award-desc { margin: 0; font-size: var(--wf-text-sm); line-height: 1.5; color: var(--wf-text); }
+.award-lock-label { text-align: center; }
+#awardsWall .js-equip-award { width: 100%; padding-inline: 6px; }
+#awardsWall .js-equip-award[aria-disabled="true"] { opacity: .64; cursor: wait; }
+@container profile (width < 570px) {
+  .awards-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 10px; }
+  .awards-summary-grid > div { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; }
+  .awards-summary-grid strong { font-size: 14px; }
+  #awardTracks { width: 100%; }
+  #awardTracks button { padding-inline: 4px; }
+  .award-card { grid-template-columns: minmax(0, 1fr) 82px; gap: 5px 10px; padding-inline: 0; }
+  .award-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .award-desc, .award-progress { grid-column: 1; font-size: 12px; }
+  .award-progress { gap: 3px; }
+  .award-lock-label, .award-card button { grid-area: 1 / 2 / span 3; }
+  .award-card.equipped { background: transparent; }
+}
+@media (max-height: 420px) {
+  .awards-summary-grid .stat-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .awards-summary-grid .stat-unit { display: inline; color: inherit; font-size: inherit; }
+  #communityProfileAwards .awards-summary-grid { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; padding: 6px 8px; }
+  #communityProfileAwards .awards-summary-grid > div { display: flex; align-items: baseline; }
+  #communityProfileAwards .awards-summary-grid strong { font-size: 13px; }
+  #communityProfileAwards .awards-filter { margin-block: 4px; gap: 2px 8px; }
+  #communityProfileAwards .awards-heading { margin-bottom: 4px; }
+  #communityProfileAwards .award-card { padding-block: 6px; }
+  #communityModal .community-body:has(#communityProfilePanel:not(.hidden)) { padding-block: 5px; }
+  @container profile (width < 480px) {
+    #communityProfileAwards .awards-summary-grid { gap: 3px 4px; padding-inline: 5px; }
+    #communityProfileAwards .awards-summary-grid strong { font-size: 12px; }
+  }
+  @container profile (width >= 418px) and (width < 570px) {
+    .award-card { grid-template-columns: 80px minmax(0, 1fr) 120px 82px; gap: 8px; }
+    .award-card :is(.award-desc,.award-progress,.award-lock-label,button) { grid-area: auto; }
+    .award-identity { display: grid; }
+    .award-progress { font-size: 11px; }
+  }
+  #communityProfileAwards #awardTracks { width: auto; }
 }
 .community-awards-wall {
   display: flex;
@@ -1471,19 +1475,7 @@ input:focus, select:focus, textarea:focus {
   border-radius: var(--wf-radius-sm);
   background: var(--wf-surface);
 }
-/* 「我的」标签里的完整写作勋章墙（9 档字数 + 7 档连更、佩戴/卸下） */
-.community-profile-awards {
-  margin: 18px 0;
-}
-.community-profile-awards > h3 {
-  margin: 0 0 12px;
-  font-size: 16px;
-  color: var(--wf-text);
-}
 @media (max-width: 660px) {
-  .awards-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .award-strip-progress .award-progress-track {
     max-width: none;
   }
@@ -2289,20 +2281,66 @@ button.ghost.root-disclosure:hover {
 .community-activity-head time { display: inline-block; margin-inline-start: 6px; }
 .community-activity-head + p { overflow-wrap: anywhere; }
 .community-activity p.meta { color: var(--wf-muted); overflow-wrap: anywhere; }
-.community-profile-form { display: grid; gap: 10px; max-width: 720px; }
-.community-profile-form label { color: var(--wf-gold); font-size: 12px; font-weight: 700; }
-.community-profile-form input { min-width: 0; width: 100%; }
-.community-profile-card {
-  padding: 14px;
-  margin-bottom: 18px;
+#communityProfilePanel { container: profile / inline-size; }
+#communityProfilePanel [hidden] { display: none !important; }
+#communityProfilePanel :is(input,button,a) { min-height: 44px; scroll-margin-block: 10px; }
+#communityProfilePanel h3 { margin: 0; font-size: var(--wf-text-lg); color: var(--wf-text); }
+.profile-loading, .profile-save { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+.profile-loading { min-height: 66px; }
+.profile-columns, #profileLoading:has(#retryProfile[hidden]) {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+/* 资料和勋章独立返回，先按表单和名片的通常高度占位，避免推走已出现的操作。 */
+#profileLoading:has(#retryProfile[hidden]) { --form-space: 276px; --perks-space: 276px; }
+#profileLoading:has(#retryProfile[hidden]) #profileLoadStatus,
+#profileLoading:has(#retryProfile[hidden])::after {
+  display: block;
+  box-sizing: border-box;
+  padding: 16px;
+  min-height: var(--form-space);
   border: 1px solid var(--wf-border);
   border-radius: var(--wf-radius-md);
-  background: var(--surface);
+  background:
+    linear-gradient(var(--wf-border),var(--wf-border)) 16px 44% / 64% 12px no-repeat,
+    linear-gradient(var(--wf-border),var(--wf-border)) 16px 66% / 82% 12px no-repeat,
+    var(--wf-surface);
 }
-.community-profile-card h3 {
-  margin: 0 0 10px;
-  font-size: 16px;
-  color: var(--wf-text);
+#profileLoading:has(#retryProfile[hidden])::after { content: ""; min-height: var(--perks-space); }
+.community-profile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--wf-border);
+  border-radius: var(--wf-radius-md);
+  background: var(--wf-surface);
+}
+.profile-field { min-width: 0; display: grid; gap: 5px; }
+.community-profile-form label { color: var(--wf-muted); font-size: 13px; font-weight: 600; }
+.community-profile-form input { min-width: 0; width: 100%; font-size: 16px; }
+.profile-save, .my-perks-actions { margin-top: auto; }
+#profileSaveStatus { flex: 1 1 90px; }
+#saveCommunityProfile { min-width: 104px; width: calc(50% - 4px); }
+#saveCommunityProfile[aria-disabled="true"] {
+  color: var(--wf-muted);
+  border-color: var(--wf-border);
+  background: var(--wf-bg-elevated);
+  box-shadow: none;
+  transform: none;
+  cursor: default;
+}
+@container profile (width < 612px) {
+  .profile-columns, #profileLoading:has(#retryProfile[hidden]) { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  #profileLoading:has(#retryProfile[hidden]) { --form-space: 256px; --perks-space: 210px; }
+  .community-profile-card { gap: 10px; padding: 12px; }
+}
+@container profile (width >= 420px) and (width < 612px) {
+  #profileLoading:has(#retryProfile[hidden]) { --form-space: 179px; }
+  .community-profile-form { display: grid; grid-template-columns: 2fr 3fr; }
+  .community-profile-form :is(h3,.profile-save) { grid-column: 1 / -1; }
 }
 #myWorksTitle {
   margin: 0 0 8px;
@@ -2683,9 +2721,7 @@ button.ghost.root-disclosure:hover {
   .creator-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .creator-card-minimal .creator-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* 手机端触控目标统一 >= 44px */
-  .community-profile-form button,
   .community-modal > .collaboration-tabs .collaboration-tab { min-height: 44px; }
-  .community-profile-card { padding: 12px; }
   .collaboration-team-layout,
   .community-collaboration-layout { grid-template-columns: minmax(0, 1fr); }
   .collaboration-request-head { display: block; }
@@ -3591,33 +3627,19 @@ details.legacy-wb-note[open] > summary::before {
 }
 .creator-gift-stats { margin: 0 0 10px; overflow-wrap: anywhere; }
 
-.community-my-perks h3 { margin: 0 0 10px; font-size: 16px; color: var(--wf-gold); }
-.my-perks-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  margin-bottom: 10px;
-}
+.my-perks-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--wf-muted); }
 .my-perks-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: auto;
+  padding-block: 12px;
+  border-block: 1px solid var(--wf-border);
 }
-.my-perk-stat {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-  color: var(--wf-muted);
-  font-size: 12px;
-}
-.my-perk-stat strong {
-  color: var(--wf-text);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-}
-.my-perks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.my-perk-stat { display: grid; align-content: start; gap: 6px; color: var(--wf-muted); font-size: 12px; }
+.my-perk-stat strong { color: var(--wf-text); font-size: var(--wf-text-lg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.my-perks-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.my-perks-actions a.practice-link { padding-inline: 4px; }
 .practice-link {
   display: inline-flex;
   align-items: center;
@@ -3815,5 +3837,4 @@ details.legacy-wb-note[open] > summary::before {
   .boost-tier-grid, .gift-options { grid-template-columns: minmax(0, 1fr); }
   .boost-modal .collaboration-body, .gift-modal .collaboration-body { padding: 12px 14px 14px; }
   .boost-banner { font-size: 12.5px; }
-  .my-perks-actions .practice-link { flex: 1 1 44%; }
 }

@@ -32,7 +32,7 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=59', 'wf.js?v=68']) {
+  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=60', 'wf.js?v=69']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
   for (const tab of ['plaza', 'activity', 'works', 'profile']) {
@@ -329,6 +329,18 @@ async function main() {
     res = await request(baseUrl, '/wf/api/community/profile', { headers: { Cookie: A.cookie } });
     assert.deepEqual(res.data.profile.specialties, ['悬疑', '推理']);
     assert.equal(res.data.profile.collaborationStatus, 'selective');
+    assert.ok(Array.isArray(res.data.projects), '旧版仍包含作品');
+    const previous = res.data.profile;
+    for (const method of ['GET', 'POST']) {
+      const compact = await request(baseUrl, '/wf/api/community/profile?projects=0', {
+        method, headers: { Cookie: A.cookie },
+        body: method === 'POST' ? { displayName: previous.displayName, bio: previous.bio } : undefined,
+      });
+      assert.equal(compact.response.status, 200);
+      assert.ok(!('projects' in compact.data));
+      assert.equal(compact.data.profile.displayName, previous.displayName);
+      assert.deepEqual(compact.data.profile.specialties, previous.specialties);
+    }
 
     // 长度上限不放宽
     res = await request(baseUrl, '/wf/api/community/profile', {

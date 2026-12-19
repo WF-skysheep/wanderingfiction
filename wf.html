@@ -13,7 +13,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=59">
+  <link rel="stylesheet" href="./wf.css?v=60">
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-width1">
@@ -448,21 +448,54 @@
         </section>
 
         <section id="communityProfilePanel" class="hidden" role="tabpanel" aria-labelledby="profileTab" data-community-panel="profile">
-          <section class="community-profile-card">
-            <h3>我的资料</h3>
-            <div class="community-profile-form">
-              <label for="communityDisplayName">笔名（显示名）</label>
-              <input id="communityDisplayName" maxlength="40" placeholder="留空则使用登录用户名" />
-              <label for="communityBio">一句话签名</label>
-              <input id="communityBio" maxlength="60" placeholder="一句话介绍你的写作风格（最多 60 字）" />
-              <p class="meta" id="communityBioHint" hidden></p>
-              <div class="creator-actions">
-                <button id="saveCommunityProfile" type="button">保存资料</button>
+          <div id="profileOverview">
+            <div id="profileLoading" class="profile-loading">
+              <span class="meta" id="profileLoadStatus" role="status"></span>
+              <button type="button" class="ghost" id="retryProfile" hidden>重新读取资料</button>
+            </div>
+            <div class="profile-columns" id="profileColumns" hidden>
+              <form class="community-profile-card community-profile-form" id="profileForm">
+                <h3>我的资料</h3>
+                <div class="profile-field">
+                  <label for="communityDisplayName">笔名</label>
+                  <input id="communityDisplayName" maxlength="40" placeholder="留空则使用登录用户名" />
+                </div>
+                <div class="profile-field">
+                  <label for="communityBio">一句话签名</label>
+                  <input id="communityBio" maxlength="60" aria-describedby="communityBioHint" placeholder="介绍你的写作风格（最多 60 字）" />
+                  <p class="meta" id="communityBioHint" hidden></p>
+                </div>
+                <div class="profile-save">
+                  <span class="meta" id="profileSaveStatus" role="status"></span>
+                  <button id="saveCommunityProfile" type="submit">保存资料</button>
+                </div>
+              </form>
+              <section id="communityProfilePerks"></section>
+            </div>
+          </div>
+
+          <section id="communityProfileAwards" class="community-profile-awards" aria-labelledby="awardsTitle">
+            <div class="awards-heading">
+              <h3 id="awardsTitle" tabindex="-1">写作勋章与称号</h3>
+              <button type="button" id="returnProfile" class="ghost" hidden>查看资料</button>
+            </div>
+            <div id="awardsLoading" class="profile-loading">
+              <span class="meta" id="awardsLoadStatus" role="status"></span>
+              <button type="button" class="ghost" id="retryAwards" hidden>重新读取勋章</button>
+            </div>
+            <div id="awardsWall" hidden>
+              <div class="awards-summary-grid" id="awardStats"></div>
+              <div class="awards-filter">
+                <div id="awardTracks" role="tablist" aria-label="写作勋章分类">
+                  <button type="button" id="wordAwardTab" data-award-track="words" role="tab" aria-controls="wordAwards" aria-selected="true">字数勋章 <span></span></button>
+                  <button type="button" id="streakAwardTab" data-award-track="streak" role="tab" aria-controls="streakAwards" aria-selected="false" tabindex="-1">连更勋章 <span></span></button>
+                </div>
+                <div class="awards-equipped-info" id="currentAward" role="status"></div>
               </div>
+              <section class="awards-grid" id="wordAwards" role="tabpanel" aria-labelledby="wordAwardTab"></section>
+              <section class="awards-grid" id="streakAwards" role="tabpanel" aria-labelledby="streakAwardTab" hidden></section>
             </div>
           </section>
-
-          <section id="communityProfileAwards" class="community-profile-awards"></section>
 
           <div id="communityProfileArchive" class="community-profile-archive hidden"></div>
         </section>
@@ -610,6 +643,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=68"></script>
+  <script defer src="./wf.js?v=69"></script>
 </body>
 </html>

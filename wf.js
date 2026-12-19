@@ -443,95 +443,134 @@ function renderWritingAwardStrip(summary) {
   `;
 }
 
-function renderWritingAwardsWall(data) {
-  const root = el('communityProfileAwards');
-  if (!root || !data?.summary) return;
-  const { summary } = data;
-  const awards = Array.isArray(data.awards) ? data.awards : [];
-  const wordAwards = awards.filter((item) => item.track === 'words');
-  const streakAwards = awards.filter((item) => item.track === 'streak');
+let awardRevision = 0;
+let awardsRequestId = 0;
+let pendingAward = null;
+const awardTracks = Array.from(el('awardTracks').querySelectorAll('[role="tab"]'));
 
-  const renderCards = (items) => items.map((item) => {
-    const thresholdText = `${formatWordNumber(item.threshold)} ${item.unit}`;
-    const progressText = item.unlocked
-      ? `已解锁${item.unlockedAt ? ' · ' + fmtTime(item.unlockedAt).slice(0, 10) : ''}`
-      : `${formatWordNumber(item.currentValue)} / ${thresholdText}`;
-    return `
-      <article class="award-card ${item.unlocked ? 'unlocked' : 'locked'} ${item.equipped ? 'equipped' : ''} ${awardTierClass(item.tier)}">
-        <div class="award-card-head">
-          ${awardPillHtml(item)}
-          <span class="award-threshold">${escapeHtml(thresholdText)}</span>
-        </div>
-        <p class="award-desc">${escapeHtml(item.description)}</p>
-        <div class="award-progress-track" aria-hidden="true">
-          <div class="award-progress-fill" style="width:${item.unlocked ? 100 : item.progressPct}%"></div>
-        </div>
-        <div class="award-card-foot">
-          <span class="meta">${escapeHtml(progressText)}</span>
-          ${item.unlocked
-            ? `<button type="button" class="${item.equipped ? 'ghost' : 'soft'} js-equip-award" data-award-key="${escapeHtml(item.equipped ? '' : item.key)}">${item.equipped ? '卸下称号' : '佩戴称号'}</button>`
-            : '<span class="award-lock-label">未解锁</span>'}
-        </div>
-      </article>
-    `;
-  }).join('');
-
-  root.innerHTML = `
-    <h3>写作勋章与称号</h3>
-    <div class="awards-summary-grid">
-      <div class="awards-stat-box"><span>累计有效字数</span><strong>${formatWordNumber(summary.totalWords)}</strong></div>
-      <div class="awards-stat-box"><span>今日有效字数</span><strong>${formatWordNumber(summary.todayWords)}</strong></div>
-      <div class="awards-stat-box"><span>当前连续创作</span><strong>${Number(summary.currentStreak || 0)} 天</strong></div>
-      <div class="awards-stat-box"><span>历史最长连更</span><strong>${Number(summary.longestStreak || 0)} 天</strong></div>
-    </div>
-    <div class="awards-equipped-bar">
-      <div class="awards-equipped-info">
-        <span class="meta">当前佩戴称号：</span>
-        ${summary.equippedAward ? awardPillHtml(summary.equippedAward) : '<span class="meta">未佩戴（可在下方已解锁勋章中选择佩戴）</span>'}
-      </div>
-      ${summary.equippedAward ? '<button type="button" class="ghost js-equip-award" data-award-key="">卸下当前称号</button>' : ''}
-    </div>
-    <section class="awards-section">
-      <div class="awards-section-head">
-        <h3>字数里程碑</h3>
-        <span class="meta">${wordAwards.filter((x) => x.unlocked).length} / ${wordAwards.length} 已解锁 · 最高 50 万字</span>
-      </div>
-      <div class="awards-grid">${renderCards(wordAwards)}</div>
-    </section>
-    <section class="awards-section">
-      <div class="awards-section-head">
-        <h3>连续创作里程碑</h3>
-        <span class="meta">${streakAwards.filter((x) => x.unlocked).length} / ${streakAwards.length} 已解锁 · 最高 365 天</span>
-      </div>
-      <div class="awards-grid">${renderCards(streakAwards)}</div>
-    </section>
-  `;
-
-  root.querySelectorAll('.js-equip-award').forEach((button) => {
-    button.onclick = () => equipWritingAward(button.dataset.awardKey || '', button);
-  });
+function selectAwardTrack(selected) {
+  for (const tab of awardTracks) {
+    const current = tab === selected;
+    tab.tabIndex = current ? 0 : -1;
+    tab.setAttribute('aria-selected', String(current));
+    el(tab.getAttribute('aria-controls')).hidden = !current;
+  }
 }
 
-async function equipWritingAward(awardKey, trigger) {
-  setButtonBusy(trigger, true, awardKey ? '佩戴中…' : '卸下中…');
+awardTracks.forEach((tab, index) => {
+  tab.onclick = () => selectAwardTrack(tab);
+  tab.onkeydown = event => {
+    const other = (index + 1) % awardTracks.length;
+    const move = { ArrowLeft: other, ArrowRight: other, Home: 0, End: awardTracks.length - 1 }[event.key];
+    if (move === undefined) return;
+    event.preventDefault();
+    awardTracks[move].focus({ preventScroll: true });
+    selectAwardTrack(awardTracks[move]);
+  };
+});
+
+function awardRow(item) {
+  const threshold = `${formatWordNumber(item.threshold)} ${item.unit}`;
+  const progress = item.unlocked
+    ? `已解锁${item.unlockedAt ? ' · ' + fmtTime(item.unlockedAt).slice(0, 10) : ''}`
+    : `${formatWordNumber(item.currentValue)} / ${threshold}`;
+  const action = item.equipped ? '卸下称号' : '佩戴称号';
+  return `
+    <article class="award-card ${item.unlocked ? 'unlocked' : 'locked'} ${item.equipped ? 'equipped' : ''}" data-medal="${escapeHtml(item.key)}">
+      <div class="award-identity">${awardPillHtml(item)}<span class="award-threshold">${escapeHtml(threshold)}</span></div>
+      <p class="award-desc">${escapeHtml(item.description)}</p>
+      <div class="award-progress">
+        <span>${escapeHtml(progress)}</span>
+        <div class="award-progress-track" aria-hidden="true"><div class="award-progress-fill" style="width:${item.unlocked ? 100 : Number(item.progressPct) || 0}%"></div></div>
+      </div>
+      ${item.unlocked
+        ? `<button type="button" class="${item.equipped ? 'ghost' : 'soft'} js-equip-award" data-award-key="${escapeHtml(item.equipped ? '' : item.key)}" aria-label="${action}，${escapeHtml(item.title)}">${action}</button>`
+        : '<span class="award-lock-label">未解锁</span>'}
+    </article>`;
+}
+
+function syncAwardButtons() {
+  for (const button of el('awardsWall').querySelectorAll('.js-equip-award')) {
+    const active = button.dataset.awardKey === pendingAward;
+    button.setAttribute('aria-disabled', String(pendingAward !== null));
+    button.textContent = active ? '处理中…' : button.dataset.awardKey ? '佩戴称号' : '卸下称号';
+  }
+}
+
+function renderWritingAwardsWall(data) {
+  const { summary, awards } = data;
+  const active = document.activeElement?.closest('#awardsWall [data-medal]');
+  el('awardStats').innerHTML = `
+    <div><span>累计<span class="stat-detail">有效字数</span></span><strong>${formatWordNumber(summary.totalWords)}<span class="stat-unit"> 字</span></strong></div>
+    <div><span>今日<span class="stat-detail">有效字数</span></span><strong>${formatWordNumber(summary.todayWords)}<span class="stat-unit"> 字</span></strong></div>
+    <div><span><span class="stat-detail">当前</span>连更</span><strong>${formatWordNumber(summary.currentStreak)} 天</strong></div>
+    <div><span>最长<span class="stat-detail">连更</span></span><strong>${formatWordNumber(summary.longestStreak)} 天</strong></div>`;
+  el('currentAward').innerHTML = summary.equippedAward
+    ? '当前称号 ' + awardPillHtml(summary.equippedAward) : '暂未佩戴写作称号';
+  for (const tab of awardTracks) {
+    const items = awards.filter(item => item.track === tab.dataset.awardTrack);
+    const count = items.filter(item => item.unlocked).length;
+    tab.querySelector('span').textContent = `${count}/${items.length}`;
+    tab.setAttribute('aria-label', `${tab.firstChild.textContent.trim()}，${items.length} 枚中已解锁 ${count} 枚`);
+    const list = el(tab.getAttribute('aria-controls'));
+    list.innerHTML = items.map(awardRow).join('');
+    list.tabIndex = items.some(item => item.unlocked) ? -1 : 0;
+  }
+  el('awardsLoading').hidden = true;
+  el('awardsWall').hidden = false;
+  syncAwardButtons();
+  if (active) el('awardsWall').querySelector(`[data-medal="${CSS.escape(active.dataset.medal)}"] button`)?.focus({ preventScroll: true });
+}
+
+function acceptWritingAwards(data) {
+  if (!data?.summary || !Array.isArray(data.awards)) throw new Error('勋章暂时无法显示');
+  writingAwardsData = { summary: data.summary, awards: data.awards };
+  if (state.workspace) state.workspace.writingAwards = data.summary;
+  renderWritingAwardStrip(data.summary);
+  renderWritingAwardsWall(writingAwardsData);
+  if (el('communityModal').open) communityLoaded.add('awards');
+}
+
+async function loadWritingAwards() {
+  const requestId = ++awardsRequestId;
+  el('awardsLoading').hidden = false;
+  el('awardsWall').hidden = true;
+  el('awardsLoadStatus').textContent = '正在读取写作勋章…';
+  el('retryAwards').hidden = true;
   try {
-    const data = await api('/writing-awards/equip', {
-      method: 'POST',
-      body: { awardKey },
-    });
-    writingAwardsData = { summary: data.summary, awards: data.awards };
-    if (state.workspace) state.workspace.writingAwards = data.summary;
-    renderWritingAwardStrip(data.summary);
-    renderWritingAwardsWall(writingAwardsData);
+    const data = await api('/writing-awards/me', { readGroup: 'writing-awards' });
+    if (requestId === awardsRequestId) acceptWritingAwards(data);
+  } catch (error) {
+    if (requestId !== awardsRequestId) return;
+    el('awardsLoadStatus').textContent = userErrorMessage(error);
+    el('retryAwards').hidden = false;
+  }
+}
+
+el('awardsWall').addEventListener('click', event => {
+  const button = event.target.closest('.js-equip-award');
+  if (button) equipWritingAward(button.dataset.awardKey || '');
+});
+
+async function equipWritingAward(awardKey) {
+  if (pendingAward !== null) return;
+  pendingAward = awardKey;
+  syncAwardButtons();
+  try {
+    const data = await api('/writing-awards/equip', { method: 'POST', body: { awardKey } });
+    // 佩戴回执比同一时间尚未结束的勋章和工作台读取更新。
+    ++awardsRequestId;
+    ++awardRevision;
+    acceptWritingAwards(data);
     communityLoaded.delete('plaza');
     communityDetail = null;
     toast(data.equippedAward ? `已佩戴写作称号「${data.equippedAward.title}」` : '已卸下写作称号');
-    if (state.selectedProjectId) {
-      loadProjectDetail(state.selectedProjectId).catch(() => {});
-    }
+    if (state.selectedProjectId) loadProjectDetail(state.selectedProjectId).catch(() => {});
   } catch (error) {
-    setButtonBusy(trigger, false);
     toast(userErrorMessage(error), true);
+  } finally {
+    pendingAward = null;
+    syncAwardButtons();
   }
 }
 
@@ -576,10 +615,12 @@ function renderCreatorWorkspace() {
 async function refreshCreatorWorkspace() {
   if (!state.user) return;
   const requestId = ++state.workspaceRequest;
+  const revision = awardRevision;
   try {
     const data = await api('/creator/workspace');
     if (requestId !== state.workspaceRequest) return;
     state.workspace = data.workspace || null;
+    if (state.workspace && revision !== awardRevision && writingAwardsData) state.workspace.writingAwards = writingAwardsData.summary;
     renderCreatorWorkspace();
   } catch {
     if (requestId !== state.workspaceRequest) return;
@@ -3837,20 +3878,49 @@ function fillCommunityProfile() {
 
 async function loadCommunityProfile() {
   const requestId = ++communityProfileRequestId;
-  const [profileData, awardsData] = await Promise.all([
-    api('/community/profile'),
-    api('/writing-awards/me'),
-  ]);
-  if (requestId !== communityProfileRequestId) return;
-  if (!profileData?.profile) throw new Error('资料暂时无法显示');
-  communityProfile = profileData.profile;
-  writingAwardsData = awardsData;
-  if (state.workspace) state.workspace.writingAwards = awardsData.summary;
-  renderWritingAwardStrip(awardsData.summary);
-  fillCommunityProfile();
-  renderWritingAwardsWall(awardsData);
-  communityLoaded.add('profile');
+  el('profileLoading').hidden = false;
+  el('profileColumns').hidden = true;
+  el('communityProfileArchive').classList.add('hidden');
+  el('profileLoadStatus').textContent = '正在读取个人资料…';
+  el('retryProfile').hidden = true;
+  try {
+    const data = await api('/community/profile?projects=0', { readGroup: 'community-profile' });
+    if (requestId !== communityProfileRequestId) return;
+    if (!data?.profile) throw new Error('资料暂时无法显示');
+    communityProfile = data.profile;
+    fillCommunityProfile();
+    communityLoaded.add('profile');
+    el('profileLoading').hidden = true;
+    el('profileColumns').hidden = false;
+    syncProfileSave();
+  } catch (error) {
+    if (requestId !== communityProfileRequestId) return;
+    el('profileLoadStatus').textContent = userErrorMessage(error);
+    el('retryProfile').hidden = false;
+  }
 }
+
+// 笔名与勋章各自读取、重试。直接从进度条进来时不加载编辑表单，未保存的输入保留在原节点。
+function showProfilePanel(awardsOnly) {
+  el('profileOverview').hidden = awardsOnly;
+  el('communityProfileArchive').hidden = awardsOnly;
+  el('returnProfile').hidden = !awardsOnly;
+  if (!awardsOnly && !communityLoaded.has('profile')) loadCommunityProfile();
+  if (!communityLoaded.has('awards')) loadWritingAwards();
+}
+
+el('retryProfile').onclick = () => {
+  el('profileTab').focus({ preventScroll: true });
+  loadCommunityProfile();
+};
+el('retryAwards').onclick = () => {
+  el('awardsTitle').focus({ preventScroll: true });
+  loadWritingAwards();
+};
+el('returnProfile').onclick = () => {
+  el('profileTab').focus({ preventScroll: true });
+  el('profileTab').click();
+};
 
 // 协作室（创作团队 / 招募 / 申请）仍依赖这个失效标记，必须保留。
 function invalidateCommunityCollaboration() {
@@ -4139,11 +4209,18 @@ async function setCommunityTab(tab, load = true, section = null, opening = false
     if (section !== el('myWorksTitle')) scrollToSection(section);
   }
   if (!load) return;
+  if (communityTab === 'profile') {
+    const direct = section === el('communityProfileAwards');
+    panel.classList.remove('hidden');
+    showProfilePanel(direct);
+    if (direct && document.activeElement === el('profileTab')) el('awardsTitle').focus({ preventScroll: true });
+    return;
+  }
   if (communityLoaded.has(communityTab)) return locateSection();
   status.textContent = '正在读取' + el('communityTitle').textContent + '…';
   status.classList.remove('hidden');
   try {
-    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, works: loadMyWorks, profile: loadCommunityProfile }[communityTab]();
+    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, works: loadMyWorks }[communityTab]();
     if (viewId !== communityViewId) return;
     status.classList.add('hidden');
     panel.classList.remove('hidden');
@@ -4168,7 +4245,7 @@ function communityProfileEdited() {
 
 // 直达勋章时，不覆盖同一页面中尚未保存的笔名和签名。
 function openProfileSection(id) {
-  if (!communityProfileEdited()) communityLoaded.delete('profile');
+  communityLoaded.delete('awards');
   return openCommunity('profile', true, el(id));
 }
 
@@ -4182,7 +4259,11 @@ function closeCommunity() {
   communityLoaded.delete('activity');
   communityLoaded.delete('works');
   myWorksRequestId++;
-  if (!communityProfileEdited()) communityLoaded.delete('profile');
+  if (!communityProfileEdited() && !savingProfile) communityLoaded.delete('profile');
+  communityLoaded.delete('awards');
+  awardsRequestId++;
+  window.WF_SITE_CONFIG?.cancelRead?.('writing-awards');
+  window.WF_SITE_CONFIG?.cancelRead?.('community-profile');
   communityPlazaRequestId++;
   communityFeedRequestId++;
   communitySubscriptionsRequestId++;
@@ -4231,33 +4312,45 @@ el('closeCommunity').onclick = closeCommunity;
 el('communityModal').addEventListener('click', (event) => {
   if (event.target === el('communityModal')) closeCommunity();
 });
-el('saveCommunityProfile').onclick = async () => {
+let savingProfile = false;
+function syncProfileSave(message = '') {
+  const changed = communityProfileEdited();
   const button = el('saveCommunityProfile');
-  if (!communityLoaded.has('profile') || !communityProfile || button.disabled) return;
+  button.setAttribute('aria-disabled', String(savingProfile || !changed));
+  button.textContent = savingProfile ? '保存中…' : '保存资料';
+  el('profileSaveStatus').textContent = message || (changed && !savingProfile ? '修改尚未保存' : '');
+}
+
+el('profileForm').addEventListener('input', () => syncProfileSave());
+el('profileForm').onsubmit = async event => {
+  event.preventDefault();
+  if (!communityProfileEdited() || savingProfile) return;
   const name = el('communityDisplayName');
   const bio = el('communityBio');
   const submittedName = name.value;
   const submittedBio = bio.value;
-  setButtonBusy(button, true, '保存中...');
+  savingProfile = true;
+  syncProfileSave();
+  let message;
   try {
-    // 新版只提交笔名与一句话签名；后端会保留既有 specialties / collaborationStatus。
-    const data = await api('/community/profile', {
-      method: 'POST',
-      body: {
-        displayName: submittedName.trim(),
-        bio: submittedBio.trim(),
-      },
+    // 新版只提交笔名与一句话签名，后端保留 specialties / collaborationStatus。
+    const data = await api('/community/profile?projects=0', {
+      method: 'POST', body: { displayName: submittedName.trim(), bio: submittedBio.trim() },
     });
-    communityProfile = data.profile || null;
+    if (!data?.profile) throw new Error('请重新核对资料');
+    communityProfile = data.profile;
     communityLoaded.delete('plaza');
     communityDetail = null;
     const edited = name.value !== submittedName || bio.value !== submittedBio;
     if (!edited) fillCommunityProfile();
-    toast(edited ? '已保存提交的资料，后续修改尚未保存' : '资料已保存');
+    message = edited ? '后续修改尚未保存' : '资料已保存';
+    toast(edited ? '已保存提交的资料，后续修改尚未保存' : message);
   } catch (error) {
+    message = '保存失败，可重试';
     toast(userErrorMessage(error), true);
   } finally {
-    setButtonBusy(button, false);
+    savingProfile = false;
+    syncProfileSave(message);
   }
 };
 
@@ -5136,22 +5229,14 @@ function rememberInkBalance(value) {
 
 function renderCommunityMyPerks() {
   const profile = communityProfile;
-  const panel = el('communityProfilePanel');
-  if (!panel || !profile) return;
-  let section = el('communityProfilePerks');
-  if (!section) {
-    section = document.createElement('section');
-    section.id = 'communityProfilePerks';
-    const anchor = el('communityProfileAwards');
-    if (anchor && anchor.parentNode === panel) panel.insertBefore(section, anchor);
-    else panel.insertBefore(section, panel.firstChild);
-  }
+  const section = el('communityProfilePerks');
+  if (!section || !profile) return;
   const cardClass = namecardStyleClass(profile.equippedNamecard);
   section.className = ['community-profile-card', 'community-my-perks', cardClass].filter(Boolean).join(' ');
   const namecard = profile.equippedNamecard;
   const namecardHtml = namecard && namecard.title
     ? `<span class="namecard-tag">${escapeHtml(namecard.title)}</span>`
-    : '<span class="meta">尚未佩戴名片装扮</span>';
+    : '';
   const titleHtml = practiceTitlePillHtml(profile.equippedPracticeTitle);
   const giftsCount = Number(profile.receivedGiftsCount || 0);
   const giftsInk = Number(profile.receivedGiftsInk || 0);
@@ -5161,13 +5246,12 @@ function renderCommunityMyPerks() {
   section.innerHTML = `
     <h3>我的墨滴名片</h3>
     <div class="my-perks-badges">
-      ${titleHtml || '<span class="meta">尚未佩戴限定称号</span>'}
-      ${namecardHtml}
+      ${titleHtml || namecardHtml ? titleHtml + namecardHtml : '可在墨滴商城挑选练笔称号和名片装扮'}
     </div>
     <div class="my-perks-stats">
-      <span class="my-perk-stat"><strong>${giftsCount}</strong>收到文房赞赏</span>
-      <span class="my-perk-stat"><strong>${giftsInk}</strong>赞赏墨滴总额</span>
-      <span class="my-perk-stat"><strong>${inkBalance === null || inkBalance === undefined ? '—' : Number(inkBalance)}</strong>当前墨滴余额</span>
+      <span class="my-perk-stat">收到赞赏<strong>${formatWordNumber(giftsCount)} 次</strong></span>
+      <span class="my-perk-stat">赞赏墨滴<strong>${formatWordNumber(giftsInk)}</strong></span>
+      <span class="my-perk-stat">墨滴余额<strong>${inkBalance == null ? '—' : formatWordNumber(inkBalance)}</strong></span>
     </div>
     <div class="my-perks-actions">
       <a class="practice-link" href="practice.html#write">去练笔工坊</a>
