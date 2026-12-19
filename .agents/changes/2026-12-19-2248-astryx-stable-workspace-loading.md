@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 22:48:07 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "c925599"
 summary: "三页登录检查预留标题和导航位置，稳定流浪小说书架与预览切换"
 files_changed:
@@ -42,7 +42,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 及 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 六套浏览器检查通过。
 - 独立本地测试账号在 Chromium 和 WebKit 下模拟会话与列表延迟，覆盖 320 到 1440 像素、横竖屏、列表失败与重试。检查等待时不发出业务请求，加载完成后占位消失、手机直链正文保持原位。
 - Chromium 同一数据和慢网条件、减少动效、无未读通知，1280×800 布局偏移累计值分别由小说 0.6300、练笔 0.6763、人生 0.7182 降至 0.0051、0.0020、0.0013，小说 390×844 由 0.0847 降至 0.0134。属于本地实验数据。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `b0b35a7d6f` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r30-b0b35a7d.KeKAm6Ti`。
+- 静态发布，未重启服务。10 个发布文件逐个比对 SHA-256，五个 HTML 带旧缓存标识返回 200，使用新标识返回 304。公开入口共 6 个地址、22 个静态资源与代码一致，4 个健康和配置接口正常。
+- 发布后 Chromium、WebKit 复查桌面和平板三页、窄屏五页，验证游客注册、找回密码、垃圾箱提醒与返回入口，无脚本错误或资源错误。当前没有可用的线上真实登录，登录后界面仅在隔离环境验收，未发送邮件或写入线上数据。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

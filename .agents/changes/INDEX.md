@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19 22:48 | `frontend` | `committed-local` | 三页登录检查预留标题和导航位置，稳定流浪小说书架与预览切换 | [2026-12-19-2248-astryx-stable-workspace-loading.md](./2026-12-19-2248-astryx-stable-workspace-loading.md) |
+| 2026-12-19 22:48 | `frontend` | `deployed-aliyun` | 三页登录检查预留标题和导航位置，稳定流浪小说书架与预览切换 | [2026-12-19-2248-astryx-stable-workspace-loading.md](./2026-12-19-2248-astryx-stable-workspace-loading.md) |
 | 2026-12-19 22:35 | `fullstack` | `deployed-aliyun` | 目标工作台对齐排期和积分，手机快加与清单统一，修复上下移动时被隐藏项占位和失焦 | [2026-12-19-2235-astryx-goal-task-order.md](./2026-12-19-2235-astryx-goal-task-order.md) |
 | 2026-12-19 22:20 | `fullstack` | `deployed-aliyun` | 练笔宽屏左右对照，手机一键读写切换且键盘避让，字数与提交按钮同步 | [2026-12-19-2220-astryx-practice-workspace.md](./2026-12-19-2220-astryx-practice-workspace.md) |
 | 2026-12-19 22:07 | `fullstack` | `deployed-aliyun` | 追更作品统一操作列，继续阅读直达本机断点，动态和追更独立加载重试 | [2026-12-19-2207-astryx-subscription-reader.md](./2026-12-19-2207-astryx-subscription-reader.md) |
