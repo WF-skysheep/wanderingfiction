@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 17:14 | `frontend` | `committed-local` | 横屏收紧公共页头，扩大工具触控范围，修复仅改变窗口高度时的分区和题首偏移 | [2026-12-19-1714-landscape-header-reading-position.md](./2026-12-19-1714-landscape-header-reading-position.md) |
 | 2026-12-19 17:07 | `fullstack` | `deployed-aliyun` | 优化人生进度条横屏与触控，修复长目录、复盘、商店跳转错位和焦点丢失 | [2026-12-19-1707-life-touch-goal-return.md](./2026-12-19-1707-life-touch-goal-return.md) |
 | 2026-12-19 16:48 | `fullstack` | `deployed-aliyun` | 练笔整卡选题与返回定位，隔离慢网下的题面和草稿回执，保护等待期间的新输入 | [2026-12-19-1648-practice-prompt-navigation-and-drafts.md](./2026-12-19-1648-practice-prompt-navigation-and-drafts.md) |
 | 2026-12-19 16:33 | `fullstack` | `deployed-aliyun` | 补齐首页排版与窄横屏入口，阶段目标展示和领取共用直接子项判定，减少写事务查询 | [2026-12-19-1633-home-and-stage-requirements.md](./2026-12-19-1633-home-and-stage-requirements.md) |

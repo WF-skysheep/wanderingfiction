@@ -801,27 +801,6 @@
     (source || $('practiceApp')).scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: source ? 'center' : 'start' });
   }
 
-  function keepPromptOnRotation() {
-    if (typeof ResizeObserver !== 'function') return;
-    const workbench = $('workbench');
-    // 题库增减时工作台自身宽高不变，观察整个练笔分区才能记录新的题首坐标。
-    let previous;
-    new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      if (!width || workbench.classList.contains('hidden')) {
-        previous = null;
-        return;
-      }
-      // 横竖屏切换会改变上方题库的高度。只校正刚好停在题首的视图，不打断滚动或编辑。
-      if (previous && previous.width !== width && Math.abs(window.scrollY - previous.offset) <= 10 &&
-          (document.activeElement === workbench || !workbench.contains(document.activeElement))) {
-        workbench.scrollIntoView({ behavior: 'instant', block: 'start' });
-      }
-      const margin = parseFloat(getComputedStyle(workbench).scrollMarginTop);
-      previous = { width, offset: window.scrollY + workbench.getBoundingClientRect().top - margin };
-    }).observe($('panel-write'));
-  }
-
   function setDraftStatus(message, isError) {
     const el = $('draftStatus');
     if (!el) return;
@@ -2331,7 +2310,6 @@
   // ---------- 初始化与事件绑定 ----------
 
   function init() {
-    keepPromptOnRotation();
     $('promptBackBtn').addEventListener('click', backToPrompts);
     for (const key of TABS) {
       const button = $('tab-' + key);

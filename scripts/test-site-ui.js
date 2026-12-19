@@ -30,6 +30,24 @@ async function exercise(today, admin) {
   }
   const calls = name => frame.contentWindow.performance.getEntriesByType('resource')
     .filter(entry => new URL(entry.name).pathname === '/wf/api/' + name).length;
+  function checkMasthead() {
+    const header = q('.home-header').getBoundingClientRect();
+    const label = frame.width + '×' + frame.height;
+    for (const node of doc().querySelectorAll('.home-header a, .home-header button')) {
+      if (!node.offsetHeight) continue;
+      const rect = node.getBoundingClientRect();
+      check(node.offsetHeight >= 44 && node.offsetWidth >= 44, label + ' 页头触控范围过小');
+      check(rect.left >= header.left - 1 && rect.right <= header.right + 1, label + ' 页头入口横向溢出');
+      if (node.closest('.home-nav')) {
+        const range = doc().createRange();
+        range.selectNodeContents(node);
+        check(range.getClientRects().length === 1, label + ' 导航文字应保持单行');
+      }
+    }
+    if (visible('.home-nav') && frame.width >= 568 && frame.height <= 500) {
+      check(header.height <= 56 && q('.home-nav').getBoundingClientRect().top < header.top + 8, label + ' 横屏导航应与品牌同行');
+    }
+  }
   function checkEntry(surface) {
     const media = query => frame.contentWindow.matchMedia(query).matches;
     const reduced = media('(prefers-reduced-motion: reduce)');
@@ -126,6 +144,7 @@ async function exercise(today, admin) {
     frame.width = w;
     frame.height = h;
     await until(() => frame.contentWindow.innerWidth === w, '等待首页视口变化');
+    checkMasthead();
     const art = q('.frontispiece');
     const actions = q('.banner-actions');
     check(entries.every(link => {
@@ -269,11 +288,12 @@ async function exercise(today, admin) {
   await until(() => visible('#reviewRoot .review-kpis'), '复盘指标未就绪');
   await Promise.all(q('#panel-review').getAnimations().map(animation => animation.finished));
   check(reviewPinned(), '复盘数据到达且入场结束后标签仍应吸顶');
-  for (const [width, height] of [[667, 375], [360, 740]]) {
+  for (const [width, height] of [[568, 320], [667, 375], [667, 540], [667, 375], [721, 400], [844, 390], [844, 768], [360, 740]]) {
     frame.width = width;
     frame.height = height;
-    await until(() => frame.contentWindow.innerWidth === width && reviewPinned() &&
+    await until(() => frame.contentWindow.innerWidth === width && frame.contentWindow.innerHeight === height && reviewPinned() &&
       Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1, '转屏后复盘首行应保留在吸顶栏下方');
+    checkMasthead();
   }
   const novelName = '来自链接的书' + 'W'.repeat(74);
   const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });

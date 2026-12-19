@@ -195,11 +195,15 @@ async function exercise(account, other, texts) {
   async function rotate(width, height) {
     frame.width = width;
     frame.height = height;
-    await until(() => frame.contentWindow.innerWidth === width, '横竖屏宽度应生效');
+    await until(() => frame.contentWindow.innerWidth === width && frame.contentWindow.innerHeight === height, '视口尺寸应生效');
     await tick();
   }
   await rotate(844, 390);
   await until(aligned, '切换横屏后仍应显示题首');
+  await rotate(844, 640);
+  await until(aligned, '只增高窗口也应对齐题首');
+  await rotate(844, 390);
+  await until(aligned, '只降低窗口时不能遮住题首');
   await rotate(390, 844);
   await until(aligned, '切回竖屏后仍应显示题首');
   const daily = n => qa('#dailyList .prompt-link')[n];
@@ -308,7 +312,7 @@ async function exercise(account, other, texts) {
   await until(() => qa('#growthStats .stat-card').length >= 5, '成长总览应展示');
   await tick();
   check(atTabStart(), '档案数据到达后不得跟随页脚滚动');
-  for (const [width, height] of [[320, 568], [844, 390], [390, 844]]) {
+  for (const [width, height] of [[320, 568], [667, 375], [667, 620], [667, 375], [844, 390], [390, 844]]) {
     await rotate(width, height);
     await until(() => atTabStart() && Math.abs(q('#practiceApp').getBoundingClientRect().top) <= 1,
       '转屏后档案内容须与吸顶栏保持对齐');

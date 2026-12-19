@@ -65,7 +65,14 @@ async function main() {
     assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
     assert.ok(html.includes('site-tokens.css'), `${fileName} 缺少全站设计令牌`);
     assert.ok(html.includes('site-ui.css'), `${fileName} 缺少统一界面样式`);
-    assert.ok(html.includes('site-writing.css'), `${fileName} 缺少创作主题样式`);
+    assert.ok(html.includes('href="./site-writing.css?v=20261219-nav1"'), `${fileName} 公共页头样式缓存号不一致`);
+    if (fileName === 'life.html' || fileName === 'practice.html') {
+      assert.ok(html.includes('src="./site-tabs.js?v=2"'), `${fileName} 分区定位脚本版本不一致`);
+    }
+    if (fileName === 'practice.html') {
+      assert.ok(html.includes('src="./practice.js?v=4"') && html.includes('id="workbench" data-tab-anchor'),
+        '练笔题首定位与分区导航配套升级');
+    }
     assert.doesNotMatch(html, /site-(?:flow|theme|art)\.(?:css|js)/, `${fileName} 加载了后续版本的界面资源`);
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:library\.html|keeper\.html|tavern-login\.html|www\.wanderingfiction\.xyz)/, `${fileName} 包含已下线功能的入口`);
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:^|\/)trade(?:\/|["'])/i, `${fileName} 不应包含 A 股模拟盘可见入口`);
@@ -92,6 +99,7 @@ async function main() {
     assert.ok(fs.statSync(path.join(siteRoot, imageName)).size < 220 * 1024, `${imageName} 首页图片应保持轻量`);
   }
   const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
+  assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261219-nav1"'), '归档页公共页头样式缓存号不一致');
   assert.ok(archiveHtml.includes('name="robots" content="noindex, nofollow"'), 'worldbook.html 归档页缺少防收录 meta');
   assert.ok(archiveHtml.includes('site-tokens.css'), 'worldbook.html 缺少全站设计令牌');
   assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');
