@@ -122,7 +122,10 @@ async function exercise(today, admin) {
       await authWindow.showAuthPanel(false);
       q('#btnShowReset').click();
       q('#resetNewPass').value = crypto.randomUUID();
-    } else authWindow.applyMandatoryBindGate(true);
+    } else {
+      authWindow.applyMandatoryBindGate(true);
+      check(visible('#btnLogout') && !visible('#btnAdmin') && !visible('#mainNav'), '绑定时只保留退出登录，不能打开业务入口');
+    }
     await tick();
     const email = q('#' + kind + 'Email'), form = email.form;
     const image = q('#' + kind + 'CaptchaAnswer');
@@ -346,9 +349,25 @@ async function exercise(today, admin) {
   check(q('#projectsPanel').getBoundingClientRect().top <= 300,
     '作品大厅应提前进入手机首屏（实际 ' + Math.round(q('#projectsPanel').getBoundingClientRect().top) + 'px）');
   const navButtons = [...q('#mainNav').querySelectorAll('button')].filter(button => button.getClientRects().length);
-  check(navButtons.length >= 3 && navButtons.every(button => button.getBoundingClientRect().height >= 44),
+  check(navButtons.length === 4 && navButtons.every(button => button.getBoundingClientRect().height >= 44 &&
+    Math.abs(button.offsetWidth - navButtons[0].offsetWidth) <= 1 && button.getAttribute('aria-haspopup') === 'dialog'),
     '压缩小说页首时仍保留至少 44px 的主操作触控范围：' + JSON.stringify(navButtons.map(button => [button.id, Math.round(button.getBoundingClientRect().height)])));
+  check(!q('#mainNav').contains(q('#btnLogout')) && visible('#btnLogout'), '退出和常用操作分开');
   check(calls('auth/me') === 2, '多次恢复通知只重试一次');
+  q('#btnActivity').click();
+  await until(() => visible('#communityActivityPanel'), '追更动态可直达动态页');
+  check(doc().activeElement === q('#activityTab'), '动态标签接收焦点');
+  q('#closeCommunity').click();
+  check(doc().activeElement === q('#btnActivity'), '回到追更动态入口');
+  await fetch('/fail-once/profile', { method: 'POST' });
+  q('#btnMyWorks').click();
+  await until(() => visible('#communityRetry'), '我的作品请求失败可以重试');
+  q('#communityRetry').click();
+  await until(() => doc().activeElement === q('#myWorksTitle') &&
+    q('#myWorksTitle').getBoundingClientRect().bottom <= q('.community-body').getBoundingClientRect().bottom + 1,
+    '我的作品重试后定位到作品列表');
+  q('#closeCommunity').click();
+  check(doc().activeElement === q('#btnMyWorks'), '回到我的作品入口');
   await fetch('/fail-once/profile', { method: 'POST' });
   q('#btnCommunity').focus();
   q('#btnCommunity').click();
@@ -365,6 +384,9 @@ async function exercise(today, admin) {
   check(q('#communityBio').value === '暂未保存', '切换标签保留输入');
   q('#closeCommunity').click();
   check(doc().activeElement === q('#btnCommunity'), '关闭后焦点还给广场入口');
+  q('#btnMyWorks').click();
+  check(doc().activeElement === q('#myWorksTitle') && q('#communityBio').value === '暂未保存', '快捷查看我的作品不会清空未保存资料');
+  q('#closeCommunity').click();
   await fetch('/fail-once/messages', { method: 'POST' });
   q('#btnMessages').click();
   await until(() => visible('#messageRetry'), '通知失败可重试');

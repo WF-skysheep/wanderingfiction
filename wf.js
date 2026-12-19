@@ -95,7 +95,8 @@ function fmtTime(v) {
 function authVisible(loggedIn) {
   el('authArea').classList.toggle('hidden', loggedIn);
   el('appArea').classList.toggle('hidden', !loggedIn);
-  el('mainNav').classList.toggle('hidden', !loggedIn);
+  el('accountActions').classList.toggle('hidden', !loggedIn);
+  if (!loggedIn) renderWritingAwardStrip(null);
 }
 
 // 全员强制绑定邮箱：未绑定前不进入任何业务视图，也不发起任何业务请求。
@@ -108,19 +109,13 @@ function applyMandatoryBindGate(required) {
   if (gate) {
     el('authArea').classList.add('hidden');
     el('appArea').classList.add('hidden');
-    el('mainNav').classList.remove('hidden');
-    for (const id of ['btnCommunity', 'btnMessages', 'btnAdmin']) {
-      const node = el(id);
-      if (node) node.classList.add('hidden');
-    }
+    el('accountActions').classList.remove('hidden');
+    el('btnAdmin').classList.add('hidden');
+    renderWritingAwardStrip(null);
     const who = el('whoami');
     if (who) who.textContent = `当前用户：${state.user?.username || ''}`;
     loadCaptcha('bind').catch(() => {});
     return;
-  }
-  for (const id of ['btnCommunity', 'btnMessages']) {
-    const node = el(id);
-    if (node) node.classList.remove('hidden');
   }
   const adminButton = el('btnAdmin');
   if (adminButton) adminButton.classList.toggle('hidden', state.user?.role !== 'admin');
@@ -402,7 +397,7 @@ function renderWritingAwardStrip(summary) {
   strip.innerHTML = `
     <div class="award-strip-main">
       <div class="award-strip-metrics">
-        <span class="award-strip-stat"><strong>${formatWordNumber(summary.totalWords)}</strong> 累计有效字</span>
+        <span class="award-strip-stat" title="累计有效字数">累计 <strong>${formatWordNumber(summary.totalWords)}</strong> 字</span>
         <span class="award-strip-sep" aria-hidden="true">·</span>
         <span class="award-strip-stat">今日 <strong>${formatWordNumber(summary.todayWords)}</strong> 字</span>
         <span class="award-strip-sep" aria-hidden="true">·</span>
@@ -421,7 +416,10 @@ function renderWritingAwardStrip(summary) {
     <button type="button" class="soft js-open-awards">写作勋章</button>
   `;
   // 整条进度条可点：直达「接力广场 → 我的 → 写作勋章墙」。
-  strip.onclick = () => openCommunityProfileAwards();
+  strip.onclick = () => {
+    strip.querySelector('.js-open-awards').focus({ preventScroll: true });
+    openProfileSection('communityProfileAwards');
+  };
 }
 
 function renderWritingAwardsWall(data) {
@@ -2702,7 +2700,7 @@ async function openNotificationTarget(message) {
     return;
   }
   if (action === 'awards') {
-    openCommunityProfileAwards();
+    openProfileSection('communityProfileAwards');
     return;
   }
   if (action === 'worldbook') {
@@ -3654,7 +3652,7 @@ async function openRelayProject(projectId, continuationId) {
 
 let communityViewId = 0;
 
-async function setCommunityTab(tab, load = true) {
+async function setCommunityTab(tab, load = true, section = null) {
   const viewId = ++communityViewId;
   communityTab = normalizeCommunityTab(tab);
   if (communityDetailReturnTab) {
@@ -3673,6 +3671,11 @@ async function setCommunityTab(tab, load = true) {
   const panel = document.querySelector(`[data-community-panel="${communityTab}"]`);
   const status = el('communityLoading');
   const retry = el('communityRetry');
+  // 快捷入口重试成功后仍落在原分区，切换标签时则放弃旧定位。
+  retry.onclick = () => {
+    el(communityTab + 'Tab').focus({ preventScroll: true });
+    setCommunityTab(communityTab, true, section);
+  };
   el('communityMeta').textContent = COMMUNITY_META[communityTab];
   document.querySelectorAll('[data-community-panel]').forEach(node => {
     node.classList.toggle('hidden', node !== panel || !communityLoaded.has(communityTab));
@@ -3680,7 +3683,14 @@ async function setCommunityTab(tab, load = true) {
   status.classList.add('hidden');
   retry.hidden = true;
   panel.parentElement.scrollTop = 0;
-  if (!load || communityLoaded.has(communityTab)) return;
+  function locateSection() {
+    if (!section || !panel.contains(section) || !el('communityModal').open ||
+        communityDetailReturnTab || document.activeElement !== el(communityTab + 'Tab')) return;
+    if (section.hasAttribute('tabindex')) section.focus({ preventScroll: true });
+    scrollToSection(section);
+  }
+  if (!load) return;
+  if (communityLoaded.has(communityTab)) return locateSection();
   status.textContent = { plaza: '正在读取接力广场…', activity: '正在读取追更与动态…', profile: '正在读取你的资料与写作勋章…' }[communityTab];
   status.classList.remove('hidden');
   try {
@@ -3688,6 +3698,7 @@ async function setCommunityTab(tab, load = true) {
     if (viewId !== communityViewId) return;
     status.classList.add('hidden');
     panel.classList.remove('hidden');
+    locateSection();
   } catch (error) {
     if (viewId !== communityViewId) return;
     status.textContent = userErrorMessage(error);
@@ -3695,9 +3706,9 @@ async function setCommunityTab(tab, load = true) {
   }
 }
 
-function openCommunity(tab = 'plaza', load = true) {
+function openCommunity(tab = 'plaza', load = true, section = null) {
   showOverlay('communityModal', normalizeCommunityTab(tab) + 'Tab');
-  return setCommunityTab(tab, load);
+  return setCommunityTab(tab, load, section);
 }
 
 function communityProfileEdited() {
@@ -3707,13 +3718,10 @@ function communityProfileEdited() {
     el('communityBio').value !== (bio || '');
 }
 
-// 等勋章墙真正渲染后再定位，保留同一页面中尚未保存的资料。
-async function openCommunityProfileAwards() {
+// 直达作品和勋章时，不覆盖同一页面中尚未保存的笔名和签名。
+function openProfileSection(id) {
   if (!communityProfileEdited()) communityLoaded.delete('profile');
-  await openCommunity('profile');
-  if (el('communityModal').open && communityTab === 'profile' && !communityDetailReturnTab && communityLoaded.has('profile')) {
-    scrollToSection(el('communityProfileAwards'));
-  }
+  return openCommunity('profile', true, el(id));
 }
 
 function openCommunityCreator(creatorId) {
@@ -3749,11 +3757,18 @@ communityTabs.forEach((button, index) => {
     communityTabs[next].click();
   };
 });
-el('communityRetry').onclick = () => {
-  el(communityTab + 'Tab').focus({ preventScroll: true });
-  setCommunityTab(communityTab);
-};
-el('btnCommunity').onclick = () => openCommunity('plaza');
+// WebKit 触屏点击不会自动聚焦按钮。先标记入口，原生 dialog 关闭时才能还焦。
+function bindNovelShortcut(id, activate) {
+  const button = el(id);
+  button.onclick = () => {
+    button.focus({ preventScroll: true });
+    activate();
+  };
+}
+bindNovelShortcut('btnCommunity', () => openCommunity('plaza'));
+bindNovelShortcut('btnActivity', () => openCommunity('activity'));
+bindNovelShortcut('btnMyWorks', () => openProfileSection('myWorksTitle'));
+bindNovelShortcut('btnMessages', () => openMessageCenter(true));
 el('closeCommunity').onclick = closeCommunity;
 el('communityModal').addEventListener('click', (event) => {
   if (event.target === el('communityModal')) closeCommunity();
@@ -6171,8 +6186,6 @@ el('btnAdmin').onclick = async () => {
   panel.scrollIntoView({block:'start'});
   await refreshAdminData();
 };
-
-el('btnMessages').onclick = () => openMessageCenter(true);
 
 el('markAllRead').onclick = async () => {
   const mark = el('markAllRead');

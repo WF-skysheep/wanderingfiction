@@ -12,6 +12,17 @@ test('网页邮件验证码与重发流程', async () => {
   }
 });
 
+test('网页三大入口和窄屏导航与实际顺序相符', async () => {
+  assert.match(await ask('网站有哪些功能？'), /流浪小说、练笔工坊和人生进度条/);
+  for (const text of [CORE_GUIDE, await ask('练笔工坊在哪里？')]) {
+    assert.match(text, /练笔工坊.*流浪小说.*人生进度条.*之间/);
+    assert.match(text, /窄屏.*练笔档案.*墨滴商城/);
+  }
+  for (const text of [CORE_GUIDE, await ask('怎么打开我的作品？')]) {
+    assert.match(text, /接力广场.*追更动态.*我的作品.*消息中心/);
+  }
+});
+
 test('网页大厅筛选与本机阅读进度', async () => {
   for (const text of [CORE_GUIDE, await ask('在哪里找我写过的小说？')]) {
     assert.match(text, /书名或创建者用户名/);

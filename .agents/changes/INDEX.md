@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 19:40 | `fullstack` | `committed-local` | 小说、练笔、人生统一四栏与标题，直达追更动态和我的作品，修正手机标签、弹窗还焦和助手指路 | [2026-12-19-1940-three-workspaces-navigation.md](./2026-12-19-1940-three-workspaces-navigation.md) |
 | 2026-12-19 19:26 | `frontend` | `deployed-aliyun` | 全站助手长答从首行读，回看、重开及跨页同步保留位置，软键盘避让并改善横屏和多行输入 | [2026-12-19-1926-assistant-reading-and-viewport.md](./2026-12-19-1926-assistant-reading-and-viewport.md) |
 | 2026-12-19 19:15 | `fullstack` | `deployed-aliyun` | 修正邮件验证码收到后仍需第二张图形码的提交阻塞，重发按真实时间倒计时，保留垃圾箱提醒 | [2026-12-19-1915-email-form-verification.md](./2026-12-19-1915-email-form-verification.md) |
 | 2026-12-19 19:06 | `frontend` | `deployed-aliyun` | 横屏阅读优先显示正文，进度变长不挤动工具栏，长书名自适应，触屏按钮保持 44px | [2026-12-19-1906-reader-compact-landscape.md](./2026-12-19-1906-reader-compact-landscape.md) |

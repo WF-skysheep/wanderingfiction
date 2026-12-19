@@ -619,14 +619,85 @@ body[data-wf-page="life"]:has(#authGate.hidden) .topbar.writing-page-banner {
   border-radius: var(--wf-radius-md);
 }
 
-.writing-page :is(.collaboration-tab, .tab):not(.active) { color: var(--home-muted); }
+.writing-page {
+  --module-title-size: clamp(22px, 2.65vw, 32px);
+}
+
+/* 三个工作区共用四栏。小说快捷操作打开弹窗，只有页内分区吸顶并标记选中。 */
+.writing-page .module-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  border-bottom: 1px solid var(--wf-border-strong);
+  background: var(--wf-bg);
+}
+.writing-page .module-nav[role="tablist"] {
+  position: sticky;
+  top: 0;
+  z-index: var(--wf-z-sticky);
+}
+body.writing-page[data-wf-page] .module-nav > button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 48px;
+  margin-bottom: -1px;
+  padding: 7px 6px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: var(--wf-radius-sm) var(--wf-radius-sm) 0 0;
+  background: transparent;
+  color: var(--wf-muted);
+  box-shadow: none;
+  font-size: var(--wf-text-md);
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+.module-nav > button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+body.writing-page[data-wf-page] .module-nav > button:hover:not(:disabled) {
+  color: var(--wf-text);
+  background: var(--wf-surface);
+  box-shadow: none;
+}
+body.writing-page[data-wf-page] .module-nav > button[aria-selected="true"]:enabled {
+  color: var(--wf-primary-ink);
+  border-bottom-color: var(--wf-primary);
+  background: var(--wf-primary-soft);
+}
+body.writing-page[data-wf-page] .module-nav > button:focus-visible {
+  outline: 2px solid var(--wf-focus);
+  outline-offset: -3px;
+}
+@media (max-width: 720px) {
+  .writing-page { --module-title-size: clamp(20px, 6vw, 22px); }
+  .writing-page .module-nav { gap: 2px; }
+  .module-nav .tab-extra { display: none; }
+  body.writing-page[data-wf-page] .module-nav > button {
+    flex-direction: column;
+    gap: 3px;
+    padding: 5px 1px;
+    font-size: 12px;
+  }
+}
+
+.writing-page .collaboration-tab:not(.active) { color: var(--home-muted); }
 .writing-page .collaboration-tab.active {
   color: var(--home-accent-ink);
   background: var(--home-accent-soft);
-}
-
-.writing-page .collaboration-tab.active,
-.writing-page .tab.active {
   border-color: var(--home-border);
 }
 

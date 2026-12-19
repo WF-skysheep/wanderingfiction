@@ -13,10 +13,10 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=46">
+  <link rel="stylesheet" href="./wf.css?v=47">
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./site-writing.css?v=20261219-entry1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261219-sections1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=6"></script>
@@ -60,14 +60,10 @@
           <p class="desc">写新开篇，或接力续写故事。</p>
           <p class="banner-pitch" id="bannerPitch">多人接力续写 · 段落评论 · 写作勋章</p>
         </div>
-        <section id="mainNav" class="writing-menu hidden">
-          <div class="btn-row">
-            <button class="soft" id="btnCommunity" type="button">接力广场</button>
-            <button class="soft" id="btnMessages" type="button">消息中心<span id="msgDot" class="dot" aria-hidden="true"></span></button>
-            <button class="soft hidden" id="btnAdmin" type="button" aria-controls="adminPanel" aria-expanded="false">管理员台</button>
-            <button class="ghost" id="btnLogout" type="button">退出登录</button>
-          </div>
-        </section>
+        <div id="accountActions" class="btn-row hidden">
+          <button class="soft hidden" id="btnAdmin" type="button" aria-controls="adminPanel" aria-expanded="false">管理员台</button>
+          <button class="ghost" id="btnLogout" type="button">退出登录</button>
+        </div>
       </div>
     </section>
 
@@ -177,8 +173,26 @@
       </form>
     </section>
 
+    <section id="writingAwardStrip" class="award-strip hidden" aria-label="写作字数与勋章进度"></section>
     <section id="appArea" class="grid hidden">
-      <section id="writingAwardStrip" class="award-strip hidden" aria-label="写作字数与勋章进度"></section>
+      <nav id="mainNav" class="module-nav" aria-label="流浪小说快捷操作">
+        <button type="button" id="btnCommunity" aria-haspopup="dialog" aria-controls="communityModal">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4C6 2.6 3.7 2.5 1.5 3.1v9.2c2.3-.6 4.6-.5 6.5.9 1.9-1.4 4.2-1.5 6.5-.9V3.1C12.3 2.5 10 2.6 8 4Zm0 0v9"/></svg>
+          <span>接力广场</span>
+        </button>
+        <button type="button" id="btnActivity" aria-haspopup="dialog" aria-controls="communityModal">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 7.5a6 6 0 1 1 1.8 4.6M2.5 3.9v3.6h3.6M8.5 5v3.3l2.2 1.4"/></svg>
+          <span>追更动态</span>
+        </button>
+        <button type="button" id="btnMyWorks" aria-haspopup="dialog" aria-controls="communityModal">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="1.8" width="10.5" height="12.4" rx="1.6"/><path d="M6 2v12m2.3-8.6h3"/></svg>
+          <span>我的作品</span>
+        </button>
+        <button type="button" id="btnMessages" aria-haspopup="dialog" aria-controls="msgModal">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 11.8c1.3-1.5 1.7-2.3 1.7-5a4.3 4.3 0 0 1 8.6 0c0 2.7.4 3.5 1.7 5ZM6.6 14a2 2 0 0 0 2.8 0M8 1v1.5"/></svg>
+          <span>消息中心<span id="msgDot" class="dot"><span class="visually-hidden">有未读消息</span></span></span>
+        </button>
+      </nav>
       <section id="creatorWorkspace" class="creator-workspace hidden" aria-labelledby="creatorWorkspaceTitle">
         <h2 id="creatorWorkspaceTitle">继续写作</h2>
         <div id="creatorWorkspaceContent" class="workspace-grid"></div>
@@ -419,7 +433,7 @@
           <section id="communityProfileAwards" class="community-profile-awards"></section>
 
           <section class="community-my-projects">
-            <h3>我的作品</h3>
+            <h3 id="myWorksTitle" tabindex="-1">我的作品</h3>
             <div id="communityMyProjects" class="community-detail-projects"></div>
           </section>
 
@@ -566,6 +580,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=55"></script>
+  <script defer src="./wf.js?v=56"></script>
 </body>
 </html>

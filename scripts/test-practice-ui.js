@@ -160,6 +160,11 @@ async function exercise(account, other, texts) {
   check(doc().documentElement.scrollWidth <= 390, '练笔工坊手机竖屏横向溢出');
   check(!visible('#authGate'), '登录后应隐藏门禁');
   check(qa('#tabBar .tab').length === 4, '应有四个主标签');
+  const phoneTabs = qa('#tabBar .tab');
+  check(phoneTabs.every(tab => Math.abs(tab.offsetWidth - phoneTabs[0].offsetWidth) <= 1 &&
+    tab.querySelector('svg[aria-hidden="true"]') && tab.innerText.trim().length === 4), '小屏用四个等宽、带图标的四字标签');
+  check(q('#tab-history').getAttribute('aria-label') === '练笔档案与成长' &&
+    q('#tab-store').getAttribute('aria-label') === '墨滴权益商城', '窄屏保留完整的无障碍标签名');
   const practiceBanner = q('.practice-banner');
   check(practiceBanner.getBoundingClientRect().height <= 60, '登录后练笔页首应压缩成标题与余额行');
   check(!visible('.practice-banner .banner-pitch'), '登录后不再重复展示营销式介绍');
