@@ -110,13 +110,19 @@ async function exercise(today, admin) {
   check(q('#homeTasks').textContent.includes('0 / 1') && !q('main').textContent.includes('校对全文'), '仅展示清单计数');
   check(q('#homePractice').textContent.includes('墨滴'), '首页保留工坊进度摘要');
   const entries = [...doc().querySelectorAll('.banner-actions a')];
+  const headline = q('#writingTitle');
+  check(getComputedStyle(headline).marginBlockStart === '0px' && getComputedStyle(headline).marginBlockEnd === '0px' &&
+    getComputedStyle(headline.querySelector('span')).color !== getComputedStyle(headline).color,
+  '首页标题不用浏览器默认边距，标点保留主题色');
+  check(getComputedStyle(q('.banner-actions')).borderTopWidth === '1px' &&
+    entries.every(link => getComputedStyle(link).borderBottomWidth === '1px'), '首页入口分隔线应实际绘制');
   check(entries.map(link => link.getAttribute('href')).join(',') === 'wf.html,practice.html,life.html', '首页保留三个直达入口');
   check(entries.every(link => getComputedStyle(link.querySelector('strong')).display === 'block'
     && getComputedStyle(link.querySelector('small')).display === 'block'), '首页入口标题和说明按层级分行');
   check(entries.every(link => getComputedStyle(link).textDecorationLine === 'none'
     && getComputedStyle(link.querySelector('small')).color !== getComputedStyle(link.querySelector('strong')).color),
   '首页入口不沿用浏览器蓝紫下划线，标题与说明形成清晰层级');
-  for (const [w, h] of [[320, 568], [390, 844], [667, 375], [844, 390], [1440, 900]]) {
+  for (const [w, h] of [[320, 568], [390, 844], [568, 320], [667, 375], [844, 390], [1440, 900]]) {
     frame.width = w;
     frame.height = h;
     await until(() => frame.contentWindow.innerWidth === w, '等待首页视口变化');
@@ -127,7 +133,7 @@ async function exercise(today, admin) {
       return rect.top >= 0 && rect.bottom <= h && rect.left >= 0 && rect.right <= w && rect.height >= 44;
     }) && doc().documentElement.scrollWidth <= w, w + ' × ' + h + ' 首屏三个入口完整可见且可点');
     if (w < h) {
-    check(entries[0].getBoundingClientRect().top < h * 0.4, w + ' × ' + h + ' 主要入口不应被大段顶部留白推低');
+      check(entries[0].getBoundingClientRect().top < h * 0.4, w + ' × ' + h + ' 主要入口不应被大段顶部留白推低');
       check(actions.getBoundingClientRect().bottom <= art.getBoundingClientRect().top, '竖屏优先显示三个入口，而不是壁画');
       check(!visible('.home-nav'), '手机首页只显示一组功能入口');
     } else {

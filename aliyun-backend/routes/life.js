@@ -239,20 +239,16 @@ function registerLifeRoutes(app, ctx) {
     return walk(nodeId, 0);
   }
 
-  // 目标下尚未完成、且会阻塞目标完成的子项数量；可重复执行的事情与长期目标不阻塞。
-  function pendingChildCount(nodeId, userId) {
-    return Number(
-      db
-        .prepare(
-          `SELECT COUNT(*) AS n
-           FROM life_nodes
-           WHERE parent_id = ? AND owner_id = ?
-             AND NOT (kind = 'task' AND repeat_mode = 'daily')
-             AND NOT (kind = 'goal' AND is_ongoing = 1)
-             AND status <> 'completed'`
-        )
-        .get(nodeId, userId).n || 0
-    );
+  // 阶段目标只能包含任务和子阶段。子阶段未完成就阻塞父级，完成后本身就算一次性进度。
+  // 展示和领取共用同一判断，领取事务只读取直系子项，不在写锁内汇总整棵树和积分历史。
+  function childRequirements(kids) {
+    let pending = 0;
+    let repeatChildCount = 0;
+    for (const kid of kids) {
+      if (isDailyTask(kid)) repeatChildCount += 1;
+      else if (kid.status !== 'completed' && !(kid.kind === 'goal' && kid.is_ongoing)) pending += 1;
+    }
+    return { pending, repeatChildCount, repeatOnly: repeatChildCount > 0 && repeatChildCount === kids.length };
   }
 
   function hasOngoingChild(nodeId, userId) {
@@ -369,10 +365,6 @@ function registerLifeRoutes(app, ctx) {
       const ongoing = row.kind === 'goal' && Boolean(row.is_ongoing);
       let total = 0;
       let done = 0;
-      let pending = 0;
-      let repeatChildCount = 0;
-      let hasDailyRepeat = false;
-      let completedGoalCount = 0;
       // 这棵子树里已获得的积分：自己 + 所有下级
       let earned = Number(awardByNode.get(row.id) || 0);
       const recentDayPoints = new Map(recentPointsByNode.get(row.id) || []);
@@ -388,12 +380,6 @@ function registerLifeRoutes(app, ctx) {
         for (const dayKey of kidStats.recentActiveDays) {
           recentActiveDays.add(dayKey);
         }
-        hasDailyRepeat = hasDailyRepeat || isDailyTask(kid) ||
-          (!(kid.kind === 'goal' && kid.is_ongoing) && kidStats.hasDailyRepeat);
-        completedGoalCount += kidStats.completedGoalCount;
-        if (kid.kind === 'goal' && !kid.is_ongoing && kid.status === 'completed') completedGoalCount += 1;
-        if (isDailyTask(kid)) repeatChildCount += 1;
-        else if (!(kid.kind === 'goal' && kid.is_ongoing) && kid.status !== 'completed') pending += 1;
       }
       const isLeaf = kids.length === 0;
       const countable =
@@ -405,10 +391,7 @@ function registerLifeRoutes(app, ctx) {
       const value = {
         total,
         done,
-        pending,
-        repeatChildCount,
-        hasDailyRepeat,
-        completedGoalCount,
+        ...childRequirements(kids),
         childCount: kids.length,
         earned,
         recentDayPoints,
@@ -432,8 +415,7 @@ function registerLifeRoutes(app, ctx) {
           : row.status === 'completed'
             ? 100
             : 0;
-      const repeatOnlyGoal = !ongoing && row.kind === 'goal' && stat.childCount > 0 && stat.hasDailyRepeat &&
-        stat.pending === 0 && stat.total === 0 && stat.completedGoalCount === 0;
+      const repeatOnlyGoal = !ongoing && row.kind === 'goal' && stat.repeatOnly;
       const canComplete =
         !ongoing &&
         row.status === 'active' &&
@@ -1797,12 +1779,14 @@ function registerLifeRoutes(app, ctx) {
         if (node.is_ongoing) {
           return { ok: false, code: 409, error: '长期目标没有完成状态，可以通过其下的事情持续积累积分' };
         }
-        const goalSummary = buildTree(userId).nodes.find((item) => item.id === node.id);
-        const pending = pendingChildCount(node.id, userId);
+        const kids = db.prepare(
+          'SELECT kind, repeat_mode, is_ongoing, status FROM life_nodes WHERE parent_id = ? AND owner_id = ?'
+        ).all(node.id, userId);
+        const { pending, repeatOnly } = childRequirements(kids);
         if (pending > 0) {
           return { ok: false, code: 409, error: `还有 ${pending} 个子项没有完成，暂时不能完成这个目标` };
         }
-        if (goalSummary?.repeatOnly) {
+        if (repeatOnly) {
           return { ok: false, code: 409, error: '每日重复事情不会自动完成阶段目标，请先添加一次性子项' };
         }
         db.prepare(

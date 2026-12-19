@@ -195,11 +195,28 @@ async function run() {
       parentId: nestedRepeatChild, kind: 'task', title: '每日冥想', points: 0, repeat: 'daily', isRoutine: false,
     });
     tree = await treeOf(alice);
-    assert.equal(nodeById(tree, nestedRepeatChild).repeatOnly, true, 'repeat-only state propagates through descendants');
+    assert.equal(nodeById(tree, nestedRepeatChild).repeatOnly, true, 'a nested stage with only a habit waits for a one-time item');
+    assert.equal(nodeById(tree, nestedRepeatStage).pendingCount, 1, 'parent must wait for unfinished child stage');
+    assert.equal(nodeById(tree, nestedRepeatStage).repeatOnly, false);
     assert.equal(nodeById(tree, nestedRepeatChild).readyToClaim, false);
     assert.equal((await call(`/wf/api/life/nodes/${nestedRepeatChild}/complete`, {
       method: 'POST', cookie: alice,
     })).response.status, 409, 'nested repeat-only stage is also blocked server-side');
+    const mixedStage = await createNode(alice, { track: 'side', kind: 'goal', title: '验收阶段', points: 0 });
+    for (const title of ['晨读', '摘录']) {
+      await createNode(alice, { parentId: mixedStage, kind: 'task', title, repeat: 'daily', isRoutine: false, points: 0 });
+    }
+    const finishStage = id => call(`/wf/api/life/nodes/${id}/complete`, { method: 'POST', cookie: alice });
+    assert.equal((await finishStage(mixedStage)).response.status, 409, 'two daily tasks alone cannot finish a stage');
+    const checkpoint = await createNode(alice, { parentId: mixedStage, kind: 'goal', title: '手动检查', points: 0 });
+    assert.equal((await finishStage(mixedStage)).response.status, 409, 'unfinished subgoal blocks its parent');
+    const completed = await finishStage(checkpoint);
+    assert.equal(completed.response.status, 200, 'empty checkpoint can be completed by hand');
+    const parent = nodeById(completed.data.tree, mixedStage);
+    assert.equal(parent.readyToClaim, true, 'a completed subgoal counts alongside habits');
+    assert.equal(parent.repeatChildCount, 2);
+    assert.equal(parent.repeatOnly, false);
+    assert.equal((await finishStage(mixedStage)).response.status, 200);
 
     // 4. 每日清单：规划与执行分离（目标里新建的事情默认不塞进今天，需主动排期或显式传 planDate）；只能排具体事情，且不能重复
     const goalScheduled = await schedule(alice, today, career);
