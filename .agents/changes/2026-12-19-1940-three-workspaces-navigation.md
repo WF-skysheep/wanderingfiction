@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 19:40:37 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "9274676"
 summary: "小说、练笔、人生统一四栏与标题，直达追更动态和我的作品，修正手机标签、弹窗还焦和助手指路"
 files_changed:
@@ -49,7 +49,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 通过。助手用例 9/9。
 - 隔离 Chromium 与 WebKit 各 18 组 320 至 1440px，三个模块均无横向溢出且四项等宽高 48px。普通账号、管理员、长用户名、未读点、勋章及大量字数和待办计数复核。390px 练笔由 74/112/99/74 变为四个 90px。桌面小说书架起点从第一版四栏的 327px 提前至 252px。
 - 普通与减少动效，触摸图标和键盘打开四个小说入口、关闭还焦、资料失败重试、定位列表与未保存签名保护通过。两引擎 12 轮宽高变动复查练笔和人生分区起点与阅读位置，0 次漂移。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `58b08a8a2e` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r18-58b08a8a.1HwkkpAI`。
+- SQLite 在线备份及检查通过，PM2 重载后健康检查通过。14 个变更文件 SHA256，与 Git 一致。五页旧 ETag 200 和新 ETag 304，6 个正式网址、22 个资源、认证配置、助手状态均核对。
+- 正式站 Chromium 与 WebKit 各复查五页的 320×568、390×844、667×375，三入口顺序、访客不显示业务控制、页头不溢出、练笔回跳、垃圾箱提醒通过。无资源错误、页面异常或写请求。已有真实登录窗口仍不可用，登录后的四栏导航、个人资料及快捷操作仅完成隔离账号验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
