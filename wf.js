@@ -5414,7 +5414,32 @@ function giftReturnInk(gift) {
   return Math.floor(Number(gift?.costInk || 0) / 2);
 }
 
-let giftSendState = { lineId: '', seq: 0, gifts: GIFT_FALLBACK_CATALOG, selected: '', request: 0, busy: false };
+let giftSendState;
+const pendingGifts = new Map();
+
+function pendingGift(key) {
+  if (pendingGifts.has(key)) return pendingGifts.get(key);
+  try {
+    const item = JSON.parse(localStorage.getItem(key));
+    if (/^[a-f0-9]{32}$/.test(item?.requestId) && typeof item.giftKey === 'string' &&
+        typeof item.message === 'string') return item;
+  } catch { /* 本页仍可重试 */ }
+  return null;
+}
+
+function saveGiftIntent(view, intent) {
+  view.intent = intent;
+  if (intent) pendingGifts.set(view.key, intent);
+  else if (pendingGifts.get(view.key)?.requestId === view.requestId) pendingGifts.delete(view.key);
+  try {
+    if (intent) localStorage.setItem(view.key, JSON.stringify(intent));
+    else if (JSON.parse(localStorage.getItem(view.key))?.requestId === view.requestId) localStorage.removeItem(view.key);
+  } catch { /* 存储不可用时仍按原编号重试。 */ }
+}
+
+function showingGift(view) {
+  return view === giftSendState && state.user?.id === view.owner && el('giftSendDialog').open;
+}
 
 function ensureGiftSendDialog() {
   let dialog = el('giftSendDialog');
@@ -5436,6 +5461,7 @@ function ensureGiftSendDialog() {
           <textarea id="giftMessage" class="gift-message" maxlength="120" rows="3" placeholder="写一句赠言给作者…"></textarea>
           <p class="gift-dialog-status" id="giftSendStatus" role="status"></p>
           <div class="row gift-dialog-actions">
+            <a id="giftLedger" href="practice.html#ledger" target="_blank" rel="noopener" hidden>核对墨滴流水</a>
             <button type="button" class="ghost" id="cancelGiftSend">取消</button>
             <button type="button" id="confirmGiftSend" disabled>赠送</button>
           </div>
@@ -5484,8 +5510,57 @@ function renderGiftOptions() {
     };
     root.appendChild(button);
   }
+  syncGiftButtons();
+}
+
+function syncGiftButtons() {
+  const view = giftSendState;
+  const locked = view.busy || Boolean(view.intent) || view.delivered;
+  el('giftMessage').readOnly = locked;
+  el('giftOptions').querySelectorAll('button').forEach(button => { button.disabled = locked; });
+  el('giftLedger').hidden = !view.intent && !view.delivered;
   const confirm = el('confirmGiftSend');
-  if (confirm) confirm.disabled = giftSendState.busy || !giftSendState.selected;
+  confirm.disabled = view.busy || !view.selected;
+  confirm.textContent = view.busy ? (view.checking ? '核对中…' : '赠送中…')
+    : view.intent ? '重试原赠礼' : view.delivered ? '再送一份' : '赠送';
+}
+
+function showGiftReceipt(view, result) {
+  if (result.inkBalance !== undefined) {
+    rememberInkBalance(result.inkBalance);
+    el('giftBalance').textContent = '当前墨滴余额：' + result.inkBalance + ' 墨滴';
+  }
+  refreshLineGiftSummary(view.lineId, result.continuationGiftSummary);
+  communityLoaded.delete('plaza');
+}
+
+async function checkGiftReceipt(view) {
+  view.checking = view.busy = true;
+  syncGiftButtons();
+  const status = el('giftSendStatus');
+  status.textContent = '正在核对上次赠礼…';
+  try {
+    const result = await api('/continuations/' + encodeURIComponent(view.lineId) + '/gifts?requestId=' + view.intent.requestId);
+    if (!showingGift(view)) return;
+    showGiftReceipt(view, result);
+    if (result.giftId) {
+      saveGiftIntent(view, null);
+      view.delivered = true;
+      status.textContent = '已核对，上一笔赠礼已送达，无需重试。';
+      status.classList.remove('err');
+    } else {
+      status.textContent = '暂未查到结果，可重试原赠礼。相同编号只扣一次墨滴。';
+    }
+  } catch {
+    if (!showingGift(view)) return;
+    status.textContent = '还没核实结果，请联网后重试原赠礼或核对流水。';
+    status.classList.add('err');
+  } finally {
+    if (showingGift(view)) {
+      view.checking = view.busy = false;
+      syncGiftButtons();
+    }
+  }
 }
 
 async function openGiftSend(lineId, seq) {
@@ -5493,23 +5568,24 @@ async function openGiftSend(lineId, seq) {
   const project = projectById(state.selectedProjectId);
   const line = project?.continuations?.find((item) => item.id === lineId);
   const numSeq = Number(seq) || 0;
-  const request = ++giftSendState.request;
-  giftSendState.lineId = lineId;
-  giftSendState.seq = numSeq;
-  giftSendState.gifts = GIFT_FALLBACK_CATALOG;
-  giftSendState.selected = GIFT_FALLBACK_CATALOG[0].key;
-  giftSendState.busy = false;
+  const owner = state.user.id;
+  const key = 'wf_pending_gift_v1:' + owner + ':' + lineId;
+  const intent = pendingGift(key);
+  const view = giftSendState = {
+    owner, lineId, seq: numSeq, key, intent, requestId: intent?.requestId, gifts: GIFT_FALLBACK_CATALOG,
+    selected: intent?.giftKey || GIFT_FALLBACK_CATALOG[0].key, busy: false,
+  };
   el('giftSendMeta').textContent = `赠给第 ${numSeq || 1} 段作者${line?.authorName ? ' · ' + line.authorName : ''}`;
   el('giftBalance').textContent = '正在读取墨滴余额…';
   el('giftSendStatus').textContent = '';
   el('giftSendStatus').classList.remove('err');
-  el('giftMessage').value = '';
-  setButtonBusy(el('confirmGiftSend'), false);
+  el('giftMessage').value = intent?.message || '';
   renderGiftOptions();
   if (!dialog.open) dialog.showModal();
+  if (intent) return checkGiftReceipt(view);
   try {
     const data = await api('/ink/store');
-    if (request !== giftSendState.request || !dialog.open || giftSendState.lineId !== lineId) return;
+    if (!showingGift(view) || view.requestId) return;
     const gifts = Array.isArray(data?.catalog?.gifts) && data.catalog.gifts.length
       ? data.catalog.gifts
       : GIFT_FALLBACK_CATALOG;
@@ -5522,7 +5598,7 @@ async function openGiftSend(lineId, seq) {
     el('giftBalance').textContent = `当前墨滴余额：${balance} 墨滴`;
     renderGiftOptions();
   } catch (error) {
-    if (request !== giftSendState.request || !dialog.open || giftSendState.lineId !== lineId) return;
+    if (!showingGift(view) || view.requestId) return;
     el('giftBalance').textContent = '墨滴余额暂时无法读取，提交时仍会校验';
     el('giftSendStatus').textContent = userErrorMessage(error);
     el('giftSendStatus').classList.add('err');
@@ -5546,42 +5622,48 @@ function refreshLineGiftSummary(continuationId, summary) {
 
 async function submitGift() {
   const dialog = el('giftSendDialog');
-  if (!dialog?.open || giftSendState.busy || !giftSendState.lineId || !giftSendState.selected) return;
-  const confirmBtn = el('confirmGiftSend');
+  const view = giftSendState;
+  if (!dialog?.open || !showingGift(view) || view.busy || !view.lineId || !view.selected) return;
+  if (view.delivered || (!view.intent && pendingGift(view.key))) return openGiftSend(view.lineId, view.seq);
   const status = el('giftSendStatus');
-  const lineId = giftSendState.lineId;
   const message = el('giftMessage').value.trim();
   if (message.length > 120) {
     status.textContent = '赠言不能超过 120 个字符';
     status.classList.add('err');
     return;
   }
-  giftSendState.busy = true;
+  if (!view.intent) {
+    view.requestId = newRequestId();
+    saveGiftIntent(view, { giftKey: view.selected, message, requestId: view.requestId });
+  }
+  view.busy = true;
   status.textContent = '正在赠送…';
   status.classList.remove('err');
-  setButtonBusy(confirmBtn, true, '赠送中…');
+  syncGiftButtons();
   try {
-    const result = await api('/continuations/' + encodeURIComponent(lineId) + '/gifts', {
-      method: 'POST',
-      body: { giftKey: giftSendState.selected, message },
+    const result = await api('/continuations/' + encodeURIComponent(view.lineId) + '/gifts', {
+      method: 'POST', body: view.intent,
+      signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(18000) : undefined,
     });
-    if (result?.inkBalance !== undefined) rememberInkBalance(result.inkBalance);
-    refreshLineGiftSummary(lineId, result?.continuationGiftSummary);
-    communityLoaded.delete('plaza');
-    toast('文房赠礼已送达');
-    if (dialog.open) dialog.close();
+    if (!result?.ok || !result.gift?.id) throw new Error('未收到赠礼结果');
+    if (!showingGift(view)) return;
+    saveGiftIntent(view, null);
+    showGiftReceipt(view, result);
+    dialog.close();
+    toast(result.replayed ? '已核对原赠礼，没有重复扣款' : '文房赠礼已送达');
   } catch (error) {
-    const messageText = userErrorMessage(error);
-    if (dialog.open) {
-      status.textContent = messageText;
-      status.classList.add('err');
+    if (!showingGift(view)) return;
+    if (view.intent && (!error.responseReceived || error.status >= 500 || error.status === 408)) {
+      await checkGiftReceipt(view);
+      return;
     }
-    toast(messageText, true);
+    saveGiftIntent(view, null);
+    status.textContent = userErrorMessage(error);
+    status.classList.add('err');
   } finally {
-    giftSendState.busy = false;
-    if (confirmBtn.isConnected) {
-      setButtonBusy(confirmBtn, false);
-      confirmBtn.disabled = !giftSendState.selected;
+    if (showingGift(view)) {
+      view.busy = false;
+      syncGiftButtons();
     }
   }
 }

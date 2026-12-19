@@ -2074,7 +2074,7 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
 .modal-head .muted { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .form-grid .wide { grid-column: 1 / -1; }
-#rewardConflict {
+#nodeConflict, #rewardConflict {
   padding: 10px 12px;
   border-inline-start: 3px solid var(--wf-gold);
   background: var(--life-surface-2);
@@ -2085,7 +2085,8 @@ body[data-wf-page="life"].life-modal-open .wfai-root { display: none; }
 }
 #rewardConflict details { margin-top: 6px; }
 #rewardConflict summary { color: var(--wf-gold); cursor: pointer; }
-#rewardConflict p { margin: 4px 0; white-space: pre-wrap; }
+#nodeConflict p, #rewardConflict p { margin: 4px 0; white-space: pre-wrap; }
+#nodeConflict button { margin: 6px 8px 0 0; min-height: 44px; }
 
 .form-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--life-border); }
 .form-actions .spacer { flex: 1 1 auto; }

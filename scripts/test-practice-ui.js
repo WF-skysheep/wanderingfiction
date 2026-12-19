@@ -533,9 +533,16 @@ async function exercise(account, other, texts) {
   const draft = await api('writing-drafts/opening');
   check(draft.draft && draft.draft.title === '账本里的名字', '开篇草稿应写入账号');
   check(String(draft.draft.content || '').includes(PASSAGE), '默认应附带 AI 引文段');
+  q('#transferCloseBtn').click();
+  buttonByText(q('#reportActions'), '一键转入流浪小说新开篇').click();
   q('#transferConfirmBtn').click();
   await until(() => visible('#transferConflict'), '已有草稿时应提示冲突');
   check(text('#transferConflictText').includes('账本里的名字'), '冲突提示应展示已有草稿书名');
+  await api('writing-drafts/opening', 'POST', { openingMode: 'ai', aiRequirement: '第二个窗口刚写的创作要求' });
+  q('#transferForceBtn').click();
+  await until(() => text('#transferConflictText').includes('第二个窗口刚写的创作要求'), '核对期间的新要求需二次确认');
+  check(!visible('#transferSuccess') && (await api('writing-drafts/opening')).draft.aiRequirement === '第二个窗口刚写的创作要求',
+    '旧确认没有覆盖最新开篇');
   q('#transferForceBtn').click();
   await until(() => visible('#transferSuccess'), '确认覆盖后应成功');
   q('#transferCloseBtn').click();
@@ -711,8 +718,22 @@ async function exercise(account, other, texts) {
   await until(() => qa('#giftOptions [data-gift-key]').length === 4, '应展示四档文房礼物');
   await until(() => !q('#confirmGiftSend').disabled, '默认选中礼物后应可赠送');
   type('#giftMessage', '这一段写得真好。');
+  const giftWindow = frame.contentWindow;
+  const send = giftWindow.fetch.bind(giftWindow);
+  let sent = 0;
+  giftWindow.fetch = async (url, init) => {
+    const response = await send(url, init);
+    if (init?.method === 'POST' && String(url).endsWith('/gifts') && response.ok) {
+      sent++;
+      return new giftWindow.Response('{}', { headers: { 'Content-Type': 'application/json' } });
+    }
+    return response;
+  };
   q('#confirmGiftSend').click();
-  await until(() => !q('#giftSendDialog').open, '赠送成功后弹窗应关闭');
+  await until(() => text('#confirmGiftSend') === '再送一份', '丢回执后应自动核对赠礼');
+  check(sent === 1 && text('#giftSendStatus').includes('已送达') && visible('#giftLedger'), '核对回执不应再次送礼');
+  giftWindow.fetch = send;
+  q('#giftSendDialog').close();
   await until(() => qa('.gift-summary').length > 0, '段落应显示礼物汇总条');
   check(text('.gift-summary').includes('墨'), '礼物汇总应展示礼物徽记');
 
@@ -739,6 +760,32 @@ async function exercise(account, other, texts) {
     '再次打开后题卡、已练题数、批改余量和报告应一致');
   await load('wf.html?project=' + novel.projectId, '.js-reader', 1440, 900);
   await until(() => qa('#projectDetail .practice-title-pill').length > 0, '桌面应展示双称号');
+
+  // 关闭原标签页后，只能找回本账号待确认的稿件，用户核对前不得覆盖云端。
+  await load('practice.html', '#customList .prompt-link', 390, 844);
+  const promptId = q('#customList .prompt-card').dataset.promptId;
+  q('#customList .prompt-link').click();
+  await until(() => visible('#draftEditor'), '打开自选题');
+  const draftBefore = (await api('practice/prompts/' + promptId)).session.draftContent;
+  const offline = frame.contentWindow.fetch.bind(frame.contentWindow);
+  frame.contentWindow.fetch = (url, init) => String(url).endsWith('/draft') && init?.method === 'PUT'
+    ? Promise.resolve(new Response('{}', { status: 503 })) : offline(url, init);
+  type('#draftEditor', '断线时写下的段落');
+  q('#saveDraftBtn').click();
+  await until(() => text('#saveDraftBtn') === '重试保存' && visible('#copyDraftBtn'), '保存失败应提供重试和复制');
+  for (const key of Object.keys(sessionStorage)) {
+    if (key.startsWith('wf_practice_draft_v1:')) sessionStorage.removeItem(key);
+  }
+  await load('practice.html', '#draftRecovery button', 390, 844);
+  q('#draftRecovery button').click();
+  await until(() => visible('#compareDraftBtn'), '重开后应核对未同步的正文');
+  check((await api('practice/prompts/' + promptId)).session.draftContent === draftBefore, '用户选择前不应写回');
+  q('#compareDraftBtn').click();
+  check(text('#deviceDraftText') === '断线时写下的段落', '未找回本机稿');
+  q('#chooseDeviceDraft').click();
+  await until(() => text('#draftStatus').includes('草稿已保存'), '采用本机稿后应同步');
+  check((await api('practice/prompts/' + promptId)).session.draftContent === '断线时写下的段落' &&
+    !Object.keys(localStorage).some(key => key.startsWith('wf_practice_recovery_v1:')), '同步后应清除对应的副本');
 }
 
 async function main() {

@@ -143,6 +143,28 @@ async function run() {
       return result.data.id;
     };
     const chore = await createDaily(today, { title: '整理房间', points: 5 });
+    // 即便修改发生在同一秒，也不能用旧版本覆盖或删除已变化的任务。
+    {
+      const exercise = await createDaily(today, { title: '跑步 2 公里', description: '下午', points: 2 });
+      const exercisePath = `/wf/api/life/nodes/${exercise}`;
+      const exerciseItem = async () => itemFor((await call(`/wf/api/life/day/${today}`, { cookie: alice })).data.day, exercise);
+      const editExercise = (ifVersion, fields, method = 'POST') =>
+        call(exercisePath, { method, cookie: alice, body: { ifVersion, ...fields } });
+      const original = await exerciseItem();
+      assert.ok(original.version);
+      assert.equal((await editExercise(original.version, { title: '跑步 3 公里' })).response.status, 200);
+      const changed = await editExercise(original.version, { description: '晚上' });
+      assert.equal(changed.response.status, 409);
+      assert.equal(changed.data.code, 'NODE_CHANGED');
+      assert.equal(changed.data.current.title, '跑步 3 公里');
+      assert.equal(changed.data.current.description, '下午');
+      assert.equal((await editExercise(original.version, {}, 'DELETE')).response.status, 409);
+      assert.equal((await editExercise(changed.data.current.version, { description: '晚上' })).response.status, 200);
+      const merged = await exerciseItem();
+      assert.equal(merged.title, '跑步 3 公里');
+      assert.equal(merged.description, '晚上');
+      assert.equal((await editExercise(merged.version, {}, 'DELETE')).response.status, 200);
+    }
     const habit = await createDaily(today, { title: '背 20 个单词', points: 3, repeat: 'daily' });
     // 日常没有目标，也不能改成目标或再往下拆
     const choreToGoal = await call(`/wf/api/life/nodes/${chore}`, { method: 'POST', cookie: alice, body: { kind: 'goal' } });

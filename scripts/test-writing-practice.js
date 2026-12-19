@@ -778,7 +778,27 @@ async function main() {
     assert.equal(res.status, 409, '已有非空开篇草稿时应冲突');
     assert.equal(res.data.conflict, true);
     assert.equal(res.data.existingTitle, '我的练笔开篇');
+    const oldOpening = res.data.openingVersion;
+    assert.ok(oldOpening);
+    const openingPath = '/wf/api/writing-drafts/opening';
+    const move = (extra = {}) => request(base, '/wf/api/practice/prompts/' + slowPromptId + '/transfer-opening', {
+      method: 'POST', headers: h(scribe), body: { title: '待转入', ...extra },
+    });
+    const newerOpening = await request(base, openingPath, {
+      method: 'POST', headers: h(scribe),
+      body: { openingMode: 'ai', aiRequirement: '只写了创作要求', ifVersion: oldOpening },
+    });
+    assert.equal(newerOpening.status, 200);
+    const justRequirements = await move();
+    assert.equal(justRequirements.status, 409);
+    assert.equal(justRequirements.data.existingPreview, '只写了创作要求');
+    const stale = await move({ force: true, ifOpeningVersion: oldOpening });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.openingVersion, newerOpening.data.version);
+    assert.equal((await request(base, openingPath, { headers: h(scribe) })).data.draft.aiRequirement, '只写了创作要求');
+    assert.equal((await move({ force: true, ifOpeningVersion: stale.data.openingVersion })).status, 200);
 
+    // 旧客户端仍能在确认后转入。
     res = await request(base, '/wf/api/practice/prompts/' + slowPromptId + '/transfer-opening', {
       method: 'POST',
       headers: h(scribe),
@@ -1154,12 +1174,28 @@ async function main() {
     const patronBalanceBeforeGift = Number(
       db.prepare('SELECT balance FROM ink_accounts WHERE user_id = ?').get(patron.userId).balance
     );
+    const giftPath = '/wf/api/continuations/' + plainContinuationId + '/gifts';
+    const giftIntent = { giftKey: 'gift_pine_inkstone', message: '写得好！', requestId: '91'.repeat(16) };
+    const giftReceipt = user => request(base, giftPath + '?requestId=' + giftIntent.requestId, { headers: h(user) });
+    assert.equal((await giftReceipt(patron)).data.giftId, null);
     res = await request(base, '/wf/api/continuations/' + plainContinuationId + '/gifts', {
       method: 'POST',
       headers: h(patron),
-      body: { giftKey: 'gift_pine_inkstone', message: '写得好！' },
+      body: giftIntent,
     });
     assert.equal(res.status, 200);
+    assert.equal((await giftReceipt(patron)).data.giftId, res.data.gift.id);
+    assert.equal((await giftReceipt(author)).data.giftId, null);
+    const retryGift = body => request(base, giftPath, { method: 'POST', headers: h(patron), body });
+    const repeats = await Promise.all([retryGift(giftIntent), retryGift(giftIntent)]);
+    for (const retry of repeats) {
+      assert.equal(retry.data.replayed, true);
+      assert.equal(retry.data.gift.id, res.data.gift.id);
+      assert.equal(retry.data.inkBalance, res.data.inkBalance);
+    }
+    assert.equal((await retryGift({ ...giftIntent, giftKey: 'gift_ink_drop' })).status, 409);
+    assert.equal((await retryGift({ ...giftIntent, message: '不同赠言' })).status, 409);
+    assert.equal((await retryGift({ ...giftIntent, requestId: 'invalid' })).status, 400);
     assert.equal(res.data.gift.costInk, 120);
     assert.equal(res.data.gift.authorReturnInk, 60);
     assert.equal(res.data.inkBalance, patronBalanceBeforeGift - 120, '赠送者扣全额');
@@ -1201,6 +1237,7 @@ async function main() {
 
     res = await request(base, '/wf/api/messages', { headers: h(author) });
     const giftNotice = res.data.messages.find((item) => item.kind === 'gift');
+    assert.equal(res.data.messages.filter(item => item.kind === 'gift' && item.projectId === projectPlain).length, 2);
     assert.ok(giftNotice, '作者应收到赠礼通知');
     assert.equal(giftNotice.kindLabel, '赞赏赠礼');
     assert.equal(giftNotice.action, 'project');

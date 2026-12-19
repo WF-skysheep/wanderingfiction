@@ -59,7 +59,7 @@
     reportAttemptNo: null,
     draft: {
       dirty: false, pending: new Map(), unsynced: new Map(), timer: null, paused: false, lastSaved: '',
-      version: 'none', conflict: false,
+      version: 'none', conflict: false, failed: new Set(),
     },
     submission: null,
     generatingCustom: false,
@@ -232,34 +232,96 @@
     return 'wf_practice_draft_v1:' + ((state.user && state.user.id) || 'guest') + ':' + promptId;
   }
 
-  function readLocalDraft(promptId) {
+  // 每份未同步稿单独存放。其他标签页的修改不能被本页迟到的保存回执清掉。
+  function recoveryPrefix() {
+    return 'wf_practice_recovery_v1:' + state.user.id + ':';
+  }
+
+  function recoveryCopies() {
+    const copies = new Map();
+    if (!state.user) return copies;
+    const prefix = recoveryPrefix();
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith(prefix)) continue;
+        let record;
+        try { record = JSON.parse(localStorage.getItem(key)); } catch { continue; }
+        if (!record?.promptId || record.file !== key || typeof record.content !== 'string') continue;
+        const previous = copies.get(record.promptId);
+        if (!previous || record.at > previous.at) copies.set(record.promptId, record);
+      }
+    } catch { /* 无本地存储时仍可使用本页内存。 */ }
+    return copies;
+  }
+
+  function showRecoveries() {
+    const box = clear($('draftRecovery'));
+    const copies = recoveryCopies();
+    copies.delete(state.selectedPromptId);
+    for (const id of copies.keys()) {
+      if (state.draft.pending.has(id) || grading(id)) copies.delete(id);
+    }
+    box.hidden = !copies.size;
+    if (!copies.size) return;
+    box.append(node('strong', { text: '本机还有未同步草稿' }));
+    for (const [id, copy] of copies) {
+      box.append(node('button', { type: 'button', class: 'soft',
+        text: '打开核对 · ' + excerpt(copy.title || '练笔草稿', 22),
+        onclick: () => openPrompt(id, null, false) }));
+    }
+  }
+
+  function readLocalDraft(promptId, recover = false) {
     const key = draftKey(promptId);
     if (state.draft.unsynced.has(key)) return state.draft.unsynced.get(key);
+    let local;
     try {
-      const raw = window.sessionStorage.getItem(key);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.content === 'string') return parsed;
+      const parsed = JSON.parse(sessionStorage.getItem(key));
+      if (typeof parsed?.content === 'string') local = parsed;
     } catch (error) { /* 存储不可用时忽略 */ }
-    return null;
+    if (!local && recover) {
+      local = recoveryCopies().get(promptId);
+      // 其他窗口可能仍在编辑，不能擅自代它上传。
+      if (local) local.review = true;
+    }
+    if (local) state.draft.unsynced.set(key, local);
+    return local;
+  }
+
+  function ownsCopy(record, promptId) {
+    if (!record?.file?.startsWith(recoveryPrefix() + promptId + ':')) return false;
+    const current = JSON.parse(localStorage.getItem(record.file));
+    return current?.at === record.at && current.content === record.content && current.baseVersion === record.baseVersion;
   }
 
   function writeLocalDraft(promptId, content, baseVersion = state.draft.version) {
     const key = draftKey(promptId);
-    const snapshot = { content: String(content || ''), baseVersion, at: Date.now() };
+    const previous = state.draft.unsynced.get(key);
+    const snapshot = {
+      promptId, content: String(content || ''), baseVersion, at: Date.now(),
+      title: state.detail?.prompt?.id === promptId ? state.detail.prompt.title : previous?.title,
+      review: state.editorPromptId === promptId && state.draft.conflict,
+    };
     try {
-      window.sessionStorage.setItem(key, JSON.stringify(snapshot));
-      state.draft.unsynced.delete(key);
-    } catch {
-      // 存储空间不足时，切换题目也要能找回这份尚未同步的输入。
-      state.draft.unsynced.set(key, snapshot);
-    }
+      snapshot.file = ownsCopy(previous, promptId) ? previous.file
+        : recoveryPrefix() + promptId + ':' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      localStorage.setItem(snapshot.file, JSON.stringify(snapshot));
+    } catch { delete snapshot.file; }
+    state.draft.unsynced.set(key, snapshot);
+    try { sessionStorage.setItem(key, JSON.stringify(snapshot)); } catch { /* 仍有内存中的原文 */ }
   }
 
   function clearLocalDraft(promptId) {
     const key = draftKey(promptId);
+    const previous = state.draft.unsynced.get(key);
+    try {
+      if (ownsCopy(previous, promptId)) localStorage.removeItem(previous.file);
+    } catch { /* 清理失败时保留副本 */ }
     state.draft.unsynced.delete(key);
+    state.draft.failed.delete(promptId);
     try { window.sessionStorage.removeItem(key); } catch { state.draft.unsynced.set(key, null); }
+    if (promptId !== state.selectedPromptId && !$('draftRecovery').hidden) showRecoveries();
   }
 
   // ---------- 门禁与会话 ----------
@@ -350,6 +412,9 @@
     state.draft.paused = false;
     state.draft.pending.clear();
     state.draft.unsynced.clear();
+    state.draft.failed.clear();
+    clear($('draftRecovery')).hidden = true;
+    $('copyDraftBtn').hidden = true;
     state.draft.lastSaved = '';
     state.draft.version = 'none';
     setDraftConflict(false);
@@ -504,6 +569,7 @@
       // 同一账号：保留当前输入与界面，只同步站点会话状态与余额。
       if (state.inkBalance === previousBalance) updateInkBalance(me.inkBalance);
       if (typeof site.announceSession === 'function') site.announceSession(me);
+      return me.loggedIn && !me.emailBindRequired && me.user?.id === state.user?.id;
     } catch (error) {
       if (!quiet) toast('暂时无法确认登录状态，请稍后重试', true);
     } finally {
@@ -594,6 +660,7 @@
       }
     }
     if (tab === 'write') {
+      showRecoveries();
       // 读档案时只取原题。点「今日练笔」才请求可能会触发当日出题的题库。
       $('dailySection').hidden = Boolean(opts.onlyPrompt && !state.home && !state.homeRequest);
       // 触屏或辅助技术激活当前标签时，焦点可能仍在旧题面。移出后不再补偿旧题的位移。
@@ -960,12 +1027,41 @@
   function setDraftStatus(message, isError) {
     const el = $('draftStatus');
     if (!el) return;
-    if (state.draft.unsynced.get(draftKey(state.selectedPromptId)) && (state.draft.conflict || isError)) {
-      message = '浏览器无法暂存，刷新或关闭前请先复制正文。';
+    const id = state.selectedPromptId;
+    const record = state.draft.unsynced.get(draftKey(id));
+    if (record && !record.file && !state.draft.pending.has(id) && !grading(id)) {
+      message = '无法长期暂存，刷新或关闭前请先复制正文。';
       isError = true;
     }
+    $('copyDraftBtn').hidden = !(record && (isError || state.draft.conflict) && record.content);
+    const save = $('saveDraftBtn');
+    if (!save.disabled) save.textContent = state.draft.failed.has(id) ? '重试保存' : '保存草稿';
     if (el.textContent !== (message || '')) el.textContent = message || '';
     el.classList.toggle('is-error', Boolean(isError));
+  }
+
+  async function copyDraft() {
+    const editor = $('draftEditor');
+    const content = editor.value;
+    try {
+      await navigator.clipboard.writeText(content);
+      toast('正文已复制');
+    } catch {
+      if (editor.value !== content || accountPaused()) return;
+      editor.focus();
+      editor.select();
+      toast('已选中正文，请使用系统复制');
+    }
+  }
+
+  async function retryDraftOnline() {
+    const id = state.selectedPromptId;
+    if (!id || !state.draft.failed.has(id) || accountPaused() || state.draft.pending.has(id)) return;
+    const generation = state.generation;
+    if (!await verifyAccount(true) || generation !== state.generation || id !== state.editorPromptId ||
+        !state.draft.failed.has(id) || !state.draft.dirty || state.draft.conflict || accountPaused()) return;
+    // 服务端在写事务中核对 ifVersion。网络恢复只补存草稿，不重复送评。
+    saveDraft(false);
   }
 
   function describeDraftConflict() {
@@ -1124,6 +1220,7 @@
     if (state.selectedPromptId) flushDraftQuietly();
     setDraftConflict(false);
     state.selectedPromptId = promptId;
+    showRecoveries();
     state.reportAttemptNo = null;
     hideSubmitMessage();
     const workbench = $('workbench');
@@ -1302,7 +1399,7 @@
       state.editorPromptId = promptId;
       const editor = $('draftEditor');
       const serverDraft = String((detail.session && detail.session.draftContent) || '');
-      const local = readLocalDraft(promptId);
+      const local = readLocalDraft(promptId, true);
       const pending = state.draft.pending.get(promptId);
       const version = detail.session?.draftVersion || 'none';
       state.draft.version = pending?.version ?? version;
@@ -1331,8 +1428,9 @@
         setDraftStatus('AI 正在批改，稿件已保留。可以先写其他题。');
       } else if (pending) {
         setDraftStatus('正在保存草稿…');
-      } else if (restoredLocal && state.draft.version !== version) {
+      } else if (restoredLocal && (local.review || state.draft.version !== version)) {
         setDraftConflict(true);
+        if (local.review) setDraftStatus('发现未同步的本机稿，请先核对再保存。');
       } else if (restoredLocal) {
         writeLocalDraft(promptId, content);
         setDraftStatus('已恢复本机暂存草稿，正在同步到云端…');
@@ -1411,6 +1509,7 @@
     const job = { content, version };
     const pending = state.draft.pending;
     pending.set(promptId, job);
+    state.draft.failed.delete(promptId);
     const active = () => state.detail && state.editorPromptId === promptId && state.selectedPromptId === promptId;
     if (active()) {
       setButtonBusy($('saveDraftBtn'), true, '保存中…');
@@ -1451,9 +1550,12 @@
         return;
       }
       // 发起请求前已保存原文，此时不能把请求的旧正文写回本机。
+      state.draft.failed.add(promptId);
       if (active()) {
         state.draft.dirty = true;
-        setDraftStatus('云端保存失败，草稿已暂存在本机' + (manual ? '：' + userErrorMessage(error) : ''), true);
+        const copy = readLocalDraft(promptId);
+        setDraftStatus(copy?.file ? '云端未确认，已暂存在此浏览器。联网后可重试。'
+          : '云端未确认，关闭前请先复制正文。', true);
       }
     } finally {
       if (pending.get(promptId) === job) {
@@ -1462,8 +1564,10 @@
           writeLocalDraft(promptId, job.next, job.version);
           persistDraft(promptId, job.next, false, job.version);
         } else if (active()) {
-          setButtonBusy($('saveDraftBtn'), false, '保存草稿');
+          setButtonBusy($('saveDraftBtn'), false, state.draft.failed.has(promptId) ? '重试保存' : '保存草稿');
           updateWorkbenchMeta();
+        } else if (state.draft.failed.has(promptId)) {
+          showRecoveries();
         }
       }
     }
@@ -1574,22 +1678,24 @@
         return;
       }
       const status = error && error.status;
-      if (status === 503) showSubmitMessage('AI 批改服务暂时繁忙，草稿已安全保留，请稍后重试。', true);
+      if (status === 503) showSubmitMessage('AI 批改服务暂时繁忙，请稍后重试。', true);
       else if (status === 429) showSubmitMessage(userErrorMessage(error) || '今日 AI 批改次数已达上限，请明天再来。', true);
       else if (status === 409) showSubmitMessage(userErrorMessage(error) || '正在批改中，请稍候。', true);
       else if (status === 400) showSubmitMessage(userErrorMessage(error) || '提交内容不符合要求，请检查字数与长度后重试。', true);
-      else showSubmitMessage(userErrorMessage(error) || '提交未成功，草稿已安全保留，请稍后重试。', true);
-      setDraftStatus(saved ? '正文已存到账号，稍后可重试批改。' : '草稿仍在编辑区，请核对后再试。', !saved);
+      else showSubmitMessage(userErrorMessage(error) || '提交未成功，请核对保存状态后再试。', true);
       state.draft.dirty = editor.value !== state.draft.lastSaved;
+      if (!saved && state.draft.dirty) state.draft.failed.add(promptId);
+      setDraftStatus(saved ? '正文已存到账号，稍后可重试批改。' : '账号未确认保存，请核对后再试。', !saved);
     } finally {
       if (state.submission === job) {
         state.submission = null;
         if (current()) {
           editor.readOnly = false;
-          setButtonBusy($('saveDraftBtn'), false, '保存草稿');
+          setButtonBusy($('saveDraftBtn'), false, state.draft.failed.has(promptId) ? '重试保存' : '保存草稿');
           if ($('reviseBtn')) $('reviseBtn').disabled = state.draft.conflict;
+          if (state.draft.failed.has(promptId)) setDraftStatus('账号未确认保存，请核对后再试。', true);
           updateCounter();
-        }
+        } else if (readLocalDraft(promptId)) showRecoveries();
         updateSubmitButton();
         refreshPromptLists();
         invalidateHistory();
@@ -1880,8 +1986,9 @@
   }
 
   async function requestTransfer(force) {
-    if (state.transfer.busy) return;
-    const promptId = state.transfer.promptId || state.selectedPromptId;
+    const transfer = state.transfer;
+    if (transfer.busy || transfer.done || (force && !transfer.openingVersion)) return;
+    const promptId = transfer.promptId;
     if (!promptId) return;
     const title = $('transferTitleInput').value.trim();
     const includePrompt = $('transferIncludePrompt').checked;
@@ -1899,9 +2006,11 @@
     try {
       const data = await api('/practice/prompts/' + encodeURIComponent(promptId) + '/transfer-opening', {
         method: 'POST',
-        body: { title, includePrompt, force: Boolean(force) },
+        body: { title, includePrompt, force: Boolean(force), ifOpeningVersion: force ? transfer.openingVersion : undefined },
       });
-      state.transfer.busy = false;
+      if (state.transfer !== transfer) return;
+      transfer.busy = false;
+      transfer.done = true;
       confirmBtn.disabled = false;
       confirmBtn.hidden = true;
       confirmBtn.textContent = '确认转入';
@@ -1912,6 +2021,7 @@
       const draftTitle = (data && data.draft && data.draft.title) || title || (state.detail && state.detail.prompt && state.detail.prompt.title) || '新开篇';
       $('transferSuccessTitle').textContent = '《' + draftTitle + '》';
       $('transferSuccess').classList.remove('hidden');
+      if ($('transferDialog').open) $('transferGoLink').focus();
       if (state.detail && state.selectedPromptId === promptId && data && data.session) {
         state.detail.session = data.session;
         updateHomeSession(promptId, data.session);
@@ -1922,7 +2032,8 @@
       }
       toast('已转入流浪小说开篇草稿');
     } catch (error) {
-      state.transfer.busy = false;
+      if (state.transfer !== transfer) return;
+      transfer.busy = false;
       confirmBtn.disabled = false;
       confirmBtn.textContent = '确认转入';
       forceBtn.disabled = false;
@@ -1930,9 +2041,17 @@
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       if (error && error.status === 409 && error.data && error.data.conflict) {
         const existing = String(error.data.existingTitle || '').trim() || '未命名草稿';
-        $('transferConflictText').textContent = '你已有未发布的流浪小说开篇草稿《' + existing + '》。' + (error.message || '确认覆盖后再转入');
+        transfer.openingVersion = error.data.openingVersion;
+        const preview = error.data.existingPreview;
+        const label = transfer.openingVersion === 'none' ? '原开篇已移除。' :
+          '当前开篇《' + existing + '》' + (preview ? '「' + excerpt(preview, 64) + '」' : '') + '。';
+        $('transferConflictText').textContent = label + (transfer.openingVersion
+          ? error.message : '无法核对开篇版本，请刷新后重试。');
         $('transferConflict').classList.remove('hidden');
-        forceBtn.hidden = false;
+        forceBtn.hidden = !transfer.openingVersion;
+        forceBtn.textContent = transfer.openingVersion === 'none' ? '确认转入新开篇' : '确认覆盖并转入';
+        confirmBtn.hidden = Boolean(transfer.openingVersion);
+        if ($('transferDialog').open) $('transferConflictText').focus();
         hideTransferStatus();
       } else {
         showTransferStatus(userErrorMessage(error) || '转入失败，请稍后重试。', true);
@@ -3037,6 +3156,14 @@
     $('chooseDeviceDraft').addEventListener('click', () => chooseDraft(true));
     $('chooseAccountDraft').addEventListener('click', () => chooseDraft(false));
     $('saveDraftBtn').addEventListener('click', () => { saveDraft(true); });
+    $('copyDraftBtn').addEventListener('click', copyDraft);
+    window.addEventListener('online', retryDraftOnline);
+    window.addEventListener('beforeunload', event => {
+      if (Array.from(state.draft.unsynced.values()).some(record => record && !record.file)) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    });
     $('submitBtn').addEventListener('click', () => { submitAttempt(); });
 
     $('reportTabs').addEventListener('keydown', (event) => {

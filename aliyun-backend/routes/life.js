@@ -157,6 +157,33 @@ function registerLifeRoutes(app, ctx) {
       .get(String(id || ''), userId);
   }
 
+  // 树、每日清单和提交时读取相同的编辑字段。时间戳只有秒级精度，不能用作版本。
+  function nodeEditSnapshot(row) {
+    const fields = {
+      id: row.node_id || row.id,
+      track: row.track,
+      parentId: row.parent_id || null,
+      kind: row.kind,
+      isOngoing: row.kind === 'goal' && Boolean(row.is_ongoing),
+      title: row.title,
+      description: row.description || '',
+      points: Number(row.points || 0),
+      repeat: row.repeat_mode,
+      isRoutine: Boolean(row.is_routine),
+      routineFrom: row.routine_from || null,
+      status: row.status,
+      completedAt: row.completed_at || null,
+    };
+    return { ...fields, version: uuidv5(JSON.stringify(fields), uuidv5.URL) };
+  }
+
+  function changedNode(req, node) {
+    if (req.body?.ifVersion === undefined) return null; // 保留旧客户端请求格式。
+    const current = nodeEditSnapshot(node);
+    return req.body.ifVersion === current.version ? null
+      : { ok: false, code: 409, error: '这项内容已更新，请核对后再操作', current };
+  }
+
   // Each form submission has its own optional ID. Check it inside the same write transaction,
   // before capacity checks, sibling moves, or recurring day entries can run a second time.
   function createTransaction(req, scope, create) {
@@ -442,19 +469,7 @@ function registerLifeRoutes(app, ctx) {
         };
       }
       return {
-        id: row.id,
-        track: row.track,
-        parentId: row.parent_id || null,
-        kind: row.kind,
-        isOngoing: ongoing,
-        title: row.title,
-        description: row.description,
-        points: Number(row.points || 0),
-        repeat: row.repeat_mode,
-        isRoutine: Boolean(row.is_routine),
-        routineFrom: row.routine_from || null,
-        status: row.status,
-        completedAt: row.completed_at || null,
+        ...nodeEditSnapshot(row),
         sortOrder: Number(row.sort_order || 0),
         depth: depthOf(row),
         childCount: stat.childCount,
@@ -851,7 +866,8 @@ function registerLifeRoutes(app, ctx) {
     const rows = db
       .prepare(
         `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
-                n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status
+                n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status,
+                n.is_routine, n.routine_from, n.completed_at
          FROM life_day_items i
          JOIN life_nodes n ON n.id = i.node_id
          WHERE i.owner_id = ? AND i.plan_date = ? AND i.is_skipped = 0
@@ -865,7 +881,8 @@ function registerLifeRoutes(app, ctx) {
       ? db
           .prepare(
             `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
-                    n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status
+                    n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status,
+                    n.is_routine, n.routine_from, n.completed_at
              FROM life_day_items i
              JOIN life_nodes n ON n.id = i.node_id
              ${CARRIED_WHERE}
@@ -913,6 +930,7 @@ function registerLifeRoutes(app, ctx) {
       return {
         id: row.id,
         nodeId: row.node_id,
+        version: nodeEditSnapshot(row).version,
         track: row.track,
         title: row.title,
         description: row.description,
@@ -1289,6 +1307,9 @@ function registerLifeRoutes(app, ctx) {
   }
 
   function sendNodeResult(res, result, userId) {
+    if (result.current) {
+      return res.status(409).json({ code: 'NODE_CHANGED', error: result.error, current: result.current });
+    }
     if (!result.ok) return fail(res, result.code, result.error);
     return res.json({ ok: true, tree: buildTree(userId), wallet: getWallet(userId) });
   }
@@ -1594,6 +1615,8 @@ function registerLifeRoutes(app, ctx) {
     const tx = db.transaction(() => {
       const node = getOwnedNode(nodeId, userId);
       if (!node) return { ok: false, code: 404, error: '节点不存在' };
+      const conflict = changedNode(req, node);
+      if (conflict) return conflict;
       const kids = childCount(node.id, userId);
 
       let kind = node.kind;
@@ -1748,6 +1771,8 @@ function registerLifeRoutes(app, ctx) {
     const tx = db.transaction(() => {
       const node = getOwnedNode(nodeId, userId);
       if (!node) return { ok: false, code: 404, error: '节点不存在' };
+      const conflict = changedNode(req, node);
+      if (conflict) return conflict;
       // 子树、每日清单随外键级联删除；已获得的积分流水保留（节点置空、标题快照保留）。
       db.prepare('DELETE FROM life_nodes WHERE id = ? AND owner_id = ?').run(node.id, userId);
       return { ok: true };

@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-width1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=17">
+  <link rel="stylesheet" href="./practice.css?v=18">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-notices.js?v=entry11"></script>
-  <script defer src="./practice.js?v=14"></script>
+  <script defer src="./practice.js?v=15"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -115,6 +115,7 @@
       </nav>
 
       <section id="panel-write" class="tab-panel" role="tabpanel" aria-labelledby="tab-write">
+        <section class="panel practice-section" id="draftRecovery" aria-label="本机未同步的草稿" hidden></section>
         <section class="panel practice-section" id="dailySection" aria-labelledby="dailyTitle">
           <div class="section-head">
             <h2 id="dailyTitle">每日精选</h2>
@@ -185,6 +186,7 @@
               <button type="button" class="ghost" id="saveDraftBtn">保存草稿</button>
               <button type="button" id="submitBtn">提交给 AI 批改</button>
               <button type="button" id="compareDraftBtn" aria-haspopup="dialog" aria-controls="draftCompare" hidden>核对两份草稿</button>
+              <button type="button" class="ghost" id="copyDraftBtn" hidden>复制正文</button>
               <span class="muted" id="draftStatus" role="status"></span>
             </div>
             <div id="submitMessage" class="notice-box hidden" role="alert" tabindex="-1"></div>
@@ -353,7 +355,7 @@
       <p class="muted dialog-hint">转入内容以最新一稿正文为准（尚未提交时取当前草稿）；转入后可在流浪小说继续编辑并发布。</p>
       <div id="transferStatus" class="notice-box hidden" role="alert" tabindex="-1"></div>
       <div id="transferConflict" class="notice-box is-error hidden" role="alert">
-        <p id="transferConflictText"></p>
+        <p id="transferConflictText" tabindex="-1"></p>
         <button type="button" class="danger" id="transferForceBtn" hidden>确认覆盖并转入</button>
       </div>
       <div id="transferSuccess" class="notice-box is-success hidden" role="status">

@@ -5,7 +5,7 @@
 // 所有业务路由使用 requireAuth / requireAdmin；远程 AI 失败一律 503，不扣次数、不发假墨滴。
 
 const { createHash } = require('node:crypto');
-const { v4: uuidv4 } = require('uuid');
+const { v4: uuidv4, v5: uuidv5 } = require('uuid');
 const {
   DAILY_PROMPT_SLOTS,
   MAX_PRACTICE_ATTEMPTS_PER_PROMPT,
@@ -470,7 +470,7 @@ function registerPracticeRoutes(app, ctx) {
     writeAudit,
     saveWritingDraft,
     mapWritingDraft,
-    getWritingDraft,
+    writingDraftSnapshot,
   } = ctx;
 
   const maxDailyPracticeGrades = Number.isFinite(Number(ctx.maxDailyPracticeGrades)) && Number(ctx.maxDailyPracticeGrades) > 0
@@ -971,37 +971,40 @@ function registerPracticeRoutes(app, ctx) {
       return fail(res, 400, '转入内容有效字数不能超过 ' + MAX_CONTINUATION_LENGTH + ' 字');
     }
 
-    const existing = getWritingDraft(req.user.id, 'opening');
-    if (existing && (countEffectiveChars(existing.content) > 0 || Boolean(String(existing.title || '').trim())) && !force) {
-      return res.status(409).json({
-        error: '你已有未发布的流浪小说开篇草稿，确认覆盖后再转入',
-        conflict: true,
-        existingTitle: existing.title || '',
+    const result = db.transaction(() => {
+      const { draft: existing, version } = writingDraftSnapshot(req.user.id);
+      // 旧版客户端仅发送 force。网页确认针对上一次冲突里看见的版本，含纯创作要求。
+      const expected = req.body?.ifOpeningVersion;
+      const changed = force && expected !== undefined && expected !== version;
+      if (changed || (!force && existing && [existing.content, existing.title, existing.aiRequirement]
+        .some(value => String(value || '').trim()))) {
+        return {
+          error: changed ? '核对期间开篇草稿有变化，请重新确认' : '确认覆盖后再转入',
+          conflict: true,
+          openingVersion: version,
+          existingTitle: existing?.title || '',
+          existingPreview: String(existing?.content?.trim() || existing?.aiRequirement?.trim() || '').slice(0, 90),
+        };
+      }
+      const draftRow = saveWritingDraft({
+        ownerId: req.user.id,
+        type: 'opening',
+        openingMode: 'manual',
+        title: title || prompt.row.title || '',
+        content,
+        aiRequirement: '',
       });
-    }
-
-    const draftRow = saveWritingDraft({
-      ownerId: req.user.id,
-      type: 'opening',
-      openingMode: 'manual',
-      title: title || prompt.row.title || '',
-      content,
-      aiRequirement: '',
-    });
-
-    const t = nowIso();
-    const updatedSession = db.transaction(() => {
+      const t = nowIso();
       const row = ensureSession(req.user.id, prompt.row.id, t);
       db.prepare('UPDATE practice_sessions SET transferred_at = ?, updated_at = ? WHERE id = ?')
         .run(t, t, row.id);
-      return db.prepare('SELECT * FROM practice_sessions WHERE id = ?').get(row.id);
+      return {
+        ok: true,
+        draft: mapWritingDraft(draftRow),
+        session: mapPracticeSession(db.prepare('SELECT * FROM practice_sessions WHERE id = ?').get(row.id)),
+      };
     }).immediate();
-
-    return res.json({
-      ok: true,
-      draft: mapWritingDraft(draftRow),
-      session: mapPracticeSession(updatedSession),
-    });
+    return res.status(result.conflict ? 409 : 200).json(result);
   });
 
   function buildPracticeStats(userId) {
@@ -1398,13 +1401,29 @@ function registerPracticeRoutes(app, ctx) {
   });
 
   // ---------------- 段落文房赠礼 ----------------
+  // 赠礼记录本身就是回执。同一用户同一次赠礼重试时只能命中原记录。
+  const validGiftRequest = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
+  const giftReceiptId = (userId, id) => uuidv5(JSON.stringify(['wf-gift', userId, id]), uuidv5.URL);
   app.post('/wf/api/continuations/:id/gifts', requireAuth, communityWriteLimiter, (req, res) => {
+    const requestId = req.body?.requestId;
+    if (requestId != null && !validGiftRequest(requestId)) return fail(res, 400, '赠礼请求编号不正确');
+    const giftId = requestId ? giftReceiptId(req.user.id, requestId) : uuidv4();
     const gift = findGift(req.body?.giftKey);
     if (!gift) return fail(res, 400, '赠礼类型无效');
     const message = String(req.body?.message ?? '');
     if (checkMaxLength(res, message, MAX_GIFT_MESSAGE_LENGTH, '赠言')) return;
 
     const giftTx = db.transaction(() => {
+      if (requestId) {
+        const prior = db.prepare('SELECT * FROM continuation_gifts WHERE id = ? AND sender_id = ?')
+          .get(giftId, req.user.id);
+        if (prior) {
+          if (prior.continuation_id !== req.params.id || prior.gift_key !== gift.key || prior.message !== message.trim()) {
+            return { ok: false, status: 409, error: '这笔赠礼已送达，内容与当前选择不同，请核对墨滴流水' };
+          }
+          return { ok: true, replayed: true, senderBalance: getInkBalance(db, req.user.id) };
+        }
+      }
       const cont = db
         .prepare(
           'SELECT c.id, c.project_id, c.author_id, u.deleted_at AS author_deleted_at ' +
@@ -1434,7 +1453,6 @@ function registerPracticeRoutes(app, ctx) {
       }
 
       const t = nowIso();
-      const giftId = uuidv4();
       const returnInk = giftReturnInk(gift);
       const senderBalance = debitInk(db, {
         userId: req.user.id,
@@ -1472,24 +1490,18 @@ function registerPracticeRoutes(app, ctx) {
         dateKey,
         t
       );
-      return { ok: true, cont, giftId, senderBalance };
+      notifyUser(cont.author_id, req.user.id, req.user.username + ' 赠予你的段落「' + gift.title + '」。', {
+        kind: 'gift',
+        title: '收到文房赠礼',
+        projectId: cont.project_id,
+        action: 'project',
+        targetId: cont.id,
+      });
+      return { ok: true, senderBalance };
     });
 
     const outcome = giftTx.immediate();
     if (!outcome.ok) return fail(res, outcome.status, outcome.error);
-
-    notifyUser(
-      outcome.cont.author_id,
-      req.user.id,
-      req.user.username + ' 赠予你的段落「' + gift.title + '」。',
-      {
-        kind: 'gift',
-        title: '收到文房赠礼',
-        projectId: outcome.cont.project_id,
-        action: 'project',
-        targetId: outcome.cont.id,
-      }
-    );
 
     const giftRow = db
       .prepare(
@@ -1499,18 +1511,29 @@ function registerPracticeRoutes(app, ctx) {
         'LEFT JOIN creator_profiles cp ON cp.user_id = g.sender_id ' +
         'WHERE g.id = ?'
       )
-      .get(outcome.giftId);
+      .get(giftId);
     return res.json({
       ok: true,
+      replayed: Boolean(outcome.replayed),
       gift: mapGiftRow(giftRow),
       inkBalance: outcome.senderBalance,
-      continuationGiftSummary: getContinuationGiftSummary(db, outcome.cont.id),
+      continuationGiftSummary: getContinuationGiftSummary(db, req.params.id),
     });
   });
 
   app.get('/wf/api/continuations/:id/gifts', requireAuth, (req, res) => {
     const cont = db.prepare('SELECT id FROM continuations WHERE id = ?').get(req.params.id);
     if (!cont) return fail(res, 404, '段落不存在');
+    if (req.query.requestId !== undefined) {
+      if (!validGiftRequest(req.query.requestId)) return fail(res, 400, '赠礼请求编号不正确');
+      const receipt = db.prepare('SELECT id FROM continuation_gifts WHERE id = ? AND sender_id = ? AND continuation_id = ?')
+        .get(giftReceiptId(req.user.id, req.query.requestId), req.user.id, cont.id);
+      return res.set('Cache-Control', 'no-store').json({
+        giftId: receipt?.id || null,
+        inkBalance: getInkBalance(db, req.user.id),
+        continuationGiftSummary: getContinuationGiftSummary(db, cont.id),
+      });
+    }
     const items = db
       .prepare(
         'SELECT g.*, COALESCE(NULLIF(TRIM(cp.display_name), \'\'), u.username) AS sender_name ' +

@@ -688,6 +688,16 @@ body[data-wf-page="practice"] label.editor-label {
 }
 .editor-actions .muted { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .editor-actions .muted.is-error { color: var(--wf-danger); }
+#draftRecovery:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-block: 12px;
+}
+#draftRecovery strong { margin-right: auto; font-size: var(--wf-text-sm); }
+#draftRecovery button, #copyDraftBtn { min-height: 44px; white-space: normal; overflow-wrap: anywhere; }
+#transferConflictText { overflow-wrap: anywhere; white-space: pre-wrap; }
 body[data-wf-page="practice"] .editor-actions button:disabled {
   opacity: 1;
   color: var(--pr-muted);

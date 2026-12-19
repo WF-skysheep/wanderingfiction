@@ -129,6 +129,7 @@
         if (!response.ok) {
           const error = new Error((data && data.error) || `HTTP ${response.status}`);
           if (response.status === 409 && data?.code === 'REWARD_CHANGED') error.currentReward = data.current;
+          if (response.status === 409 && data?.code === 'NODE_CHANGED') error.currentNode = data.current;
           error.responseReceived = true;
           error.status = response.status;
           throw error;
@@ -397,6 +398,8 @@
   function dailyNodeFromItem(item) {
     return {
       id: item.nodeId,
+      version: item.version,
+      isOngoing: false,
       track: 'daily',
       parentId: null,
       kind: 'task',
@@ -2500,6 +2503,7 @@
     if (syncNeeded) queueSync();
     if (id === 'rescheduleModal') state.rescheduleModal = null;
     if (id === 'rewardModal') state.rewardModal = null;
+    if (id === 'nodeModal') state.nodeModal = null;
     syncModalState();
     if (!wasActive) return;
     const target = origin?.isConnected && origin !== document.body && !origin.disabled && origin.getClientRects().length ? origin
@@ -2697,6 +2701,10 @@
     };
     const modal = state.nodeModal;
 
+    el('nodeConflict').hidden = true;
+    el('nodeConflict').replaceChildren();
+    el('nodeDeleteBtn').disabled = el('nodeSaveBtn').disabled = false;
+    el('nodeForm').querySelectorAll('.form-grid').forEach(group => { group.inert = false; });
     el('nodeModalTitle').textContent = mode === 'edit'
       ? isDaily ? '编辑日常' : `编辑${isOngoingGoal(node) ? '长期目标' : node.kind === 'goal' ? '阶段目标' : '事情'}`
       : mode === 'wrap' ? '套上层目标'
@@ -2732,10 +2740,87 @@
     el('nodeTitle').focus();
   }
 
+  function nodeEdits(node) {
+    const kind = el('nodeKind').value;
+    const values = {
+      title: el('nodeTitle').value.trim(),
+      description: el('nodeDescription').value.trim(),
+      points: kind === 'ongoing' ? 0 : Number(el('nodePoints').value),
+      kind: kind === 'task' ? 'task' : 'goal',
+      isOngoing: kind === 'ongoing',
+      repeat: kind === 'task' ? el('nodeRepeat').value : 'once',
+    };
+    if (node.track !== 'daily') values.isRoutine = values.repeat === 'daily' && el('nodeRoutine').checked;
+    return Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== node[key]));
+  }
+
+  const nodeStructure = ['track', 'parentId', 'kind', 'status', 'repeat', 'isRoutine', 'isOngoing'];
+  async function saveNodeEdits(modal) {
+    const node = modal.node;
+    const edits = nodeEdits(node);
+    const save = version => api(`/life/nodes/${node.id}`, {
+      method: 'POST',
+      body: { ...edits, ifVersion: version, planDate: modal.date || undefined },
+    });
+    try {
+      return await save(node.version);
+    } catch (error) {
+      const latest = error.currentNode;
+      // 仅当双方修改的是不同的普通字段时，自动合并一次。第二次变化交由用户确认。
+      if (!latest || latest.id !== node.id || state.nodeModal !== modal ||
+          nodeStructure.some(key => key in edits || latest[key] !== node[key]) ||
+          Object.keys(edits).some(key => latest[key] !== node[key] && latest[key] !== edits[key])) throw error;
+      return save(latest.version);
+    }
+  }
+
+  function reconcileNode(modal, latest) {
+    if (!el('toast').classList.contains('receipt')) hideToast();
+    const note = el('nodeConflict');
+    const old = modal.node;
+    const structural = nodeStructure.some(key => latest[key] !== old[key]);
+    const kind = latest.kind === 'task' ? '事情' : latest.isOngoing ? '长期目标' : '阶段目标';
+    const status = latest.status === 'completed' ? '已完成' : latest.repeat === 'daily' ? '每日重复' : '进行中';
+    note.textContent = '另一处已更新，本次没有写入。下方输入已保留。';
+    const line = document.createElement('p');
+    line.textContent = `最新内容 · ${kind} · ${status} · ${latest.points} 分` +
+      `\n${latest.title}\n备注 · ${latest.description || '无'}`;
+    note.append(line);
+    function choose(keep) {
+      if (modal !== state.nodeModal) return;
+      const edits = keep ? nodeEdits(old) : {};
+      openNodeModal({ mode: 'edit', node: { ...old, ...latest } });
+      if (edits.title !== undefined) el('nodeTitle').value = edits.title;
+      if (edits.description !== undefined) el('nodeDescription').value = edits.description;
+      if (!structural) {
+        if (edits.kind || edits.isOngoing !== undefined) {
+          el('nodeKind').value = edits.isOngoing ? 'ongoing' : edits.kind || latest.kind;
+        }
+        if (edits.points !== undefined) el('nodePoints').value = edits.points;
+        if (edits.repeat) el('nodeRepeat').value = edits.repeat;
+        if (edits.isRoutine !== undefined) el('nodeRoutine').checked = edits.isRoutine;
+        syncNodeForm();
+      }
+      if (keep) toast('请核对后再保存');
+    }
+    for (const [label, keep] of [['使用最新内容', false], [structural ? '保留我的名称和备注' : '保留我的修改', true]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = keep ? 'soft' : 'ghost';
+      button.textContent = label;
+      button.onclick = () => choose(keep);
+      note.append(button);
+    }
+    note.hidden = false;
+    el('nodeSaveBtn').disabled = el('nodeDeleteBtn').disabled = true;
+    note.focus();
+    el('nodeForm').scrollTop = 0;
+  }
+
   async function submitNodeForm(event) {
     event.preventDefault();
     const modal = state.nodeModal;
-    if (!modal) return;
+    if (!modal || modal.busy || !el('nodeConflict').hidden) return;
     const title = el('nodeTitle').value.trim();
     if (!title) {
       toast('请填写名称', true);
@@ -2756,12 +2841,12 @@
     const isDaily = track === 'daily';
     const button = el('nodeSaveBtn');
     setBusy(button, true, '保存中...');
+    modal.busy = true;
+    el('nodeDeleteBtn').disabled = true;
+    el('nodeForm').querySelectorAll('.form-grid').forEach(group => { group.inert = true; });
     try {
       if (modal.mode === 'edit') {
-        const data = await api(`/life/nodes/${modal.nodeId}`, {
-          method: 'POST',
-          body: isDaily ? { ...payload, planDate: modal.date } : { ...payload, isRoutine: el('nodeRoutine').checked },
-        });
+        const data = await saveNodeEdits(modal);
         applyTree(data);
         toast('已保存');
       } else if (modal.mode === 'wrap') {
@@ -2806,9 +2891,15 @@
       if (state.nodeModal === modal) closeModal('nodeModal');
       await refresh();
     } catch (error) {
-      toast(userErrorMessage(error), true);
+      if (error.currentNode && state.nodeModal === modal) reconcileNode(modal, error.currentNode);
+      else toast(userErrorMessage(error), true);
     } finally {
-      setBusy(button, false);
+      modal.busy = false;
+      if (state.nodeModal === modal) {
+        el('nodeForm').querySelectorAll('.form-grid').forEach(group => { group.inert = false; });
+        setBusy(button, false);
+        el('nodeDeleteBtn').disabled = button.disabled = !el('nodeConflict').hidden;
+      }
     }
   }
 
@@ -2820,7 +2911,15 @@
     const ok = await confirmDialog('删除确认', `确定删除「${node.title}」？${suffix}`, '删除');
     if (!ok) return;
     const fallbackId = node.parentId || '';
-    const data = await api(`/life/nodes/${nodeId}`, { method: 'DELETE' });
+    let data;
+    try {
+      data = await api(`/life/nodes/${nodeId}`, { method: 'DELETE', body: { ifVersion: node.version } });
+    } catch (error) {
+      if (!error.currentNode) throw error;
+      if (state.nodeModal?.nodeId === nodeId) reconcileNode(state.nodeModal, error.currentNode);
+      else { toast('这项内容已更新，没有删除。已刷新列表。', true); await refresh(); }
+      return;
+    }
     applyTree(data);
     if (state.selectedGoalId === nodeId) {
       state.selectedGoalId = fallbackId;

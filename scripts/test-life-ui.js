@@ -940,6 +940,39 @@ async function runBrowser(width, today) {
     fits();
   });
 
+  await test('跨页编辑合并不同字段，同名冲突保留输入并核对当前版本', async () => {
+    const { id } = await addDaily(today, '跑步 2 公里');
+    await openPage(true);
+    const elsewhere = title => request('life/nodes/' + id, { title });
+    const current = async () => (await request('life/day/' + today)).day.items.find(item => item.nodeId === id);
+    function edit(title) {
+      const row = rowFor(title);
+      row.querySelector('.more-item').click();
+      row.querySelector('[data-action="edit-daily"]').click();
+    }
+    edit('跑步 2 公里');
+    await elsewhere('跑步 3 公里');
+    input('#nodeDescription', '晚上');
+    click('#nodeSaveBtn');
+    await until(() => hasItem('跑步 3 公里'), '没有合并另一页改动');
+    check((await current()).description === '晚上', '本页备注没有提交');
+    edit('跑步 3 公里');
+    input('#nodeTitle', '慢跑');
+    await elsewhere('快走');
+    click('#nodeSaveBtn');
+    await until(() => !q('#nodeConflict').hidden, '名称冲突时未提示核对');
+    check(q('#nodeTitle').value === '慢跑' && q('#nodeSaveBtn').disabled && text('#nodeConflict').includes('快走'),
+      '两版标题必须保留并暂停写入');
+    click('#nodeConflict .soft');
+    await elsewhere('散步');
+    click('#nodeSaveBtn');
+    await until(() => text('#nodeConflict').includes('散步'), '核对后又改动应再次核对');
+    click('#nodeConflict .ghost');
+    check(q('#nodeTitle').value === '散步' && (await current()).title === '散步', '采用最新版错误');
+    click('#nodeModal .icon-btn');
+    fits();
+  });
+
   if (width === 360) await test('横屏清单触控、主线与积分快捷入口、返回长目录原目标', async () => {
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
