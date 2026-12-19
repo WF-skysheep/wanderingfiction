@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19 18:29 | `frontend` | `committed-local` | 积分栏滚动将到顶时切换分区保持对齐，避免浏览器在转屏后跟随入场内容 | [2026-12-19-1829-life-wallet-tab-anchor.md](./2026-12-19-1829-life-wallet-tab-anchor.md) |
+| 2026-12-19 18:29 | `frontend` | `deployed-aliyun` | 积分栏滚动将到顶时切换分区保持对齐，避免浏览器在转屏后跟随入场内容 | [2026-12-19-1829-life-wallet-tab-anchor.md](./2026-12-19-1829-life-wallet-tab-anchor.md) |
 | 2026-12-19 18:22 | `fullstack` | `deployed-aliyun` | 查看练笔档案和墨滴无需出题，精简空档案，旧稿独立读取正确倍率并保留弱项预选 | [2026-12-19-1822-practice-on-demand-archive.md](./2026-12-19-1822-practice-on-demand-archive.md) |
 | 2026-12-19 18:13 | `fullstack` | `deployed-aliyun` | 练笔旧页保存和送评先核对版本，支持并排查看差异、保留未同步稿与明确选择 | [2026-12-19-1813-practice-draft-versions.md](./2026-12-19-1813-practice-draft-versions.md) |
 | 2026-12-19 17:57 | `fullstack` | `deployed-aliyun` | 练笔批改不覆盖新稿，等待时可写其他题，返回选题和切回账号时保留位置及选区 | [2026-12-19-1757-grading-and-editor-continuity.md](./2026-12-19-1757-grading-and-editor-continuity.md) |
