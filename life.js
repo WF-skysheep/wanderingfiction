@@ -291,6 +291,7 @@
     reviewSelectedDate: '',
     reviewDayDetail: null,
     shop: null,
+    shopView: 'rewards',
     shopError: '',
     selectedGoalId: '',
     mobileGoalPane: 'nav',
@@ -477,6 +478,7 @@
       goal: state.selectedGoalId, pane: state.mobileGoalPane,
       range: state.reviewRange, track: state.reviewTrack, trend: state.reviewTrendMode,
       shelf: el('shopTrack').value, ready: el('shopReady').checked,
+      shopView: state.shopView, pending: el('shopPending').checked,
     };
     const key = JSON.stringify(view);
     if (lastView === key) return;
@@ -513,6 +515,8 @@
     if (['weekly', 'monthly'].includes(view.trend)) state.reviewTrendMode = view.trend;
     el('shopTrack').value = TRACKS.includes(view.shelf) ? view.shelf : '';
     el('shopReady').checked = view.ready === true;
+    if (['redemptions', 'ledger'].includes(view.shopView)) state.shopView = view.shopView;
+    el('shopPending').checked = view.pending === true;
   }
 
   function goalTaskDraftFor(goalId) {
@@ -718,7 +722,7 @@
     const request = ++shopRequest;
     const revision = lifeRevision;
     try {
-      const data = await api('/life/shop');
+      const data = await api('/life/shop?history=0');
       if (request !== shopRequest) return;
       if (revision !== lifeRevision) return loadShop(created);
       state.shop = data;
@@ -814,6 +818,7 @@
         !document.body.classList.contains('life-ready') || document.documentElement.hasAttribute('data-account-check')) return;
     syncNeeded = false;
     const id = ++syncId;
+    const historyView = shopHistory;
     const jobs = [loadTree(), loadDay(true)];
     if (state.tab === 'review') jobs.push(loadReview(true));
     if (state.tab === 'shop') jobs.push(loadShop());
@@ -824,6 +829,7 @@
       syncNeeded = true;
       return;
     }
+    if (historyView && historyView === shopHistory) refreshHistory();
     renderAll();
   }
 
@@ -972,6 +978,7 @@
       panel.setAttribute('aria-labelledby', button.id);
     }
     if (moveFocus) target.focus({ preventScroll: true });
+    if (state.tab !== 'shop' && shopHistory) clearShopHistory();
   }
 
   // ---------- 今日清单（极简清爽 + 留三环） ----------
@@ -2202,6 +2209,10 @@
   el('shopReady').addEventListener('change', renderShop);
   el('shopTrack').addEventListener('change', renderShop);
   function renderShop() {
+    rememberView();
+    if (state.tab !== 'shop') return;
+    syncShopView();
+    if (state.shopView !== 'rewards') return;
     const shelves = el('shopShelves');
     const active = shelves.contains(document.activeElement) ? document.activeElement : null;
     const openNotes = new Set(Array.from(shelves.querySelectorAll('details[open]'), note => note.closest('.reward').dataset.reward));
@@ -2214,21 +2225,18 @@
         item.closest('.reward').dataset.reward === active.closest('.reward')?.dataset.reward);
       (sameNote || shopControl(active))?.focus({ preventScroll: true });
     }
-    rememberView();
     const shop = state.shop;
     if (!shop || state.shopError) {
       const retry = state.shopError
         ? `<div class="empty"><span role="status">商店读取失败：${escapeHtml(state.shopError)}</span><button type="button" data-action="retry-shop">重试</button></div>`
         : '<div class="empty" role="status">正在读取商店...</div>';
       shelves.innerHTML = retry;
-      el('shopHistory').innerHTML = '';
       restoreShelf();
       return;
     }
 
     const selected = el('shopTrack').value;
     const ready = el('shopReady').checked;
-    const matches = (row) => !selected || row.track === selected;
     shelves.classList.toggle('one-shelf', Boolean(selected));
     shelves.innerHTML = (selected ? [selected] : TRACKS).map((track) => {
       const balance = state.wallet[track];
@@ -2244,34 +2252,217 @@
         </section>`;
     }).join('');
     restoreShelf();
+  }
 
-    const history = shop.redemptions.filter(matches);
-    const entries = shop.ledger.filter(matches);
-    const redemptions = history.length
-      ? `<div class="history-scroll">${history.map((redemption) => `
-          <div class="history-row" data-track="${redemption.track}">
-            <div>
-              <strong>${escapeHtml(redemption.rewardTitle)}</strong>
-              <span>${TRACK_LABELS[redemption.track]} · ${redemption.cost} 分 · ${escapeHtml(String(redemption.redeemedAt).slice(0, 16))}${redemption.fulfilledAt ? ' · 已兑现' : ''}</span>
-            </div>
-            <button class="small link" type="button" data-action="fulfill" data-id="${redemption.id}" data-fulfilled="${redemption.fulfilledAt ? '0' : '1'}">${redemption.fulfilledAt ? '撤销兑现' : '已兑现'}</button>
-          </div>`).join('')}</div>`
-      : '<div class="empty">暂无兑换记录</div>';
+  // ---------- 生命商店记录 ----------
+  const shopViews = Array.from(el('shopViews').querySelectorAll('[role="tab"]'));
+  let shopHistory = null;
+  const updatingRedemptions = new Set();
 
-    const ledger = entries.length
-      ? `<div class="history-scroll">${entries.map((entry) => `
-          <div class="history-row" data-track="${entry.track}">
-            <div>
-              <strong>${escapeHtml(entry.title || '（已删除）')}</strong>
-              <span>${TRACK_LABELS[entry.track]} · ${REASON_LABELS[entry.reason] || entry.reason} · ${escapeHtml(entry.planDate || entry.createdAt.slice(0, 10))}</span>
-            </div>
-            <span class="delta ${entry.delta >= 0 ? 'plus' : 'minus'}">${entry.delta > 0 ? '+' : ''}${entry.delta}</span>
-          </div>`).join('')}</div>`
-      : '<div class="empty">暂无积分记录</div>';
+  function clearShopHistory() {
+    shopHistory = null;
+    window.WF_SITE_CONFIG?.cancelRead?.('shop-history');
+    el('shopLedger').replaceChildren();
+    el('shopRedemptions').replaceChildren();
+    el('shopHistoryStatus').textContent = '';
+    el('shopHistoryMore').hidden = el('shopHistoryTop').hidden = true;
+  }
 
-    el('shopHistory').innerHTML = `
-      <section class="panel"><h3>兑换记录 <small>最近 60 笔内</small></h3>${redemptions}</section>
-      <section class="panel"><h3>积分明细 <small>最近 60 笔内</small></h3>${ledger}</section>`;
+  function syncShopView() {
+    const kind = state.shopView;
+    for (const tab of shopViews) {
+      const active = tab.dataset.shopView === kind;
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+      el(tab.getAttribute('aria-controls')).hidden = !active;
+    }
+    el('shopReadyFilter').hidden = kind !== 'rewards';
+    el('shopPendingFilter').hidden = kind !== 'redemptions';
+    el('shopHistory').hidden = kind === 'rewards';
+    if (kind === 'rewards') {
+      if (shopHistory) clearShopHistory();
+      return;
+    }
+    const pending = kind === 'redemptions' && el('shopPending').checked;
+    const track = el('shopTrack').value;
+    if (shopHistory && shopHistory.kind === kind && shopHistory.pending === pending && shopHistory.track === track) return;
+    clearShopHistory();
+    const panel = el(kind === 'redemptions' ? 'shopRedemptions' : 'shopLedger');
+    panel.innerHTML = '<ul class="history-list"></ul>';
+    shopHistory = { kind, pending, track, list: panel.firstElementChild, items: new Map(),
+      before: '', loading: false, error: '', restart: false, stale: false };
+    loadHistoryPage(shopHistory);
+  }
+
+  function historyRow(view, item) {
+    const redeem = view.kind === 'redemptions';
+    const title = escapeHtml(redeem ? item.rewardTitle : item.title || '（已删除）');
+    const date = String(redeem ? item.redeemedAt : item.createdAt).replace('T', ' ').slice(0, 16);
+    const label = redeem ? (item.fulfilledAt ? '已兑现' : '待兑现') : REASON_LABELS[item.reason] || item.reason;
+    const delta = redeem ? -item.cost : item.delta;
+    const action = item.fulfilledAt ? '撤销兑现' : '标记兑现';
+    const busy = updatingRedemptions.has(item.id);
+    return `<li class="history-row" data-record="${escapeHtml(item.id)}" data-track="${item.track}" tabindex="-1">
+      <div class="record-title"><strong>${title}</strong><span>${escapeHtml(date)}${!redeem && item.planDate && item.planDate !== date.slice(0, 10) ? ' · 计划 ' + escapeHtml(item.planDate) : ''}</span></div>
+      <span class="record-track">${ICONS[item.track]}${TRACK_LABELS[item.track]}</span>
+      <span class="record-state ${redeem && item.fulfilledAt ? 'done' : ''}">${escapeHtml(label)}</span>
+      <span class="delta ${delta >= 0 ? 'plus' : 'minus'}">${delta > 0 ? '+' : ''}${delta} 分</span>
+      ${redeem ? `<button type="button" class="${item.fulfilledAt ? 'ghost' : 'soft'}" data-id="${escapeHtml(item.id)}" data-action="fulfill" aria-label="${action}，${title}" ${busy ? 'aria-disabled="true"' : ''}>${busy ? '处理中…' : action}</button>` : ''}
+    </li>`;
+  }
+
+  function updateHistoryFoot(view) {
+    const more = el('shopHistoryMore');
+    const count = view.items.size;
+    const what = view.kind === 'ledger' ? '积分明细' : view.pending ? '待兑现奖励' : '兑换记录';
+    const status = el('shopHistoryStatus');
+    status.textContent = view.error || (view.loading ? '正在读取' + what + '…' :
+      count ? `已显示 ${count} 笔${view.before ? '' : '，已到末尾'}` : '暂无' + what);
+    status.classList.toggle('is-error', Boolean(view.error));
+    if (!view.loading) more.hidden = !view.error && !view.before;
+    more.textContent = view.restart ? '重新加载' : view.error ? '重试' : view.loading ? '读取中…' : '加载更多';
+    more.setAttribute('aria-disabled', String(view.loading));
+    el('shopHistoryTop').hidden = count < 6 && !view.stale;
+    el('shopHistoryTop').textContent = view.stale ? '查看更新 ↑' : '回到顶部 ↑';
+    view.list.setAttribute('aria-busy', String(view.loading));
+  }
+
+  async function loadHistoryPage(view) {
+    if (!view || view !== shopHistory || view.loading) return;
+    const params = new URLSearchParams({ kind: view.kind, track: view.track, limit: '20' });
+    if (view.pending) params.set('pending', '1');
+    if (view.before) params.set('before', view.before);
+    view.loading = true;
+    view.error = '';
+    const revision = lifeRevision;
+    updateHistoryFoot(view);
+    try {
+      const { items, nextBefore } = await api('/life/shop/history?' + params, { readGroup: 'shop-history' });
+      if (view !== shopHistory || revision !== lifeRevision) return;
+      const moveFocus = document.activeElement === el('shopHistoryMore');
+      const start = view.list.childElementCount;
+      let rows = '';
+      for (const item of items) {
+        if (view.items.has(item.id)) continue;
+        view.items.set(item.id, item);
+        rows += historyRow(view, item);
+      }
+      view.list.insertAdjacentHTML('beforeend', rows);
+      view.before = nextBefore || '';
+      if (moveFocus) {
+        const row = view.list.children[start];
+        if (row) {
+          (row.querySelector('button') || row).focus({ preventScroll: true });
+          row.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        } else if (!view.before) el('shop-' + view.kind).focus();
+      }
+    } catch (error) {
+      if (view !== shopHistory) return;
+      view.restart = error.status === 409;
+      view.error = userErrorMessage(error);
+    } finally {
+      view.loading = false;
+      if (view === shopHistory) {
+        if (revision !== lifeRevision) loadHistoryPage(view);
+        else updateHistoryFoot(view);
+      }
+    }
+  }
+
+  // 用户正在查旧账时，后台同步不抢焦点，也不收起已经展开的历史页。
+  function refreshHistory() {
+    if (!shopHistory) return;
+    if (el('shopHistory').contains(document.activeElement) || el('shopViews').getBoundingClientRect().bottom < 48) {
+      shopHistory.stale = true;
+      updateHistoryFoot(shopHistory);
+    } else {
+      clearShopHistory();
+      renderShop();
+    }
+  }
+
+  function historyStart(reload) {
+    const tab = el('shop-' + state.shopView);
+    if (reload) {
+      clearShopHistory();
+      renderShop();
+    }
+    showSectionStart(tab);
+  }
+
+  el('shopPending').addEventListener('change', renderShop);
+  el('shopHistoryTop').addEventListener('click', () => historyStart(shopHistory?.stale));
+  el('shopHistoryMore').addEventListener('click', () => {
+    if (shopHistory?.loading) return;
+    if (shopHistory?.restart) historyStart(true);
+    else loadHistoryPage(shopHistory);
+  });
+  shopViews.forEach((tab, index) => {
+    tab.addEventListener('click', () => {
+      if (tab.dataset.shopView === state.shopView && shopHistory?.stale) clearShopHistory();
+      state.shopView = tab.dataset.shopView;
+      renderShop();
+      // 矮横屏里给第一笔记录留出完整的操作空间，保留上方分区导航。
+      if (el('shopViews').getBoundingClientRect().bottom > window.innerHeight - 150 &&
+          el('lifeApp').getBoundingClientRect().top > 0) showSectionStart(tab);
+    });
+    tab.addEventListener('keydown', event => {
+      const size = shopViews.length;
+      const next = { Home: 0, End: size - 1, ArrowLeft: (index + size - 1) % size, ArrowRight: (index + 1) % size }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      shopViews[next].focus({ preventScroll: true });
+      shopViews[next].click();
+    });
+  });
+
+  async function fulfillRedemption(button, id) {
+    const item = shopHistory?.kind === 'redemptions' && shopHistory.items.get(id);
+    if (!item || updatingRedemptions.has(id)) return;
+    const fulfilled = !item.fulfilledAt;
+    updatingRedemptions.add(id);
+    button.setAttribute('aria-disabled', 'true');
+    button.textContent = '处理中…';
+    let result;
+    try {
+      result = await api(`/life/redemptions/${encodeURIComponent(id)}/fulfill`, {
+        method: 'POST', body: { fulfilled, ifFulfilledAt: item.fulfilledAt },
+      });
+      toast(fulfilled ? '已标记兑现' : '已撤销兑现');
+    } catch (error) {
+      if ((error.status === 409 || error.status === 404) && shopHistory?.kind === 'redemptions' && shopHistory.items.has(id)) {
+        historyStart(true);
+      }
+      throw error;
+    } finally {
+      updatingRedemptions.delete(id);
+      // 写入期间可能已切换轨道或重新打开记录，只更新当前列表中相同的一笔。
+      const view = shopHistory;
+      const current = view?.kind === 'redemptions' && view.items.get(id);
+      if (current) {
+        if (result) current.fulfilledAt = result.fulfilledAt;
+        updateRedemptionRow(view, current);
+      }
+    }
+  }
+
+  function updateRedemptionRow(view, item) {
+    const row = view.list.querySelector(`[data-record="${CSS.escape(item.id)}"]`);
+    if (!row) return;
+    const focused = row.contains(document.activeElement);
+    if (view.pending && item.fulfilledAt) {
+      const next = row.nextElementSibling || row.previousElementSibling;
+      view.items.delete(item.id);
+      row.remove();
+      updateHistoryFoot(view);
+      if (focused) (next?.querySelector('button') || (view.before ? el('shopHistoryMore') : el('shopPending'))).focus();
+      if (!view.items.size && view.before) loadHistoryPage(view);
+    } else {
+      row.insertAdjacentHTML('afterend', historyRow(view, item));
+      const next = row.nextElementSibling;
+      row.remove();
+      if (focused) next.querySelector('button').focus({ preventScroll: true });
+    }
   }
 
   // ---------- 弹窗基础设施 ----------
@@ -3150,7 +3341,10 @@
         if (!nextTab) return;
         if (nextTab === 'shop') {
           el('shopTrack').value = button.dataset.track || '';
-          if (button.dataset.track) el('shopReady').checked = false;
+          if (button.dataset.track) {
+            state.shopView = 'rewards';
+            el('shopReady').checked = false;
+          }
         }
         // 来自积分入口的平滑滚动有时还差 1px。切分区时应结束旧滚动，直接落在新分区起点。
         const app = el('lifeApp');
@@ -3456,6 +3650,7 @@
           rewardKeys.delete(id);
           state.wallet = data.wallet;
           renderWallet();
+          refreshHistory();
           await loadShop();
           toast(data.replay ? '这笔兑换已入账，未重复扣分' : `已兑换：${reward.title}`);
         } catch (error) {
@@ -3473,13 +3668,7 @@
         return;
       }
       case 'fulfill':
-        await api(`/life/redemptions/${id}/fulfill`, {
-          method: 'POST',
-          body: { fulfilled: button.dataset.fulfilled === '1' },
-        });
-        await loadShop();
-        toast(button.dataset.fulfilled === '1' ? '已标记兑现' : '已撤销兑现');
-        return;
+        return fulfillRedemption(button, id);
       case 'close-modal':
         closeModal(button.dataset.modal);
         return;

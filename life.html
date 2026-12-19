@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-width1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./life.css?v=34">
+  <link rel="stylesheet" href="./life.css?v=35">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
@@ -134,22 +134,35 @@
       </section>
 
       <section id="panel-shop" class="tab-panel hidden" role="tabpanel">
-        <section class="shop-panel panel" aria-label="奖励货架">
-          <div class="section-head">
-            <h2>生命商店</h2>
-            <div class="section-actions shop-tools" role="group" aria-label="筛选奖励">
+        <section class="shop-panel panel" aria-label="生命商店">
+          <div class="shop-toolbar">
+            <div id="shopViews" role="tablist" aria-label="生命商店分区">
+              <button type="button" id="shop-rewards" role="tab" aria-selected="true" data-shop-view="rewards" aria-controls="shopShelves">奖励货架</button>
+              <button type="button" id="shop-redemptions" role="tab" aria-selected="false" tabindex="-1" data-shop-view="redemptions" aria-controls="shopRedemptions">兑换记录</button>
+              <button type="button" id="shop-ledger" role="tab" aria-selected="false" tabindex="-1" data-shop-view="ledger" aria-controls="shopLedger">积分明细</button>
+            </div>
+            <div class="section-actions shop-tools" role="group" aria-label="筛选奖励和记录">
               <select id="shopTrack" aria-label="按轨道筛选奖励和明细">
                 <option value="">全部轨道</option>
                 <option value="main">主线</option>
                 <option value="side">支线</option>
                 <option value="daily">日常</option>
               </select>
-              <label class="check"><input type="checkbox" id="shopReady" aria-controls="shopShelves">只看可兑换</label>
+              <label class="check" id="shopReadyFilter"><input type="checkbox" id="shopReady" aria-controls="shopShelves">只看可兑换</label>
+              <label class="check" id="shopPendingFilter" hidden><input type="checkbox" id="shopPending" aria-controls="shopRedemptions">只看待兑现</label>
             </div>
           </div>
-          <div id="shopShelves" class="shelves"></div>
+          <div id="shopShelves" class="shelves" role="tabpanel" aria-labelledby="shop-rewards"></div>
+          <div id="shopHistory" hidden>
+            <section id="shopRedemptions" role="tabpanel" aria-labelledby="shop-redemptions" hidden></section>
+            <section id="shopLedger" role="tabpanel" aria-labelledby="shop-ledger" hidden></section>
+            <div id="shopHistoryFoot">
+              <span id="shopHistoryStatus" role="status"></span>
+              <button type="button" class="soft" id="shopHistoryMore" hidden>加载更多</button>
+              <button type="button" class="ghost" id="shopHistoryTop" hidden>回到顶部 ↑</button>
+            </div>
+          </div>
         </section>
-        <div id="shopHistory" class="history"></div>
       </section>
     </section>
 
@@ -336,7 +349,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./life.js?v=37"></script>
+  <script defer src="./life.js?v=38"></script>
   <script src="./site-assistant.js?v=reply3" defer></script>
 </body>
 </html>

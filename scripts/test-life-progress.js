@@ -76,7 +76,7 @@ async function run() {
   try {
     assert.equal(await homeOverview(), undefined);
     // 未登录一律拒绝
-    for (const urlPath of ['/wf/api/life/tree', `/wf/api/life/day/${today}`, '/wf/api/life/shop']) {
+    for (const urlPath of ['/wf/api/life/tree', `/wf/api/life/day/${today}`, '/wf/api/life/shop', '/wf/api/life/shop/history?kind=ledger']) {
       const anonymous = await call(urlPath);
       assert.equal(anonymous.response.status, 401, `${urlPath} must require login`);
     }
@@ -1352,6 +1352,55 @@ async function run() {
     assert.equal(replayWrapper.tree.nodes.filter(n => n.title === '重试上层目标').length, 1);
     const rewardReplay = await replay('rewards', { track: 'side', title: '重试奖励', cost: 1 });
     assert(rewardReplay.id);
+
+    // 同一秒入账的多笔记录：先按轨道和兑现状态筛选，再从上一页末笔继续读。
+    const reader = { username: 'life_records', password: 'password123' };
+    await call('/wf/api/auth/register', { method: 'POST', body: reader });
+    const recordsCookie = (await call('/wf/api/auth/login', { method: 'POST', body: reader })).cookie;
+    const recordsId = db.prepare('SELECT id FROM users WHERE username = ?').get(reader.username).id;
+    const credit = db.prepare(`INSERT INTO life_point_ledger (id,owner_id,track,delta,reason,title_snapshot,created_at)
+      VALUES (?,?,?,1,'task','整理',?)`);
+    const record = db.prepare(`INSERT INTO life_redemptions (id,owner_id,reward_title,track,cost,redeemed_at,fulfilled_at)
+      VALUES (?,?,'散步',?,1,?,?)`);
+    const stamp = '2026-12-02 10:00:00';
+    for (let n = 0; n <= 64; n++) {
+      const track = n ? 'daily' : 'main';
+      credit.run('credit' + n, recordsId, track, stamp);
+      record.run('record' + n, recordsId, track, stamp, n > 3 ? stamp : null);
+    }
+    const historyPage = (query, cookie = recordsCookie) => call('/wf/api/life/shop/history?' + query, { cookie });
+    const recordsShop = async (suffix = '') => (await call('/wf/api/life/shop' + suffix, { cookie: recordsCookie })).data;
+    const compat = await recordsShop();
+    assert.equal(compat.ledger.length, 60);
+    assert.equal(compat.redemptions.length, 60);
+    assert.deepEqual(await recordsShop('?history=0'), { wallet: compat.wallet, rewards: compat.rewards });
+    assert.equal((await historyPage('kind=ledger&track=main')).data.items[0].id, 'credit0');
+    assert.equal((await historyPage('kind=redemptions&track=main')).data.items[0].id, 'record0');
+    const firstPage = (await historyPage('kind=ledger')).data;
+    assert.equal(firstPage.items.length, 20);
+    assert.equal(firstPage.nextBefore, 'credit45');
+    credit.run('credit65', recordsId, 'daily', stamp);
+    const rest = (await historyPage('kind=ledger&limit=60&before=' + firstPage.nextBefore)).data;
+    assert.equal(rest.nextBefore, null);
+    assert.deepEqual([...firstPage.items, ...rest.items].map(row => row.id), Array.from({ length: 65 }, (_, i) => 'credit' + (64 - i)));
+    assert.equal((await historyPage('kind=ledger&before=credit45', bob)).response.status, 409);
+    db.prepare('DELETE FROM life_point_ledger WHERE owner_id = ? AND id = ?').run(recordsId, 'credit45');
+    assert.equal((await historyPage('kind=ledger&before=credit45')).response.status, 409);
+    for (const query of ['kind=all', 'kind=ledger&pending=1', 'kind=redemptions&track=test', 'kind=ledger&limit=61', 'kind=ledger&limit=0']) {
+      assert.equal((await historyPage(query)).response.status, 400, query);
+    }
+    const onlyPending = 'kind=redemptions&track=daily&pending=1&limit=2';
+    assert.equal((await historyPage(onlyPending)).data.nextBefore, 'record2');
+    const confirm = (body, cookie = recordsCookie) => call('/wf/api/life/redemptions/record2/fulfill', { method: 'POST', cookie, body });
+    const expected = { fulfilled: true, ifFulfilledAt: null };
+    assert.equal((await confirm(expected, bob)).response.status, 404);
+    const marked = (await confirm(expected)).data;
+    assert.ok(marked.fulfilledAt);
+    assert.deepEqual((await confirm(expected)).data, marked);
+    assert.deepEqual((await historyPage(onlyPending + '&before=record2')).data.items.map(row => row.id), ['record1']);
+    assert.equal((await confirm({ fulfilled: false, ifFulfilledAt: stamp })).response.status, 409);
+    assert.equal((await confirm({ fulfilled: false, ifFulfilledAt: marked.fulfilledAt })).data.fulfilledAt, null);
+    assert.deepEqual((await recordsShop()).wallet, compat.wallet);
     console.log('life progress test passed');
   } finally {
     await new Promise((resolve) => server.close(resolve));

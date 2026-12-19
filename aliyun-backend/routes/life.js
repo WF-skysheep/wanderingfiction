@@ -2250,6 +2250,8 @@ function registerLifeRoutes(app, ctx) {
       .map((row) => mapReward(row, countMap.get(row.id)))
       .sort((left, right) => TRACK_SORT[left.track] - TRACK_SORT[right.track]);
 
+    // 网页在切到记录时单独读取。旧版网页与 Android 仍取得最近 60 笔。
+    if (req.query.history === '0') return res.json({ wallet: getWallet(userId), rewards });
     const redemptions = db
       .prepare('SELECT * FROM life_redemptions WHERE owner_id = ? ORDER BY redeemed_at DESC, rowid DESC LIMIT ?')
       .all(userId, MAX_LIFE_HISTORY_ITEMS)
@@ -2260,6 +2262,41 @@ function registerLifeRoutes(app, ctx) {
       .map(mapLedgerEntry);
 
     res.json({ wallet: getWallet(userId), rewards, redemptions, ledger });
+  });
+
+  app.get('/wf/api/life/shop/history', requireAuth, (req, res) => {
+    const { kind, track = '', before = '', pending = '0' } = req.query;
+    const limit = req.query.limit === undefined ? 20 : parseInteger(req.query.limit);
+    if (kind !== 'redemptions' && kind !== 'ledger') return fail(res, 400, '请选择兑换记录或积分明细');
+    if (track !== '' && !LIFE_TRACKS.includes(track)) return fail(res, 400, '轨道无效');
+    if (typeof before !== 'string' || before.length > 128 || !limit || limit < 1 || limit > MAX_LIFE_HISTORY_ITEMS) {
+      return fail(res, 400, '翻页参数无效');
+    }
+    const redeemed = kind === 'redemptions';
+    if (pending !== '0' && !(redeemed && pending === '1')) return fail(res, 400, '兑现筛选无效');
+    // 两个表都按时间与写入顺序排列。新记录插入、已有奖励兑现都不会让下一页错位。
+    const table = redeemed ? 'life_redemptions' : 'life_point_ledger';
+    const time = redeemed ? 'redeemed_at' : 'created_at';
+    const filters = ['owner_id = ?'];
+    const params = [req.user.id];
+    if (track) {
+      filters.push('track = ?');
+      params.push(track);
+    }
+    if (pending === '1') filters.push('fulfilled_at IS NULL');
+    if (before) {
+      const anchor = db.prepare(
+        `SELECT rowid AS seq, ${time} AS stamp FROM ${table} WHERE owner_id = ? AND id = ?`
+      ).get(req.user.id, before);
+      if (!anchor) return fail(res, 409, '记录已变动，请重新读取');
+      filters.push(`(${time}, rowid) < (?, ?)`);
+      params.push(anchor.stamp, anchor.seq);
+    }
+    const rows = db.prepare(
+      `SELECT * FROM ${table} WHERE ${filters.join(' AND ')} ORDER BY ${time} DESC, rowid DESC LIMIT ?`
+    ).all(...params, limit + 1);
+    const items = rows.slice(0, limit).map(redeemed ? mapRedemption : mapLedgerEntry);
+    res.json({ items, nextBefore: rows.length > limit ? items.at(-1).id : null });
   });
 
   app.post('/wf/api/life/rewards', requireAuth, (req, res) => {
@@ -2431,19 +2468,24 @@ function registerLifeRoutes(app, ctx) {
     const fulfilled = req.body?.fulfilled === undefined ? true : Boolean(req.body.fulfilled);
     const tx = db.transaction(() => {
       const redemption = db
-        .prepare('SELECT id FROM life_redemptions WHERE id = ? AND owner_id = ?')
+        .prepare('SELECT id, fulfilled_at FROM life_redemptions WHERE id = ? AND owner_id = ?')
         .get(redemptionId, userId);
       if (!redemption) return { ok: false, code: 404, error: '兑换记录不存在' };
+      if (Boolean(redemption.fulfilled_at) === fulfilled) return { ok: true, fulfilledAt: redemption.fulfilled_at };
+      if (req.body?.ifFulfilledAt !== undefined && req.body.ifFulfilledAt !== redemption.fulfilled_at) {
+        return { ok: false, code: 409, error: '兑换状态已改变，请核对后再操作' };
+      }
+      const fulfilledAt = fulfilled ? nowIso() : null;
       db.prepare('UPDATE life_redemptions SET fulfilled_at = ? WHERE id = ? AND owner_id = ?').run(
-        fulfilled ? nowIso() : null,
+        fulfilledAt,
         redemption.id,
         userId
       );
-      return { ok: true };
+      return { ok: true, fulfilledAt };
     });
     const result = tx.immediate();
     if (!result.ok) return fail(res, result.code, result.error);
-    res.json({ ok: true });
+    res.json({ ok: true, fulfilledAt: result.fulfilledAt });
   });
 }
 
