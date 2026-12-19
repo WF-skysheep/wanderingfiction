@@ -541,14 +541,35 @@
     return '';
   }
 
-  function selectGoal(goalId, openDetailOnMobile = true) {
-    if (state.selectedGoalId !== goalId) {
+  function showSectionStart(target, fromHeader = false) {
+    target.focus({ preventScroll: true });
+    const smooth = fromHeader && window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+    const app = el('lifeApp');
+    if (!smooth) return app.scrollIntoView({ block: 'start', behavior: 'instant' });
+    // 等上一屏绘制完再启动短距离滚动。期间若用户另有操作则不抢回视图。
+    const start = window.scrollY;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (document.activeElement?.id !== target.id || Math.abs(window.scrollY - start) > 1) return;
+      app.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }));
+  }
+
+  function selectGoal(goalId, fromHeader = false) {
+    if (!goalId) return;
+    const switching = state.tab !== 'goals';
+    if (switching || state.selectedGoalId !== goalId) {
       state.selectedGoalId = goalId;
       state.goalMoreOpen = false;
       state.subgoalComposer = null;
     }
-    if (openDetailOnMobile) state.mobileGoalPane = 'detail';
+    state.mobileGoalPane = 'detail';
+    if (switching) {
+      state.tab = 'goals';
+      renderTabs();
+    }
     renderGoals();
+    // 不把长目录或复盘页底部的滚动位置带进目标详情。
+    showSectionStart(el('goalDetail').getClientRects().length ? el('goalDetail') : el('tab-goals'), fromHeader);
   }
 
   // ---------- 数据读取与写入 ----------
@@ -852,13 +873,13 @@
       </button>`;
     }).join('');
     const mainLine = root
-      ? `<div class="line-card clickable" data-track="main" role="button" tabindex="0" data-action="goto-main-goal" title="查看人生主线">
-          <div class="line-title">
+      ? `<button type="button" class="line-card clickable" data-track="main" data-action="goto-main-goal" title="查看人生主线">
+          <span class="line-title">
             <span class="eyebrow">人生主线</span>
             <strong>${escapeHtml(root.title)}</strong>
-          </div>
-          <div class="line-figure"><span>已获得</span><b data-count-to="${earnedOf(root)}" data-count-key="main:earned">${earnedOf(root)}</b><i>分</i></div>
-        </div>`
+          </span>
+          <span class="line-figure"><span>已获得</span><b data-count-to="${earnedOf(root)}" data-count-key="main:earned">${earnedOf(root)}</b><i>分</i></span>
+        </button>`
       : `<div class="line-card">
           <div class="line-title">
             <span class="eyebrow">人生主线</span>
@@ -897,22 +918,35 @@
 
   function renderTabs() {
     rememberView();
-    const hadFocus = document.activeElement && el('tabBar').contains(document.activeElement);
-    el('tabBar').innerHTML = TABS.map((tab) => {
-      const active = state.tab === tab.id;
-      const count = tabCount(tab);
-      const label = tab.id === 'day' && state.date !== shanghaiDate() ? '每日清单' : tab.label;
-      return `
-      <button class="tab ${active ? 'active' : ''}" type="button" role="tab" id="tab-${tab.id}"
-        aria-selected="${active}" aria-controls="panel-${tab.id}" tabindex="${active ? '0' : '-1'}"
-        data-action="switch-tab" data-tab="${tab.id}">${ICONS[tab.id]}<span class="tab-label">${label}</span>${count ? `<span class="tab-count">${count}</span>` : ''}</button>`;
-    }).join('');
-    for (const tab of TABS) {
-      const panel = el(`panel-${tab.id}`);
-      panel.classList.toggle('hidden', state.tab !== tab.id);
-      panel.setAttribute('aria-labelledby', `tab-${tab.id}`);
+    const bar = el('tabBar');
+    // 后台刷新计数时保留按钮和焦点，只有主动切换分区才移动键盘焦点。
+    if (!bar.childElementCount) {
+      bar.innerHTML = TABS.map(({ id }) => `
+        <button class="tab" type="button" role="tab" id="tab-${id}"
+          aria-controls="panel-${id}" data-action="switch-tab" data-tab="${id}">
+          ${ICONS[id]}<span class="tab-label"></span><span class="tab-count"></span>
+        </button>`).join('');
     }
-    if (hadFocus) el(`tab-${state.tab}`).focus({ preventScroll: true });
+    const target = el(`tab-${state.tab}`);
+    const moveFocus = bar.contains(document.activeElement) && !target.classList.contains('active');
+    for (const tab of TABS) {
+      const active = state.tab === tab.id;
+      const button = el(`tab-${tab.id}`);
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+      const label = button.querySelector('.tab-label');
+      const name = tab.id === 'day' && state.date !== shanghaiDate() ? '每日清单' : tab.label;
+      if (label.textContent !== name) label.textContent = name;
+      const badge = button.querySelector('.tab-count');
+      const count = tabCount(tab);
+      if (badge.textContent !== count) badge.textContent = count;
+      badge.hidden = !count;
+      const panel = el(`panel-${tab.id}`);
+      panel.classList.toggle('hidden', !active);
+      panel.setAttribute('aria-labelledby', button.id);
+    }
+    if (moveFocus) target.focus({ preventScroll: true });
   }
 
   // ---------- 今日清单（极简清爽 + 留三环） ----------
@@ -1520,14 +1554,13 @@
             <div class="goal-hero-actions">${heroActions.join('')}</div>
           </div>
         </div>
+        <div class="goal-more-bar${state.goalMoreOpen ? '' : ' hidden'}">
+          <button class="small soft" type="button" data-action="wrap-node" data-id="${goal.id}">⤴ 套上层目标</button>
+          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="up" ${siblingIdx <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
+          ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="down" ${siblingIdx >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
+          <button class="small danger" type="button" data-action="delete-node" data-id="${goal.id}">删除此目标</button>
+        </div>
         ${heroProgressHtml}
-        ${state.goalMoreOpen ? `
-          <div class="goal-more-bar">
-            <button class="small soft" type="button" data-action="wrap-node" data-id="${goal.id}">⤴ 套上层目标</button>
-            ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="up" ${siblingIdx <= 0 ? 'disabled' : ''}>↑上移</button>` : ''}
-            ${canMove ? `<button class="small ghost" type="button" data-action="move-node" data-id="${goal.id}" data-direction="down" ${siblingIdx >= siblings.length - 1 ? 'disabled' : ''}>↓下移</button>` : ''}
-            <button class="small danger" type="button" data-action="delete-node" data-id="${goal.id}">删除此目标</button>
-          </div>` : ''}
       </div>
 
       ${subgoalSection}
@@ -2195,9 +2228,9 @@
     }
   }
 
-  function openModal(id) {
+  function openModal(id, origin = document.activeElement) {
     const modal = el(id);
-    if (modal.classList.contains('hidden')) modalOrigins.set(id, document.activeElement);
+    if (modal.classList.contains('hidden')) modalOrigins.set(id, origin);
     modal.classList.remove('hidden');
     syncModalState();
   }
@@ -2214,7 +2247,7 @@
     if (id === 'rewardModal') state.rewardModal = null;
     syncModalState();
     if (!wasActive) return;
-    const target = origin?.isConnected && origin !== document.body && !origin.disabled ? origin
+    const target = origin?.isConnected && origin !== document.body && !origin.disabled && origin.getClientRects().length ? origin
       : activeModal()?.querySelector('button:not(:disabled)') || (id === 'pickerModal' ? el('openPickerBtn') : el('tab-' + state.tab));
     target?.focus({ preventScroll: true });
   }
@@ -2604,7 +2637,7 @@
   function openPicker() {
     if (!state.day) return;
     el('pickerSearch').value = '';
-    openModal('pickerModal');
+    openModal('pickerModal', el('openPickerBtn'));
     filterPicker();
     el('pickerSearch').focus();
   }
@@ -2987,6 +3020,16 @@
     }
   }
 
+  function toggleRowActions(button) {
+    const row = button.closest('.day-item, .goal-task-row, .goal-hero');
+    const actions = row.querySelector('.item-actions, .goal-more-bar');
+    const open = !actions.classList.toggle('hidden');
+    if (row.classList.contains('goal-hero')) state.goalMoreOpen = open;
+    button.setAttribute('aria-expanded', String(open));
+    button.focus({ preventScroll: true });
+    (open ? actions : button).scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }
+
   async function handleAction(action, button) {
     const id = button.dataset.id || '';
     switch (action) {
@@ -3001,7 +3044,8 @@
         const changed = state.tab !== nextTab;
         state.tab = nextTab;
         renderTabs();
-        if (changed && wasScrolled) el('lifeApp').scrollIntoView({ block: 'start' });
+        const fromWallet = button.classList?.contains('wallet-item');
+        if (!fromWallet && changed && wasScrolled) el('lifeApp').scrollIntoView({ block: 'start' });
         if (state.tab === 'goals') renderGoals();
         if (state.tab === 'review') {
           renderReview();
@@ -3009,6 +3053,7 @@
         }
         if (state.tab === 'shop') {
           renderShop();
+          if (fromWallet) showSectionStart(el('tab-shop'), true);
           await loadShop();
         }
         return;
@@ -3071,40 +3116,27 @@
         await selectDate(targetDate);
         return;
       }
-      case 'review-goto-goal': {
-        if (!id) return;
-        state.tab = 'goals';
-        state.selectedGoalId = id;
-        state.mobileGoalPane = 'detail';
-        state.goalMoreOpen = false;
-        state.subgoalComposer = null;
-        renderTabs();
-        renderGoals();
+      case 'goto-main-goal':
+        selectGoal(rootsOf('main')[0]?.id, true);
         return;
-      }
-      case 'goto-main-goal': {
-        const root = rootsOf('main')[0];
-        state.tab = 'goals';
-        if (root) {
-          state.selectedGoalId = root.id;
-          state.mobileGoalPane = 'detail';
-          state.goalMoreOpen = false;
-          state.subgoalComposer = null;
-        }
-        renderTabs();
-        renderGoals();
-        return;
-      }
+      case 'review-goto-goal':
       case 'select-goal':
-        selectGoal(id, true);
+        selectGoal(id);
         return;
-      case 'mobile-goal-nav':
+      case 'mobile-goal-nav': {
         state.mobileGoalPane = 'nav';
         renderGoals();
+        const current = el('goalNav').querySelector('.goal-nav-item[aria-current="true"]');
+        if (current) {
+          current.focus({ preventScroll: true });
+          current.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        } else showSectionStart(el('tab-goals'));
         return;
+      }
       case 'toggle-goal-more':
-        state.goalMoreOpen = !state.goalMoreOpen;
-        renderGoals();
+      case 'more-item':
+      case 'more-goal-task':
+        toggleRowActions(button);
         return;
       case 'open-subgoal-composer': {
         const goal = nodeById(id);
@@ -3207,16 +3239,6 @@
       case 'toggle-done': {
         const item = dayItemById(button.dataset.itemId);
         if (item) await setItemDone(item.id, !item.doneAt);
-        return;
-      }
-      case 'more-item': {
-        const actions = button.closest('.day-item').querySelector('.item-actions');
-        button.setAttribute('aria-expanded', String(!actions.classList.toggle('hidden')));
-        return;
-      }
-      case 'more-goal-task': {
-        const actions = button.closest('.goal-task-row').querySelector('.item-actions');
-        button.setAttribute('aria-expanded', String(!actions.classList.toggle('hidden')));
         return;
       }
       case 'quick-reschedule': {
@@ -3370,14 +3392,6 @@
     handleAction(button.dataset.action, button).catch((error) => toast(userErrorMessage(error), true));
   });
 
-  document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    const card = event.target?.closest?.('.line-card.clickable[data-action]');
-    if (!card) return;
-    event.preventDefault();
-    handleAction(card.dataset.action, card).catch((error) => toast(userErrorMessage(error), true));
-  });
-
   document.addEventListener('submit', (event) => {
     const dailyForm = event.target?.closest?.('.daily-quick-form');
     if (dailyForm) {
@@ -3446,6 +3460,13 @@
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || event.isComposing) return;
     if (event.target.type === 'search' && event.target.value) return;
+    const row = event.target.closest?.('.day-item, .goal-task-row, .goal-hero');
+    const trigger = row?.querySelector('.more-item[aria-expanded="true"]');
+    if (trigger && !activeModal()) {
+      event.preventDefault();
+      toggleRowActions(trigger);
+      return;
+    }
     if (!el('confirmModal').classList.contains('hidden')) settleConfirm(false);
     else if (!el('rescheduleModal').classList.contains('hidden')) closeModal('rescheduleModal');
     else if (!el('nodeModal').classList.contains('hidden')) closeModal('nodeModal');

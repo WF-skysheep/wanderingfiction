@@ -396,7 +396,24 @@ body[data-wf-page="life"] .wallet-item:hover:not(:disabled) {
 }
 
 .line-card { display: flex; align-items: center; gap: 12px; }
-.line-card.clickable { cursor: pointer; }
+body[data-wf-page="life"] #mainLine .line-card.clickable {
+  display: flex;
+  justify-content: flex-start;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--life-text);
+  font-weight: 400;
+  text-align: left;
+}
+.line-card.clickable::after {
+  content: '›';
+  color: var(--life-muted);
+  font: 500 18px/1 var(--life-sans);
+}
 .line-card.clickable:hover strong { color: var(--wf-gold); }
 .line-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .line-title .eyebrow { color: var(--life-side); font-size: 12px; white-space: nowrap; }
@@ -719,6 +736,7 @@ body[data-wf-page="life"] .more-item { min-width: 32px; min-height: 32px; color:
   flex-wrap: wrap;
   padding-top: 6px;
 }
+.goal-more-bar, .item-actions, .more-item { scroll-margin-block: 60px 12px; }
 
 .day-all-done {
   padding: 18px 14px;
@@ -798,6 +816,7 @@ body[data-wf-page="life"] .more-item { min-width: 32px; min-height: 32px; color:
 .goal-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
 
 body[data-wf-page="life"] .goal-nav-item {
+  scroll-margin-block: 60px 12px;
   width: 100%;
   min-width: 0;
   justify-content: flex-start;
@@ -2022,7 +2041,6 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
 }
 
 @media (max-width: 940px) {
-  body.life-ready .topbar.writing-page-banner { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .intro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .history { grid-template-columns: 1fr; }
   .day-panel { grid-template-columns: minmax(0, 1fr); gap: 14px; }
@@ -2063,9 +2081,89 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .review-bottom { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* 手机横屏和平板能在同一行容纳标题、主线和三类余额。 */
+@media (min-width: 661px) and (max-width: 940px) {
+  body.life-ready .topbar.writing-page-banner { grid-template-columns: minmax(0, 1fr) minmax(300px, 51%); gap: 12px; }
+  .life-ready .brand { gap: 0 12px; }
+  .life-ready #whoami { display: none; }
+  body.life-ready .topbar h1 { font-size: 22px; }
+  body[data-wf-page="life"] .wallet-item { min-width: 0; padding: 9px 10px; }
+  .wallet-num-row { min-width: 0; gap: 4px; }
+  .wallet-item strong { font-size: 21px; }
+  .wallet-item small { white-space: normal; overflow-wrap: anywhere; }
+  .line-card, .line-title { gap: 6px; }
+  .line-figure { font-size: 14px; }
+  #lifeApp, body[data-wf-page="life"] .wrap { gap: 10px; }
+  .agenda { padding: 12px 16px; gap: 12px; }
+}
+
+/* 触屏设备不能只依赖竖屏断点。扩大实际热区，不放大圆形勾选图标。 */
+@media (max-width: 940px), (any-pointer: coarse) {
+  body[data-wf-page="life"] #mainLine button,
+  body[data-wf-page="life"] .date-controls :is(input, button),
+  body[data-wf-page="life"] :is(#openPickerBtn, #goTodayBtn),
+  body[data-wf-page="life"] .quick-add-form :is(.quick-title, .quick-points, .quick-toggle, button),
+  body[data-wf-page="life"] .goal-nav :is(.goal-nav-item, button),
+  body[data-wf-page="life"] .mobile-goal-back button,
+  body[data-wf-page="life"] :is(.goal-hero-actions, .goal-section-head, .goal-task-side, .goal-more-bar, .item-actions, .subgoal-inline-form) button,
+  body[data-wf-page="life"] .done-fold-summary,
+  body[data-wf-page="life"] button.more-item { min-height: 44px; }
+  body[data-wf-page="life"] .date-controls .date-step,
+  body[data-wf-page="life"] .more-item,
+  body[data-wf-page="life"] .quick-add-form button { min-width: 44px; }
+  body[data-wf-page="life"] .quick-add-form :is(.quick-title, .quick-points),
+  body[data-wf-page="life"] .date-controls input { font-size: 16px; }
+  body[data-wf-page="life"] :is(.day-check, .task-check) {
+    position: relative;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+  /* 绝对定位从内边缘起算，两侧各留出边框的宽度。 */
+  :is(.day-check, .task-check)::after { content: ''; position: absolute; inset: -8px; }
+  .repeat-glyph { width: 32px; height: 32px; }
+  .day-item, .goal-task-row { padding-block: 6px; }
+}
+
+@media (min-width: 661px) and (max-height: 500px) {
+  .life-ready .brand { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+  .life-ready #whoami, .life-ready .wallet-item small, .life-ready .wallet-label svg { display: none; }
+  body.life-ready .topbar h1 { font-size: 20px; }
+  .life-ready .line-card { min-height: 44px; gap: 5px; }
+  .life-ready .line-title { display: grid; gap: 2px; }
+  .life-ready .line-title strong { font-size: 13px; }
+  .life-ready .line-title .eyebrow { font-size: 11px; }
+  .life-ready .line-figure span { display: none; }
+  body.life-ready[data-wf-page="life"] .wallet-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: center;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    gap: 2px 6px;
+    min-height: 44px;
+  }
+  .life-ready .wallet-label { color: var(--track); }
+  .life-ready .wallet-num-row { width: auto; min-width: 0; }
+  .life-ready .wallet-item strong { font-size: 18px; }
+  #lifeApp, body[data-wf-page="life"] .wrap { gap: 8px; }
+  body.life-ready[data-wf-page="life"] .wrap { margin-top: 8px; }
+  .agenda { padding: 8px 12px; gap: 8px; }
+  .quick-add-form { padding-block: 3px; }
+  .day-item .day-check { align-self: flex-start; margin-top: 6px; }
+  .day-item-side { align-self: flex-start; }
+}
+
 @media (max-width: 720px) {
   .form-grid { grid-template-columns: 1fr; }
   .day-review { grid-template-columns: minmax(0, 1fr); }
+  .goal-hero-side { justify-items: start; width: 100%; }
+  .goal-hero-actions { justify-content: flex-start; }
+}
+
+@media (max-width: 660px), (max-width: 720px) and (min-height: 501px) {
   .day-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
   .day-toolbar-right { display: contents; }
   .date-title { grid-column: 1; grid-row: 1; }
@@ -2077,8 +2175,6 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   .date-title h2 { font-size: clamp(15px, 4.55vw, 18px); }
   body[data-wf-page="life"] .date-controls .date-step { width: 44px; min-height: 44px; }
   body[data-wf-page="life"] .date-controls input { min-height: 44px; }
-  .goal-hero-side { justify-items: start; width: 100%; }
-  .goal-hero-actions { justify-content: flex-start; }
 }
 
 @media (max-width: 660px) {
@@ -2093,13 +2189,13 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   }
   .life-ready .brand {
     display: grid;
-    grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: minmax(44px, auto);
     align-items: center;
     gap: 4px 10px;
   }
-  body.life-ready .topbar h1 { font-size: 22px; }
-  .life-ready #mainLine { width: auto; min-width: 0; }
+  body.life-ready .topbar h1 { font-size: clamp(20px, 6vw, 22px); white-space: nowrap; }
+  .life-ready #mainLine { width: auto; min-width: 0; container: main-line / inline-size; }
   .life-ready #mainLine .line-card { min-height: 44px; gap: 4px; }
   .life-ready .line-title { display: grid; gap: 2px; min-width: 0; }
   .life-ready .line-title .eyebrow { font-size: 10px; }
@@ -2201,12 +2297,8 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   body[data-wf-page="life"] .subgoal-inline-form .subgoal-title-input { flex: 1 1 100%; font-size: 16px; }
   body[data-wf-page="life"] .subgoal-inline-form .subgoal-points-input { font-size: 16px; }
 
-  .day-item, .goal-task-row { gap: 8px; padding: 10px 4px; }
-  body[data-wf-page="life"] .day-check,
-  body[data-wf-page="life"] .task-check { width: 32px; min-width: 32px; height: 32px; min-height: 32px; }
-  .day-check { position: relative; }
-  .day-check::after { content: ''; position: absolute; inset: -7px; }
-  .repeat-glyph { width: 32px; height: 32px; }
+  .day-item, .goal-task-row { gap: 8px; padding: 6px 4px; }
+  .day-item-main { flex-basis: 96px; }
 
   .modal-mask { align-items: flex-end; padding: 0; }
   .modal {
@@ -2218,4 +2310,8 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
     border-bottom: 0;
   }
   body[data-wf-page="life"] #rescheduleDateInput { font-size: 16px; }
+}
+
+@container main-line (max-width: 208px) {
+  .life-ready .line-figure span { display: none; }
 }

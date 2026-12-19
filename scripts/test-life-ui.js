@@ -182,6 +182,7 @@ async function runBrowser(width, today) {
     const key = key => doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true }));
     const pinned = () => Math.abs(q('#tabBar').getBoundingClientRect().top) <= 1;
     const gate = network().hold('GET /wf/api/life/shop');
+    const tabs = qa('#tabBar [role="tab"]');
     win.scrollTo({ top: doc.documentElement.scrollHeight, behavior: 'instant' });
     q('#tab-day').focus({ preventScroll: true });
     key('End');
@@ -195,6 +196,7 @@ async function runBrowser(width, today) {
     check(doc.activeElement === q('#dateInput') && q('#tab-day').getAttribute('aria-selected') === 'true',
       '商店响应到达后不得将焦点拉回旧标签');
     check(pinned() && Math.abs(win.scrollY - top) <= 1, '接收旧分区数据后滚动位置不变');
+    check(tabs.every(tab => tab.isConnected), '切换分区和异步刷新计数应复用原标签');
   });
 
   await test('小屏首屏可点首项，点输入框展开快加，切日后完整显示原生日期', async () => {
@@ -725,6 +727,8 @@ async function runBrowser(width, today) {
     check(Boolean(distBtn), '目标分布行不可点击');
     distBtn.click();
     await until(() => !q('#panel-goals').classList.contains('hidden') && text('#goalDetail h2') === '生命活力', '从目标分布跳转目标详情失败');
+    check(frame.contentDocument.activeElement === q('#goalDetail') && Math.abs(q('#tabBar').getBoundingClientRect().top) <= 1,
+      '从复盘深处进入详情应从题头开始并聚焦详情');
 
     // 回复盘点击里程碑时间线直达已完成阶段目标
     click('#tab-review');
@@ -799,6 +803,66 @@ async function runBrowser(width, today) {
     click(submit);
     await until(() => matches() === 2, '主动新增的同名事项被吞掉');
     fits();
+  });
+
+  if (width === 360) await test('横屏清单触控、主线与积分快捷入口、返回长目录原目标', async () => {
+    const win = frame.contentWindow;
+    const doc = frame.contentDocument;
+    const pinned = () => Math.abs(q('#tabBar').getBoundingClientRect().top) <= 1;
+    const visible = node => {
+      const rect = node.getBoundingClientRect();
+      return rect.top >= q('#tabBar').getBoundingClientRect().bottom - 1 && rect.bottom <= win.innerHeight + 1;
+    };
+    const main = q('#mainLine button[data-action="goto-main-goal"]');
+    check(main, '已设定主线应使用原生按钮');
+    for (const [w, h] of [[320, 568], [768, 1024], [844, 390], [667, 375]]) {
+      frame.width = w;
+      frame.height = h;
+      await until(() => win.innerWidth === w, '横竖屏切换未生效');
+      await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+      check(doc.documentElement.scrollWidth <= w, '切换到 ' + w + 'px 时页面横向溢出');
+      check(q('.brand h1').offsetHeight < 40, '小屏标题不应单字换行');
+      for (const item of qa('#mainLine button, .date-controls button, #dateInput, #openPickerBtn, .quick-add-form .quick-title, .day-item .more-item')) {
+        if (item.offsetHeight) check(item.offsetWidth >= 44 && item.offsetHeight >= 44,
+          w + 'px 的 ' + (item.id || item.className) + ' 点击范围不足');
+      }
+      if (w === 844) check(q('.day-check').getBoundingClientRect().bottom <= h, '横屏首项应可直接勾选');
+    }
+    const item = q('.day-check');
+    item.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const bounds = item.getBoundingClientRect();
+    for (const [dx, dy] of [[-21, 0], [21, 0], [0, -21], [0, 21]]) {
+      check(item.contains(doc.elementFromPoint(bounds.left + bounds.width / 2 + dx, bounds.top + bounds.height / 2 + dy)),
+        '清单勾选的实际触控边缘需可点击');
+    }
+    win.scrollTo({ top: 0, behavior: 'instant' });
+    main.click();
+    await until(() => pinned() && visible(q('#goalDetail h2')), '从页首主线进入应看到详情标题');
+    check(doc.activeElement === q('#goalDetail'), '焦点应跟随主线跳转');
+    q('[data-action="mobile-goal-nav"]').click();
+    const last = qa('.goal-nav-item').at(-1);
+    last.scrollIntoView({ block: 'end', behavior: 'instant' });
+    last.click();
+    check(pinned() && visible(q('#goalDetail h2')), '不能继承目录尾部的滚动位置');
+    const more = q('.goal-hero-actions .more-item');
+    more.click();
+    check(more.getAttribute('aria-expanded') === 'true' && visible(q('.goal-more-bar')), '展开的操作栏应在视区内');
+    q('.goal-more-bar button').focus();
+    doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    check(more.getAttribute('aria-expanded') === 'false' && doc.activeElement === more, '收起操作栏时恢复按钮焦点');
+    q('[data-action="mobile-goal-nav"]').click();
+    const active = q('.goal-nav-item.active');
+    check(active.dataset.id === last.dataset.id && doc.activeElement === active && visible(active), '返回目录时恢复原目标的可见位置和焦点');
+    win.scrollTo({ top: 0, behavior: 'instant' });
+    q('#walletBar [data-track="daily"]').click();
+    await until(() => pinned() && q('#shopTrack').value === 'daily', '积分应直达对应商店货架');
+    check(doc.activeElement === q('#tab-shop'), '商店标签应获得焦点');
+    win.scrollTo({ top: 0, behavior: 'instant' });
+    const gate = network().hold('GET /wf/api/life/shop');
+    q('#walletBar [data-track="side"]').click();
+    q('#tab-day').focus({ preventScroll: true });
+    await release(gate);
+    check(doc.activeElement === q('#tab-day') && win.scrollY <= 1, '刷新货架时不能打断主动转移的焦点或滚动页面');
   });
 
   frame.remove();
