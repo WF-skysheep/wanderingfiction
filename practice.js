@@ -900,6 +900,31 @@
     return card?.querySelector('.prompt-link');
   }
 
+  function focusDraftEditor() {
+    const editor = $('draftEditor');
+    if (!$('editorBlock').getClientRects().length) return;
+    editor.focus({ preventScroll: true });
+    $('editorBlock').scrollIntoView({ block: 'start', behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
+  }
+
+  // 部分手机展开键盘时只缩小 visualViewport。只在尺寸变化时补偿被挡住的正文，不干预手动滚动。
+  function fitDraftViewport() {
+    const editor = $('draftEditor');
+    const view = window.visualViewport;
+    if (document.activeElement !== editor || (view && view.scale > 1.01)) return;
+    const height = view?.height || window.innerHeight;
+    // 键盘覆盖布局视口时保留页尾滚动空间，否则最后一屏无法继续上移。
+    $('editorBlock').style.setProperty('--draft-viewport', height + 'px');
+    const rect = editor.getBoundingClientRect();
+    const offset = view?.offsetTop || 0;
+    const top = Math.max(offset, $('tabBar').getBoundingClientRect().bottom) + 8;
+    const bottom = offset + height - 8;
+    if (rect.top < top || rect.bottom > bottom) {
+      const target = Math.max(top, Math.min(rect.top, bottom - rect.height));
+      window.scrollBy({ top: rect.top - target, behavior: 'instant' });
+    }
+  }
+
   function backToPrompts() {
     if (state.submission) state.submission.follow = false;
     const history = state.fromHistory;
@@ -1145,7 +1170,10 @@
     const detail = state.detail;
     if (!holder || !detail || !detail.prompt) return;
     const prompt = detail.prompt;
-    $('promptSource').textContent = (prompt.source === 'daily' ? '每日精选 · 第 ' + (prompt.slot || 1) + ' 题' : '自选专属题') + (prompt.dateKey ? ' · ' + prompt.dateKey : '');
+    const source = prompt.source === 'daily' ? '每日精选 · 第 ' + (prompt.slot || 1) + ' 题' : '自选专属题';
+    const sourceLabel = clear($('promptSource'));
+    sourceLabel.append(node('span', { text: source }));
+    if (prompt.dateKey) sourceLabel.append(node('time', { text: prompt.dateKey }));
     const diff = difficultyMeta(prompt.difficulty);
     const mult = Number(prompt.inkMultiplier ?? diff.inkMultiplier) || 1;
     holder.append(node('div', { class: 'prompt-sheet' },
@@ -1157,10 +1185,6 @@
           node('span', { class: 'tag', text: prompt.difficultyLabel || prompt.difficulty || '' })
         )
       ),
-      node('p', { class: 'ink-rule' },
-        '墨滴倍率：', node('strong', { text: (prompt.difficultyLabel || diff.label || '入门') + ' ×' + mult }),
-        '。60 分及格起按得分计墨滴，本题满分可得 ' + maxInkFor(prompt) + ' 墨滴；修订稿只补与已获墨滴的差额。'
-      ),
       node('div', { class: 'passage-box' },
         node('blockquote', { class: 'passage-text', text: prompt.passage || '' })
       ),
@@ -1168,7 +1192,11 @@
         node('strong', { text: '本题训练要点' }),
         node('p', { text: prompt.focusTip })
       ) : null,
-      prompt.source === 'custom' && prompt.inspiration ? node('p', { class: 'muted inspiration-note', text: '你的灵感：' + prompt.inspiration }) : null
+      prompt.source === 'custom' && prompt.inspiration ? node('p', { class: 'muted inspiration-note', text: '你的灵感来自“' + prompt.inspiration + '”' }) : null,
+      node('p', { class: 'ink-rule' },
+        node('strong', { text: (prompt.difficultyLabel || diff.label || '入门') + ' ×' + mult }),
+        ' · 满分可得 ' + maxInkFor(prompt) + ' 墨滴。60 分起按得分结算，修订稿只补差额。'
+      )
     ));
   }
 
@@ -1176,6 +1204,8 @@
     const editor = $('draftEditor');
     if (!editor) return;
     const content = editor.value;
+    const action = grading() ? '查看稿件' : content ? '继续写作' : '开始续写';
+    if ($('jumpToDraft').textContent !== action) $('jumpToDraft').textContent = action;
     const effective = countEffective(content);
     const minChars = Number(state.constraints.minChars) || 100;
     const maxChars = Number(state.constraints.maxChars) || 1500;
@@ -1184,16 +1214,21 @@
     if (!counter || !hint) return;
     let stateKey = 'ok';
     let hintText = state.draft.conflict ? '有效字数已达标，请先核对两份草稿' : '有效字数已达标，可保存草稿或提交批改';
-    if (effective < minChars) {
+    if (content.length > editor.maxLength) {
+      stateKey = 'over';
+      hintText = '总长度不能超过 ' + editor.maxLength + ' 个字符';
+    } else if (effective < minChars) {
       stateKey = 'under';
-      hintText = '还需 ' + (minChars - effective) + ' 个有效字达标（未达标暂不可提交批改）';
+      hintText = '再写 ' + (minChars - effective) + ' 个有效字可提交批改';
     } else if (effective > maxChars) {
       stateKey = 'over';
       hintText = '超出 ' + (effective - maxChars) + ' 个有效字，请精简后再提交';
     }
+    const changed = counter.dataset.state !== stateKey;
     counter.dataset.state = stateKey;
-    counter.textContent = '有效字数 ' + effective + ' / 要求 ' + minChars + '~' + maxChars + ' 字';
+    counter.textContent = '有效字数 ' + effective + ' / ' + minChars + '–' + maxChars + ' 字';
     hint.textContent = hintText;
+    if (changed) updateSubmitButton();
   }
 
   function updateSubmitButton() {
@@ -1217,7 +1252,7 @@
       button.textContent = '已用完 ' + maxAttempts + ' 次提交机会';
       return;
     }
-    button.disabled = false;
+    button.disabled = $('charCounter').dataset.state !== 'ok';
     button.textContent = attemptsCount === 0 ? '提交给 AI 批改' : '提交修订稿复评（第 ' + (attemptsCount + 1) + '/' + maxAttempts + ' 稿）';
   }
 
@@ -1228,7 +1263,7 @@
     const maxAttempts = Number(state.constraints.maxAttempts) || 3;
     const hint = $('attemptHint');
     if (hint) {
-      if (attemptsCount === 0) hint.textContent = '尚未提交 · 共可提交 ' + maxAttempts + ' 稿（初稿 + ' + (maxAttempts - 1) + ' 次修订复评）';
+      if (attemptsCount === 0) hint.textContent = '初稿 · 可修订复评 ' + (maxAttempts - 1) + ' 次';
       else if (attemptsCount < maxAttempts) hint.textContent = '当前第 ' + (attemptsCount + 1) + ' / ' + maxAttempts + ' 稿 · 剩余 ' + (maxAttempts - attemptsCount) + ' 次修订机会';
       else hint.textContent = '已用完 ' + maxAttempts + ' 次提交机会 · 仍可转入流浪小说开篇';
     }
@@ -1447,6 +1482,7 @@
     updateSubmitButton();
     setButtonBusy($('saveDraftBtn'), true, '保存草稿');
     editor.readOnly = true;
+    updateCounter();
     if ($('reviseBtn')) $('reviseBtn').disabled = true;
     setDraftStatus('AI 正在批改，稿件已保留。可以先写其他题。');
     refreshPromptLists();
@@ -1700,8 +1736,7 @@
       onEditorInput();
     }
     hideSubmitMessage();
-    $('editorBlock').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
-    editor.focus({ preventScroll: true });
+    focusDraftEditor();
   }
 
   function renderReportActions(actionsEl, attempts) {
@@ -2660,6 +2695,11 @@
 
   function init() {
     $('promptBackBtn').addEventListener('click', backToPrompts);
+    $('jumpToDraft').addEventListener('click', focusDraftEditor);
+    $('reviewPrompt').addEventListener('click', scrollToWorkbench);
+    window.addEventListener('resize', fitDraftViewport);
+    window.visualViewport?.addEventListener('resize', fitDraftViewport);
+    $('draftEditor').addEventListener('blur', () => $('editorBlock').style.removeProperty('--draft-viewport'));
     for (const key of TABS) {
       const button = $('tab-' + key);
       if (button) button.addEventListener('click', () => activateTab(key));

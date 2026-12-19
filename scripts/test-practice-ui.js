@@ -237,7 +237,7 @@ async function exercise(account, other, texts) {
   win.fetch = originalFetch;
   failDetail();
   await until(() => visible('#workbenchPrompt [role="alert"] button'), '失败时题面提供重试');
-  check(!visible('#editorBlock'), '加载失败不能写入或提交残留的草稿');
+  check(!visible('#editorBlock') && !visible('#jumpToDraft'), '加载失败不能写入或提交残留的草稿');
   q('#workbenchPrompt [role="alert"] button').click();
   await until(() => text('#workbenchTitle').includes('每日精选'), '工作台应切换到每日精选题目');
   check(visible('#draftEditor') && q('#draftEditor').value === '', '重试成功显示本题编辑器');
@@ -247,6 +247,19 @@ async function exercise(account, other, texts) {
     return gap >= 8 && gap <= 18;
   };
   await until(aligned, '题面不应被吸顶栏覆盖');
+  check(text('#jumpToDraft') === '开始续写' && q('#jumpToDraft').offsetHeight >= 44 &&
+    q('#reviewPrompt').offsetHeight >= 44 && q('#submitBtn').disabled, '窄屏显示读写切换，空稿不可送评');
+  q('#jumpToDraft').click();
+  const editorInView = () => {
+    const rect = q('#draftEditor').getBoundingClientRect();
+    return rect.top > q('#tabBar').getBoundingClientRect().bottom && rect.bottom < frame.contentWindow.innerHeight;
+  };
+  await until(() => doc().activeElement === q('#draftEditor') && editorInView(), '续写直接聚焦正文');
+  await rotate(390, 250);
+  await until(editorInView, '小屏键盘收窄可用高度时正文仍在吸顶栏下方');
+  await rotate(390, 844);
+  q('#reviewPrompt').click();
+  await until(() => doc().activeElement === q('#workbench') && aligned(), '回看题目返回吸顶栏下方');
   // 上方的题库更新时，不要挪动正在读的题面或清空下一次的灵感。
   let deliverCustom;
   win.fetch = async (url, options) => {
@@ -388,7 +401,19 @@ async function exercise(account, other, texts) {
   check(q('#draftEditor').value === '第一句和后写的第二句', '回到原题没有被失败的旧稿覆盖');
   const inkBefore = ink();
   q('#draftEditor').focus();
+  type('#draftEditor', '字'.repeat(99) + '  \n');
+  check(q('#submitBtn').disabled && text('#charHint').includes('再写 1 个') && text('#jumpToDraft') === '继续写作',
+    '字数不计空白，已有草稿可回到原稿');
+  for (const n of [100, 1500, 1501]) {
+    type('#draftEditor', '字'.repeat(n));
+    check(q('#submitBtn').disabled === (n > 1500), '字数边界联动提交按钮 ' + n);
+  }
   type('#draftEditor', DRAFT_ONE);
+  q('#draftEditor').setSelectionRange(3, 7, 'backward');
+  q('#reviewPrompt').click();
+  q('#jumpToDraft').click();
+  check(doc().activeElement === q('#draftEditor') && q('#draftEditor').selectionStart === 3 &&
+    q('#draftEditor').selectionEnd === 7, '来回读写保留原选区');
   await rotate(844, 390);
   check(doc().activeElement === q('#draftEditor') && q('#draftEditor').value === DRAFT_ONE, '旋转时保留编辑焦点和草稿');
   await rotate(390, 844);
@@ -425,7 +450,8 @@ async function exercise(account, other, texts) {
     '上一题的失败不能改变当前题的保存状态与错误提示');
   win.fetch = originalFetch;
   finishSecondSave();
-  await until(() => !q('#submitBtn').disabled && !q('#saveDraftBtn').disabled, '保存回执恢复第二题操作');
+  await until(() => !q('#saveDraftBtn').disabled && text('#submitBtn') === '提交给 AI 批改', '保存回执恢复第二题操作');
+  check(q('#submitBtn').disabled && text('#charHint').includes('再写'), '字数未达标时可保存，提交仍需等待有效字数达标');
   check(await readDraft(secondPrompt) === '第二题还在写', '另一题正文已写入云端');
   daily(0).click();
   await until(() => visible('#draftEditor') && q('#draftEditor').value === DRAFT_ONE, '重开送评失败的题目保留原稿');
@@ -657,6 +683,14 @@ async function exercise(account, other, texts) {
   const otherGrade = await api('practice/prompts/' + third + '/submit', 'POST', { content: DRAFT_ONE });
   daily(2).click();
   await until(() => visible('#reportBlock'), '打开另一页已评的题目');
+  await until(aligned, '宽屏打开题面后保持标题在导航下方');
+  const passage = q('#workbenchPrompt').getBoundingClientRect();
+  const editor = q('#editorBlock').getBoundingClientRect();
+  const report = q('#reportBlock').getBoundingClientRect();
+  check(!visible('#jumpToDraft') && !visible('#reviewPrompt') && passage.right < editor.left &&
+    q('#submitBtn').getBoundingClientRect().bottom <= frame.contentWindow.innerHeight &&
+    report.left <= passage.left && report.right >= editor.right && report.top >= Math.max(editor.bottom, passage.bottom),
+    '宽屏左题右稿，当屏可提交，报告在两栏下方独占一行');
   check(daily(2).textContent.includes('已评') && text('#dailyProgress').includes('2 / 3') &&
     text('#gradeQuota').includes((otherGrade.dailyAiUsage.gradesLimit - otherGrade.dailyAiUsage.gradesUsed) + ' 次'),
     '再次打开后题卡、已练题数、批改余量和报告应一致');

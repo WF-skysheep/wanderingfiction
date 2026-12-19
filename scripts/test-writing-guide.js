@@ -12,6 +12,13 @@ test('网页邮件验证码与重发流程', async () => {
   }
 });
 
+test('练笔工作台的两种布局和批改按钮状态', async () => {
+  for (const text of [CORE_GUIDE, await ask('在手机上怎么回看题目？'), await ask('练笔提交按钮点不了？')]) {
+    assert.match(text, /左侧读题、右侧写作.*开始续写.*回看题目.*继续写作/);
+    assert.match(text, /未达标可以先保存草稿.*还差多少字.*精简多少字/);
+  }
+});
+
 test('网页三大入口和桌面、手机导航与实际顺序相符', async () => {
   assert.match(await ask('网站有哪些功能？'), /流浪小说、练笔工坊和人生进度条/);
   for (const text of [CORE_GUIDE, await ask('练笔工坊在哪里？')]) {

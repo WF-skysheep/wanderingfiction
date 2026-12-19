@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-desk1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=12">
+  <link rel="stylesheet" href="./practice.css?v=13">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-notices.js?v=entry10"></script>
-  <script defer src="./practice.js?v=10"></script>
+  <script defer src="./practice.js?v=11"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -167,12 +167,14 @@
           <div class="prompt-toolbar">
             <button type="button" class="ghost" id="promptBackBtn">← 返回选题</button>
             <p class="section-kicker" id="promptSource"></p>
+            <button type="button" id="jumpToDraft" aria-controls="draftEditor">开始续写</button>
           </div>
           <div id="workbenchPrompt"></div>
           <div class="editor-block" id="editorBlock" hidden>
             <div class="editor-head">
               <label for="draftEditor" class="editor-label">续写正文</label>
               <span class="muted" id="attemptHint"></span>
+              <button type="button" id="reviewPrompt" class="ghost" aria-controls="workbenchPrompt">回看题目</button>
             </div>
             <textarea id="draftEditor" class="draft-editor" maxlength="4000" spellcheck="false" placeholder="承接引文继续写下去……先想好这一段的画面与转折，再落笔。" aria-describedby="charCounter charHint"></textarea>
             <div class="editor-meta">

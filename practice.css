@@ -525,11 +525,46 @@ body[data-wf-page="practice"] .prompt-card.active .prompt-link {
 
 /* ---------- 专注练笔工作台 ---------- */
 
-.workbench { gap: 16px; align-content: start; min-height: calc(100svh - 64px); }
+#panel-write { container: practice-workspace / inline-size; }
+.workbench {
+  gap: 18px;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(100svh - 64px);
+}
 .workbench:focus { outline: none; }
-.prompt-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.prompt-toolbar .section-kicker { margin: 0; letter-spacing: .04em; text-align: right; }
-body[data-wf-page="practice"] #promptBackBtn { min-height: 44px; flex: none; padding: 8px 12px; }
+.prompt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+#promptSource {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1px 12px;
+  margin: 0;
+  color: var(--pr-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  text-align: center;
+}
+#promptSource > * { white-space: nowrap; }
+body[data-wf-page="practice"] :is(#promptBackBtn, #jumpToDraft, #reviewPrompt) {
+  min-height: 44px;
+  flex: none;
+  padding: 8px 10px;
+}
+#workbench:has(#editorBlock[hidden]) #jumpToDraft { display: none; }
+#workbenchPrompt { min-width: 0; }
+@container practice-workspace (max-width: 335px) {
+  .prompt-toolbar { gap: 4px; }
+  body[data-wf-page="practice"] :is(#promptBackBtn, #jumpToDraft) { padding-inline: 6px; }
+  #promptSource { font-size: 11px; }
+}
 .history-row { scroll-margin-top: 64px; }
 
 .prompt-sheet { display: grid; gap: 12px; min-width: 0; }
@@ -544,27 +579,18 @@ body[data-wf-page="practice"] #promptBackBtn { min-height: 44px; flex: none; pad
 .prompt-sheet h2 { margin: 0; font-size: clamp(20px, 2.2vw, 26px); color: var(--pr-text); overflow-wrap: anywhere; }
 .ink-rule {
   margin: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--pr-gold-line);
-  border-radius: var(--wf-radius-sm);
-  background: var(--pr-gold-soft);
   color: var(--pr-muted);
   font-size: 12.5px;
-  line-height: 1.65;
+  line-height: 1.75;
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
-.ink-rule strong { color: var(--pr-gold); }
-.passage-box {
-  padding: 14px 16px;
-  border: 1px solid var(--pr-border);
-  border-left: 3px solid var(--pr-gold);
-  border-radius: var(--wf-radius-sm);
-  background: var(--wf-bg-elevated);
-}
+.ink-rule strong { font-weight: 600; color: var(--pr-gold); }
+.passage-box { padding-block: 3px; }
 .passage-text {
   margin: 0;
   color: var(--pr-text);
-  font: 400 15.5px/1.95 var(--wf-font-serif);
+  font: 400 16px/1.95 var(--wf-font-serif);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -572,7 +598,6 @@ body[data-wf-page="practice"] #promptBackBtn { min-height: 44px; flex: none; pad
   display: grid;
   gap: 4px;
   padding: 12px 14px;
-  border: 1px solid var(--wf-primary-line);
   border-left: 3px solid var(--wf-primary);
   border-radius: var(--wf-radius-sm);
   background: var(--wf-primary-soft);
@@ -581,31 +606,53 @@ body[data-wf-page="practice"] #promptBackBtn { min-height: 44px; flex: none; pad
 .focus-tip p { margin: 0; color: var(--pr-text); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
 .inspiration-note { margin: 0; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
 
-.editor-block { display: grid; gap: 10px; min-width: 0; }
+.editor-block {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+}
 .editor-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
 }
 body[data-wf-page="practice"] label.editor-label {
-  display: inline;
-  color: var(--pr-gold);
-  font-size: 13px;
-  letter-spacing: .06em;
-}
-#attemptHint { font-size: 12px; line-height: 1.5; }
-.draft-editor {
-  display: block;
-  width: 100%;
-  min-height: 320px;
-  padding: 14px 16px;
-  border: 1px solid var(--pr-border-strong);
-  border-radius: var(--wf-radius-sm);
   color: var(--pr-text);
-  background: var(--wf-field, var(--wf-bg-elevated));
-  font: 400 16px/1.95 var(--wf-font-serif);
+  font: 700 18px/1.45 var(--wf-font-serif);
+}
+#attemptHint { grid-area: 2 / 1; font-size: 12px; line-height: 1.5; }
+#reviewPrompt { grid-area: 1 / 2 / 3 / 3; }
+#draftEditor {
+  display: block;
+  padding: 14px;
+  min-height: 180px;
+  height: clamp(200px, 47dvh, 440px);
+  scroll-margin-top: 60px;
+  font: 400 16px/1.9 var(--wf-font-serif);
+}
+/* 横屏或键盘展开时，给吸顶栏、编辑标题和焦点框留出空间。 */
+#editorBlock:has(#draftEditor:focus) {
+  margin-bottom: max(0px, 100dvh - var(--draft-viewport, 100dvh));
+}
+#draftEditor:focus {
+  --draft-limit: max(92px, var(--draft-viewport, 100dvh) - 128px);
+  min-height: min(180px, var(--draft-limit));
+  max-height: var(--draft-limit);
+}
+/* 足够宽时原文和写作区并排。批改报告在两栏下方独占整行。 */
+@container practice-workspace (min-width: 52rem) {
+  #workbench:has(#editorBlock:not([hidden])) {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
+    column-gap: clamp(22px, 3vw, 44px);
+  }
+  .prompt-toolbar, #reportBlock { grid-column: 1 / -1; }
+  .prompt-toolbar { padding-bottom: 12px; border-bottom: 1px solid var(--pr-border); }
+  #jumpToDraft, #reviewPrompt { display: none; }
+  #editorBlock { position: sticky; top: 64px; align-self: start; }
+  .editor-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+  #draftEditor { height: clamp(178px, 100dvh - 388px, 570px); font-size: 17px; padding: 16px 18px; }
 }
 .draft-editor::placeholder { color: var(--wf-faint); }
 
@@ -1237,7 +1284,7 @@ body[data-wf-page="practice"]:has(dialog.practice-dialog[open]) { overflow: hidd
   .dim-row { grid-template-columns: 74px minmax(0, 1fr) 34px; gap: 8px; }
   .dim-label { font-size: 12px; }
   .score-value { font-size: 32px; }
-  .draft-editor { min-height: 260px; padding: 12px; }
+  #draftEditor { padding: 12px; }
   #growthStats, #inkAccountCard { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #growthStats .stat-card:last-child, #inkAccountCard .stat-card:first-child {
     grid-column: 1 / -1;
