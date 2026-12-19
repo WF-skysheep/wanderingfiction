@@ -266,7 +266,7 @@
 
   const AUTH_GATE_COPY = {
     write: {
-      title: '选一道题，写一段故事',
+      title: '今日练笔',
       hint: '从每日三题中挑选，也可以自选题材。写完后查看 AI 批改和改稿建议。',
     },
     history: {
@@ -312,7 +312,14 @@
     const link = $('authGateLoginLink');
     link.textContent = mode === 'bind' ? '前往绑定邮箱' : '登录或注册';
     link.setAttribute('href', loginLink());
-    $('authGateIntro').classList.toggle('hidden', mode === 'bind');
+    const intro = $('authGateIntro');
+    intro.classList.toggle('hidden', mode === 'bind');
+    const current = requestedTab();
+    for (const item of intro.querySelectorAll('[data-destination]')) {
+      const target = item.dataset.destination;
+      item.hidden = target === current;
+      if (!item.querySelector('svg')) item.querySelector('a').prepend($('tab-' + target).querySelector('svg').cloneNode(true));
+    }
     gate.classList.remove('hidden');
   }
 

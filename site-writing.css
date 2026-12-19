@@ -576,16 +576,16 @@ body[data-wf-page="life"]:has(#authGate.hidden) .topbar.writing-page-banner {
 .writing-page #authGateLoginLink { min-height: 44px; }
 
 @media (orientation: landscape) and (max-height: 500px) {
-  .writing-page #main:has(#authGate:not(.hidden)) { margin-top: 10px; gap: 10px; }
-  #main:has(#authGate:not(.hidden)) .topbar.writing-page-banner {
+  .writing-page #main:has(#authGate:not(.hidden, .account-panel)) { margin-top: 10px; gap: 10px; }
+  #main:has(#authGate:not(.hidden, .account-panel)) .topbar.writing-page-banner {
     min-height: 0;
     margin: 0;
     padding: 12px 16px;
   }
-  #main:has(#authGate:not(.hidden)) .topbar h1 { font-size: 23px; }
-  #main:has(#authGate:not(.hidden)) .brand { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
-  #main:has(#authGate:not(.hidden)) .banner-pitch { display: none; }
-  #authGate:not(.hidden) {
+  #main:has(#authGate:not(.hidden, .account-panel)) .topbar h1 { font-size: 23px; }
+  #main:has(#authGate:not(.hidden, .account-panel)) .brand { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; }
+  #main:has(#authGate:not(.hidden, .account-panel)) .banner-pitch { display: none; }
+  #authGate:not(.hidden, .account-panel) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px 16px;
@@ -601,7 +601,191 @@ body[data-wf-page="life"]:has(#authGate.hidden) .topbar.writing-page-banner {
     margin: 0;
     padding-inline: 16px;
   }
-  #authGate .intro-grid { grid-column: 1 / -1; margin-top: 8px; }
+}
+
+/* Account entry. The illustration and the active form share one frame. */
+body #main:has(.account-panel:not(.hidden)) {
+  width: min(100%, 1000px);
+  display: grid;
+  container: entry-card / inline-size;
+  grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
+  align-content: center;
+  gap: 0;
+  margin-block: 32px;
+}
+#main:has(.account-panel:not(.hidden)) .writing-page-banner {
+  min-height: 464px;
+  padding: 44px 34px;
+  margin: 0;
+  border: 1px solid var(--wf-border);
+  border-right: none;
+  border-radius: var(--wf-radius-md) 0 0 var(--wf-radius-md);
+  background:
+    linear-gradient(180deg, var(--wf-panel) 22%, transparent 66%),
+    var(--writing-banner-art) center bottom / cover no-repeat;
+}
+#main:has(.account-panel:not(.hidden)) .writing-page-banner h1 { font-size: clamp(32px, 3.5vw, 46px); }
+#main .account-panel {
+  display: grid;
+  align-content: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 32px clamp(26px, 3vw, 44px);
+  border-radius: 0 var(--wf-radius-md) var(--wf-radius-md) 0;
+}
+@media (max-width: 940px) {
+  body #main:has(.account-panel:not(.hidden)) { margin-block: 20px; }
+}
+/* 图文和表单按卡片的可用宽度一起折行，窄容器内留足表单空间。 */
+@container entry-card (width < 52rem) {
+  #main > :is(.writing-page-banner, .account-panel, .site-footer) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: min(100%, 510px);
+  }
+  #main:has(.account-panel:not(.hidden)) .writing-page-banner {
+    min-height: 0;
+    padding: 26px 22px;
+    border: 1px solid var(--wf-border);
+    border-bottom: 0;
+    border-radius: var(--wf-radius-md) var(--wf-radius-md) 0 0;
+    background:
+      linear-gradient(90deg, var(--wf-panel) 5%, color-mix(in srgb, var(--wf-panel) 88%, transparent) 60%, transparent),
+      var(--writing-banner-art) center 53% / cover no-repeat;
+  }
+  #main:has(.account-panel:not(.hidden)) .writing-page-banner h1 { font-size: 28px; }
+  #main:has(.account-panel:not(.hidden)) .desc { max-width: 16em; }
+  #main:has(.account-panel:not(.hidden)) .banner-pitch { display: none; }
+  #main .account-panel { padding: 18px 24px; border-radius: 0 0 var(--wf-radius-md) var(--wf-radius-md); }
+}
+@media (max-width: 660px) {
+  body #main:has(.account-panel:not(.hidden)) { margin-block: 14px; align-content: start; }
+  #main:has(.account-panel:not(.hidden)) .writing-page-banner { padding: 20px 18px; }
+  #main .account-panel { padding: 12px 18px; gap: 12px; }
+}
+
+/* 登录前也可选择分区，入口与账号表单沿用同一张横幅。 */
+#main:has(.auth-gate.account-panel:not(.hidden)) .site-footer { grid-column: 1 / -1; }
+#main:has(#authGate.hidden) .topbar .desc,
+#main:has(.auth-gate.account-panel:not(.hidden)) #whoami { display: none; }
+#main:has(.auth-gate.account-panel:not(.hidden)) .topbar {
+  display: block;
+  box-shadow: none;
+}
+#main .topbar .desc {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+#main .auth-gate.account-panel {
+  border: 1px solid var(--wf-border);
+  gap: 14px;
+}
+#authGate.account-panel h2 { margin: 0; font-size: 22px; }
+#authGate.account-panel .muted { margin: 0; font-size: 14px; line-height: 1.65; }
+#authGate.account-panel .btn {
+  justify-self: stretch;
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+.guest-sections { display: grid; margin-top: 4px; }
+.guest-sections p {
+  margin: 0 0 6px;
+  color: var(--wf-muted);
+  font-size: 12px;
+}
+.guest-sections ul { margin: 0; padding: 0; list-style: none; }
+.guest-sections a {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 14px;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  min-height: 60px;
+  padding: 9px 4px;
+  border-top: 1px solid var(--wf-border);
+  color: var(--wf-text);
+  text-decoration: none;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.guest-sections svg {
+  width: 18px;
+  height: 18px;
+  justify-self: center;
+  color: var(--wf-gold);
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-width: 1.4;
+}
+.guest-sections a::after {
+  content: "";
+  grid-area: 1 / 3;
+  width: 7px;
+  height: 7px;
+  border: solid var(--wf-muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.guest-sections span { grid-area: 2 / 2; font-size: 13px; line-height: 1.5; color: var(--wf-muted); }
+.guest-sections a:is(:hover, :focus-visible) { background: var(--wf-surface); color: var(--wf-primary-ink); }
+.guest-sections a:focus-visible { outline: 2px solid var(--wf-primary-ink); outline-offset: 2px; }
+@media (max-width: 660px) {
+  #main .auth-gate.account-panel { gap: 12px; padding: 18px; }
+  .guest-sections a { padding-block: 8px; }
+}
+@media (orientation: portrait) and (max-height: 660px) {
+  body #main:has(.auth-gate.account-panel:not(.hidden)) { margin-block: 8px; }
+  #main:has(.auth-gate.account-panel:not(.hidden)) .topbar { padding-block: 12px; }
+  #main .auth-gate.account-panel { gap: 8px; padding-block: 12px; }
+  .guest-sections a { min-height: 44px; padding-block: 5px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  body #main:has(.auth-gate.account-panel:not(.hidden)) {
+    width: min(100%, 720px);
+    grid-template-columns: minmax(0, 1fr);
+    margin-block: 8px;
+  }
+  #main:has(.auth-gate.account-panel:not(.hidden)) .topbar.writing-page-banner {
+    min-height: 0;
+    padding: 10px 18px;
+    border: 1px solid var(--wf-border);
+    border-bottom: none;
+    border-radius: var(--wf-radius-md) var(--wf-radius-md) 0 0;
+  }
+  #main:has(.auth-gate.account-panel:not(.hidden)) .brand { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; }
+  #main:has(.auth-gate.account-panel:not(.hidden)) .topbar h1 { font-size: 22px; }
+  #main .topbar .desc { margin: 0; font-size: 13px; }
+  #main:has(.auth-gate.account-panel:not(.hidden)) .banner-pitch { display: none; }
+  #main .auth-gate.account-panel {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px 18px;
+    border-radius: 0 0 var(--wf-radius-md) var(--wf-radius-md);
+  }
+  #authGate.account-panel h2 { font-size: 19px; }
+  #authGate.account-panel .btn { grid-area: 1 / 2 / 3 / 3; align-self: center; padding-inline: 16px; }
+  .guest-sections { grid-column: 1 / -1; margin-top: 10px; }
+  .guest-sections a { min-height: 44px; padding-block: 6px; grid-template-columns: 20px 4.5em minmax(0, 1fr) 12px; }
+  .guest-sections a::after { grid-column: 4; }
+  .guest-sections span { grid-area: 1 / 3; }
+}
+@media (orientation: landscape) and (max-height: 380px) {
+  .guest-sections ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .guest-sections a {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 58px;
+    font-size: 14px;
+  }
+  .guest-sections a::after { display: none; }
+  .guest-sections span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 .writing-page .workspace-item {

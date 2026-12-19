@@ -250,31 +250,6 @@ body.life-ready .topbar h1 { font-size: var(--module-title-size); }
 
 /* ---------- 未登录引导 ---------- */
 
-.auth-gate { display: grid; gap: 14px; }
-.auth-gate h2 { margin: 0; font-size: 22px; }
-.auth-gate > .muted { margin: 0; font-size: var(--wf-text-sm); line-height: 1.7; }
-.auth-gate .btn { justify-self: start; margin-top: 2px; }
-.intro-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.intro-card {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-  padding: 14px;
-  border: 1px solid var(--life-border);
-  border-top: 2px solid var(--track, var(--wf-gold));
-  border-radius: var(--wf-radius-sm);
-  background: var(--life-surface);
-}
-.intro-card strong {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--life-text);
-  font: 700 15px/1.3 var(--life-serif);
-}
-.intro-card strong i { color: var(--track, var(--wf-gold)); font: 700 18px/1 var(--life-serif); font-style: normal; }
-.intro-card p { margin: 0; color: var(--life-muted); font-size: 12px; line-height: 1.6; }
-
 /* ---------- 标签与微型胶囊 ---------- */
 
 .chip {
@@ -2021,7 +1996,6 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
 }
 
 @media (max-width: 940px) {
-  .intro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .history { grid-template-columns: 1fr; }
   .day-panel { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .day-review { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -2209,19 +2183,6 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   #dayProgressLink:not([hidden]) { padding-inline: 0; }
   body[data-wf-page="life"] :where(button, .btn).small { min-height: 36px; padding: 6px 10px; }
 
-  .intro-grid { grid-template-columns: 1fr; gap: 2px; }
-  .intro-grid .intro-card {
-    grid-template-columns: minmax(76px, 28%) 1fr;
-    align-items: baseline;
-    border: none;
-    border-radius: 0;
-    padding: 12px 0;
-    border-top: 1px solid var(--life-border);
-    background: transparent;
-  }
-  .intro-grid .intro-card strong { font-size: 14px; }
-  .intro-grid .intro-card i { display: none; }
-  #authGateLoginLink { width: 100%; }
   .day-summary, .day-credits, .goal-nav, .goal-detail, .shop-panel, .review-head, .review-card { padding: 14px; }
   .agenda { padding: 10px; row-gap: 8px; }
   .subgoal-mini-meter { display: none; }

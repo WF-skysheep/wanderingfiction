@@ -386,26 +386,6 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 0 3px var(--wf-focus);
 }
 
-/* Account entry. The illustration and the active form share one frame. */
-body #main:has(.account-panel:not(.hidden)) {
-  width: min(100%, 1000px);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(400px, 46%);
-  align-content: center;
-  margin-block: 32px;
-}
-#main:has(.account-panel:not(.hidden)) .hero {
-  min-height: 464px;
-  padding: 44px 34px;
-  margin: 0;
-  border: 1px solid var(--wf-border);
-  border-right: none;
-  border-radius: var(--wf-radius-md) 0 0 var(--wf-radius-md);
-  background:
-    linear-gradient(180deg, var(--wf-panel) 22%, transparent 66%),
-    var(--writing-banner-art) center bottom / cover no-repeat;
-}
-#main:has(.account-panel:not(.hidden)) .title { font-size: clamp(32px, 3.5vw, 46px); }
 #main:has(#authArea:not(.hidden)) #whoami { display: none; }
 #main:has(#mandatoryEmailBindArea:not(.hidden)) :is(.desc, #bannerPitch) { display: none; }
 #main:has(#mandatoryEmailBindArea:not(.hidden)) .hero-top {
@@ -415,14 +395,6 @@ body #main:has(.account-panel:not(.hidden)) {
 }
 #main:has(#mandatoryEmailBindArea:not(.hidden)) #whoami { margin: 10px 0 0; overflow-wrap: anywhere; }
 #main:has(#mandatoryEmailBindArea:not(.hidden)) #btnLogout { padding-inline: 8px; }
-#main .account-panel {
-  display: grid;
-  align-content: center;
-  gap: 18px;
-  min-width: 0;
-  padding: 32px clamp(26px, 3vw, 44px);
-  border-radius: 0 var(--wf-radius-md) var(--wf-radius-md) 0;
-}
 #authArea .auth-heading { display: contents; }
 #authChoices {
   display: grid;
@@ -484,31 +456,7 @@ body #main:has(.account-panel:not(.hidden)) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
 }
-@media (max-width: 940px) {
-  body #main:has(.account-panel:not(.hidden)) {
-    width: min(100%, 510px);
-    margin-block: 20px;
-    grid-template-columns: minmax(0, 1fr);
-  }
-  #main:has(.account-panel:not(.hidden)) .hero {
-    min-height: 0;
-    padding: 26px 22px;
-    border: 1px solid var(--wf-border);
-    border-bottom: 0;
-    border-radius: var(--wf-radius-md) var(--wf-radius-md) 0 0;
-    background:
-      linear-gradient(90deg, var(--wf-panel) 5%, color-mix(in srgb, var(--wf-panel) 88%, transparent) 60%, transparent),
-      var(--writing-banner-art) center 53% / cover no-repeat;
-  }
-  #main:has(.account-panel:not(.hidden)) .title { font-size: 28px; }
-  #main:has(.account-panel:not(.hidden)) .desc { max-width: 16em; }
-  #main:has(.account-panel:not(.hidden)) #bannerPitch { display: none; }
-  #main .account-panel { padding: 18px 24px; border-radius: 0 0 var(--wf-radius-md) var(--wf-radius-md); }
-}
 @media (max-width: 660px) {
-  body #main:has(.account-panel:not(.hidden)) { margin-block: 14px; align-content: start; }
-  #main:has(.account-panel:not(.hidden)) .hero { padding: 20px 18px; }
-  #main .account-panel { padding: 12px 18px; gap: 12px; }
   :is(#authArea,#bindEmailForm) .captcha-row { display: grid; grid-template-columns: auto 1fr; }
   :is(#authArea,#bindEmailForm) .captcha-row input { grid-column: 1 / -1; }
   :is(#authArea,#bindEmailForm) .code-row button { padding-inline: 8px; }

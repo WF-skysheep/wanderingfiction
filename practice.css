@@ -2,7 +2,6 @@
    颜色一律引用 site-tokens.css 的 --wf-* 令牌；局部尺寸与间距在本文件内定义。 */
 
 body[data-wf-page="practice"] {
-  --writing-banner-art: none;
   --pr-border: var(--wf-border);
   --pr-border-strong: var(--wf-border-strong);
   --pr-text: var(--wf-text);
@@ -263,34 +262,6 @@ body[data-wf-page="practice"] .ink-pill:hover:not(:disabled) {
   body.practice-ready[data-wf-page="practice"] .wrap { margin-top: 8px; gap: 8px; }
   body.practice-ready[data-wf-page="practice"] #practiceApp { gap: 8px; }
 }
-
-/* ---------- 未登录门禁 ---------- */
-
-.auth-gate { display: grid; gap: 14px; }
-.auth-gate h2 { margin: 0; font-size: 22px; }
-.auth-gate > .muted { margin: 0; font-size: var(--wf-text-sm); line-height: 1.7; }
-.auth-gate .btn { justify-self: start; }
-.intro-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.intro-card {
-  display: grid;
-  gap: 6px;
-  align-content: start;
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--pr-border);
-  border-top: 2px solid var(--pr-gold);
-  border-radius: var(--wf-radius-sm);
-  background: var(--pr-surface);
-}
-.intro-card strong {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  color: var(--pr-text);
-  font: 700 15px/1.3 var(--wf-font-serif);
-}
-.intro-card strong i { color: var(--pr-gold); font: 700 18px/1 var(--wf-font-serif); font-style: normal; }
-.intro-card p { margin: 0; color: var(--pr-muted); font-size: 12px; line-height: 1.65; }
 
 /* ---------- 四标签导航 ---------- */
 
@@ -1248,7 +1219,6 @@ body[data-wf-page="practice"]:has(dialog.practice-dialog[open]) { overflow: hidd
 
 @media (max-width: 940px) {
   .prompt-grid { grid-template-columns: minmax(0, 1fr); }
-  .intro-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .custom-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -1259,7 +1229,6 @@ body[data-wf-page="practice"]:has(dialog.practice-dialog[open]) { overflow: hidd
   body[data-wf-page="practice"] label.check { min-height: 44px; }
   body[data-wf-page="practice"] .report-tab { min-height: 44px; }
   .custom-summary { min-height: 44px; }
-  .intro-grid { grid-template-columns: minmax(0, 1fr); }
   .custom-form { grid-template-columns: minmax(0, 1fr); }
   .dim-row { grid-template-columns: 74px minmax(0, 1fr) 34px; gap: 8px; }
   .dim-label { font-size: 12px; }

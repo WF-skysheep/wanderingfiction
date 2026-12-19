@@ -3594,8 +3594,8 @@
   // 门禁文案：未登录保持原有引导；已登录但未绑定邮箱时切换为强制绑定提示
   const AUTH_GATE_COPY = {
     day: {
-      title: '从今天的一件事开始',
-      hint: '登录后，记下今天要做的事，或从长期目标中挑选下一步。',
+      title: '今日清单',
+      hint: '记下今天要做的事，也可以从长期目标中挑选下一步。',
     },
     goals: {
       title: '查看目标',
@@ -3632,7 +3632,14 @@
       const next = tab ? 'life.html#' + tab : 'life.html';
       link.setAttribute('href', 'wf.html?next=' + encodeURIComponent(next));
     }
-    if (intro) intro.classList.toggle('hidden', mode === 'bind');
+    if (intro) {
+      intro.classList.toggle('hidden', mode === 'bind');
+      for (const item of intro.querySelectorAll('[data-destination]')) {
+        const target = item.dataset.destination;
+        item.hidden = target === (tab || 'day');
+        if (!item.querySelector('svg')) item.querySelector('a').insertAdjacentHTML('afterbegin', ICONS[target]);
+      }
+    }
   }
 
   function followTabLink() {

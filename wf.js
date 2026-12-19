@@ -149,6 +149,11 @@ async function bootstrap() {
     applyMandatoryBindGate(true);
     return;
   }
+  // 从旧登录页或收藏的登录地址进入时，账号可能已在另一页登录。
+  if (me.loggedIn && authDestination) {
+    location.replace(authDestination.url);
+    return;
+  }
   applyMandatoryBindGate(false);
   authVisible(me.loggedIn);
   renderWhoami();
@@ -5936,10 +5941,24 @@ function getAuthDestination() {
   const page = /^(life\.html|worldbook\.html|practice\.html)(?:\?[a-zA-Z0-9_=&%-]+)?$/.exec(next);
   const key = page ? page[1] : next;
   if (!Object.prototype.hasOwnProperty.call(labels, key)) return null;
-  return { url: './' + next, label: labels[key] };
+  return { url: './' + next, label: labels[key], page: key.split('#')[0] };
 }
 const authDestination = getAuthDestination();
 if (authDestination) {
+  const context = {
+    'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],
+    'practice.html': ['练笔工坊', '选一道题，写一段故事。', '每日三题 · 自选出题 · AI 批改'],
+    'worldbook.html': ['个人归档', '查看已保存的资料。', ''],
+  }[authDestination.page];
+  const [title, description, pitch] = context;
+  document.title = title + ' · 账号 | 流浪地';
+  document.querySelector('.hero .title').textContent = title;
+  document.querySelector('.hero .desc').textContent = description;
+  el('bannerPitch').textContent = pitch;
+  for (const link of document.querySelectorAll('.home-nav a')) {
+    if (link.getAttribute('href') === authDestination.page) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
   el('loginDestination').textContent = '登录后返回' + authDestination.label;
   el('loginDestination').hidden = false;
 }

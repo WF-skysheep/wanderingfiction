@@ -103,10 +103,8 @@
 
   const header = element('header', 'wfai-header');
   const heading = element('div', 'wfai-heading');
-  heading.append(
-    element('h2', 'wfai-title', 'WF AI 助手'),
-    element('p', 'wfai-context', document.title || '网站使用指导')
-  );
+  const context = element('p', 'wfai-context');
+  heading.append(element('h2', 'wfai-title', 'WF AI 助手'), context);
   const headerActions = element('div', 'wfai-header-actions');
   const clearButton = element('button', 'wfai-icon-button', '↺');
   clearButton.type = 'button';
@@ -248,7 +246,10 @@
       window.removeEventListener('resize', resizeInput);
     }
     root.classList.toggle('wfai-open', open);
-    if (open && !panel.open) panel.showModal();
+    if (open && !panel.open) {
+      context.textContent = document.title || '网站使用指导';
+      panel.showModal();
+    }
     if (!open) launcher.focus({ preventScroll: true });
     launcher.setAttribute('aria-expanded', String(open));
     launcher.setAttribute('aria-label', open ? '关闭 WF AI 助手' : '打开 WF AI 助手');

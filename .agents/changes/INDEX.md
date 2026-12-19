@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 20:23 | `fullstack` | `committed-local` | 参考 Meta Astryx 统一三页账号入口，先选分区再登录，保留导航和助手上下文 | [2026-12-19-2023-astryx-account-entry.md](./2026-12-19-2023-astryx-account-entry.md) |
 | 2026-12-19 20:04 | `fullstack` | `deployed-aliyun` | 统一三页手机标题、进度与正文位置，窄横屏导航一行，练笔显示剩余批改并修正跨页题卡状态 | [2026-12-19-2004-three-module-summary-and-practice-progress.md](./2026-12-19-2004-three-module-summary-and-practice-progress.md) |
 | 2026-12-19 19:50 | `fullstack` | `deployed-aliyun` | 人生四分区支持收藏与登录回跳，五页跳到正文保留分区和焦点，不误加载练笔题库 | [2026-12-19-1950-life-tab-links-and-skip.md](./2026-12-19-1950-life-tab-links-and-skip.md) |
 | 2026-12-19 19:40 | `fullstack` | `deployed-aliyun` | 小说、练笔、人生统一四栏与标题，直达追更动态和我的作品，修正手机标签、弹窗还焦和助手指路 | [2026-12-19-1940-three-workspaces-navigation.md](./2026-12-19-1940-three-workspaces-navigation.md) |

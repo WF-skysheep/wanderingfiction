@@ -106,6 +106,11 @@ async function exercise(account, other, texts) {
   await load('practice.html', '#authGate', 390, 844);
   check(!visible('#practiceApp'), '未登录不应展示练笔应用');
   check(q('#authGateLoginLink').getAttribute('href') === 'wf.html?next=practice.html', '门禁按钮应跳登录并回跳');
+  const guestRoutes = () => qa('#authGateIntro li:not([hidden]) a');
+  check(guestRoutes().length === 3 && guestRoutes().every(a =>
+    a.querySelector('svg[aria-hidden="true"]') && a.offsetHeight >= 44 && a.querySelector('span')),
+    '访客可以从整行图标、标题和说明选择登录去向');
+  check(!visible('#authGateIntro li[data-destination="write"]'), '今日练笔主入口无需重复');
   check(qa('.home-nav a').length === 3, '主导航应为三个一级入口');
 
   // ── 2. 访客切换分区后，经过登录页仍然回到选择的分区 ──
@@ -119,9 +124,14 @@ async function exercise(account, other, texts) {
   check(!frame.contentWindow.performance.getEntriesByType('resource')
     .some(entry => new URL(entry.name).pathname.startsWith('/wf/api/practice/')), '访客不请求练笔业务数据');
   check(q('#authGateLoginLink').offsetHeight >= 44, '横屏访客登录入口应方便触摸');
+  check(!visible('#authGateIntro li[data-destination="ledger"]') &&
+    guestRoutes().every(a => a.getBoundingClientRect().bottom <= frame.contentWindow.innerHeight),
+    '横屏可直接看见其他三个分区');
   q('#authGateLoginLink').click();
   await until(() => visible('#loginForm'), '进入登录页');
   check(text('#loginDestination') === '登录后返回墨滴流水', '在登录前告知返回位置');
+  check(text('main h1') === '练笔工坊' && text('.home-nav [aria-current="page"]') === '练笔工坊' &&
+    doc().title.includes('练笔工坊'), '进入共同登录页时保留练笔标题和导航');
   // 入场平移期间 getBoundingClientRect 的小数取整可能使控件高度略小。
   await Promise.allSettled(doc().getAnimations().filter(animation =>
     ['wfPageIn', 'wfCardUp'].includes(animation.animationName)).map(animation => animation.finished));

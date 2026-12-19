@@ -15,15 +15,15 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 21.5 13 11l4 10.5M10.6 18h4.8'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./site-writing.css?v=20261219-sections2">
+  <link rel="stylesheet" href="./site-writing.css?v=20261219-entry1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=10">
+  <link rel="stylesheet" href="./practice.css?v=11">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
-  <script defer src="./site-assistant.js?v=reply2"></script>
+  <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-notices.js?v=entry10"></script>
-  <script defer src="./practice.js?v=9"></script>
+  <script defer src="./practice.js?v=10"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -57,7 +57,8 @@
     <header class="topbar panel writing-page-banner practice-banner">
       <div class="brand">
         <h1 class="title">练笔工坊</h1>
-        <p class="banner-pitch">每日三题 · AI 五维批改 · 墨滴独立积分 · 四大站内权益</p>
+        <p class="desc">选一道题，写一段故事。</p>
+        <p class="banner-pitch">每日三题 · 自选出题 · AI 批改</p>
         <p class="muted" id="whoami" role="status">正在检查登录状态…</p>
       </div>
       <div class="banner-meta" id="bannerMeta" role="group" aria-label="今日练笔进度与墨滴余额" hidden>
@@ -70,28 +71,27 @@
       </div>
     </header>
 
-    <section id="authGate" class="auth-gate panel hidden" aria-labelledby="authGateTitle">
-      <h2 id="authGateTitle">选一道题，写一段故事</h2>
+    <section id="authGate" class="auth-gate account-panel panel hidden" aria-labelledby="authGateTitle">
+      <h2 id="authGateTitle">今日练笔</h2>
       <p class="muted" id="authGateHint">从每日三题中挑选，也可以自选题材。写完后查看 AI 批改和改稿建议。</p>
       <a class="btn" id="authGateLoginLink" href="wf.html?next=practice.html">登录或注册</a>
-      <div class="intro-grid" id="authGateIntro">
-        <div class="intro-card">
-          <strong><i>01</i>每日三题 · 自选出题</strong>
-          <p>每天三道轮换精选，也可按题材流派、训练专项与难度让 AI 生成专属练习题。</p>
-        </div>
-        <div class="intro-card">
-          <strong><i>02</i>AI 五维批改 · 改稿复评</strong>
-          <p>每道题可提交初稿与两次修订稿，五维评分、修改意见、示范改写与进步对比。</p>
-        </div>
-        <div class="intro-card">
-          <strong><i>03</i>墨滴独立积分无上限</strong>
-          <p>60 分及格起按得分与难度倍率获得墨滴，修订提分补差额，多练多得。</p>
-        </div>
-        <div class="intro-card">
-          <strong><i>04</i>四大站内权益</strong>
-          <p>兑换全站限定主题皮肤、练笔称号、作者名片装扮与流浪小说作品限时置顶。</p>
-        </div>
-      </div>
+      <nav class="guest-sections" id="authGateIntro" aria-labelledby="guestSectionsTitle">
+        <p id="guestSectionsTitle">登录后直达其他分区</p>
+        <ul role="list">
+          <li data-destination="write">
+            <a href="wf.html?next=practice.html%23write"><strong>今日练笔</strong><span>挑一道题，写完看批改</span></a>
+          </li>
+          <li data-destination="history">
+            <a href="wf.html?next=practice.html%23history"><strong>练笔档案</strong><span>继续草稿，查看批改和进步</span></a>
+          </li>
+          <li data-destination="store">
+            <a href="wf.html?next=practice.html%23store"><strong>墨滴商城</strong><span>用墨滴兑换主题、称号和装扮</span></a>
+          </li>
+          <li data-destination="ledger">
+            <a href="wf.html?next=practice.html%23ledger"><strong>墨滴流水</strong><span>核对每笔收入、支出和余额</span></a>
+          </li>
+        </ul>
+      </nav>
     </section>
 
     <section id="practiceApp" class="hidden">

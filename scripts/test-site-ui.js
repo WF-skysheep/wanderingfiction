@@ -206,6 +206,9 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await load('life.html#goals', '#authGateLoginLink');
   check(q('#authGateTitle').textContent.includes('目标'), '目标直链需要说明登录去向');
+  check(q('#authGateIntro li[data-destination="goals"]').hidden &&
+    q('#authGateIntro li[data-destination="review"] a').getAttribute('href') === 'wf.html?next=life.html%23review',
+    '保留目标主入口，提供登录后直达复盘的链接');
   frame.contentWindow.location.hash = '#review';
   await until(() => q('#authGateTitle').textContent.includes('复盘'), '更换清单分区后更新提示');
   check(q('#authGateLoginLink').getAttribute('href') === 'wf.html?next=life.html%23review' &&
@@ -213,6 +216,13 @@ async function exercise(today, admin) {
   q('#authGateLoginLink').click();
   await until(() => visible('#loginForm'), '分区直链打开登录');
   check(q('#loginDestination').textContent === '登录后返回复盘', '登录前提示将返回复盘');
+  check(q('.home-nav [aria-current="page"]').textContent === '人生进度条' &&
+    q('main h1').textContent === '人生进度条', '从复盘登录仍显示人生进度条');
+  q('#assistantToggle').click();
+  await until(() => visible('.wfai-context'), '打开账号页助手');
+  check(q('.wfai-context').textContent === doc().title && doc().title.includes('人生进度条'),
+    '助手使用最终的模块标题');
+  doc().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   q('#loginUser').value = account.username;
   q('#loginPass').value = account.password;
   q('#loginForm').requestSubmit();
@@ -222,6 +232,9 @@ async function exercise(today, admin) {
   q('.skip-link').click();
   check(doc().activeElement === q('#tab-review') && frame.contentWindow.location.hash === '#review',
     '跳到正文应聚焦当前复盘分区并保留直链');
+  await load('wf.html?next=practice.html%23ledger', '#panel-ledger');
+  check(frame.contentWindow.location.hash === '#ledger' && !calls('practice/home') && !calls('projects'),
+    '已有登录时直接进入练笔流水，不进入小说大厅或出题');
   await post('projects', { name: '试阅', openingMode: 'manual', openingText: '旅人 回家' });
   const { day } = await post('life/day/' + today + '/daily', { title: '校对全文', points: 4 });
 

@@ -15,9 +15,9 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Crect x='8' y='13' width='16' height='6' rx='3' fill='none' stroke='%23fff8f0' stroke-width='1.5'/%3E%3Crect x='9.5' y='14.5' width='8' height='3' rx='1.5' fill='%23fff8f0'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./site-writing.css?v=20261219-sections2">
+  <link rel="stylesheet" href="./site-writing.css?v=20261219-entry1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./life.css?v=29">
+  <link rel="stylesheet" href="./life.css?v=30">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
@@ -55,35 +55,35 @@
     <header class="topbar panel writing-page-banner">
       <div class="brand">
         <h1>人生进度条</h1>
-        <p class="banner-pitch">今日清单 · 目标规划 · 复盘轨迹 · 生命商店</p>
+        <p class="desc">安排今天，回顾目标进展。</p>
+        <p class="banner-pitch">今日清单 · 目标 · 复盘 · 生命商店</p>
         <div id="mainLine"></div>
         <p id="whoami" class="muted" role="status">正在检查登录状态…</p>
       </div>
       <section id="walletBar" class="wallet hidden" aria-label="可用积分"></section>
     </header>
 
-    <section id="authGate" class="auth-gate panel hidden">
-      <h2 id="authGateTitle">从今天的一件事开始</h2>
-      <p class="muted" id="authGateHint">登录后，记下今天要做的事，或从长期目标中挑选下一步。</p>
+    <section id="authGate" class="auth-gate account-panel panel hidden" aria-labelledby="authGateTitle">
+      <h2 id="authGateTitle">今日清单</h2>
+      <p class="muted" id="authGateHint">记下今天要做的事，也可以从长期目标中挑选下一步。</p>
       <a class="btn" id="authGateLoginLink" href="wf.html?next=life.html">登录或注册</a>
-      <div class="intro-grid" id="authGateIntro">
-        <div class="intro-card" data-track="main">
-          <strong><i>01</i>主线</strong>
-          <p>唯一人生主轴，拆解长期方向、阶段目标与行动。</p>
-        </div>
-        <div class="intro-card" data-track="side">
-          <strong><i>02</i>支线</strong>
-          <p>多线兴趣与探索分支，各自累计已获积分。</p>
-        </div>
-        <div class="intro-card" data-track="daily">
-          <strong><i>03</i>日常</strong>
-          <p>今日清单随手记录，支持每日固定习惯。</p>
-        </div>
-        <div class="intro-card">
-          <strong><i>04</i>生命商店</strong>
-          <p>用各条路线的积分兑换自定奖励。</p>
-        </div>
-      </div>
+      <nav class="guest-sections" id="authGateIntro" aria-labelledby="guestSectionsTitle">
+        <p id="guestSectionsTitle">登录后直达其他分区</p>
+        <ul role="list">
+          <li data-destination="day">
+            <a href="wf.html?next=life.html%23day"><strong>今日清单</strong><span>安排今天的任务和习惯</span></a>
+          </li>
+          <li data-destination="goals">
+            <a href="wf.html?next=life.html%23goals"><strong>目标</strong><span>把主线和支线目标拆成小事</span></a>
+          </li>
+          <li data-destination="review">
+            <a href="wf.html?next=life.html%23review"><strong>复盘</strong><span>回顾完成记录和每周趋势</span></a>
+          </li>
+          <li data-destination="shop">
+            <a href="wf.html?next=life.html%23shop"><strong>生命商店</strong><span>用积分兑换自己的奖励</span></a>
+          </li>
+        </ul>
+      </nav>
     </section>
 
     <section id="lifeApp" class="hidden">
@@ -158,6 +158,7 @@
       <p>在目标工作台规划主线与支线，每天在今日清单聚焦执行，在复盘页回看长期轨迹，用积累的积分在生命商店兑换奖励。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
+        <a href="practice.html">前往练笔工坊</a>
       </div>
     </footer>
   </main>
@@ -335,7 +336,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./life.js?v=34"></script>
-  <script src="./site-assistant.js?v=reply2" defer></script>
+  <script defer src="./life.js?v=35"></script>
+  <script src="./site-assistant.js?v=reply3" defer></script>
 </body>
 </html>

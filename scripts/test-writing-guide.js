@@ -24,6 +24,12 @@ test('网页三大入口和窄屏导航与实际顺序相符', async () => {
   }
 });
 
+test('网页访客可以先选分区再登录', async () => {
+  for (const text of [CORE_GUIDE, await ask('没登录可以直达练笔档案或复盘吗？')]) {
+    assert.match(text, /共用一个账号.*登录或注册.*保留当前分区.*登录后直达其他分区.*标题和顶部导航.*绑定后会回到选定分区/);
+  }
+});
+
 test('人生分区链接和登录回跳范围', async () => {
   for (const text of [CORE_GUIDE, await ask('复盘可以收藏链接吗？')]) {
     assert.match(text, /life\.html#day.*life\.html#goals.*life\.html#review.*life\.html#shop/);
