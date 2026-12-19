@@ -4,6 +4,7 @@
 // 约定：所有写积分 / 解锁 / 置顶 / 赠礼均在 db.transaction(...).immediate() 内原子完成；
 // 所有业务路由使用 requireAuth / requireAdmin；远程 AI 失败一律 503，不扣次数、不发假墨滴。
 
+const { createHash } = require('node:crypto');
 const { v4: uuidv4 } = require('uuid');
 const {
   DAILY_PROMPT_SLOTS,
@@ -368,12 +369,21 @@ function mapPracticePrompt(row) {
   };
 }
 
+// 时间戳只能精确到秒。沿用续写草稿的版本核对，稿次也参与，避免丢回执后重复送评。
+function practiceDraftVersion(row) {
+  if (!row) return 'none';
+  return createHash('sha256').update(JSON.stringify([
+    row.id, row.draft_content || '', Number(row.attempt_count || 0),
+  ])).digest('hex');
+}
+
 function mapPracticeSession(row) {
   if (!row) return null;
   return {
     id: row.id,
     promptId: row.prompt_id,
     draftContent: row.draft_content || '',
+    draftVersion: practiceDraftVersion(row),
     attemptCount: Number(row.attempt_count || 0),
     bestScore: row.best_score === null || row.best_score === undefined ? null : Number(row.best_score),
     totalInkAwarded: Number(row.total_ink_awarded || 0),
@@ -521,18 +531,19 @@ function registerPracticeRoutes(app, ctx) {
     return { ok: true, row };
   }
 
-  function ensureSession(userId, promptId, timestamp) {
-    const existing = db
+  function getSession(userId, promptId) {
+    return db
       .prepare('SELECT * FROM practice_sessions WHERE user_id = ? AND prompt_id = ?')
-      .get(userId, promptId);
+      .get(userId, promptId) || null;
+  }
+
+  function ensureSession(userId, promptId, timestamp, existing = getSession(userId, promptId)) {
     if (existing) return existing;
     db.prepare(
       'INSERT INTO practice_sessions (id, user_id, prompt_id, draft_content, attempt_count, total_ink_awarded, latest_grade, created_at, updated_at) ' +
       "VALUES (?, ?, ?, '', 0, 0, '', ?, ?)"
     ).run(uuidv4(), userId, promptId, timestamp, timestamp);
-    return db
-      .prepare('SELECT * FROM practice_sessions WHERE user_id = ? AND prompt_id = ?')
-      .get(userId, promptId);
+    return getSession(userId, promptId);
   }
 
   async function generateMissingDailyPrompts(dateKey, missingSlots) {
@@ -696,23 +707,45 @@ function registerPracticeRoutes(app, ctx) {
     });
   }));
 
+  function promptDetail(userId, row) {
+    const session = getSession(userId, row.id);
+    const attempts = db
+      .prepare('SELECT * FROM practice_attempts WHERE user_id = ? AND prompt_id = ? ORDER BY attempt_no ASC')
+      .all(userId, row.id)
+      .map(mapPracticeAttempt);
+    return {
+      prompt: mapPracticePrompt(row),
+      session: mapPracticeSession(session),
+      attempts,
+      inkBalance: getInkBalance(db, userId),
+      dailyAiUsage: getDailyAiUsage(userId, beijingDateKey()),
+    };
+  }
+
+  const saveDraftTx = db.transaction((userId, promptId, content, ifVersion) => {
+    const current = getSession(userId, promptId);
+    // 兼容旧网页和 Android。新网页即使第一次写入也传 'none'，核对和落盘在同一个事务中。
+    if (ifVersion !== undefined && ifVersion !== practiceDraftVersion(current)) return null;
+    const t = nowIso();
+    const session = ensureSession(userId, promptId, t, current);
+    db.prepare('UPDATE practice_sessions SET draft_content = ?, updated_at = ? WHERE id = ?')
+      .run(content, t, session.id);
+    return getSession(userId, promptId);
+  });
+
+  function draftConflict(res, userId, row) {
+    return res.status(409).json({
+      ok: false,
+      code: 'PRACTICE_DRAFT_CHANGED',
+      error: '账号中的练笔已有更新，请先核对草稿',
+      ...promptDetail(userId, row),
+    });
+  }
+
   app.get('/wf/api/practice/prompts/:id', requireAuth, (req, res) => {
     const prompt = loadPromptForUser(req.params.id, req.user.id);
     if (!prompt.ok) return fail(res, prompt.status, prompt.error);
-    const session = db
-      .prepare('SELECT * FROM practice_sessions WHERE user_id = ? AND prompt_id = ?')
-      .get(req.user.id, prompt.row.id) || null;
-    const attempts = db
-      .prepare('SELECT * FROM practice_attempts WHERE user_id = ? AND prompt_id = ? ORDER BY attempt_no ASC')
-      .all(req.user.id, prompt.row.id)
-      .map(mapPracticeAttempt);
-    return res.json({
-      prompt: mapPracticePrompt(prompt.row),
-      session: mapPracticeSession(session),
-      attempts,
-      inkBalance: getInkBalance(db, req.user.id),
-      dailyAiUsage: getDailyAiUsage(req.user.id, beijingDateKey()),
-    });
+    return res.json(promptDetail(req.user.id, prompt.row));
   });
 
   app.put('/wf/api/practice/prompts/:id/draft', requireAuth, writingWriteLimiter, (req, res) => {
@@ -722,14 +755,8 @@ function registerPracticeRoutes(app, ctx) {
     if (content.length > MAX_PRACTICE_RAW_CHARS) {
       return fail(res, 400, '草稿总长度不能超过 ' + MAX_PRACTICE_RAW_CHARS + ' 个字符');
     }
-    const draftTx = db.transaction(() => {
-      const t = nowIso();
-      const session = ensureSession(req.user.id, prompt.row.id, t);
-      db.prepare('UPDATE practice_sessions SET draft_content = ?, updated_at = ? WHERE id = ?')
-        .run(content, t, session.id);
-      return db.prepare('SELECT * FROM practice_sessions WHERE id = ?').get(session.id);
-    });
-    const session = draftTx.immediate();
+    const session = saveDraftTx.immediate(req.user.id, prompt.row.id, content, req.body?.ifVersion);
+    if (!session) return draftConflict(res, req.user.id, prompt.row);
     return res.json({ ok: true, session: mapPracticeSession(session) });
   });
 
@@ -750,9 +777,7 @@ function registerPracticeRoutes(app, ctx) {
     if (submitLocks.has(lockKey)) return fail(res, 409, '正在批改中，请稍候');
 
     const dateKey = beijingDateKey();
-    const currentSession = db
-      .prepare('SELECT * FROM practice_sessions WHERE user_id = ? AND prompt_id = ?')
-      .get(req.user.id, prompt.row.id) || null;
+    const currentSession = getSession(req.user.id, prompt.row.id);
     const currentAttempts = Number(currentSession?.attempt_count || 0);
     if (currentAttempts >= MAX_PRACTICE_ATTEMPTS_PER_PROMPT) {
       return fail(res, 400, '本题已用完 ' + MAX_PRACTICE_ATTEMPTS_PER_PROMPT + ' 次提交机会');
@@ -766,14 +791,13 @@ function registerPracticeRoutes(app, ctx) {
     }
 
     // 先落盘保存草稿：即使 AI 报错，用户稿件也不会丢。
-    const saveDraftTx = db.transaction(() => {
-      const t = nowIso();
-      const session = ensureSession(req.user.id, prompt.row.id, t);
-      db.prepare('UPDATE practice_sessions SET draft_content = ?, updated_at = ? WHERE id = ?')
-        .run(content, t, session.id);
-      return db.prepare('SELECT * FROM practice_sessions WHERE id = ?').get(session.id);
+    const savedSession = saveDraftTx.immediate(req.user.id, prompt.row.id, content, req.body?.ifVersion);
+    if (!savedSession) return draftConflict(res, req.user.id, prompt.row);
+    // 此次送评已经保存过正文，失败后继续写作也要以这次落盘的版本为基准。
+    const gradeUnavailable = (error) => res.status(503).json({
+      error: aiErrorMessage(error, AI_GRADE_UNAVAILABLE),
+      savedSession: mapPracticeSession(savedSession),
     });
-    const savedSession = saveDraftTx.immediate();
 
     const previousAttemptRow = db
       .prepare('SELECT content, score, grade, attempt_no FROM practice_attempts WHERE session_id = ? ORDER BY attempt_no DESC LIMIT 1')
@@ -803,11 +827,11 @@ function registerPracticeRoutes(app, ctx) {
         });
       } catch (error) {
         console.error('[WF practice] grade failed:', error?.message || String(error));
-        return fail(res, 503, aiErrorMessage(error, AI_GRADE_UNAVAILABLE));
+        return gradeUnavailable(error);
       }
 
       const score = Number(gradeResult?.score);
-      if (!Number.isFinite(score)) return fail(res, 503, AI_GRADE_UNAVAILABLE);
+      if (!Number.isFinite(score)) return gradeUnavailable();
 
       const submitTx = db.transaction(() => {
         const session = db

@@ -222,6 +222,7 @@ async function main() {
 
   const apps = [];
   const appMain = await startApp(db, { aiProvider: counting });
+  const appOtherTab = await startApp(db, { aiProvider: counting });
   const appFail = await startApp(db, { aiProvider: failingProvider });
   const appTight = await startApp(db, { aiProvider: mockProvider, maxDailyPracticeGrades: 1, maxDailyCustomPrompts: 2 });
   const appFixed = await startApp(db, { aiProvider: fixedGradeProvider(mockProvider, 100), maxDailyPracticeGrades: 1000 });
@@ -239,7 +240,7 @@ async function main() {
       },
     },
   });
-  apps.push(appMain, appFail, appTight, appFixed, appGate, appSlow);
+  apps.push(appMain, appOtherTab, appFail, appTight, appFixed, appGate, appSlow);
 
   try {
     const base = appMain.baseUrl;
@@ -296,8 +297,10 @@ async function main() {
       body: { content: failContent },
     });
     assert.equal(res.status, 503);
+    const failedGradeVersion = res.data.savedSession.draftVersion;
     res = await request(appFail.baseUrl, '/wf/api/practice/prompts/' + failPromptId, { headers: h(scribe) });
     assert.equal(res.status, 200);
+    assert.equal(res.data.session.draftVersion, failedGradeVersion, '送评失败后返回已保存的草稿版本');
     assert.equal(res.data.session.draftContent, failContent, 'AI 报错必须保留用户草稿');
     assert.equal(res.data.attempts.length, 0, 'AI 报错不得写入批改记录');
     assert.equal(res.data.dailyAiUsage.gradesUsed, 0, 'AI 报错不得扣日安全阀次数');
@@ -459,6 +462,37 @@ async function main() {
     res = await request(base, '/wf/api/practice/prompts/' + dailyIds[0], { headers: h(scribe) });
     assert.equal(res.data.session.draftContent, draftText, '草稿可恢复');
     assert.equal(res.data.attempts.length, 0);
+    const versionPath = '/wf/api/practice/prompts/' + dailyIds[0];
+    const simultaneous = await Promise.all(['甲页初稿', '乙页初稿'].map(content =>
+      request(base, versionPath + '/draft', { method: 'PUT', headers: h(scribe2), body: { content, ifVersion: 'none' } })
+    ));
+    assert.deepEqual(simultaneous.map(r => r.status).sort(), [200, 409], '初次并发保存只有一页可以创建草稿');
+    assert.equal(simultaneous[0].data.session.draftContent, simultaneous[1].data.session.draftContent);
+    const firstVersion = res.data.session.draftVersion;
+    assert.ok(firstVersion, '读取账号草稿应带上版本');
+    const saveVersion = (content, ifVersion) => request(base, versionPath + '/draft', {
+      method: 'PUT', headers: h(scribe), body: { content, ifVersion },
+    });
+    const newText = '第二个页面保存的最新正文';
+    const newer = await saveVersion(newText, firstVersion);
+    assert.equal(newer.status, 200);
+    assert.notEqual(newer.data.session.draftVersion, firstVersion);
+    for (const oldVersion of [firstVersion, 'none']) {
+      const stale = await saveVersion('', oldVersion);
+      assert.equal(stale.status, 409, '旧编辑页不能清除新稿');
+      assert.equal(stale.data.code, 'PRACTICE_DRAFT_CHANGED');
+      assert.equal(stale.data.session.draftContent, newText);
+      assert.equal(stale.data.session.draftVersion, newer.data.session.draftVersion);
+    }
+    const beforeGrades = counting.counts.grade;
+    const staleSubmit = await request(appOtherTab.baseUrl, versionPath + '/submit', {
+      method: 'POST', headers: h(scribe), body: { content: draftText + RICH_TAIL, ifVersion: firstVersion },
+    });
+    assert.equal(staleSubmit.status, 409);
+    assert.equal(staleSubmit.data.code, 'PRACTICE_DRAFT_CHANGED');
+    assert.equal(counting.counts.grade, beforeGrades, '冲突不调用 AI');
+    assert.equal((await request(base, versionPath, { headers: h(scribe) })).data.session.draftContent, newText);
+    assert.equal((await saveVersion(draftText, newer.data.session.draftVersion)).status, 200, '明确选择后允许按新版本保存');
 
     res = await request(base, '/wf/api/practice/prompts/' + dailyIds[0] + '/draft', {
       method: 'PUT',
@@ -490,11 +524,14 @@ async function main() {
     // 8. 提交评改：低分 0 墨滴 / 及格按难度倍率 / 修订补差 / 降分不扣 / 第 4 次拒绝
     // -------------------------------------------------------------
     const garbage = '啊'.repeat(220);
-    res = await request(base, '/wf/api/practice/prompts/' + dailyIds[0] + '/submit', {
+    const initial = await saveVersion(garbage, firstVersion);
+    assert.equal(initial.status, 200);
+    const submitInitial = origin => request(origin, versionPath + '/submit', {
       method: 'POST',
       headers: h(scribe),
-      body: { content: garbage },
+      body: { content: garbage, ifVersion: initial.data.session.draftVersion },
     });
+    res = await submitInitial(base);
     assert.equal(res.status, 200);
     assert.ok(res.data.attempt.score < 60, '乱码应低于 60 分');
     assert.equal(res.data.attempt.grade, 'D');
@@ -507,6 +544,12 @@ async function main() {
     assert.ok(Array.isArray(res.data.attempt.highlights));
     assert.ok(Array.isArray(res.data.attempt.suggestions));
     assert.ok(Array.isArray(res.data.attempt.rewrites));
+    const once = counting.counts.grade;
+    const replay = await submitInitial(appOtherTab.baseUrl);
+    assert.equal(replay.status, 409, '批改后即使正文相同，旧页面也不能重复消耗机会');
+    assert.equal(replay.data.attempts.length, 1);
+    assert.equal(replay.data.attempts[0].attemptNo, 1);
+    assert.equal(counting.counts.grade, once);
 
     const weakContent = dailyPrompt.passage.slice(0, 40) + WEAK_TAIL;
     res = await request(base, '/wf/api/practice/prompts/' + dailyIds[0] + '/submit', {

@@ -17,13 +17,13 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-entry1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./practice.css?v=6">
+  <link rel="stylesheet" href="./practice.css?v=7">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=6"></script>
   <script defer src="./site-tabs.js?v=3"></script>
   <script defer src="./site-assistant.js?v=reply1"></script>
   <script defer src="./site-notices.js?v=entry10"></script>
-  <script defer src="./practice.js?v=6"></script>
+  <script defer src="./practice.js?v=7"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -171,6 +171,7 @@
             <div class="editor-actions">
               <button type="button" class="ghost" id="saveDraftBtn">保存草稿</button>
               <button type="button" id="submitBtn">提交给 AI 批改</button>
+              <button type="button" id="compareDraftBtn" aria-haspopup="dialog" aria-controls="draftCompare" hidden>核对两份草稿</button>
               <span class="muted" id="draftStatus" role="status"></span>
             </div>
             <div id="submitMessage" class="notice-box hidden" role="alert" tabindex="-1"></div>
@@ -335,6 +336,28 @@
         <button type="submit" id="transferConfirmBtn">确认转入</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="draftCompare" class="practice-dialog" aria-labelledby="draftCompareTitle" aria-describedby="draftCompareHint">
+    <div class="dialog-head">
+      <div>
+        <h2 id="draftCompareTitle">核对练笔草稿</h2>
+        <p class="muted" id="draftCompareHint">关闭窗口会保留两份，暂停同步。</p>
+      </div>
+      <button type="button" class="icon-btn" id="closeDraftCompare" aria-label="稍后再选，保留两份草稿">×</button>
+    </div>
+    <div class="versions">
+      <section class="version">
+        <h3 id="deviceDraftTitle">本机稿<span id="deviceDraftCount"></span></h3>
+        <div id="deviceDraftText" class="version-text" role="region" aria-labelledby="deviceDraftTitle" tabindex="0"></div>
+        <button type="button" id="chooseDeviceDraft">用本机稿更新账号</button>
+      </section>
+      <section class="version">
+        <h3 id="accountDraftTitle">账号稿<span id="accountDraftCount"></span></h3>
+        <div id="accountDraftText" class="version-text" role="region" aria-labelledby="accountDraftTitle" tabindex="0"></div>
+        <button type="button" id="chooseAccountDraft" class="ghost">用账号稿替换本机稿</button>
+      </section>
+    </div>
   </dialog>
 
   <dialog id="confirmDialog" class="practice-dialog practice-dialog-compact" aria-labelledby="confirmTitle">

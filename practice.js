@@ -56,7 +56,10 @@
     editorPromptId: '',
     detail: null,
     reportAttemptNo: null,
-    draft: { dirty: false, pending: new Map(), timer: null, paused: false, lastSaved: '' },
+    draft: {
+      dirty: false, pending: new Map(), unsynced: new Map(), timer: null, paused: false, lastSaved: '',
+      version: 'none', conflict: false,
+    },
     submission: null,
     generatingCustom: false,
     promptRequest: 0,
@@ -229,8 +232,10 @@
   }
 
   function readLocalDraft(promptId) {
+    const key = draftKey(promptId);
+    if (state.draft.unsynced.has(key)) return state.draft.unsynced.get(key);
     try {
-      const raw = window.sessionStorage.getItem(draftKey(promptId));
+      const raw = window.sessionStorage.getItem(key);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed.content === 'string') return parsed;
@@ -238,14 +243,22 @@
     return null;
   }
 
-  function writeLocalDraft(promptId, content) {
+  function writeLocalDraft(promptId, content, baseVersion = state.draft.version) {
+    const key = draftKey(promptId);
+    const snapshot = { content: String(content || ''), baseVersion, at: Date.now() };
     try {
-      window.sessionStorage.setItem(draftKey(promptId), JSON.stringify({ content: String(content || ''), at: Date.now() }));
-    } catch (error) { /* 忽略存储失败 */ }
+      window.sessionStorage.setItem(key, JSON.stringify(snapshot));
+      state.draft.unsynced.delete(key);
+    } catch {
+      // 存储空间不足时，切换题目也要能找回这份尚未同步的输入。
+      state.draft.unsynced.set(key, snapshot);
+    }
   }
 
   function clearLocalDraft(promptId) {
-    try { window.sessionStorage.removeItem(draftKey(promptId)); } catch (error) { /* 忽略 */ }
+    const key = draftKey(promptId);
+    state.draft.unsynced.delete(key);
+    try { window.sessionStorage.removeItem(key); } catch { state.draft.unsynced.set(key, null); }
   }
 
   // ---------- 门禁与会话 ----------
@@ -316,7 +329,10 @@
     state.draft.dirty = false;
     state.draft.paused = false;
     state.draft.pending.clear();
+    state.draft.unsynced.clear();
     state.draft.lastSaved = '';
+    state.draft.version = 'none';
+    setDraftConflict(false);
     state.submission = null;
     state.generatingCustom = false;
     state.history = { items: [], total: 0, hasMore: false, loading: false, stats: null };
@@ -525,6 +541,7 @@
     if (!TABS.includes(tab)) tab = 'write';
     const app = $('practiceApp');
     if (tab !== 'write' && state.submission) state.submission.follow = false;
+    if (tab !== 'write' && $('draftCompare').open) $('draftCompare').close();
     const resetScroll = tab !== state.activeTab && app.getBoundingClientRect().top < 0;
     state.activeTab = tab;
     for (const key of TABS) {
@@ -850,8 +867,130 @@
   function setDraftStatus(message, isError) {
     const el = $('draftStatus');
     if (!el) return;
-    el.textContent = message || '';
+    if (state.draft.unsynced.get(draftKey(state.selectedPromptId)) && (state.draft.conflict || isError)) {
+      message = '浏览器无法暂存，刷新或关闭前请先复制正文。';
+      isError = true;
+    }
+    if (el.textContent !== (message || '')) el.textContent = message || '';
     el.classList.toggle('is-error', Boolean(isError));
+  }
+
+  function describeDraftConflict() {
+    setDraftStatus('账号稿有更新，已暂停同步。你可以继续写本机稿。');
+  }
+
+  function setDraftConflict(conflict) {
+    state.draft.conflict = conflict;
+    $('compareDraftBtn').hidden = !conflict;
+    $('saveDraftBtn').hidden = conflict;
+    $('submitBtn').hidden = conflict;
+    if (!conflict) {
+      if ($('draftCompare').open) $('draftCompare').close();
+      return;
+    }
+    clearTimeout(state.draft.timer);
+    state.draft.timer = null;
+    hideSubmitMessage();
+    describeDraftConflict();
+  }
+
+  function receiveDraftConflict(promptId, snapshot) {
+    updateHomeSession(promptId, snapshot.session);
+    refreshPromptLists();
+    invalidateHistory();
+    if (state.selectedPromptId !== promptId || state.editorPromptId !== promptId || !state.detail) {
+      // 原题的本机稿仍带着旧版本。重新点开时再和最新账号稿比较，不打断其他题的输入。
+      toast('另一题的账号稿有更新，请回到原题核对。');
+      return;
+    }
+    state.detail = snapshot;
+    state.reportAttemptNo = null;
+    state.draft.lastSaved = snapshot.session?.draftContent ?? '';
+    state.draft.dirty = $('draftEditor').value !== state.draft.lastSaved;
+    if (state.draft.dirty) {
+      setDraftConflict(true);
+    } else {
+      // 上次保存或送评的响应丢失，但正文已一致。只更新记录，不再次送评。
+      state.draft.version = snapshot.session?.draftVersion || 'none';
+      clearLocalDraft(promptId);
+      setDraftStatus('正文与账号稿一致，已刷新记录。');
+    }
+    state.dailyAiUsage = snapshot.dailyAiUsage || state.dailyAiUsage;
+    updateInkBalance(snapshot.inkBalance);
+    renderQuota();
+    updateCounter();
+    updateWorkbenchMeta();
+    renderReport();
+  }
+
+  // 未手动滚动的预览在转屏后仍对准差异。已翻动的一侧按自己的阅读进度恢复。
+  const previewPositions = new WeakMap();
+  function alignDraftPreview(box, opened = false) {
+    const mark = box.querySelector('mark');
+    if (!mark || !box.clientHeight) return;
+    const previous = opened ? null : previewPositions.get(box);
+    const width = box.clientWidth;
+    const height = box.clientHeight;
+    if (previous?.width === width && previous.height === height) return;
+    const progress = previous?.progress;
+    if (progress != null) {
+      box.scrollTop = progress * (box.scrollHeight - height);
+    } else {
+      const style = getComputedStyle(box);
+      const line = parseFloat(style.lineHeight);
+      const padding = parseFloat(style.paddingTop);
+      const top = mark.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      const first = Math.floor((top - height / 3) / line);
+      box.scrollTop = first > 0 ? first * line + padding : 0;
+    }
+    previewPositions.set(box, { width, height, progress, top: box.scrollTop });
+  }
+
+  function compareDrafts() {
+    if (!state.draft.conflict || !state.detail) return;
+    const device = Array.from($('draftEditor').value);
+    const account = Array.from(state.draft.lastSaved);
+    // 去掉共同的首尾，长文打开时直接定位到第一处不同，原文可原样选择与复制。
+    const limit = Math.min(device.length, account.length);
+    let prefix = 0;
+    let suffix = 0;
+    while (prefix < limit && device[prefix] === account[prefix]) prefix++;
+    while (suffix < limit - prefix && device[device.length - 1 - suffix] === account[account.length - 1 - suffix]) suffix++;
+    function preview(side, chars) {
+      const text = chars.join('');
+      $(side + 'DraftCount').textContent = countEffective(text) + ' 字';
+      const box = clear($(side + 'DraftText'));
+      if (!chars.length) return;
+      const end = chars.length - suffix;
+      box.append(chars.slice(0, prefix).join(''), node('mark', { text: chars.slice(prefix, end).join('') }), chars.slice(end).join(''));
+    }
+    preview('device', device);
+    preview('account', account);
+    $('chooseDeviceDraft').textContent = device.length ? '用本机稿更新账号' : '清空账号稿';
+    $('chooseAccountDraft').textContent = account.length ? '用账号稿替换本机稿' : '清空本机稿';
+    const dialog = $('draftCompare');
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    for (const box of dialog.querySelectorAll('.version-text')) alignDraftPreview(box, true);
+  }
+
+  function chooseDraft(useDevice) {
+    if (!state.draft.conflict || !state.detail || accountPaused()) return;
+    const editor = $('draftEditor');
+    state.draft.version = state.detail.session?.draftVersion || 'none';
+    setDraftConflict(false);
+    if (!useDevice) editor.value = state.draft.lastSaved;
+    state.draft.dirty = editor.value !== state.draft.lastSaved;
+    if (state.draft.dirty) {
+      saveDraft(true);
+    } else {
+      clearLocalDraft(state.selectedPromptId);
+      setDraftStatus('已使用账号稿');
+    }
+    updateCounter();
+    updateWorkbenchMeta();
+    renderReport();
+    editor.focus({ preventScroll: true });
   }
 
   function hideSubmitMessage() {
@@ -888,6 +1027,7 @@
       return;
     }
     if (state.selectedPromptId) flushDraftQuietly();
+    setDraftConflict(false);
     state.selectedPromptId = promptId;
     state.reportAttemptNo = null;
     hideSubmitMessage();
@@ -915,12 +1055,12 @@
     scrollToWorkbench();
     try {
       const previousBalance = state.inkBalance;
-      const pending = grading(promptId) && state.submission;
+      const pending = grading(promptId) ? state.submission : state.draft.pending.get(promptId);
       const read = () => api('/practice/prompts/' + encodeURIComponent(promptId), { readGroup: 'prompt' });
       let data = await read();
       if (requestId !== state.promptRequest || state.selectedPromptId !== promptId) return;
-      // 切回题目时，先发出的详情读取可能晚于批改回执，需核对最新稿次。
-      if (pending && pending !== state.submission) {
+      // 切回题目时，保存或批改回执可能先于旧详情到达，需核对最新版本。
+      if (pending && pending !== state.submission && pending !== state.draft.pending.get(promptId)) {
         data = await read();
         if (requestId !== state.promptRequest || state.selectedPromptId !== promptId) return;
       }
@@ -986,7 +1126,7 @@
     const hint = $('charHint');
     if (!counter || !hint) return;
     let stateKey = 'ok';
-    let hintText = '有效字数已达标，可保存草稿或提交批改';
+    let hintText = state.draft.conflict ? '有效字数已达标，请先核对两份草稿' : '有效字数已达标，可保存草稿或提交批改';
     if (effective < minChars) {
       stateKey = 'under';
       hintText = '还需 ' + (minChars - effective) + ' 个有效字达标（未达标暂不可提交批改）';
@@ -1052,6 +1192,8 @@
       const serverDraft = String((detail.session && detail.session.draftContent) || '');
       const local = readLocalDraft(promptId);
       const pending = state.draft.pending.get(promptId);
+      const version = detail.session?.draftVersion || 'none';
+      state.draft.version = pending?.version ?? version;
       let content = serverDraft;
       let restoredLocal = false;
       editor.readOnly = grading(promptId);
@@ -1059,9 +1201,11 @@
         content = state.submission.content;
       } else if (pending) {
         content = pending.next ?? pending.content;
-      } else if (local && local.content && local.content !== serverDraft) {
+      } else if (local && local.content !== serverDraft) {
         content = local.content;
         restoredLocal = true;
+        // 旧缓存没有版本，只有账号端还没有这道题的记录时才可以直接同步。
+        state.draft.version = local.baseVersion ?? (detail.session ? 'legacy' : 'none');
       } else if (local && local.content === serverDraft) {
         clearLocalDraft(promptId);
       }
@@ -1075,6 +1219,8 @@
         setDraftStatus('AI 正在批改，稿件已保留。可以先写其他题。');
       } else if (pending) {
         setDraftStatus('正在保存草稿…');
+      } else if (restoredLocal && state.draft.version !== version) {
+        setDraftConflict(true);
       } else if (restoredLocal) {
         writeLocalDraft(promptId, content);
         setDraftStatus('已恢复本机暂存草稿，正在同步到云端…');
@@ -1105,24 +1251,33 @@
     const content = $('draftEditor').value;
     const pending = state.draft.pending.get(state.selectedPromptId);
     state.draft.dirty = content !== state.draft.lastSaved;
+    if (state.draft.conflict && !state.draft.dirty) {
+      state.draft.version = state.detail.session?.draftVersion || 'none';
+      setDraftConflict(false);
+      renderReport();
+    }
     if (pending) pending.next = content;
-    if (pending || state.draft.dirty) writeLocalDraft(state.selectedPromptId, content);
+    if (pending || state.draft.dirty || state.draft.conflict) writeLocalDraft(state.selectedPromptId, content);
     else clearLocalDraft(state.selectedPromptId);
     updateCounter();
     if (grading()) return;
+    if (state.draft.conflict) {
+      describeDraftConflict();
+      return;
+    }
     if (pending) {
       setDraftStatus('正在保存，最新修改会接着同步…');
       return;
     }
     clearTimeout(state.draft.timer);
-    setDraftStatus(state.draft.dirty ? '本机已暂存，正在等待云端自动保存…' : '内容与云端草稿一致');
+    setDraftStatus(state.draft.dirty ? '等待自动保存到账号…' : '内容与云端草稿一致');
     if (state.draft.dirty) scheduleAutosave();
   }
 
   function saveDraft(manual) {
     const promptId = state.selectedPromptId;
     const editor = $('draftEditor');
-    if (!promptId || !state.detail || grading(promptId) || !editor) return;
+    if (!promptId || !state.detail || state.draft.conflict || grading(promptId) || !editor) return;
     const content = editor.value;
     if (content.length > 4000) {
       if (manual) setDraftStatus('草稿总长度不能超过 4000 个字符', true);
@@ -1136,12 +1291,12 @@
       return;
     }
     writeLocalDraft(promptId, content);
-    persistDraft(promptId, content, manual);
+    persistDraft(promptId, content, manual, state.draft.version);
   }
 
   // 每题至多一笔云端写入。等待时只合并最新正文，切题不会复用另一道题的按钮、队列或回执。
-  async function persistDraft(promptId, content, manual) {
-    const job = { content };
+  async function persistDraft(promptId, content, manual, version) {
+    const job = { content, version };
     const pending = state.draft.pending;
     pending.set(promptId, job);
     const active = () => state.detail && state.editorPromptId === promptId && state.selectedPromptId === promptId;
@@ -1151,9 +1306,12 @@
       updateSubmitButton();
     }
     try {
-      const data = await api('/practice/prompts/' + encodeURIComponent(promptId) + '/draft', { method: 'PUT', body: { content } });
+      const data = await api('/practice/prompts/' + encodeURIComponent(promptId) + '/draft', {
+        method: 'PUT', body: { content, ifVersion: version },
+      });
       if (pending.get(promptId) !== job) return;
       const session = data.session;
+      job.version = session.draftVersion;
       updateHomeSession(promptId, session);
       invalidateHistory();
       // 同题重新打开时 GET 可能早于 PUT，保留暂存到题面核对完成。
@@ -1162,6 +1320,7 @@
       }
       if (active()) {
         state.detail.session = session;
+        state.draft.version = job.version;
         state.draft.lastSaved = content;
         state.draft.dirty = $('draftEditor').value !== content;
         if (!state.draft.dirty) setDraftStatus(content ? '草稿已保存 · ' + formatTime(session.updatedAt) : '草稿已清空');
@@ -1174,6 +1333,11 @@
         handleAccountMismatch();
         return;
       }
+      if (error?.data?.code === 'PRACTICE_DRAFT_CHANGED') {
+        delete job.next;
+        receiveDraftConflict(promptId, error.data);
+        return;
+      }
       // 发起请求前已保存原文，此时不能把请求的旧正文写回本机。
       if (active()) {
         state.draft.dirty = true;
@@ -1183,7 +1347,8 @@
       if (pending.get(promptId) === job) {
         pending.delete(promptId);
         if (job.next !== undefined && job.next !== content) {
-          persistDraft(promptId, job.next, false);
+          writeLocalDraft(promptId, job.next, job.version);
+          persistDraft(promptId, job.next, false, job.version);
         } else if (active()) {
           setButtonBusy($('saveDraftBtn'), false, '保存草稿');
           updateWorkbenchMeta();
@@ -1193,7 +1358,7 @@
   }
 
   async function submitAttempt() {
-    if (state.submission || state.draft.pending.has(state.selectedPromptId) || !state.detail || !state.detail.prompt) return;
+    if (state.submission || state.draft.conflict || state.draft.pending.has(state.selectedPromptId) || !state.detail || !state.detail.prompt) return;
     const promptId = state.detail.prompt.id;
     if (state.selectedPromptId !== promptId) return;
     const editor = $('draftEditor');
@@ -1229,7 +1394,9 @@
     setDraftStatus('AI 正在批改，稿件已保留。可以先写其他题。');
     refreshPromptLists();
     try {
-      const data = await api('/practice/prompts/' + encodeURIComponent(promptId) + '/submit', { method: 'POST', body: { content } });
+      const data = await api('/practice/prompts/' + encodeURIComponent(promptId) + '/submit', {
+        method: 'POST', body: { content, ifVersion: state.draft.version },
+      });
       if (state.submission !== job) return;
       const attempt = data.attempt;
       updateInkBalance(data.inkBalance);
@@ -1245,6 +1412,7 @@
         state.detail.attempts = attempts;
         state.reportAttemptNo = attempt.attemptNo;
         const saved = data.session?.draftContent ?? content;
+        state.draft.version = data.session.draftVersion;
         if (editor.value === content && saved !== content) editor.value = saved;
         state.draft.lastSaved = saved;
         state.draft.dirty = editor.value !== saved;
@@ -1273,6 +1441,20 @@
     } catch (error) {
       if (state.submission !== job) return;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
+      if (error?.data?.code === 'PRACTICE_DRAFT_CHANGED') {
+        receiveDraftConflict(promptId, error.data);
+        return;
+      }
+      const saved = error?.data?.savedSession;
+      if (saved?.promptId === promptId) {
+        updateHomeSession(promptId, saved);
+        if (readLocalDraft(promptId)?.content === content) clearLocalDraft(promptId);
+        if (current()) {
+          state.detail.session = saved;
+          state.draft.version = saved.draftVersion;
+          state.draft.lastSaved = saved.draftContent;
+        }
+      }
       if (!current()) {
         toast('上一题批改未完成，请回到原题查看草稿。', true);
         return;
@@ -1283,15 +1465,15 @@
       else if (status === 409) showSubmitMessage(userErrorMessage(error) || '正在批改中，请稍候。', true);
       else if (status === 400) showSubmitMessage(userErrorMessage(error) || '提交内容不符合要求，请检查字数与长度后重试。', true);
       else showSubmitMessage(userErrorMessage(error) || '提交未成功，草稿已安全保留，请稍后重试。', true);
-      setDraftStatus('草稿已安全保留（全文未清空）', true);
-      state.draft.dirty = true;
+      setDraftStatus(saved ? '正文已存到账号，稍后可重试批改。' : '草稿仍在编辑区，请核对后再试。', !saved);
+      state.draft.dirty = editor.value !== state.draft.lastSaved;
     } finally {
       if (state.submission === job) {
         state.submission = null;
         if (current()) {
           editor.readOnly = false;
           setButtonBusy($('saveDraftBtn'), false, '保存草稿');
-          if ($('reviseBtn')) $('reviseBtn').disabled = false;
+          if ($('reviseBtn')) $('reviseBtn').disabled = state.draft.conflict;
           updateCounter();
         }
         updateSubmitButton();
@@ -1474,7 +1656,7 @@
         type: 'button',
         class: 'soft',
         id: 'reviseBtn',
-        disabled: grading(),
+        disabled: grading() || state.draft.conflict,
         text: '按意见继续修订',
         onclick: () => startRevision(),
       }));
@@ -1483,6 +1665,7 @@
       type: 'button',
       class: 'ghost',
       id: 'transferBtn',
+      disabled: state.draft.conflict,
       text: '一键转入流浪小说新开篇',
       onclick: () => openTransferDialog(),
     }));
@@ -2460,6 +2643,27 @@
 
     const editor = $('draftEditor');
     editor.addEventListener('input', onEditorInput);
+    $('compareDraftBtn').addEventListener('click', compareDrafts);
+    const observer = typeof ResizeObserver === 'function' && new ResizeObserver(entries => {
+      for (const { target } of entries) alignDraftPreview(target);
+    });
+    for (const box of $('draftCompare').querySelectorAll('.version-text')) {
+      if (observer) observer.observe(box);
+      box.addEventListener('scroll', () => {
+        const pos = previewPositions.get(box);
+        if (!pos || pos.width !== box.clientWidth || pos.height !== box.clientHeight || Math.abs(pos.top - box.scrollTop) < 1) return;
+        pos.top = box.scrollTop;
+        pos.progress = pos.top / Math.max(1, box.scrollHeight - pos.height);
+      });
+    }
+    $('closeDraftCompare').addEventListener('click', () => $('draftCompare').close());
+    $('draftCompare').addEventListener('close', () => {
+      if ($('draftCompare').open) return;
+      clear($('deviceDraftText'));
+      clear($('accountDraftText'));
+    });
+    $('chooseDeviceDraft').addEventListener('click', () => chooseDraft(true));
+    $('chooseAccountDraft').addEventListener('click', () => chooseDraft(false));
     $('saveDraftBtn').addEventListener('click', () => { saveDraft(true); });
     $('submitBtn').addEventListener('click', () => { submitAttempt(); });
 

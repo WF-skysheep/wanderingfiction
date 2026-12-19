@@ -295,6 +295,42 @@ async function exercise(account, other, texts) {
   const readDraft = async id => (await api('practice/prompts/' + id)).session.draftContent;
   check(await readDraft(firstPrompt) === '第一句和后写的第二句' && await readDraft(secondPrompt) === '另一题的独立草稿',
     '两道题的云端草稿都保留最新文字');
+  const secondRoute = 'practice/prompts/' + secondPrompt;
+  const writeElsewhere = content => api(secondRoute + '/draft', 'PUT', { content });
+  await writeElsewhere('另一页保存的新稿');
+  type('#draftEditor', '本页保留的内容');
+  q('#saveDraftBtn').click();
+  await until(() => visible('#compareDraftBtn'), '旧页面保存前应核对新版本');
+  check(!visible('#saveDraftBtn') && !visible('#submitBtn') && await readDraft(secondPrompt) === '另一页保存的新稿',
+    '核对前暂停保存和送评，保留账号稿');
+  q('#compareDraftBtn').click();
+  check(q('#draftCompare').open && text('#deviceDraftText') === '本页保留的内容' &&
+    text('#accountDraftText') === '另一页保存的新稿', '核对窗口能对照两份原文');
+  q('#closeDraftCompare').click();
+  const edited = '本页保留的内容和新写的一句';
+  type('#draftEditor', edited);
+  daily(0).click();
+  await until(() => visible('#draftEditor') && q('#draftEditor').value === '第一句和后写的第二句', '暂时切回第一题');
+  daily(1).click();
+  await until(() => visible('#compareDraftBtn'), '再次打开仍须核对');
+  check(q('#draftEditor').value === edited, '切题时保留核对前的本地修改');
+  q('#compareDraftBtn').click();
+  await writeElsewhere('核对期间又换了一稿');
+  q('#chooseDeviceDraft').click();
+  await until(() => visible('#compareDraftBtn'), '选择期间账号再次更新时重新核对');
+  check(await readDraft(secondPrompt) === '核对期间又换了一稿' && q('#draftEditor').value === edited, '选择过期不能覆盖新稿');
+  q('#compareDraftBtn').click();
+  q('#chooseDeviceDraft').click();
+  await until(() => text('#draftStatus').includes('草稿已保存'), '明确采用本机稿后同步');
+  check(await readDraft(secondPrompt) === edited, '账号收到选定的正文');
+  await writeElsewhere('送评前同步的最新版本');
+  type('#draftEditor', DRAFT_ONE);
+  q('#submitBtn').click();
+  await until(() => visible('#compareDraftBtn'), '旧页面提交也应核对版本');
+  q('#compareDraftBtn').click();
+  q('#chooseAccountDraft').click();
+  check(q('#draftEditor').value === '送评前同步的最新版本' && !visible('#compareDraftBtn') &&
+    (await api(secondRoute)).attempts.length === 0 && !visible('#reportBlock'), '取回账号稿，不自动送评或消耗次数');
   const pausedEditor = q('#draftEditor');
   const unsaved = '另一页切换账号期间，保留这一句新输入';
   type('#draftEditor', unsaved);

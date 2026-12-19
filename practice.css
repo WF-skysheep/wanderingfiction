@@ -1167,6 +1167,50 @@ dialog.practice-dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 dialog.practice-dialog-compact { width: min(420px, calc(100vw - 24px)); }
+dialog#draftCompare { width: min(820px, calc(100vw - 24px)); }
+#draftCompare .versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+#draftCompare .version { display: grid; min-width: 0; gap: 8px; }
+#draftCompare h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--pr-gold);
+  font-size: 15px;
+}
+#draftCompare h3 span { font-size: 12px; font-weight: 400; color: var(--pr-muted); }
+#draftCompare .version-text {
+  height: clamp(110px, 40dvh, 390px);
+  padding: 10px 12px;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--pr-text);
+  background: var(--pr-surface);
+  border: 1px solid var(--pr-border);
+  border-radius: var(--wf-radius-sm);
+  font: 400 16px/1.8 var(--wf-font-serif);
+  user-select: text;
+}
+#draftCompare mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--pr-gold) 24%, transparent);
+}
+#draftCompare mark:empty { display: inline-block; width: 2px; height: 1em; background: var(--pr-gold); }
+#draftCompare .version-text:empty::before { content: '这份草稿是空的'; color: var(--pr-muted); }
+#draftCompare button { min-height: 44px; }
+#draftCompare .icon-btn { min-width: 44px; }
+@media (max-width: 660px) and (orientation: portrait) {
+  #draftCompare .versions { grid-template-columns: minmax(0, 1fr); }
+  #draftCompare .version-text { height: clamp(88px, 21dvh, 220px); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  dialog#draftCompare { padding: 10px 14px; max-height: calc(100dvh - 16px); gap: 8px; }
+  #draftCompare .version-text { height: clamp(80px, 100dvh - 204px, 240px); }
+}
 body[data-wf-page="practice"]:has(dialog.practice-dialog[open]) { overflow: hidden; }
 .dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
 .dialog-head > div { min-width: 0; }
