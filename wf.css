@@ -1503,16 +1503,6 @@ html:has(dialog[open]) { overflow: hidden; }
   background: var(--wf-surface);
 }
 .collaboration-modal > .collaboration-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.community-activity-section + .community-activity-section {
-  margin-top: 22px;
-  padding-top: 18px;
-  border-top: 1px solid var(--wf-border);
-}
-.community-activity-section h3 {
-  margin: 0 0 12px;
-  font-size: 16px;
-  color: var(--wf-gold);
-}
 .collaboration-tab {
   min-width: 0;
   border: 0;
@@ -2025,29 +2015,13 @@ button.ghost.root-disclosure:hover {
   gap: 8px;
   margin-bottom: 14px;
 }
-.community-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.creator-card,
-.community-recruitment-card {
+.creator-card {
   min-width: 0;
   border: 1px solid var(--wf-border);
   border-radius: var(--wf-radius-md);
   padding: 14px;
   background: var(--surface);
 }
-.community-recruitment-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.community-recruitment-head h3 { margin: 0; overflow-wrap: anywhere; font-size: 17px; color: var(--wf-text); }
-.community-recruitment-pitch { min-height: 50px; margin: 10px 0; white-space: pre-wrap; line-height: 1.65; color: var(--wf-text); }
-.community-recruitment-stats { margin: 10px 0 12px; color: var(--wf-muted); font-size: 12px; }
-
 .creator-card-head,
 .community-detail-head,
 .community-activity-head {
@@ -2127,7 +2101,9 @@ button.ghost.root-disclosure:hover {
 .community-activity p { margin: 6px 0 0; line-height: 1.65; white-space: pre-wrap; color: var(--wf-text); }
 .community-activity-head > div { min-width: 0; overflow-wrap: anywhere; }
 #communityModal .community-activity-head > button { flex: none; min-height: 44px; white-space: nowrap; }
-.community-activity-head .meta { display: inline-block; }
+.community-activity-head time { display: inline-block; margin-inline-start: 6px; }
+.community-activity-head + p { overflow-wrap: anywhere; }
+.community-activity p.meta { color: var(--wf-muted); overflow-wrap: anywhere; }
 .community-profile-form { display: grid; gap: 10px; max-width: 720px; }
 .community-profile-form label { color: var(--wf-gold); font-size: 12px; font-weight: 700; }
 .community-profile-form input { min-width: 0; width: 100%; }
@@ -2226,7 +2202,8 @@ button.ghost.root-disclosure:hover {
 }
 
 /* ===== 接力广场 ===== */
-.community-plaza-section + .community-plaza-section { margin-top: 20px; }
+.community-plaza-section + .community-plaza-section,
+.community-activity-section + .community-activity-section { margin-top: 20px; }
 .community-section-head {
   display: flex;
   align-items: center;
@@ -2326,12 +2303,12 @@ button.ghost.root-disclosure:hover {
   font-size: 14px;
   box-shadow: none;
 }
-.relay-card-actions .js-relay-go {
+.relay-card-actions :is(.js-relay-go, .js-subscription-read) {
   border-color: transparent;
   color: var(--wf-primary-ink);
   background: var(--wf-primary-soft);
 }
-.relay-card-actions .js-relay-go:is(:hover,:focus-visible) {
+.relay-card-actions :is(.js-relay-go, .js-subscription-read):is(:hover,:focus-visible) {
   border-color: var(--wf-primary-ink);
 }
 .relay-flag {
@@ -2345,11 +2322,57 @@ button.ghost.root-disclosure:hover {
   .relay-card { padding: 12px 0 14px; column-gap: 10px; }
   .relay-card-head { gap: 2px 6px; }
   .relay-card-title { font-size: 17px; }
-  .relay-card-actions { grid-row: 1; }
+  .relay-card:not(.subscription-row) .relay-card-actions { grid-row: 1; }
   #communityModal .relay-card-actions button { min-width: 76px; padding-inline: 8px; }
-  .relay-card-byline, .relay-quote { grid-column: 1 / -1; }
+  .relay-card:not(.subscription-row) :is(.relay-card-byline, .relay-quote) { grid-column: 1 / -1; }
   .relay-card-byline { gap: 2px 8px; }
   .relay-quote { margin-top: 2px; }
+}
+
+/* 追更和广场共用书名、作者和摘要的排列。书名去详情，主按钮进阅读器。 */
+#communitySubscriptions .relay-card-title button {
+  display: block;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  box-shadow: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+#communitySubscriptions .relay-card-title button:is(:hover,:focus-visible) {
+  color: var(--wf-primary-ink);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.subscription-row { padding-block: 7px 14px; }
+.subscription-row .relay-quote { color: var(--wf-muted); }
+.subscription-row .relay-card-actions { align-self: start; margin-top: 6px; }
+#communitySubscriptions .js-community-unsubscribe {
+  background: none;
+  border-color: transparent;
+  color: var(--wf-muted);
+  font-size: 13px;
+}
+#communitySubscriptions .js-community-unsubscribe:is(:hover,:focus-visible) {
+  background: var(--wf-danger-soft);
+  color: var(--wf-danger);
+}
+#communitySubscriptions [aria-busy] { cursor: progress; }
+#communityActivityPanel .community-empty { padding: 16px 0; margin: 0; line-height: 1.65; }
+#communityActivityPanel .activity-retry { text-align: center; padding: 12px 0; }
+#communityActivityPanel .activity-retry button { min-height: 44px; }
+@container relay-list (max-width: 406px) {
+  .subscription-row { grid-template-columns: minmax(0, 1fr); }
+  .subscription-row .relay-card-actions {
+    grid-area: 4 / 1;
+    margin-top: 10px;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .subscription-row .relay-card-head { gap: 0 8px; }
 }
 
 /* 广场跳转定位：只做短暂视觉高亮，绝不自动锁笔 */
@@ -2470,7 +2493,6 @@ button.ghost.root-disclosure:hover {
   .worldbook-overview { grid-template-columns: 1fr; }
   .revision-body { padding: 14px; }
   .community-body { padding: 14px; }
-  .community-grid { grid-template-columns: 1fr; }
   .community-toolbar { grid-template-columns: 1fr; }
   .community-toolbar button { width: 100%; }
   .creator-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -867,18 +867,22 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
     const updated = request.summaries.get(line.id);
     if (updated) Object.assign(line, updated);
   }
-  state.detail = data.project;
+  displayProjectDetail(data.project);
+  return true;
+}
+
+function displayProjectDetail(project) {
+  state.detail = project;
   renderRecentRead(state.detail);
-  const index = state.projects.findIndex(project => project.id === projectId);
+  const index = state.projects.findIndex(item => item.id === project.id);
   // Keep one complete manuscript. The lobby never needs bodies or comment trees.
   if (index >= 0) {
-    const { continuations, ...summary } = data.project;
-    const { segs, chars, authors } = projectStats(data.project);
+    const { continuations, ...summary } = project;
+    const { segs, chars, authors } = projectStats(project);
     state.projects[index] = { ...summary, continuationCount: segs, characterCount: chars, authorCount: authors };
   }
   renderProjectBriefList();
   renderSelectedProjectDetail();
-  return true;
 }
 
 function bookSpine(name) {
@@ -1090,7 +1094,7 @@ function renderProjectDetail(p) {
     </div>
     <div class="project-byline">
       <p class="meta">${creatorLabel} 创建于 ${fmtTime(p.createdAt).slice(0, 10)}</p>
-      <p class="stats-line"><span>共 ${st.segs} 段 · 约 ${st.chars.toLocaleString('zh-CN')} 字</span> <span>${st.authors} 位作者参与 · ${Number(p.subscriberCount || 0)} 人追更</span></p>
+      <p class="stats-line"><span>共 ${st.segs} 段 · 约 ${st.chars.toLocaleString('zh-CN')} 字</span> <span>${st.authors} 位作者参与 · <span class="subscriber-count">${Number(p.subscriberCount || 0)}</span> 人追更</span></p>
     </div>
     ${renderLegacyWorldbookNote(p)}
     ${penBanner}
@@ -3177,6 +3181,7 @@ let communityCollaboration = null;
 let communityPlazaRequestId = 0;
 let communityFeedRequestId = 0;
 let communitySubscriptionsRequestId = 0;
+let communityReaderRequestId = 0;
 let communityDetailRequestId = 0;
 let communityProfileRequestId = 0;
 const communityLoaded = new Set();
@@ -3216,13 +3221,13 @@ function communityActivitiesHtml(activities, includeActor = true) {
     return '<p class="community-empty">这里还没有创作动态。</p>';
   }
   return activities.map((item) => `
-    <article class="community-activity">
+    <article class="community-activity" data-activity="${escapeHtml([item.type, item.projectId, item.createdAt].join('|'))}">
       <div class="community-activity-head">
         <div>
           ${includeActor
             ? creatorNameButton(item.actorId, item.actorName)
             : `<strong>${escapeHtml(item.actorName)}</strong>`}
-          <span class="meta"> · ${fmtTime(item.createdAt)}</span>
+          ${communityTime(item.createdAt)}
         </div>
         <button class="ghost ${item.type === 'recruitment' ? 'js-community-recruitment-room' : 'js-community-project'}" type="button" data-project-id="${escapeHtml(item.projectId)}">
           ${item.type === 'recruitment' ? '查看招募' : '查看小说'}
@@ -3383,88 +3388,171 @@ async function loadCommunityPlaza() {
 // ---------- 追更动态 ----------
 
 function communitySubscriptionCardHtml(item) {
+  const name = escapeHtml(item.projectName);
+  const id = escapeHtml(item.projectId);
   return `
-    <article class="community-recruitment-card">
-      <div class="community-recruitment-head">
-        <div>
-          <h3>《${escapeHtml(item.projectName)}》</h3>
-          <p class="meta">
-            ${creatorNameButton(item.creatorId, item.creatorName)} · ${fmtTime(item.updatedAt)}
-          </p>
-        </div>
-        <span class="creator-status ${item.status === 'completed' ? 'unavailable' : 'open'}">
-          ${item.status === 'completed' ? '已完结' : '连载中'}
-        </span>
+    <article class="relay-card subscription-row">
+      <div class="relay-card-head">
+        <h4 class="relay-card-title">
+          <button class="js-community-project" type="button" data-project-id="${id}"
+            aria-label="查看《${name}》详情">${name}</button>
+        </h4>
+        <span class="relay-flag">${item.status === 'completed' ? '已完结' : '连载中'}</span>
+        <span class="meta relay-card-stats">${Number(item.continuationCount || 0)} 段 · ${Number(item.authorCount || 0)} 位作者 · ${Number(item.subscriberCount || 0)} 人追更</span>
       </div>
-      <p class="community-recruitment-pitch">
-        ${escapeHtml(item.latestPreview || '这部作品还没有正文预览。')}
-      </p>
-      <p class="community-recruitment-stats">
-        ${Number(item.continuationCount || 0)} 段正文 ·
-        ${Number(item.authorCount || 0)} 位作者 ·
-        ${Number(item.subscriberCount || 0)} 人追更
-      </p>
-      <div class="creator-actions">
-        <button class="ghost js-community-project" type="button"
-          data-project-id="${escapeHtml(item.projectId)}">继续阅读</button>
-        <button class="ghost js-community-unsubscribe" type="button"
-          data-project-id="${escapeHtml(item.projectId)}">取消追更</button>
+      ${relayAuthorHtml(item.creatorId, item.creatorName, null, null, item.updatedAt, '发起人')}
+      <p class="relay-quote">${escapeHtml(item.latestPreview || '还没有正文预览。')}</p>
+      <div class="relay-card-actions">
+        <button type="button" class="js-subscription-read" data-project-id="${id}"
+          aria-label="继续阅读《${name}》">继续阅读</button>
+        <button type="button" class="js-community-unsubscribe" data-project-id="${id}"
+          aria-label="取消追更《${name}》">取消追更</button>
       </div>
     </article>
   `;
 }
 
+// 正文成功后才切换大厅所选作品。读取中关闭弹窗、切换标签或改点另一本均不会被旧请求拉回。
+async function readSubscription(button) {
+  if (button.parentElement.querySelector('[aria-busy]')) return;
+  const id = button.dataset.projectId;
+  const requestId = ++communityReaderRequestId;
+  const viewId = communityViewId;
+  const active = () => requestId === communityReaderRequestId && viewId === communityViewId &&
+    button.isConnected && el('communityModal').open;
+  button.focus({ preventScroll: true });
+  button.setAttribute('aria-busy', 'true');
+  button.textContent = '读取中…';
+  try {
+    const { project } = await api('/projects/' + encodeURIComponent(id), { readGroup: 'community-reader' });
+    if (!active()) return;
+    if (project?.id !== id || !Array.isArray(project.continuations)) throw new Error('正文暂时无法打开，请重试');
+    if (!project.continuations.length) throw new Error('这部作品暂时没有正文');
+    ++state.projectDetailRequest;
+    window.WF_SITE_CONFIG?.cancelRead?.('story');
+    state.selectedProjectId = id;
+    state.focusWriteAfterRender = null;
+    displayProjectDetail(project);
+    // 阅读器是上层原生对话框。普通关闭保留追更列表，只有「回到作品详情」离开列表。
+    openReader(id);
+  } catch (error) {
+    if (active()) toast(error.status === 404 ? '作品已不存在，请刷新追更列表' : userErrorMessage(error), true);
+  } finally {
+    button.textContent = '继续阅读';
+    button.removeAttribute('aria-busy');
+  }
+}
+
+function updateActivityJumps() {
+  const both = el('communitySubscriptions').querySelector('article') && el('communityFeed').querySelector('article');
+  el('communityActivityPanel').querySelectorAll('[data-community-jump]').forEach(button => button.hidden = !both);
+}
+
+async function unsubscribeProject(button) {
+  if (button.parentElement.querySelector('[aria-busy]')) return;
+  const id = button.dataset.projectId;
+  button.focus({ preventScroll: true });
+  button.setAttribute('aria-busy', 'true');
+  button.textContent = '取消中…';
+  try {
+    const result = await api('/projects/' + encodeURIComponent(id) + '/subscription', { method: 'DELETE' });
+    const count = Number(result.subscriberCount || 0);
+    for (const project of [state.detail, state.projects.find(item => item.id === id)]) {
+      if (project?.id === id) {
+        project.isSubscribed = false;
+        project.subscriberCount = count;
+      }
+    }
+    if (state.detail?.id === id && state.selectedProjectId === id) {
+      const subscribe = el('projectDetail').querySelector('.js-project-subscription');
+      const stats = el('projectDetail').querySelector('.subscriber-count');
+      if (subscribe) subscribe.textContent = '追更作品';
+      if (stats) stats.textContent = String(count);
+    }
+    if (lobbyScope === 'subscribed') refreshLobby();
+    communityLoaded.delete('plaza');
+    if (!button.isConnected || !el('communityModal').open) {
+      communityLoaded.delete('activity');
+      // 在请求完成前关闭又打开了动态，重新获取两组最新内容。
+      if (el('communityModal').open && communityTab === 'activity' && !communityDetailOrigin) {
+        await loadCommunityActivity();
+      }
+      return;
+    }
+    const row = button.closest('article');
+    const next = row.nextElementSibling || row.previousElementSibling;
+    const restore = button === document.activeElement;
+    communitySubscriptions = communitySubscriptions.filter(item => item.projectId !== id);
+    row.remove();
+    if (!communitySubscriptions.length) renderCommunitySubscriptions();
+    if (restore) {
+      const target = next?.querySelector('.js-subscription-read') || el('subscriptionsHeading');
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    }
+    toast('已取消追更');
+    // 取消已写入，后续动态刷新失败也不能再显示原来的取消按钮。
+    loadActivityList('feed');
+  } catch (error) {
+    if (button.isConnected && el('communityModal').open) toast(userErrorMessage(error), true);
+  } finally {
+    button.removeAttribute('aria-busy');
+    button.textContent = '取消追更';
+  }
+}
+
 function renderCommunitySubscriptions() {
   const root = el('communitySubscriptions');
-  if (!root) return;
   root.innerHTML = communitySubscriptions.length
     ? communitySubscriptions.map(communitySubscriptionCardHtml).join('')
-    : '<p class="community-empty">还没有追更作品。打开感兴趣的小说即可开始追更。</p>';
+    : '<p class="community-empty">还没有追更作品。打开感兴趣的小说，点「追更作品」即可加入。</p>';
   bindCommunityActions(root);
-  root.querySelectorAll('.js-community-unsubscribe').forEach((button) => {
-    button.onclick = async () => {
-      setButtonBusy(button, true, '取消中...');
-      try {
-        await api(
-          '/projects/' + encodeURIComponent(button.dataset.projectId) + '/subscription',
-          { method: 'DELETE' }
-        );
-        const project = projectById(button.dataset.projectId);
-        if (project) project.isSubscribed = false;
-        if (lobbyScope === 'subscribed') refreshLobby();
-        communityLoaded.delete('activity');
-        communityLoaded.delete('plaza');
-        toast('已取消追更');
-        await loadCommunityActivity();
-        if (project && state.selectedProjectId === project.id) {
-          await loadProjectDetail(project.id);
-        }
-      } catch (error) {
-        setButtonBusy(button, false);
-        toast(userErrorMessage(error), true);
-      }
-    };
-  });
+  root.querySelectorAll('.js-subscription-read').forEach(button => button.onclick = () => readSubscription(button));
+  root.querySelectorAll('.js-community-unsubscribe').forEach(button => button.onclick = () => unsubscribeProject(button));
+}
+
+async function loadActivityList(kind, retry = false) {
+  const subscriptions = kind === 'subscriptions';
+  const root = el(subscriptions ? 'communitySubscriptions' : 'communityFeed');
+  const heading = el(subscriptions ? 'subscriptionsHeading' : 'activityHeading');
+  const request = subscriptions ? ++communitySubscriptionsRequestId : ++communityFeedRequestId;
+  const current = () => request === (subscriptions ? communitySubscriptionsRequestId : communityFeedRequestId);
+  if (retry) heading.focus({ preventScroll: true });
+  const label = subscriptions ? '追更作品' : '动态';
+  root.innerHTML = `<p class="meta" role="status">正在读取${label}…</p>`;
+  updateActivityJumps();
+  try {
+    const data = await api('/community/' + kind);
+    if (!current()) return;
+    if (subscriptions) {
+      if (!Array.isArray(data.subscriptions)) throw new Error('没有读到追更列表');
+      communitySubscriptions = data.subscriptions;
+      renderCommunitySubscriptions();
+    } else {
+      if (!Array.isArray(data.activities)) throw new Error('没有读到创作动态');
+      root.innerHTML = communityActivitiesHtml(data.activities);
+      bindCommunityActions(root);
+    }
+    updateActivityJumps();
+  } catch (error) {
+    if (!current()) return;
+    root.innerHTML = `<div class="activity-retry">
+      <p class="meta" role="status">${escapeHtml(userErrorMessage(error))}</p>
+      <button type="button" class="ghost">重试读取${label}</button>
+    </div>`;
+    root.querySelector('button').onclick = () => loadActivityList(kind, true);
+  }
 }
 
 async function loadCommunityActivity() {
-  const requestId = ++communityFeedRequestId;
-  const [subData, feedData] = await Promise.all([
-    api('/community/subscriptions'),
-    api('/community/feed'),
-  ]);
-  if (requestId !== communityFeedRequestId) return;
-  communitySubscriptions = Array.isArray(subData.subscriptions)
-    ? subData.subscriptions
-    : [];
-  renderCommunitySubscriptions();
-  const feedRoot = el('communityFeed');
-  if (feedRoot) {
-    feedRoot.innerHTML = communityActivitiesHtml(feedData.activities, true);
-    bindCommunityActions(feedRoot);
-  }
-  communityLoaded.add('activity');
+  const viewId = communityViewId;
+  const pending = [loadActivityList('subscriptions'), loadActivityList('feed')];
+  el('communityLoading').classList.add('hidden');
+  el('communityActivityPanel').classList.remove('hidden');
+  await Promise.all(pending);
+  if (viewId === communityViewId) communityLoaded.add('activity');
 }
+
 
 // ---------- 我的作品：沿用大厅「我写过」的分页范围，不依赖个人资料和勋章 ----------
 
@@ -3690,7 +3778,7 @@ function renderCommunityCreatorDetail() {
 // 同一作者可能在广场的不同作品和段落多次出现。关注后列表会重建，须按行重新找到入口。
 function creatorSourceKey(button) {
   const row = button.closest('article');
-  return row?.dataset.openRelay || row?.dataset.recentRelay ||
+  return row?.dataset.openRelay || row?.dataset.recentRelay || row?.dataset.activity ||
     row?.querySelector('[data-project-id]')?.dataset.projectId || '';
 }
 
@@ -3731,6 +3819,7 @@ async function showCommunityCreator(creatorId, button = null) {
   if (!creatorId) return;
   const modal = el('communityModal');
   if (!modal.open) openCommunity(communityTab, false);
+  window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
   ++communityViewId;
   el('communityLoading').classList.add('hidden');
   el('communityRetry').hidden = true;
@@ -3848,6 +3937,7 @@ async function openRelayProject(projectId, continuationId) {
 let communityViewId = 0;
 
 async function setCommunityTab(tab, load = true, section = null, opening = false) {
+  window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
   const viewId = ++communityViewId;
   communityTab = normalizeCommunityTab(tab);
   if (communityDetailOrigin) {
@@ -3935,6 +4025,7 @@ function closeCommunity() {
   communityPlazaRequestId++;
   communityFeedRequestId++;
   communitySubscriptionsRequestId++;
+  window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
   communityDetailRequestId++;
   communityProfileRequestId++;
   communityDetail = null;
@@ -4740,6 +4831,7 @@ el('readerDetail').onclick = () => {
   const jump = readerJump;
   const content = line.content;
   closeReader();
+  if (el('communityModal').open) closeCommunity();
   const selector = `.js-comment-line[data-line-id="${CSS.escape(line.id)}"]`;
   if (!container.querySelector(selector)) renderLineGroup(container, project, index);
   const target = container.querySelector(selector);

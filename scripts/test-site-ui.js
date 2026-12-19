@@ -817,6 +817,11 @@ async function exercise(today, admin) {
   check(theme() === 'paper', '归档也继承纸色');
 
   // 仅在隔离的 SQLite 中使用本次生成的账号，测试收件人选择和管理台翻页。
+  // 之前的小说已在冲突测试中被修订成短句。使用独立的长篇验证续读断点。
+  const followedTitle = '追更用书' + 'W'.repeat(72);
+  const followed = await post('projects', {
+    name: followedTitle, openingMode: 'manual', openingText: '月光落在山谷间。\n'.repeat(64),
+  });
   const teamUrl = 'projects/' + novel.projectId + '/collaboration/';
   await post(teamUrl + 'recruitment', { isOpen: true, roles: ['校对'], pitch: '共同创作' });
   await post('auth/logout', {});
@@ -863,6 +868,46 @@ async function exercise(today, admin) {
   check(new Set(works().map(row => row.dataset.projectId)).size === 25 && doc().activeElement === works()[24],
     '翻页后作品不重复，焦点移动到新载入的作品');
   q('#closeCommunity').click();
+
+  await post('projects/' + followed.projectId + '/subscription', {});
+  await fetch('/fail-once/feed', { method: 'POST' });
+  q('#btnActivity').click();
+  await until(() => visible('.js-subscription-read') && visible('#communityFeed .activity-retry button'),
+    '动态暂时不可用时仍能查看追更作品');
+  check(doc().documentElement.scrollWidth <= 320 && q('.js-subscription-read').offsetHeight >= 44,
+    '追更列表长标题不挤压主操作');
+  const subscriptionCalls = calls('community/subscriptions');
+  q('#communityFeed .activity-retry button').click();
+  await until(() => visible('#communityFeed article'), '只重试失败的动态列表');
+  check(calls('community/subscriptions') === subscriptionCalls, '重试动态不重载追更作品');
+  const storyRoute = 'projects/' + followed.projectId;
+  const readSubscription = q('.js-subscription-read');
+  await hold('story-' + followed.projectId);
+  readSubscription.click();
+  check(readSubscription.getAttribute('aria-busy') === 'true', '正在加载追更正文');
+  q('#worksTab').click();
+  await hold('release');
+  await until(() => visible('#communityWorksPanel') && !readSubscription.hasAttribute('aria-busy'), '切换分区后放弃迟到的正文');
+  check(!q('#readerMask').open, '迟到的正文不会强制打开阅读器');
+  q('#activityTab').click();
+  await until(() => visible('.js-subscription-read'), '再次查看追更列表');
+  const storyCalls = calls(storyRoute);
+  readSubscription.click();
+  readSubscription.click();
+  await until(() => q('#readerMask').open, '追更列表直接打开沉浸阅读');
+  check(q('#readerBookTitle').textContent === followedTitle && calls(storyRoute) === storyCalls + 1, '双击只拉取一次正文');
+  check(q('#readerShell').scrollHeight > q('#readerShell').clientHeight + 300, '追更测试的正文应能滚动');
+  q('#readerShell').scrollTop = 280;
+  q('#readerClose').click();
+  check(visible('#communityActivityPanel') && doc().activeElement === readSubscription, '关闭阅读回到原追更按钮');
+  readSubscription.click();
+  await until(() => q('#readerMask').open && Math.abs(q('#readerShell').scrollTop - 280) <= 2, '追更列表沿用阅读断点');
+  q('#readerClose').click();
+  q('.js-community-unsubscribe').click();
+  await until(() => visible('#communitySubscriptions .community-empty'), '取消后不残留旧作品');
+  check(q('.js-project-subscription').textContent === '追更作品' && q('.subscriber-count').textContent === '0',
+    '详情追更按钮和人数同步');
+  q('#closeCommunity').click();
   q('#btnAdmin').click();
   const countRows = () => doc().querySelectorAll('.admin-record').length;
   await until(() => countRows() === 12, '管理员项目分页');
@@ -870,7 +915,7 @@ async function exercise(today, admin) {
   q('#adminNext').click();
   await until(() => countRows() === 12 && !q('#adminPrev').disabled && !q('#adminNext').disabled, '中间页双向翻页');
   q('#adminNext').click();
-  await until(() => countRows() === 7 && q('#adminNext').disabled, '最后一页应含三次独立创建的项目');
+  await until(() => countRows() === 8 && q('#adminNext').disabled, '最后一页应含三次独立创建的项目');
   const search = value => {
     q('#adminSearch').value = value;
     q('#adminSearch').dispatchEvent(new Event('input', { bubbles: true }));
@@ -1031,7 +1076,7 @@ async function main() {
       next();
     });
     const unavailable = new Set();
-    for (const route of ['auth/me', 'worldbooks', 'messages', 'projects', 'community/profile', 'writing-drafts/opening']) {
+    for (const route of ['auth/me', 'worldbooks', 'messages', 'projects', 'community/profile', 'community/feed', 'writing-drafts/opening']) {
       app.post('/fail-once/' + route.split('/').pop(), (_, res) => {
         unavailable.add(route);
         res.sendStatus(204);
