@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 18:58:59 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "51f1132"
 summary: "切换作者、字号、横竖屏后保留阅读搜索高亮与段号，书末跳详情不误入最后一段"
 files_changed:
@@ -33,7 +33,9 @@ files_changed:
 - 原版新增回归在作者开关处失败。修改后 `git diff --check`、`npm run check`、`npm test` 和 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 通过。
 - 隔离 SQLite 的 24 段临时作品，Chromium 与 WebKit 测试长自然段、末尾短段、段号直达、字号、作者、转屏、缩小恢复、进详情和返回。390px 宽连续放大两次后高亮相对阅读区顶部仍约 160px，主动往下读 1260px 后不重置。
 - 夜间和减少动态效果下复测 320×568 至 667×375、768×1024 及同宽变高。书末第 22 段的详情与高亮均正确。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `116f4d913c` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r14-116f4d91.Pbko4oWX`。
+- 静态发布四个文件校验通过，不涉及数据库或服务重载。公网六个页面地址、22 个资源与推送版本字节一致，wf.html 旧 ETag 返回 200，新 ETag 返回 304，四个服务探针正常。
+- Chromium、WebKit 回看五个公开页面无脚本和资源异常，注册、忘记密码的提醒正常。原登录浏览器仍未连接，阅读器登录后线上操作未验收，未发送邮件或操作线上作品和评论。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
