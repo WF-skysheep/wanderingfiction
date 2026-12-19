@@ -66,6 +66,17 @@ async function browserTest() {
   await tick();
   check(lobby.children.length === 54 && Math.abs(panelTop() - 10) <= 2, 'late shelf rows preserve the reading position');
   document.documentElement.style.overflowAnchor = '';
+  state.projectsHasMore = true;
+  const moreBooks = loadRemainingProjects();
+  window.dispatchEvent(new WheelEvent('wheel', { deltaY: -420 }));
+  window.scrollBy({ top: -420, behavior: 'instant' });
+  await tick();
+  const bookTop = chosen.getBoundingClientRect().top;
+  finishShelf({ projects: Array.from({ length: 15 }, (_, i) => items(54 + i)), hasMore: false });
+  await moreBooks;
+  await tick();
+  check(lobby.children.length === 69 && Math.abs(chosen.getBoundingClientRect().top - bookTop) <= 2,
+    'paging must leave a reader who scrolled back to the shelf on the same book');
   check(el('returnProjectList').offsetHeight > 0, 'expanded shelf provides a return path on both layouts');
   el('returnProjectList').click();
   check(document.activeElement === chosen && chosen.getBoundingClientRect().top >= 0 &&

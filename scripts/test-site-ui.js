@@ -630,8 +630,9 @@ async function exercise(today, admin) {
   await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链不必等待慢书架');
   const shelfOffset = () => q('#projectBriefList').getBoundingClientRect().top - q('#lobbyShelf').getBoundingClientRect().top;
   const pendingShelf = shelfOffset();
-  check(!CSS.supports('overflow-anchor: none') || getComputedStyle(q('#projectsPanel')).overflowAnchor === 'none',
-    '直链定位正文时，入场中的书架不可被用作滚动锚点');
+  const shelfStyle = getComputedStyle(q('#projectsPanel'));
+  check(shelfStyle.overflowAnchor !== 'none' && shelfStyle.getPropertyValue('--wf-card-rise').trim() === '0px',
+    '直链进场仅消除书架位移，手动返回书架仍可保留滚动位置');
   const storyTop = () => q('#projectDetailPanel').getBoundingClientRect().top;
   const firstTop = storyTop();
   check(firstTop >= 0 && firstTop < 32, '长篇直链跳过项目列表');
@@ -1030,6 +1031,50 @@ async function exercise(today, admin) {
   check(q('.js-project-subscription').textContent === '追更作品' && q('.subscriber-count').textContent === '0',
     '详情追更按钮和人数同步');
   q('#closeCommunity').click();
+  const storyBar = q('.project-reading-actions');
+  const actions = [...storyBar.querySelectorAll('button')];
+  const moveAction = key => doc().activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  check(storyBar.getAttribute('role') === 'toolbar' && actions.length === 6 &&
+    actions.filter(button => button.tabIndex === 0).length === 1, '作品工具栏按权限分组且只占一个 Tab 位置');
+  for (const width of [320, 568, 980, 1280, 320]) {
+    frame.width = width;
+    await until(() => frame.contentWindow.innerWidth === width, '作品操作区切换宽度');
+    check(storyBar.offsetHeight <= (width === 320 ? 94 : 44) &&
+      actions.every(button => button.offsetHeight === 44 && button.scrollWidth <= button.clientWidth + 1) &&
+      storyBar.scrollWidth <= storyBar.clientWidth + 1, width + 'px 作品按钮统一高度，继续阅读段号和管理员操作均保留');
+  }
+  actions[0].focus();
+  moveAction('End');
+  check(doc().activeElement === q('.js-manage-project'), 'End 定位管理作品');
+  q('.js-manage-project').click();
+  moveAction('Escape');
+  check(!visible('#projectManagement') && doc().activeElement === q('.js-manage-project'), '管理入口按 Escape 可收起');
+  moveAction('Home');
+  moveAction('ArrowRight');
+  check(doc().activeElement === q('.js-reader') && q('.js-reader').tabIndex === 0, '按方向键移动工具栏焦点');
+  const subscribe = q('.js-project-subscription');
+  const storyLines = q('.project-lines');
+  const writes = calls(storyRoute + '/subscription');
+  subscribe.click();
+  subscribe.click();
+  check(doc().activeElement === subscribe && subscribe.getAttribute('aria-busy') === 'true', '追更请求中仍保留焦点');
+  q('.js-reader').click();
+  await until(() => subscribe.textContent === '取消追更' && q('.subscriber-count').textContent === '1', '追更回执');
+  check(calls(storyRoute + '/subscription') === writes + 1 && q('.project-lines') === storyLines, '双击只写一次，保留原正文');
+  q('#readerClose').click();
+  check(doc().activeElement === q('.js-reader'), '追更回执不打断从阅读器返回');
+  q('[data-lobby-scope="subscribed"]').click();
+  await until(() => q('#projectBriefList').getAttribute('aria-busy') === 'false' && bookButton(followed.projectId),
+    '追更中筛选显示刚才的作品');
+  storyBar.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const actionTop = storyBar.getBoundingClientRect().top;
+  subscribe.click();
+  await until(() => subscribe.textContent === '追更作品' && q('.subscriber-count').textContent === '0' &&
+    !bookButton(followed.projectId), '原地取消追更，同时更新筛选结果');
+  await tick();
+  check(Math.abs(storyBar.getBoundingClientRect().top - actionTop) <= 2 && doc().activeElement === subscribe,
+    '追更书架变短不移动正在操作的按钮');
+  q('[data-lobby-scope="all"]').click();
   q('#btnAdmin').click();
   const countRows = () => doc().querySelectorAll('.admin-record').length;
   await until(() => countRows() === 12, '管理员项目分页');

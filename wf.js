@@ -189,9 +189,23 @@ async function bootstrap() {
 }
 
 function restoreStoryTop(panel, position) {
-  if (position > 24 || (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches)) return;
+  if (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches) return;
+  if (position > 24) {
+    const activeBar = panel.querySelector('.project-reading-actions:focus-within');
+    if (!activeBar || activeBar.getBoundingClientRect().top >= innerHeight) return;
+  }
   const delta = panel.getBoundingClientRect().top - position;
   if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
+}
+
+// 短书架可能在 ResizeObserver 前就改变滚动范围。加载提示和书卡先后变化时，
+// 分别以眼前的正文位置为准，保留请求期间用户自己滚过的距离。
+function keepStoryDuringLobbyUpdate(update) {
+  const panel = el('projectDetailPanel');
+  if (!lobbyExpanded && lobbyScope !== 'subscribed' && !panel.contains(document.activeElement)) return update();
+  const before = panel.getBoundingClientRect().top;
+  update();
+  restoreStoryTop(panel, before);
 }
 
 // A slow shelf can grow *above* the first paragraph. Some browsers compensate
@@ -670,7 +684,7 @@ async function refreshLobby({ firstPageOnly = false } = {}) {
   const generation = ++lobbyGeneration;
   lobbyLoading = true;
   lobbyFailed = lobbyRetry = state.projectsLoadingMore = false;
-  syncLobbyStatus();
+  keepStoryDuringLobbyUpdate(syncLobbyStatus);
   let data;
   try {
     data = await api(lobbyPath(1), { readGroup: 'lobby' });
@@ -870,6 +884,8 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
     const updated = request.summaries.get(line.id);
     if (updated) Object.assign(line, updated);
   }
+  // 详情请求发出后才完成的追更操作，优先采用写入回执。
+  if (request.subscription) Object.assign(data.project, request.subscription);
   displayProjectDetail(data.project);
   return true;
 }
@@ -933,13 +949,11 @@ function projectBriefButton(p, card) {
 }
 
 function renderProjectBriefList() {
+  keepStoryDuringLobbyUpdate(updateProjectBriefList);
+}
+
+function updateProjectBriefList() {
   const list = el('projectBriefList');
-  // 余页到达和同一张书卡的执笔人、置顶状态变化，都可能改变正文上方的行高。
-  const panel = el('projectDetailPanel');
-  // 短书架替换大占位时，WebKit 能在 ResizeObserver 回调前就缩短可滚动范围。
-  // 直达正文仍持有焦点时，同步补偿本次换行，避免把浏览器的滚动误记为主动阅读。
-  const before = lobbyExpanded || document.activeElement === el('projectDetailTitle')
-    ? panel.getBoundingClientRect().top : null;
   const focused = list.contains(document.activeElement) ? document.activeElement : null;
   syncLobbyStatus();
   el('returnProjectList').hidden = !state.selectedProjectId && !state.projects.length;
@@ -960,7 +974,6 @@ function renderProjectBriefList() {
     else list.insertBefore(card, next);
   }
   while (list.childElementCount > visible.length) list.lastElementChild.remove();
-  if (before !== null) restoreStoryTop(panel, before);
   if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
 }
 
@@ -1052,6 +1065,19 @@ function renderLegacyWorldbookNote(p) {
   </details>`;
 }
 
+const projectIcons = {
+  pen: 'm2 14 3.6-.9L14 4.7a1.5 1.5 0 0 0 0-2.1l-.6-.6a1.5 1.5 0 0 0-2.1 0L2.9 10.4 2 14Zm7.8-10.5 2.7 2.7',
+  book: 'M8 4C6 2.6 3.7 2.5 1.5 3.1v9.2c2.3-.6 4.6-.5 6.5.9 1.9-1.4 4.2-1.5 6.5-.9V3.1C12.3 2.5 10 2.6 8 4Zm0 0v9',
+  bookmark: 'M3.5 14.3V3c0-.8.6-1.4 1.4-1.4h6.2c.8 0 1.4.6 1.4 1.4v11.3L8 11.4Z',
+  team: 'M1 13.5a4.6 4.6 0 0 1 9.2 0M8.1 5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10.5 2.6a2.5 2.5 0 0 1 0 4.9m1.1 2a4.5 4.5 0 0 1 3.3 4',
+  ink: 'M8 1.3C6.8 3.1 3.2 6.9 3.2 9.8a4.8 4.8 0 0 0 9.6 0C12.8 6.9 9.2 3.1 8 1.3ZM5.8 10a2.2 2.2 0 0 0 2 2',
+  chevron: 'm4 6 4 4 4-4',
+};
+
+function projectIcon(key) {
+  return `<svg aria-hidden="true" viewBox="0 0 16 16"><path d="${projectIcons[key]}"/></svg>`;
+}
+
 function renderProjectDetail(p) {
   const isCreator = state.user && p.creatorId === state.user.id;
   const isAdmin = state.user && state.user.role === 'admin';
@@ -1102,14 +1128,17 @@ function renderProjectDetail(p) {
     ${penBanner}
     ${boostBanner}
 
-    <div class="row project-reading-actions">
-      ${canWrite ? '<button class="js-focus-write" type="button">继续写作</button>' : ''}
-      ${canClaim ? '<button class="js-claim" type="button">接力续写</button>' : ''}
-      ${canBoostProject ? '<button class="soft js-boost-project" type="button">墨滴置顶</button>' : ''}
-      <button class="ghost js-reader" type="button" title="沉浸阅读">${readerLabel(p)}</button>
-      ${!isCreator ? `<button class="ghost js-project-subscription" type="button">${p.isSubscribed ? '取消追更' : '追更作品'}</button>` : ''}
-      <button class="ghost js-collaboration" type="button">创作团队</button>
-      ${canDeleteProject ? '<button class="ghost js-manage-project" type="button" aria-expanded="false" aria-controls="projectManagement">管理作品</button>' : ''}
+    <div class="project-reading-actions" role="toolbar" aria-label="作品操作">
+      <div class="story-primary">
+        ${canWrite || canClaim ? `<button type="button" class="${canWrite ? 'js-focus-write' : 'js-claim'}">${projectIcon('pen')}<span class="action-label">${canWrite ? '继续写作' : '接力续写'}</span></button>` : ''}
+        <button type="button" class="js-reader" aria-haspopup="dialog" aria-controls="readerMask">${projectIcon('book')}<span class="action-label">${readerActionLabel(p)}</span></button>
+      </div>
+      <div class="story-tools">
+        ${!isCreator ? `<button type="button" class="js-project-subscription">${projectIcon('bookmark')}<span class="action-label"></span></button>` : ''}
+        <button type="button" class="js-collaboration" aria-haspopup="dialog" aria-controls="collaborationModal">${projectIcon('team')}创作团队</button>
+        ${canBoostProject ? `<button type="button" class="js-boost-project" aria-haspopup="dialog">${projectIcon('ink')}墨滴置顶</button>` : ''}
+        ${canDeleteProject ? `<button type="button" class="js-manage-project" aria-expanded="false" aria-controls="projectManagement">管理作品${projectIcon('chevron')}</button>` : ''}
+      </div>
     </div>
     ${canDeleteProject ? `<div class="project-management" id="projectManagement" role="group" aria-label="管理作品" hidden>
       ${canComplete ? '<button class="ghost js-complete" type="button">完成项目</button>' : ''}
@@ -1377,10 +1406,35 @@ function bindSavedRelay(card, project) {
   };
 }
 
+// 整组只占一个 Tab 停靠点，鼠标、触控和键盘都能从原入口继续操作。
+function bindStoryToolbar(toolbar) {
+  const buttons = Array.from(toolbar.querySelectorAll('button'));
+  const remember = current => {
+    for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
+  };
+  remember(buttons[0]);
+  toolbar.addEventListener('focusin', event => remember(event.target));
+  toolbar.addEventListener('click', event => {
+    event.target.closest('button')?.focus({ preventScroll: true });
+  }, true);
+  toolbar.onkeydown = event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const enabled = buttons.filter(button => !button.disabled);
+    const i = enabled.indexOf(event.target);
+    if (i < 0) return;
+    const n = enabled.length;
+    const next = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    enabled[next].focus();
+  };
+}
+
 function bindProjectActions(pid) {
   retryVisibleContinuationDraft = rememberVisibleCursor = null;
   const card = document.querySelector('#projectDetail .project[data-id="' + pid + '"]');
   if (!card) return;
+  bindStoryToolbar(card.querySelector('.project-reading-actions'));
   const writingDialog = card.querySelector('.continuation-dialog');
 
     card.querySelectorAll('.project-byline .js-creator-profile').forEach((button) => {
@@ -1394,13 +1448,15 @@ function bindProjectActions(pid) {
         panel.hidden = !panel.hidden;
         manage.setAttribute('aria-expanded', String(!panel.hidden));
       };
-      panel.onkeydown = event => {
-        if (event.key === 'Escape') {
-          panel.hidden = true;
-          manage.setAttribute('aria-expanded', 'false');
-          manage.focus();
-        }
+      const closeManagement = event => {
+        if (event.key !== 'Escape' || panel.hidden) return;
+        event.preventDefault();
+        panel.hidden = true;
+        manage.setAttribute('aria-expanded', 'false');
+        manage.focus();
       };
+      panel.addEventListener('keydown', closeManagement);
+      manage.closest('[role="toolbar"]').addEventListener('keydown', closeManagement);
     }
 
     const collaborationBtn = card.querySelector('.js-collaboration');
@@ -1413,33 +1469,8 @@ function bindProjectActions(pid) {
 
     const subscriptionBtn = card.querySelector('.js-project-subscription');
     if (subscriptionBtn) {
-      subscriptionBtn.onclick = async () => {
-        const project = projectById(pid);
-        const subscribed = Boolean(project?.isSubscribed);
-        setButtonBusy(
-          subscriptionBtn,
-          true,
-          subscribed ? '取消中...' : '追更中...'
-        );
-        try {
-          const data = await api(
-            '/projects/' + encodeURIComponent(pid) + '/subscription',
-            { method: subscribed ? 'DELETE' : 'POST' }
-          );
-          if (project) {
-            project.isSubscribed = Boolean(data.isSubscribed);
-            project.subscriberCount = Number(data.subscriberCount || 0);
-          }
-          communityLoaded.delete('activity');
-          if (lobbyScope === 'subscribed') refreshLobby();
-          else renderProjectBriefList();
-          if (state.selectedProjectId === pid && !loadingDetail) renderSelectedProjectDetail();
-          toast(subscribed ? '已取消追更' : '已追更，更新会进入动态和创作通知');
-        } catch (error) {
-          setButtonBusy(subscriptionBtn, false);
-          toast(userErrorMessage(error), true);
-        }
-      };
+      updateSubscriptionControl(pid);
+      subscriptionBtn.onclick = () => toggleProjectSubscription(pid);
     }
 
     const reference = card.querySelector('.relay-reference');
@@ -1461,7 +1492,7 @@ function bindProjectActions(pid) {
 
     const claimBtn = card.querySelector('.js-claim');
     if (claimBtn) claimBtn.onclick = async () => {
-      setButtonBusy(claimBtn, true, '正在接笔…');
+      setButtonBusy(claimBtn, true, '正在接笔');
       try {
         await api('/projects/' + pid + '/claim', { method: 'POST' });
         if (state.selectedProjectId === pid) state.focusWriteAfterRender = pid;
@@ -1843,6 +1874,8 @@ function bindProjectActions(pid) {
       });
       if (state.focusWriteAfterRender === pid) {
         state.focusWriteAfterRender = null;
+        // 接笔成功会重建作品卡，先指定写作弹窗关闭后的新焦点。
+        card.querySelector('.js-focus-write').focus({ preventScroll: true });
         openWriting();
       }
     }
@@ -3534,29 +3567,71 @@ function updateActivityJumps() {
   el('communityActivityPanel').querySelectorAll('[data-community-jump]').forEach(button => button.hidden = !both);
 }
 
+// 详情和追更动态共用写入状态。只更新受影响的数字和标签，不重建正文或正在打开的对话框。
+const subscriptionWrites = new Set();
+
+function updateSubscriptionControl(id) {
+  if (state.selectedProjectId !== id) return;
+  const project = projectById(id);
+  const button = el('projectDetail').querySelector('.js-project-subscription');
+  if (!project || !button) return;
+  const busy = subscriptionWrites.has(id);
+  const on = Boolean(project.isSubscribed);
+  button.classList.toggle('is-subscribed', on);
+  button.setAttribute('aria-busy', String(busy));
+  button.setAttribute('aria-disabled', String(busy));
+  button.querySelector('.action-label').textContent = busy
+    ? (on ? '取消中…' : '追更中…') : (on ? '取消追更' : '追更作品');
+  el('projectDetail').querySelector('.subscriber-count').textContent = String(project.subscriberCount || 0);
+}
+
+async function writeSubscription(id, subscribe) {
+  const viewer = state.user?.id;
+  subscriptionWrites.add(id);
+  updateSubscriptionControl(id);
+  try {
+    const result = await api('/projects/' + encodeURIComponent(id) + '/subscription', {
+      method: subscribe ? 'POST' : 'DELETE',
+    });
+    if (viewer !== state.user?.id) return false;
+    const update = { isSubscribed: Boolean(result.isSubscribed), subscriberCount: Number(result.subscriberCount || 0) };
+    for (const project of [state.detail, state.projects.find(item => item.id === id)]) {
+      if (project?.id === id) Object.assign(project, update);
+    }
+    if (loadingDetail?.projectId === id) loadingDetail.subscription = update;
+    if (lobbyScope === 'subscribed') refreshLobby();
+    communityLoaded.delete('plaza');
+    return true;
+  } finally {
+    subscriptionWrites.delete(id);
+    updateSubscriptionControl(id);
+  }
+}
+
+async function toggleProjectSubscription(id) {
+  const project = projectById(id);
+  if (!project || subscriptionWrites.has(id)) return;
+  const subscribe = !project.isSubscribed;
+  try {
+    if (!await writeSubscription(id, subscribe)) return;
+    communityLoaded.delete('activity');
+    if (el('communityModal').open && communityTab === 'activity' && !communityDetailOrigin) {
+      await loadCommunityActivity();
+    }
+    toast(subscribe ? '已追更，更新会进入动态和创作通知' : '已取消追更');
+  } catch (error) {
+    toast(userErrorMessage(error), true);
+  }
+}
+
 async function unsubscribeProject(button) {
-  if (button.parentElement.querySelector('[aria-busy]')) return;
   const id = button.dataset.projectId;
+  if (button.parentElement.querySelector('[aria-busy]') || subscriptionWrites.has(id)) return;
   button.focus({ preventScroll: true });
   button.setAttribute('aria-busy', 'true');
   button.textContent = '取消中…';
   try {
-    const result = await api('/projects/' + encodeURIComponent(id) + '/subscription', { method: 'DELETE' });
-    const count = Number(result.subscriberCount || 0);
-    for (const project of [state.detail, state.projects.find(item => item.id === id)]) {
-      if (project?.id === id) {
-        project.isSubscribed = false;
-        project.subscriberCount = count;
-      }
-    }
-    if (state.detail?.id === id && state.selectedProjectId === id) {
-      const subscribe = el('projectDetail').querySelector('.js-project-subscription');
-      const stats = el('projectDetail').querySelector('.subscriber-count');
-      if (subscribe) subscribe.textContent = '追更作品';
-      if (stats) stats.textContent = String(count);
-    }
-    if (lobbyScope === 'subscribed') refreshLobby();
-    communityLoaded.delete('plaza');
+    if (!await writeSubscription(id, false)) return;
     if (!button.isConnected || !el('communityModal').open) {
       communityLoaded.delete('activity');
       // 在请求完成前关闭又打开了动态，重新获取两组最新内容。
@@ -4519,7 +4594,7 @@ function renderRecentRead(p) {
   const latest = mark.endId && mark.endId === p.continuations.at(-1).id;
   el('resumeLabel').textContent = latest
     ? `${p.status === 'completed' ? '已读完' : '已读至最新'} · 第 ${p.continuations.length} 段`
-    : (mark.unread ? '有新续写 · ' : '') + readerLabel(p, mark);
+    : (mark.unread ? '有新续写 · ' : '') + '继续阅读 · ' + readerSegment(p, mark);
   recent.dataset.project = p.id;
   recent.hidden = false;
 }
@@ -4558,11 +4633,15 @@ function savedPosition(p) {
   return null;
 }
 
-function readerLabel(p, mark = savedPosition(p)) {
-  if (!mark) return '沉浸阅读';
+function readerSegment(p, mark) {
   const atEnd = mark.endId && mark.endId === p.continuations.at(-1).id;
   const index = atEnd ? p.continuations.length - 1 : p.continuations.findIndex(line => line.id === mark.id);
-  return `继续阅读 · 第 ${index + 1} 段`;
+  return `第 ${index + 1} 段`;
+}
+
+function readerActionLabel(p) {
+  const mark = savedPosition(p);
+  return mark ? `继续阅读<small>${readerSegment(p, mark)}</small>` : '沉浸阅读';
 }
 
 function applyReaderFont() {
@@ -4762,7 +4841,7 @@ function closeReader() {
   if (readerProgressFrame) cancelAnimationFrame(readerProgressFrame);
   readerProgressFrame = 0;
   const button = el('projectDetail').querySelector('.js-reader');
-  if (button && state.selectedProjectId === readerProject?.id) button.textContent = readerLabel(readerProject);
+  if (button && state.selectedProjectId === readerProject?.id) button.querySelector('.action-label').innerHTML = readerActionLabel(readerProject);
   readerProject = null;
   readerParagraphs = [];
   readerAnchor = null;
@@ -5915,9 +5994,10 @@ window.addEventListener('online', () => {
 
 function setButtonBusy(button, busy, text) {
   if (!button) return;
-  if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
+  const label = button.querySelector('.action-label') || button;
+  if (!button.dataset.idleText) button.dataset.idleText = label.textContent;
   button.disabled = busy;
-  button.textContent = busy ? text : button.dataset.idleText;
+  label.textContent = busy ? text : button.dataset.idleText;
 }
 
 function syncCreateButton(retryId) {

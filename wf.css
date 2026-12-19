@@ -335,8 +335,8 @@ button[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; box-shad
   min-height: calc(100svh - 30px);
   min-height: calc(100dvh - 30px);
 }
-/* 入场时书架下沿短暂进入视口。直达正文时不要让它成为浏览器的滚动锚点。 */
-.story-entry:has(#projectDetailTitle:focus) #projectsPanel { overflow-anchor: none; }
+/* 直达正文时，视口上方的书架只淡入。保留书架锚定，让手动翻回列表的人停在原书。 */
+.story-entry #projectsPanel { --wf-card-rise: 0px; }
 .story-loading { margin: 0; }
 .story-loading::after {
   content: "";
@@ -715,6 +715,7 @@ input:focus, select:focus, textarea:focus {
 }
 .lobby-heading h2 { margin: 0; }
 #openComposerBtn { width: auto; margin: 0; }
+#openComposerBtn, #returnProjectList, #resetLobby, #loadMoreProjectsBtn { min-height: 44px; }
 #recentRead:not([hidden]) {
   display: flex;
   align-items: center;
@@ -1013,21 +1014,99 @@ input:focus, select:focus, textarea:focus {
   line-height: 1.7;
 }
 #projectDetail .creator-link { padding: 0; min-height: 28px; font-size: 13px; }
-#projectDetail .project-reading-actions { margin: 16px 0 0; gap: 10px; }
-#projectDetail .project-reading-actions button { min-height: 40px; }
-@media (max-width: 940px), (pointer: coarse) {
-  #openComposerBtn, #returnProjectList, #resetLobby, #loadMoreProjectsBtn,
-  #projectDetail .project-reading-actions button { min-height: 44px; }
+/* 按正文可用宽度排布。展开书架、切换分栏和恢复阅读进度都不改变操作顺序。 */
+#projectDetail .project-reading-actions {
+  container: story-actions / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 16px;
 }
-#projectDetail .js-manage-project {
-  margin-left: auto;
-  color: var(--wf-muted);
-  border-color: transparent;
+#projectDetail :is(.story-primary, .story-tools) {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+#projectDetail .story-primary { gap: 8px; }
+#projectDetail .project-reading-actions :where(button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 6px;
+  padding: 3px 6px;
+  font-size: 14px;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: none;
+}
+#projectDetail .project-reading-actions svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#projectDetail .story-primary button { min-width: 112px; }
+#projectDetail .story-primary .js-reader small { display: block; font-size: 11px; font-weight: 500; }
+#projectDetail .story-primary .js-reader:not(:only-child) {
+  background: var(--wf-primary-soft);
+  color: var(--wf-primary-ink);
+}
+#projectDetail .story-primary .js-reader:not(:only-child):hover { border-color: currentColor; }
+#projectDetail .story-tools {
+  background: var(--wf-surface);
+  border-radius: var(--wf-radius-sm);
+  box-shadow: inset 0 0 0 1px var(--wf-border);
+}
+#projectDetail .story-tools button {
+  position: relative;
+  min-width: 98px;
+  color: var(--wf-text);
   background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  border: 0;
 }
-#projectDetail .js-manage-project::after { content: "⌄"; display: inline-block; margin-left: 5px; }
-#projectDetail .js-manage-project:is([aria-expanded="true"],:hover) { background: var(--wf-surface); }
-#projectDetail .js-manage-project[aria-expanded="true"]::after { transform: rotate(180deg); }
+#projectDetail .story-tools button + button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 16px;
+  width: 1px;
+  background: var(--wf-border-strong);
+}
+#projectDetail .story-tools button:is(:hover, [aria-expanded="true"]) {
+  color: var(--wf-primary-ink);
+  background: var(--wf-primary-soft);
+}
+#projectDetail .story-tools .js-boost-project { color: var(--wf-gold); }
+#projectDetail .story-tools .js-manage-project svg { width: 14px; }
+#projectDetail .story-tools .js-manage-project[aria-expanded="true"] svg { transform: rotate(180deg); }
+#projectDetail .story-tools .is-subscribed svg { fill: currentColor; color: var(--wf-primary-ink); }
+#projectDetail .story-tools [aria-busy="true"] { cursor: progress; opacity: .75; }
+@container story-actions (width < 640px) {
+  #projectDetail .story-primary { gap: 6px; }
+  #projectDetail .story-primary button { min-width: 94px; padding-inline: 3px; }
+  #projectDetail .story-tools button { min-width: 74px; gap: 2px; padding-inline: 2px; }
+  #projectDetail .story-tools button:not(.js-manage-project) svg { display: none; }
+}
+@container story-actions (width < 500px) {
+  #projectDetail .story-primary, #projectDetail .story-tools:has(> :nth-child(4)) { flex: 1 0 100%; }
+  #projectDetail .story-primary:has(> :only-child) { flex-basis: 98px; }
+  #projectDetail .story-tools { flex: 2 0 auto; }
+  #projectDetail .story-tools button { min-width: 0; }
+  #projectDetail .story-tools:not(:has(> :nth-child(4))) button:not(.js-manage-project) svg { display: block; }
+}
+@container story-actions (width < 364px) {
+  #projectDetail .story-tools:has(> :nth-child(4)) button { font-size: 12px; }
+  #projectDetail .story-tools:has(> :nth-child(4)) .js-manage-project svg { width: 11px; }
+}
 .saved-relay {
   margin-top: 12px;
   padding-inline: 14px;
@@ -1054,6 +1133,7 @@ input:focus, select:focus, textarea:focus {
 }
 .saved-relay button { margin-top: 8px; min-height: 44px; }
 .saved-relay button + textarea { margin-top: 16px; }
+#projectDetail .project-management button { min-height: 44px; }
 .project-management:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -1147,8 +1227,6 @@ input:focus, select:focus, textarea:focus {
 #projectDetail .line-actions .js-del-line:hover { color: var(--wf-danger); background: var(--wf-danger-soft); }
 @media (max-width: 720px) {
   #projectDetailPanel { padding: 14px; }
-  #projectDetail .project-reading-actions { gap: 6px; }
-  #projectDetail .project-reading-actions button { flex: 1 1 42%; padding-inline: 6px; }
   .line { margin-top: 16px; padding-top: 14px; }
   .line-actions { gap: 2px; }
   #projectDetail .line-actions button { min-height: 44px; padding: 4px; font-size: 12px; }
