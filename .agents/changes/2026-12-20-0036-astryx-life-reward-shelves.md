@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 00:36:11 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "d71d4dc"
 summary: "对齐三轨奖励的新增与兑换，聚焦新建奖励，避免刷新、售罄或删除后丢失焦点"
 files_changed:
@@ -35,7 +35,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、`scripts/test-{site-ui,continuation-ui,collaboration-room,relay-reference,life-ui,practice-ui}.js` 各脚本通过。
 - 隔离 SQLite 上 Chrome 与 WebKit 各 21 组常规、9 组压力、6 组空货架暗色动效。范围 320–1920px，覆盖 120 字符标题、近 2000 字说明、七位数价格和长余额。验证横向、分值与标题边界、同行 CTA、筛选和触控。1280×800 兑换按钮首排 y 从 456/429/417 到 431/431/431，高 30 到 44。980×680 首屏完整兑换操作由 2 到 6。
 - 验证售罄焦点与备注、只看可兑换时跨轨创建、延迟回读期间换筛选或返回清单、编辑冲突保留输入、拒绝旧库存版本、丢失响应重试仅扣一次、删除后回读。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `b1ad0996fd` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r37-b1ad0996.9Gaier2i`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 7 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`life.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
