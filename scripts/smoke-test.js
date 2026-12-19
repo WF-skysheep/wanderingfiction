@@ -67,7 +67,7 @@ async function main() {
     assert.ok(html.includes('site-ui.css'), `${fileName} 缺少统一界面样式`);
     assert.ok(html.includes('href="./site-writing.css?v=20261219-nav1"'), `${fileName} 公共页头样式缓存号不一致`);
     if (fileName === 'life.html' || fileName === 'practice.html') {
-      assert.ok(html.includes('src="./site-tabs.js?v=2"'), `${fileName} 分区定位脚本版本不一致`);
+      assert.ok(html.includes('src="./site-tabs.js?v=3"'), `${fileName} 分区定位脚本版本不一致`);
     }
     if (fileName === 'practice.html') {
       assert.ok(html.includes('src="./practice.js?v=4"') && html.includes('id="workbench" data-tab-anchor'),

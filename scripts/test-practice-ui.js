@@ -207,6 +207,19 @@ async function exercise(account, other, texts) {
   await rotate(390, 844);
   await until(aligned, '切回竖屏后仍应显示题首');
   const daily = n => qa('#dailyList .prompt-link')[n];
+  const reopen = () => {
+    daily(0).focus({ preventScroll: true });
+    daily(0).scrollIntoView({ block: 'center', behavior: 'instant' });
+    daily(0).click();
+  };
+  reopen();
+  await rotate(667, 375);
+  await until(() => doc().activeElement === q('#workbench') && aligned(), '点题后立即转屏也应到达题首');
+  reopen();
+  q('#workbench').dispatchEvent(new win.WheelEvent('wheel', { bubbles: true, deltaY: 80 }));
+  win.scrollTo({ top: 480, behavior: 'instant' });
+  await rotate(390, 844);
+  check(q('#workbench').getBoundingClientRect().top > 180, '主动滚动后转屏不能把视图拉回题首');
   const secondPrompt = daily(1).parentElement.dataset.promptId;
   let failSave;
   let savedNext = false;
