@@ -497,6 +497,8 @@ input:focus, select:focus, textarea:focus {
     #authChoices { flex: 1; }
     #authArea #loginForm { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
     #loginForm label[for="loginPass"] { grid-area: 1 / 2; }
+    #loginUserIssue { grid-area: 3 / 1; }
+    #loginPassIssue { grid-area: 3 / 2; }
     #authArea #loginForm label { margin: 0; }
     #loginForm .login-actions { grid-column: 1 / -1; grid-template-columns: 1fr auto; align-items: center; gap: 24px; margin-top: 4px; }
     #loginForm :is(#doLogin, #btnShowReset) { margin: 0; }
@@ -511,6 +513,32 @@ input:focus, select:focus, textarea:focus {
 }
 .auth-status { width: 100%; margin: 0; color: var(--wf-primary-ink); font-size: 14px; }
 .auth-status:empty { display: none; }
+.account-panel :is(.auth-field-issue, .auth-status, .auth-delivery) {
+  grid-column: 1 / -1;
+  flex: 0 0 100%;
+  margin: 0;
+  color: var(--wf-danger);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.account-panel .auth-delivery { color: var(--wf-ok); }
+.account-panel [data-tone="info"] { color: var(--wf-gold); }
+.account-panel [data-tone$="error"] { color: var(--wf-danger); }
+.account-panel input[aria-invalid="true"] {
+  border-color: var(--wf-danger);
+  background-color: var(--wf-danger-soft);
+  scroll-margin-block: 36px 52px;
+}
+/* Keep empty live regions available without reserving extra grid rows. */
+.account-panel :is(.auth-field-issue, .auth-status, .auth-delivery):empty {
+  display: block;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 
 .project-detail-heading {
   display: flex;
@@ -2775,6 +2803,9 @@ details.legacy-wb-note[open] > summary::before {
 }
 .email-hint { margin: 0; font-size: 13px; line-height: 1.55; text-wrap: pretty; }
 .email-hint span { display: inline-block; max-width: 100%; color: var(--wf-text); }
+.email-hint .email-validity { color: inherit; }
+.account-panel .email-hint .auth-delivery { font-size: inherit; }
+.auth-delivery[data-tone="success"] + .email-validity { display: none; }
 .code-row button:disabled {
   opacity: 1;
   background: var(--wf-surface);

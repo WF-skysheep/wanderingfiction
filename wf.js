@@ -5596,17 +5596,82 @@ function clearCreateFields(publishId) {
   setOpeningDraftTip('账号草稿会自动同步');
 }
 
+// 一次只引导修正一项。保留浏览器原有的必填、长度和格式约束。
+function authIssueText(field) {
+  if (field.type === 'email') return field.value ? '请填写完整的邮箱地址。' : '请先填写邮箱地址。';
+  if (field.name === 'emailCode') return '请输入邮件中的 6 位数字。';
+  if (field.name === 'captcha') return '请按图片填写 4 位图形验证码。';
+  if (field.name === 'username') return field.id === 'regUser' ? '用户名至少需要 2 个字符。' : '请输入用户名或已绑定邮箱。';
+  if (field.minLength === 6) return '密码至少需要 6 位。';
+  return '请输入密码。';
+}
+
+function clearAuthIssue(field) {
+  if (!field || !field.hasAttribute('aria-invalid')) return;
+  const issue = el(field.id + 'Issue');
+  issue.textContent = '';
+  field.removeAttribute('aria-invalid');
+  const hint = field.getAttribute('aria-describedby').split(' ').filter(id => id !== issue.id).join(' ');
+  if (hint) field.setAttribute('aria-describedby', hint);
+  else field.removeAttribute('aria-describedby');
+}
+
+function showAuthIssue(field) {
+  const form = field.form;
+  const current = form.querySelector('[aria-invalid="true"]');
+  form.querySelector('.auth-status').textContent = '';
+  if (current !== field) {
+    clearAuthIssue(current);
+    const issue = el(field.id + 'Issue');
+    field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', [issue.id, field.getAttribute('aria-describedby')].filter(Boolean).join(' '));
+    issue.textContent = authIssueText(field);
+  }
+  // 小屏横向时 WebKit 可能仅露出输入框的一部分，同时为标签和提示留出空间。
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+}
+
+for (const form of document.querySelectorAll('.account-panel form')) {
+  for (const field of form.querySelectorAll('input')) {
+    const issue = document.createElement('p');
+    issue.id = field.id + 'Issue';
+    issue.className = 'auth-field-issue';
+    issue.setAttribute('role', 'alert');
+    const row = field.closest('.code-row, .captcha-row');
+    if (row) row.append(issue);
+    else (field.closest('.password-field') || field).after(issue);
+  }
+  form.addEventListener('invalid', event => {
+    event.preventDefault();
+    if (event.target === form.querySelector('input:invalid')) showAuthIssue(event.target);
+  }, true);
+  form.addEventListener('input', event => {
+    const field = event.target;
+    clearAuthIssue(field);
+    form.querySelector('.auth-status').textContent = '';
+    if (field.type === 'email' || field.name === 'captcha') {
+      const failed = form.querySelector('.auth-delivery[data-tone="error"]');
+      if (failed) failed.textContent = '';
+    }
+    if (field.id === 'loginUser') el('loginNotice').textContent = '';
+  });
+  form.addEventListener('submit', () => clearAuthIssue(form.querySelector('[aria-invalid="true"]')));
+}
+
 async function submitAuth(event) {
   event.preventDefault();
   if (el('doLogin').disabled || el('doRegister').disabled) return;
   maskPasswords();
   const registering = event.currentTarget === el('registerForm');
   const username = el(registering ? 'regUser' : 'loginUser').value.trim();
+  if (username.length < (registering ? 2 : 1)) return showAuthIssue(el(registering ? 'regUser' : 'loginUser'));
   const password = el(registering ? 'regPass' : 'loginPass').value;
   const submitButton = el(registering ? 'doRegister' : 'doLogin');
   const otherButton = el(registering ? 'doLogin' : 'doRegister');
   let accountCreated = false;
   el('loginStatus').textContent = '';
+  el('loginNotice').textContent = '';
   el('registerStatus').textContent = '';
   setButtonBusy(submitButton, true, registering ? '注册中…' : '登录中…');
   otherButton.disabled = true;
@@ -5639,6 +5704,7 @@ async function submitAuth(event) {
   } catch (error) {
     if (accountCreated) {
       showAuthPanel(false);
+      clearAuthIssue(el('loginForm').querySelector('[aria-invalid="true"]'));
       el('loginStatus').textContent = '账号已创建，请登录。' + userErrorMessage(error);
       el('loginPass').focus();
     } else {
@@ -5714,8 +5780,10 @@ function applyAuthConfig() {
   // 图形码只在请求发信时校验。最终提交需要邮箱和邮件中的六位码。
   for (const id of ['regEmail', 'regEmailCode']) {
     const node = el(id);
-    if (node) node.required = requireEmail;
+    node.required = requireEmail;
+    node.disabled = !requireEmail;
   }
+  if (!requireEmail) clearAuthIssue(section.querySelector('[aria-invalid="true"]'));
 }
 
 const CAPTCHA_PLACEHOLDER_SRC = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=';
@@ -5745,10 +5813,22 @@ function loadCaptcha(kind) {
   return emailAuth.captchaRequests[kind];
 }
 
+function deliveryNotice(panel, message, tone = 'info') {
+  const notice = el(panel.emailInput + 'Notice');
+  notice.dataset.tone = tone;
+  if (notice.textContent !== message) notice.textContent = message;
+}
+
+function showDeliveryResult(panel) {
+  const unchanged = el(panel.emailInput).value.trim() === panel.sentTo;
+  deliveryNotice(panel, unchanged ? '验证码已发送，10 分钟内有效。' : '邮箱已修改，原验证码对应修改前的邮箱。', unchanged ? 'success' : 'info');
+}
+
 async function fetchCaptcha(kind) {
   const panel = EMAIL_PANELS[kind];
   if (!panel) return false;
   const img = el(panel.captchaImg);
+  clearAuthIssue(el(panel.captchaAnswer));
   el(panel.captchaAnswer).value = '';
   emailAuth.captchas[kind] = null;
   if (img) img.src = CAPTCHA_PLACEHOLDER_SRC;
@@ -5758,12 +5838,12 @@ async function fetchCaptcha(kind) {
       emailAuth.captchas[kind] = { id: String(data.captchaId) };
       // 用 <img src="data:..."> 渲染，不走 innerHTML
       if (img) img.src = String(data.svgDataUrl);
+      if (el(panel.emailInput + 'Notice').dataset.tone === 'load-error') deliveryNotice(panel, '');
       return true;
     }
   } catch { /* 忽略：用户可点“换一张”重试 */ }
   emailAuth.captchas[kind] = null;
-  const status = el(panel.status);
-  if (!status.textContent) status.textContent = '图形验证码加载失败，请点击“换一张”重试';
+  deliveryNotice(panel, '图形验证码加载失败，请点“换一张”重试。', 'load-error');
   return false;
 }
 
@@ -5802,37 +5882,30 @@ async function sendEmailCode(kind) {
   if (button.disabled) return;
   const email = emailInput.value.trim();
   const captchaAnswer = answerInput.value.trim().toUpperCase();
-  if (!email) {
-    statusNode.textContent = '请先填写邮箱地址';
-    emailInput.focus();
-    return;
-  }
-  if (!emailInput.reportValidity()) return;
+  statusNode.textContent = '';
+  if (!email || !emailInput.validity.valid) return showAuthIssue(emailInput);
+  clearAuthIssue(emailInput);
   if (captchaRow.classList.contains('hidden')) {
     captchaRow.classList.remove('hidden');
-    statusNode.textContent = '请填写新的图形验证码后再发送。';
+    deliveryNotice(panel, '请填写新的图形验证码后再发送。');
     button.textContent = '发送验证码';
     answerInput.focus();
-    if (!await loadCaptcha(kind)) statusNode.textContent = '图形验证码加载失败，请点击“换一张”重试';
+    await loadCaptcha(kind);
     return;
   }
-  if (!captchaAnswer) {
-    statusNode.textContent = '请先填写图形验证码';
-    answerInput.focus();
-    return;
-  }
+  if (captchaAnswer.length !== answerInput.maxLength) return showAuthIssue(answerInput);
+  clearAuthIssue(answerInput);
   const captchaId = emailAuth.captchas[kind]?.id || '';
   if (!captchaId) {
     const loaded = await loadCaptcha(kind);
     answerInput.value = '';
     if (loaded) {
-      statusNode.textContent = '图形验证码已刷新，请按新图片输入后再发送';
+      deliveryNotice(panel, '图形验证码已刷新，请按新图片输入后再发送。');
       answerInput.focus();
-    } else {
-      statusNode.textContent = '图形验证码加载失败，请点击“换一张”重试';
     }
     return;
   }
+  deliveryNotice(panel, '');
   button.disabled = true;
   button.textContent = '发送中…';
   answerInput.readOnly = true;
@@ -5844,7 +5917,9 @@ async function sendEmailCode(kind) {
       body: { email, purpose: panel.purpose, captchaId, captchaAnswer },
     });
     const sameEmail = emailInput.value.trim() === email;
-    statusNode.textContent = sameEmail ? '验证码已发送，请查收邮件。' : '邮箱已修改，验证码发送到了修改前的邮箱。';
+    panel.sentTo = email;
+    clearAuthIssue(codeInput);
+    showDeliveryResult(panel);
     answerInput.value = '';
     captchaRow.classList.add('hidden');
     el(panel.captchaImg).src = CAPTCHA_PLACEHOLDER_SRC;
@@ -5855,7 +5930,7 @@ async function sendEmailCode(kind) {
       if (codeInput.value) codeInput.select();
     }
   } catch (error) {
-    statusNode.textContent = userErrorMessage(error);
+    deliveryNotice(panel, userErrorMessage(error), 'error');
     button.disabled = false;
     button.textContent = '发送验证码';
   } finally {
@@ -5890,8 +5965,8 @@ for (const [kind, panel] of Object.entries(EMAIL_PANELS)) {
   const send = el(panel.sendBtn);
   if (send) send.onclick = () => { sendEmailCode(kind).catch(() => {}); };
   el(panel.emailInput).addEventListener('input', () => {
-    if (el(panel.captchaAnswer).closest('.captcha-row').classList.contains('hidden')) {
-      el(panel.status).textContent = '邮箱已修改，请使用当前邮箱收到的验证码。';
+    if (panel.sentTo && el(panel.captchaAnswer).closest('.captcha-row').classList.contains('hidden')) {
+      showDeliveryResult(panel);
     }
   });
 }
@@ -5999,7 +6074,11 @@ el('resetPasswordForm').addEventListener('submit', async (event) => {
     el('resetCaptchaAnswer').value = '';
     el('loginUser').value = username;
     el('loginPass').value = '';
-    el('loginStatus').textContent = `密码已重置（用户名：${username}），请使用新密码登录`;
+    clearAuthIssue(el('loginForm').querySelector('[aria-invalid="true"]'));
+    EMAIL_PANELS.reset.sentTo = '';
+    deliveryNotice(EMAIL_PANELS.reset, '');
+    el('loginStatus').textContent = '';
+    el('loginNotice').textContent = `密码已重置（用户名：${username}），请使用新密码登录`;
     el('loginPass').focus();
   } catch (error) {
     statusNode.textContent = userErrorMessage(error);

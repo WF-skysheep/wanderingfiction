@@ -99,7 +99,7 @@ async function exercise(today, admin) {
   }
   frame.width = 360;
 
-  // Only exercise native form validation here. No email, account or session changes.
+  // Exercise inline feedback and native constraints. No email, account or session changes.
   await load('wf.html', '#loginForm');
   const authWindow = frame.contentWindow;
   let mailRequests = 0;
@@ -113,6 +113,21 @@ async function exercise(today, admin) {
     }
     throw Error('意外的表单请求');
   };
+  const enterField = (field, value) => {
+    field.value = value;
+    field.dispatchEvent(new authWindow.Event('input', { bubbles: true }));
+  };
+  const hasIssue = field => {
+    const issue = doc().getElementById(field.id + 'Issue');
+    return field.getAttribute('aria-invalid') === 'true' && issue?.getAttribute('role') === 'alert' &&
+      issue.textContent && field.getAttribute('aria-describedby').split(' ')[0] === issue.id;
+  };
+  q('#doLogin').click();
+  check(hasIssue(q('#loginUser')) && doc().activeElement === q('#loginUser') &&
+    !hasIssue(q('#loginPass')), '先引导修正第一项，不一次播报多个问题');
+  enterField(q('#loginUser'), '本地测试');
+  q('#doLogin').click();
+  check(!hasIssue(q('#loginUser')) && hasIssue(q('#loginPass')), '账号输入后再提示填写密码');
   for (const kind of ['reg', 'reset', 'bind']) {
     if (kind === 'reg') {
       await authWindow.showAuthPanel(true);
@@ -137,19 +152,35 @@ async function exercise(today, admin) {
       event.stopImmediatePropagation();
       submissions++;
     }, true);
-    email.value = 'form@example.test';
     const before = mailRequests;
+    enterField(email, 'invalid');
     send.click();
-    check(mailRequests === before && doc().activeElement === image, kind + ' 发信前必须填写图形验证码');
-    image.value = 'TEST';
+    check(hasIssue(email) && doc().activeElement === email, kind + ' 邮箱错误就近提示');
+    enterField(email, 'form@example.test');
+    check(!hasIssue(email), kind + ' 编辑邮箱后不保留旧提示');
+    send.click();
+    check(mailRequests === before && doc().activeElement === image && hasIssue(image), kind + ' 发信前必须填写图形验证码');
+    enterField(image, 'AB');
+    send.click();
+    check(mailRequests === before && hasIssue(image), kind + ' 图形码不完整时保留原图');
+    enterField(image, 'TEST');
     send.focus();
     send.click();
     await tick();
     check(mailRequests === before + 1 && send.disabled && !image.value, kind + ' 发信后冷却并清空图形码');
+    const notice = q('#' + kind + 'EmailNotice');
+    check(notice.getAttribute('role') === 'status' && notice.textContent.includes('已发送'), kind + ' 收件反馈独立于报错');
+    enterField(email, 'changed@example.test');
+    check(notice.textContent.includes('修改前'), kind + ' 标明验证码对应原邮箱');
+    enterField(email, 'form@example.test');
+    check(notice.textContent.includes('已发送'), kind + ' 换回原邮箱时恢复发送回执');
     check(!form.checkValidity() && code.validity.valueMissing, kind + ' 邮件验证码仍为必填项');
     code.value = '12345';
     check(!code.checkValidity(), kind + ' 邮件验证码应为六位数字');
-    code.value = '123456';
+    check(hasIssue(code) && code.getAttribute('aria-describedby').endsWith(' ' + code.id + 'Hint'),
+      kind + ' 纠错时仍关联收件提醒');
+    enterField(code, '123456');
+    check(!hasIssue(code) && code.getAttribute('aria-describedby') === code.id + 'Hint', kind + ' 修正后只保留收件提醒');
     form.requestSubmit();
     check(submissions === 1, kind + ' 收到邮件后提交无需填写第二张图形码');
     check(!image.offsetWidth && doc().activeElement === code, kind + ' 收起图形码并定位到邮件验证码');
