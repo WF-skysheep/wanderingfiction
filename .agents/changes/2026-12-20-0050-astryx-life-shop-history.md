@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 00:50:21 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "6d6e53c"
 summary: "生命商店分区切换货架、兑换与积分，支持按轨道查旧账、翻页与待兑现筛选"
 files_changed:
@@ -39,7 +39,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 通过。`scripts/test-{life-ui,practice-ui,site-ui,continuation-ui,collaboration-room,relay-reference}.js` 各脚本通过。
 - 本地隔离 SQLite，Chrome 和 WebKit 各 21 种常规尺寸（320–1920px）、9 种长标题大数值暗色动效、6 种空记录。货架另测 21 种。1280×800 两类记录分别可见 7 笔，390×844 完整 4 笔兑换或 5 笔积分，568×320 完整 1 笔兑换或 2 笔积分。无水平溢出或按钮交叠。
 - 批量插入同秒记录后按 20+20+20+7 翻页，中途新入账不重复。64 笔日常之后能查回主线首笔，校验末笔标记兑现后继续翻页、游标删除恢复、跨标签刷新保留位置、旧状态拒绝、重复点击、重试、撤销、切换筛选及钱包直达。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `3b8045cb80` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r38-3b8045cb.yKzwu2Ju`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 8 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`life.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
