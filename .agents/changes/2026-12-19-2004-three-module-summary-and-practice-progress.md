@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 20:04:21 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "f4457fe"
 summary: "统一三页手机标题、进度与正文位置，窄横屏导航一行，练笔显示剩余批改并修正跨页题卡状态"
 files_changed:
@@ -49,7 +49,10 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 通过。`site-ui`、`continuation-ui`、`collaboration-room`、`relay-reference`、`life-ui` 和 `practice-ui` 全部通过。临时测试服务原先不提供练笔资源，已补全并重新验证。
 - Chrome 和 WebKit 各验证 13 个 320 至 720px 的竖屏宽度。默认分区栏与首张正文卡起点分别为 212 与 270px，三页位置一致。480×320 首题露出由 19px 增至 98px，390px 竖屏仍显示三题。26 组宽高访客与本地账号的导航无重叠，实际触控尺寸至少 44px。18 组宽高检查长用户名、佩戴勋章、超长余额和次数用尽，连续横竖屏切换与阅读中旋转未见吸顶漂移。
 - 临时数据库复现另一页批改后打开同一题进度 0/3 且仍待练，修后 1/3 已评。复评后保持 1/3，余量从 29 次变为 28 次。延后返回不同题的旧请求，不覆盖新余额和批改余量，输入焦点与题库占位稳定。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `f04352b647` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r20-f04352b6.kPx1xkKp`。
+- 线上 14 个文件摘要一致，SQLite 备份检查、服务重载和四个健康及配置入口正常。5 份 HTML 旧 ETag 均 200，新 ETag 均 304，含首页根路径共 6 页、22 个资源地址已比对。
+- 公网 Chrome 与 WebKit 访客验收五页在 320、390、480×320 和 667×375 下无横向溢出。两组横屏实测公共栏高 54px。四个人生链接的跳转与登录去向、练笔档案登录、注册和找回的垃圾箱提醒正常。Chrome 有一次启动阶段未加载到本机框架，单独重跑通过。
+- 无线上写入或发信。原登录浏览器连接当前不可用，线上真实账号的练笔、勋章与积分操作待验收。登录后布局、出题、批改和跨页冲突只在本地隔离测试。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
