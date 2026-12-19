@@ -489,6 +489,8 @@ body[data-wf-page="life"] .tab.active {
 }
 
 .tab-panel { display: grid; gap: 16px; }
+/* 焦点在分区栏时由栏本身定位，避免浏览器跟随入场中的下方内容。 */
+.tabs:focus-within ~ .tab-panel { overflow-anchor: none; }
 
 .section-head {
   display: flex;

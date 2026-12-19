@@ -3040,12 +3040,14 @@
           el('shopTrack').value = button.dataset.track || '';
           if (button.dataset.track) el('shopReady').checked = false;
         }
-        const wasScrolled = el('lifeApp').getBoundingClientRect().top < 0;
+        // 来自积分入口的平滑滚动有时还差 1px。切分区时应结束旧滚动，直接落在新分区起点。
+        const app = el('lifeApp');
+        const atOrPastTop = app.getBoundingClientRect().top <= 1;
         const changed = state.tab !== nextTab;
         state.tab = nextTab;
         renderTabs();
         const fromWallet = button.classList?.contains('wallet-item');
-        if (!fromWallet && changed && wasScrolled) el('lifeApp').scrollIntoView({ block: 'start' });
+        if (!fromWallet && changed && atOrPastTop) app.scrollIntoView({ block: 'start', behavior: 'instant' });
         if (state.tab === 'goals') renderGoals();
         if (state.tab === 'review') {
           renderReview();

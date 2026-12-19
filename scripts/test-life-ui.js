@@ -887,6 +887,7 @@ async function runBrowser(width, today) {
       await until(() => Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1, '等待页首积分跳转');
       q('#tab-shop').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
       await until(() => text('.review-goals-card').includes(topName), '复盘中未显示长目标');
+      check(Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1, '积分跳转后立即切复盘应保持分区起点');
       const find = name => qa('.dist-row').find(row => row.querySelector('strong').textContent === name);
       check(find(topName).querySelector('small').textContent === '>99%' &&
         find('短目标').querySelector('small').textContent === '<1%', '非零贡献不能显示成零或被算作全部');
@@ -896,8 +897,9 @@ async function runBrowser(width, today) {
         frame.height = h;
         await until(() => win.innerWidth === w && win.innerHeight === h, '视口调整未生效');
         await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
-        check(doc.documentElement.scrollWidth <= w && Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1,
-          w + 'px 的复盘出现横向溢出或失去吸顶位置');
+        const top = q('#lifeApp').getBoundingClientRect().top;
+        check(doc.documentElement.scrollWidth <= w, w + 'px 的复盘横向溢出 ' + (doc.documentElement.scrollWidth - w) + 'px');
+        check(Math.abs(top) <= 1, w + 'px 的复盘分区起点偏移 ' + top + 'px');
         const card = q('.review-goals-card');
         check(card.scrollWidth <= card.clientWidth + 1, w + 'px 的目标分布越出卡片');
         const values = qa('.kpi-value');
