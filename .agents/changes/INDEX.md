@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-19 19:50 | `fullstack` | `committed-local` | 人生四分区支持收藏与登录回跳，五页跳到正文保留分区和焦点，不误加载练笔题库 | [2026-12-19-1950-life-tab-links-and-skip.md](./2026-12-19-1950-life-tab-links-and-skip.md) |
+| 2026-12-19 19:50 | `fullstack` | `deployed-aliyun` | 人生四分区支持收藏与登录回跳，五页跳到正文保留分区和焦点，不误加载练笔题库 | [2026-12-19-1950-life-tab-links-and-skip.md](./2026-12-19-1950-life-tab-links-and-skip.md) |
 | 2026-12-19 19:40 | `fullstack` | `deployed-aliyun` | 小说、练笔、人生统一四栏与标题，直达追更动态和我的作品，修正手机标签、弹窗还焦和助手指路 | [2026-12-19-1940-three-workspaces-navigation.md](./2026-12-19-1940-three-workspaces-navigation.md) |
 | 2026-12-19 19:26 | `frontend` | `deployed-aliyun` | 全站助手长答从首行读，回看、重开及跨页同步保留位置，软键盘避让并改善横屏和多行输入 | [2026-12-19-1926-assistant-reading-and-viewport.md](./2026-12-19-1926-assistant-reading-and-viewport.md) |
 | 2026-12-19 19:15 | `fullstack` | `deployed-aliyun` | 修正邮件验证码收到后仍需第二张图形码的提交阻塞，重发按真实时间倒计时，保留垃圾箱提醒 | [2026-12-19-1915-email-form-verification.md](./2026-12-19-1915-email-form-verification.md) |

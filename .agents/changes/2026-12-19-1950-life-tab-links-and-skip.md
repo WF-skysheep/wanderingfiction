@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 19:50:26 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "fe8eaaf"
 summary: "人生四分区支持收藏与登录回跳，五页跳到正文保留分区和焦点，不误加载练笔题库"
 files_changed:
@@ -47,7 +47,10 @@ files_changed:
 - `site-ui`、`continuation-ui`、`collaboration-room`、`relay-reference`、`life-ui`、`practice-ui` 六组浏览器回归全部通过。
 - 本地临时数据库表单登录，从目标转复盘可回原区，只请求一次复盘，未请求商店。Chrome 与 WebKit 已验证四个地址、登录文案、切换、慢响应中改片段、前进后退和刷新。
 - 两引擎访客和本地已登录场景对比，跳转保持分区与历史长度，消除档案与商城误触发的题库请求。12 个尺寸连续旋转和阅读中换向未见吸顶位置漂移。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `69c33dfcd8` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r19-69c33dfc.Kx7BbjWf`。
+- SQLite 发布备份检查通过，服务重载后健康。12 个文件摘要相符。5 份 HTML 旧 ETag 返回 200，新 ETag 返回 304，含根路径共 6 页和 22 个资源地址校验通过，四个健康与配置入口正常。
+- 公网 Chrome 与 WebKit 访客只读验收五页。两个引擎均通过 390、320、667、1280px 下四个分区的跳到正文和登录去向核对，练笔档案登录引导、注册和找回密码的垃圾箱提醒也已复验。无页面和静态资源错误，无写入或真实发信。
+- 当前环境不能连接原浏览器已登录会话，生产站表单登录后回跳、绑定及登录内操作待真实账号验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
