@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 19:26:13 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "3c209db"
 summary: "全站助手长答从首行读，回看、重开及跨页同步保留位置，软键盘避让并改善横屏和多行输入"
 files_changed:
@@ -37,7 +37,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 通过。site-ui 新用例在修改前失败，修后连续两轮通过。
 - 隔离 Chromium 和 WebKit 下，320 宽 32 步长答原来首句在可视区上方 1114px，修后从顶部约 10px 展示。回看和重开分别在 293、372px 原位。正常和减少动效、访客与临时测试账号、关闭时返回长答、短答、14 组问答达到上限后裁剪旧记录与跨标签同步均验证。双页回看每次漂移不超过 1px。
 - 跨五页 8 种宽高模拟键盘仅压缩或移动可视视口，含 144px 可用高度，控件留在可见范围。568×320 多行编辑时消息区 75→164px。两引擎多行输入与修改前文通过。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `71761ed1a1` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r17-71761ed1.3wkIYHch`。
+- 阿里云 9 个文件逐个校验 SHA256，5 页旧 ETag 返回 200、新 ETag 返回 304，6 个访问地址、22 个资源 URL 和后端健康检查通过。只更新静态文件。
+- Chromium 和 WebKit 线上匿名访问五页，各测 320×568、667×375、390×844，共 30 组。对话框控件至少 44px，输入 16px，多行末尾可见，关闭还焦，重开保留本次输入，清空本次临时输入后 Esc 返回。邮箱提醒与练笔登录回跳也通过，页面异常、资源失败和写请求均为 0。原真实登录不可用，未验收线上登录历史、实际问答发送与真机键盘。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
