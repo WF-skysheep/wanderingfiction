@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 01:25:14 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "7910949"
 summary: "练笔档案优先展示可继续的记录，宽屏并列成长报告，窄屏切换，按状态筛选并稳定翻页和改稿返回"
 files_changed:
@@ -36,7 +36,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 与 `scripts/test-{practice-ui,site-ui,continuation-ui,collaboration-room,relay-reference,life-ui}.js` 通过。
 - Chrome、WebKit 与独立 SQLite 各测 21 种常规布局、9 组夜间长标题和 6 组仅草稿。65 题 52 稿下，Chrome 1280×800 第一题从 y=1820 到 298，首屏完整显示 7 题。390×844 从 1984 到 374，首屏 5 题。20 篇各 1000 字样本的首屏 JSON 从 78615 降至 11920 字节（未压缩）。
 - 验证未修改与保存后返回深页仍有 65 条、同秒记录间新增、改动锚点后重读、延迟筛选、首屏与分页失败重试、连续五次加载、转入筛选与报告方向切换。档案直接进入不请求题库。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `838c6c5bf0` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r40-838c6c5b.hjdhIA4L`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 8 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`practice.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
