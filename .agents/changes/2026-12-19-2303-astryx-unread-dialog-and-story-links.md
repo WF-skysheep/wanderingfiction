@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 23:03:02 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "65deb14"
 summary: "未读弹窗固定操作区，消息链接直达作品，修复短书架在手机横屏推走正文"
 files_changed:
@@ -43,7 +43,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 以及 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 浏览器检查通过。
 - 隔离本地 Chromium、WebKit 测试 320–1440 像素的纸色、夜间、横竖屏、长标题、1/2/3/21 条未读。延迟请求、关闭、首屏或翻页失败重试、已读失败重试及作品直达均覆盖。390×844 第一次加载到末页按钮 y=665 保持不变，未读数和红点保留。
 - 模拟短书架、延迟书架和进度条，WebKit 原先 22 次有 7 次偏离目标 2px 以上，修复后两个引擎各 22 次无偏移超限。另测阅读中滚动、搜索返回、转屏、空书架与重试。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `9d4f7a4a26` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r31-9d4f7a4a.Lmk66nvI`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 11 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`index.html、wf.html、life.html、practice.html、worldbook.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
