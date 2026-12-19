@@ -126,6 +126,7 @@
   guard.addEventListener('keydown', event => event.stopPropagation());
   document.body.append(guard);
   let savedFocus = null;
+  let savedSelection = null;
   let frozen = false;
   let changed = false;
   let edited = false;
@@ -135,6 +136,13 @@
   function hold(title = '正在确认登录状态…', hint = '', mismatch = false) {
     if (!guard.open) {
       savedFocus = document.activeElement;
+      // 移动端重新聚焦可能把光标送回开头。只保留选区和滚动位置，不复制输入内容。
+      if (savedFocus?.matches('textarea, input:not([type="password"])') && savedFocus.selectionStart != null) {
+        savedSelection = {
+          start: savedFocus.selectionStart, end: savedFocus.selectionEnd, direction: savedFocus.selectionDirection,
+          top: savedFocus.scrollTop, left: savedFocus.scrollLeft,
+        };
+      }
       document.documentElement.dataset.accountCheck = '';
       guard.showModal();
     }
@@ -151,8 +159,16 @@
     changed = false;
     delete document.documentElement.dataset.accountCheck;
     guard.close();
-    if (savedFocus?.isConnected) savedFocus.focus({ preventScroll: true });
+    if (savedFocus?.isConnected) {
+      savedFocus.focus({ preventScroll: true });
+      if (savedSelection && savedFocus.selectionStart != null) {
+        savedFocus.setSelectionRange(savedSelection.start, savedSelection.end, savedSelection.direction);
+        savedFocus.scrollTop = savedSelection.top;
+        savedFocus.scrollLeft = savedSelection.left;
+      }
+    }
     savedFocus = null;
+    savedSelection = null;
     window.dispatchEvent(new Event('wf-session-resumed'));
   }
   function verifyAccount(me) {

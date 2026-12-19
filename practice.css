@@ -505,7 +505,8 @@ body[data-wf-page="practice"] .prompt-card.active .prompt-link {
   white-space: nowrap;
 }
 .status-badge.status-new { color: var(--pr-muted); }
-.status-badge.status-draft {
+.status-badge.status-draft,
+.status-badge.status-grading {
   color: var(--pr-gold);
   border-color: var(--pr-gold-line);
   background: var(--pr-gold-soft);
@@ -675,6 +676,17 @@ body[data-wf-page="practice"] label.editor-label {
 }
 .editor-actions .muted { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .editor-actions .muted.is-error { color: var(--wf-danger); }
+body[data-wf-page="practice"] .editor-actions button:disabled {
+  opacity: 1;
+  color: var(--pr-muted);
+  background: var(--pr-surface-2);
+  border-color: var(--pr-border);
+}
+body[data-wf-page="practice"] :is(.editor-actions, .report-actions) button { min-height: 44px; }
+@media (max-width: 660px) {
+  .editor-actions button { flex: 1 0 auto; }
+  .editor-actions .muted { flex-basis: 100%; }
+}
 
 /* ---------- 批改报告 ---------- */
 

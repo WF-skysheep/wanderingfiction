@@ -868,10 +868,11 @@ function registerPracticeRoutes(app, ctx) {
         );
 
         const bestScore = Math.max(Number(session.best_score || 0), clampedScore);
+        // 送评前已保存正文。等待期间另一页可能继续改稿，报告只更新评改结果。
         db.prepare(
-          'UPDATE practice_sessions SET draft_content = ?, attempt_count = ?, best_score = ?, ' +
+          'UPDATE practice_sessions SET attempt_count = ?, best_score = ?, ' +
           'total_ink_awarded = total_ink_awarded + ?, latest_score = ?, latest_grade = ?, updated_at = ? WHERE id = ?'
-        ).run(content, attemptNo, bestScore, deltaInk, clampedScore, grade, t, session.id);
+        ).run(attemptNo, bestScore, deltaInk, clampedScore, grade, t, session.id);
 
         let inkBalance = getInkBalance(db, req.user.id);
         if (deltaInk > 0) {

@@ -599,10 +599,21 @@ async function main() {
     });
     assert.equal(concurrent.status, 409);
     assert.equal(concurrent.data.error, '正在批改中，请稍候');
+    const newerDraft = slowContent + '她把手插回口袋，转身走进另一条街。';
+    const slowPath = '/wf/api/practice/prompts/' + slowPromptId;
+    const duringGrade = await request(appSlow.baseUrl, slowPath + '/draft', {
+      method: 'PUT', headers: h(scribe), body: { content: newerDraft },
+    });
+    assert.equal(duringGrade.status, 200);
     releaseGrade();
     const firstSubmit = await pendingSubmit;
     assert.equal(firstSubmit.status, 200);
     assert.equal(firstSubmit.data.session.attemptCount, 1);
+    assert.equal(firstSubmit.data.attempt.content, slowContent, '报告始终对应提交的那一稿');
+    assert.equal(firstSubmit.data.session.draftContent, newerDraft, '批改结束不得覆盖另一页刚保存的新稿');
+    const afterGrade = await request(appSlow.baseUrl, slowPath, { headers: h(scribe) });
+    assert.equal(afterGrade.data.session.draftContent, newerDraft, '回读草稿仍应为新稿');
+    assert.equal(afterGrade.data.attempts[0].content, slowContent);
     const scribeBalance = firstSubmit.data.inkBalance;
 
     // -------------------------------------------------------------

@@ -689,8 +689,11 @@ async function runBrowser(width, today) {
     // 点击今日热力图格子展开当日摘要并回看完成项
     const todayCell = q(`.heatmap-cell[data-date="${today}"]`);
     check(Boolean(todayCell) && Number(todayCell.dataset.level) >= 1, '今日热力图格子未点亮');
+    // 入场平移可能把 24px 报为 23.99994px，等当前分区的动画结束再按原尺寸验收。
+    await Promise.allSettled(q('#panel-review').getAnimations().filter(animation =>
+      animation.animationName === 'wfCardUp').map(animation => animation.finished));
     const box = todayCell.getBoundingClientRect();
-    check(Math.min(box.width, box.height) >= (width <= 720 ? 28 : 24), '热力图日期点击区域过小');
+    check(Math.min(box.width, box.height) >= (width <= 720 ? 28 : 24), `热力图日期点击区域过小 ${box.width}×${box.height}`);
     const color = node => frame.contentWindow.getComputedStyle(node).backgroundColor;
     check(color(todayCell) !== color(q('.heatmap-cell[data-level="0"]')), '完成与空白日期色阶相同');
     check(color(todayCell) === color(q(`.heatmap-legend [data-level="${todayCell.dataset.level}"]`)), '热力图色阶与图例不一致');

@@ -122,9 +122,13 @@ async function exercise(account, other, texts) {
   q('#authGateLoginLink').click();
   await until(() => visible('#loginForm'), '进入登录页');
   check(text('#loginDestination') === '登录后返回墨滴流水', '在登录前告知返回位置');
+  // 入场平移期间 getBoundingClientRect 的小数取整可能使控件高度略小。
+  await Promise.allSettled(doc().getAnimations().filter(animation =>
+    ['wfPageIn', 'wfCardUp'].includes(animation.animationName)).map(animation => animation.finished));
   for (const [width, height] of [[667, 375], [568, 320], [480, 320], [320, 568]]) {
     frame.width = width;
     frame.height = height;
+    await until(() => frame.contentWindow.innerWidth === width && frame.contentWindow.innerHeight === height, '登录视口切换');
     await tick();
     check(doc().documentElement.scrollWidth <= width, width + ' 登录页横向溢出');
     for (const id of ['showRegister', 'loginUser', 'loginPass', 'doLogin', 'btnShowReset']) {
@@ -291,6 +295,24 @@ async function exercise(account, other, texts) {
   const readDraft = async id => (await api('practice/prompts/' + id)).session.draftContent;
   check(await readDraft(firstPrompt) === '第一句和后写的第二句' && await readDraft(secondPrompt) === '另一题的独立草稿',
     '两道题的云端草稿都保留最新文字');
+  const pausedEditor = q('#draftEditor');
+  const unsaved = '另一页切换账号期间，保留这一句新输入';
+  type('#draftEditor', unsaved);
+  pausedEditor.focus();
+  pausedEditor.setSelectionRange(2, 5);
+  await api('auth/logout', 'POST', {});
+  await api('auth/login', 'POST', other);
+  win.dispatchEvent(new win.Event('wf-account-check'));
+  await until(() => visible('.session-guard [data-later]'), '账号切换时暂停旧练笔页');
+  await tick();
+  check(getComputedStyle(pausedEditor).visibility === 'hidden' && pausedEditor.value === unsaved,
+    '全站核对账号期间遮住正文并保留本次编辑');
+  await api('auth/logout', 'POST', {});
+  await api('auth/login', 'POST', account);
+  q('.session-guard [data-recheck]').click();
+  await until(() => !q('.session-guard').open, '恢复原练笔账号');
+  check(doc().activeElement === pausedEditor && pausedEditor.value === unsaved &&
+    pausedEditor.selectionStart === 2 && pausedEditor.selectionEnd === 5, '切回原账号恢复选区、焦点及正文');
   daily(0).click();
   await until(() => visible('#draftEditor'), '回到第一道题');
   check(q('#draftEditor').value === '第一句和后写的第二句', '回到原题没有被失败的旧稿覆盖');
@@ -302,9 +324,63 @@ async function exercise(account, other, texts) {
   await rotate(390, 844);
   await until(() => !q('#submitBtn').disabled, '有效字数达标后应可提交');
   check(text('#submitBtn') === '提交给 AI 批改', '初稿按钮文案');
+  // 第一题批改失败时，第二题还有自己的保存请求，不能解锁它或覆盖状态。
+  let rejectGrade;
+  let finishSecondSave;
+  win.fetch = (url, options) => {
+    if (String(url).endsWith('/prompts/' + firstPrompt + '/submit')) {
+      return new Promise(resolve => {
+        rejectGrade = () => resolve(new win.Response('{"error":"暂时不可用"}', {
+          status: 503, headers: { 'Content-Type': 'application/json' },
+        }));
+      });
+    }
+    if (String(url).endsWith('/prompts/' + secondPrompt + '/draft')) {
+      return new Promise(resolve => { finishSecondSave = () => resolve(originalFetch.call(win, url, options)); });
+    }
+    return originalFetch.call(win, url, options);
+  };
   q('#submitBtn').click();
+  await until(() => rejectGrade && q('#draftEditor').readOnly, '送评的题目等待结果');
+  check(daily(0).textContent.includes('批改中') && !daily(1).textContent.includes('批改中'), '只标记正在送评的题卡');
+  daily(1).click();
+  await until(() => visible('#draftEditor'), '送评后可切题');
+  check(!q('#draftEditor').readOnly && !q('#saveDraftBtn').disabled, '送评时另一题仍可写作和保存');
+  type('#draftEditor', '第二题还在写');
+  q('#saveDraftBtn').click();
+  await until(() => finishSecondSave, '第二题可发起保存请求');
+  rejectGrade();
+  await until(() => !daily(0).textContent.includes('批改中'), '上一题结束等待');
+  check(q('#saveDraftBtn').disabled && text('#draftStatus').includes('正在保存') && !visible('#submitMessage'),
+    '上一题的失败不能改变当前题的保存状态与错误提示');
+  win.fetch = originalFetch;
+  finishSecondSave();
+  await until(() => !q('#submitBtn').disabled && !q('#saveDraftBtn').disabled, '保存回执恢复第二题操作');
+  check(await readDraft(secondPrompt) === '第二题还在写', '另一题正文已写入云端');
+  daily(0).click();
+  await until(() => visible('#draftEditor') && q('#draftEditor').value === DRAFT_ONE, '重开送评失败的题目保留原稿');
+  check(!q('#draftEditor').readOnly, '失败后可以继续编辑');
+
+  // 返回选题后收到的报告不能强拉页面或夺走题卡上的焦点。
+  let deliverGrade;
+  win.fetch = async (url, options) => {
+    const response = await originalFetch.call(win, url, options);
+    if (String(url).endsWith('/prompts/' + firstPrompt + '/submit')) {
+      return new Promise(resolve => { deliverGrade = () => resolve(response); });
+    }
+    return response;
+  };
+  q('#submitBtn').click();
+  await until(() => deliverGrade, '获得第一题的延迟批改结果');
+  q('#promptBackBtn').click();
+  await until(() => doc().activeElement === daily(0) && daily(0).getBoundingClientRect().top >= 48, '回到原题卡');
+  win.fetch = originalFetch;
+  deliverGrade();
   await until(() => visible('#reportBlock') || visible('#submitMessage'), '提交后应有批改报告或明确提示');
   if (!visible('#reportBlock')) throw Error('提交未成功：' + text('#submitMessage') + '｜' + text('#draftStatus'));
+  await tick();
+  check(doc().activeElement === daily(0) && daily(0).getBoundingClientRect().top >= 48, '报告不能带走选题焦点');
+  daily(0).click();
   check(text('#reportBody .score-value') === '72', '初稿总分应为 72');
   check(text('#reportBody .grade-badge') === 'B', '初稿等级应为 B');
   check(qa('#reportBody .dim-row').length === 5, '应展示五维评分条');
@@ -324,8 +400,20 @@ async function exercise(account, other, texts) {
   revise.click();
   await until(() => q('#draftEditor').value.length >= DRAFT_ONE.length, '应带入最新稿正文');
   type('#draftEditor', DRAFT_TWO);
+  revise.click();
+  check(q('#draftEditor').value === DRAFT_TWO && doc().activeElement === q('#draftEditor'),
+    '再点继续修订只回到编辑区，不覆盖比报告更新的版本');
+  check(q('#submitBtn').offsetHeight >= 44 && q('#saveDraftBtn').offsetHeight >= 44, '手机保存和复评按钮触控范围');
   check(text('#submitBtn').includes('提交修订稿复评（第 2/3 稿）'), '修订时按钮文案应更新');
+  q('#tab-history').click();
+  await until(() => text('#growthStats .stat-card:nth-child(2) strong') === '1稿', '复评前查看首稿统计');
+  q('#tab-write').click();
   q('#submitBtn').click();
+  check(q('#reviseBtn').disabled, '复评时不能误把旧稿重新写入编辑区');
+  q('#tab-history').click();
+  await until(() => text('#growthStats .stat-card:nth-child(2) strong') === '2稿', '复评结束自动更新已打开的档案');
+  check(visible('#panel-history'), '批改回执不能切走当前分区');
+  q('#tab-write').click();
   await until(() => text('#reportBody .score-value') === '88', '修订稿总分应为 88');
   await until(() => qa('#reportTabs > *').length === 2, '应可在两稿报告间切换');
   check(visible('#reportBody .progress-note'), '修订稿应展示进步与遗留');

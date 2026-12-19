@@ -565,7 +565,7 @@ async function exercise(today, admin) {
   field.value = unsent;
   field.dispatchEvent(new Event('input', { bubbles: true }));
   field.focus();
-  field.setSelectionRange(2, 5);
+  field.setSelectionRange(2, 5, 'backward');
   const tab = frame.contentWindow;
   const transition = type => tab.dispatchEvent(new PageTransitionEvent(type, { persisted: true }));
   transition('pagehide');
@@ -575,11 +575,13 @@ async function exercise(today, admin) {
   transition('pageshow');
   await until(() => visible('.session-guard [data-later]'), '账号变更时保留未提交编辑');
   check(getComputedStyle(field).visibility === 'hidden', '新账号不显示旧稿');
+  field.setSelectionRange(0, 0); // 模拟移动浏览器失焦时折叠选区。
   await post('auth/logout', {});
   await post('auth/login', account);
   q('.session-guard [data-recheck]').click();
   await until(() => !q('.session-guard').open, '切回原账号恢复编辑');
-  check(field.value === unsent && field.selectionStart === 2 && field.selectionEnd === 5 && doc().activeElement === field,
+  check(field.value === unsent && field.selectionStart === 2 && field.selectionEnd === 5 &&
+    field.selectionDirection === 'backward' && doc().activeElement === field,
     '返回原账号时选区、输入与焦点一致');
 }
 
