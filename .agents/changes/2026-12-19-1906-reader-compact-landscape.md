@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 19:06:41 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "8a7d5b5"
 summary: "横屏阅读优先显示正文，进度变长不挤动工具栏，长书名自适应，触屏按钮保持 44px"
 files_changed:
@@ -36,7 +36,9 @@ files_changed:
 - 新增 `scripts/test-site-ui.js` 首次对旧版运行时未通过小屏长标题首屏断言。新版重复两轮和全套通过。`git diff --check`、`npm run check`、`npm test`、site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 无失败。
 - 隔离 SQLite，Chromium 和 WebKit 覆盖 17 种尺寸，普通与管理员分别验收书首、书末。75 段和 1062 段样本，长达 80 字符的连续标题，日间、夜间和减少动态效果下未见横向溢出、按钮相撞或进度换行。
 - 568×320 普通读者操作栏 107→53px，正文起点约 284→141px。320×568 极长标题正文起点 564→400px。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `998ba9e3e2` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r15-998ba9e3.K4WBdfSJ`。
+- 静态发布五个文件校验通过。公网六个页面地址、22 个资源与发布提交一致，wf.html 旧 ETag 返回 200，新 ETag 返回 304，四个服务探针正常。
+- Chromium 和 WebKit 回看公开页面与注册、找回密码的垃圾箱提醒通过。当前无可用真实登录，线上阅读页及管理员交互未实登验收，只在本地隔离数据库使用测试用户。未改线上作品和评论。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
