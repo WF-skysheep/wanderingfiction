@@ -714,22 +714,42 @@
   }
 
   let shopRequest = 0;
-  async function loadShop() {
+  async function loadShop(created = null) {
     const request = ++shopRequest;
     const revision = lifeRevision;
     try {
       const data = await api('/life/shop');
       if (request !== shopRequest) return;
-      if (revision !== lifeRevision) return loadShop();
+      if (revision !== lifeRevision) return loadShop(created);
       state.shop = data;
       state.shopError = '';
       state.wallet = data.wallet;
+      // 新建后仅在用户仍停在原入口时展示新卡，切过筛选或已离开时保留其选择。
+      const reward = created && state.tab === 'shop' && document.activeElement === created.origin &&
+        created.track === el('shopTrack').value && created.ready === el('shopReady').checked &&
+        !activeModal() && data.rewards.find(row => row.id === created.id);
+      if (reward) {
+        const filter = el('shopTrack');
+        if (filter.value && filter.value !== reward.track) filter.value = reward.track;
+        if (el('shopReady').checked && !rewardAvailable(reward, data.wallet[reward.track])) {
+          el('shopReady').checked = false;
+          toast('奖励已创建，已取消“只看可兑换”以显示新奖励');
+        }
+      }
       renderWallet();
       renderTabs();
       renderShop();
+      if (reward) {
+        const card = el('shopShelves').querySelector(`[data-reward="${CSS.escape(reward.id)}"]`);
+        if (card) {
+          card.tabIndex = -1;
+          card.focus({ preventScroll: true });
+          card.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+        }
+      }
     } catch (error) {
       if (request !== shopRequest) return;
-      if (revision !== lifeRevision) return loadShop();
+      if (revision !== lifeRevision) return loadShop(created);
       state.shopError = userErrorMessage(error);
       renderTabs();
       renderShop();
@@ -915,10 +935,7 @@
     }
     if (tab.id === 'shop') {
       if (!state.shop || state.shopError) return '';
-      const ready = state.shop.rewards.filter((reward) =>
-        reward.isActive
-        && (reward.stock === null || reward.stock > 0)
-        && state.wallet[reward.track] >= reward.cost).length;
+      const ready = state.shop.rewards.filter(reward => rewardAvailable(reward, state.wallet[reward.track])).length;
       return ready ? String(ready) : '';
     }
     return '';
@@ -2121,71 +2138,112 @@
   }
 
   // ---------- 生命商店 ----------
+  function rewardAvailable(reward, balance) {
+    return reward.isActive && reward.stock !== 0 && reward.cost <= balance;
+  }
+
   function renderReward(reward, balance) {
     const soldOut = reward.stock !== null && reward.stock <= 0;
     const short = balance < reward.cost;
     const busy = pendingRewards.has(reward.id);
-    const canRedeem = reward.isActive && !soldOut && !short && !busy;
+    const canRedeem = rewardAvailable(reward, balance) && !busy;
     let btnLabel = '兑换';
     if (busy) btnLabel = '兑换中…';
     else if (!reward.isActive) btnLabel = '已下架';
     else if (soldOut) btnLabel = '已兑完';
     else if (short) btnLabel = `还差 ${reward.cost - balance} 分`;
     const afford = Math.max(0, Math.min(100, Math.round((balance / reward.cost) * 100)));
+    const title = escapeHtml(reward.title);
+    const description = escapeHtml(reward.description);
+    const note = (reward.description || '').length > 46 || description.includes('\n')
+      ? `<details class="reward-note"><summary>奖励说明</summary><p>${description}</p></details>`
+      : description ? `<p>${description}</p>` : '';
     return `
-      <div class="reward ${reward.isActive ? '' : 'off'}" data-track="${reward.track}">
-        <div class="reward-top">
-          <strong>${escapeHtml(reward.title)}</strong>
-          <span class="reward-cost">${reward.cost}<i>分</i></span>
+      <article class="reward ${reward.isActive ? '' : 'off'}" data-track="${reward.track}" data-reward="${reward.id}">
+        <div class="reward-info">
+          <strong>${title}</strong>
+          ${note}
         </div>
-        ${reward.description ? `<p>${escapeHtml(reward.description)}</p>` : ''}
-        ${short && reward.isActive && !soldOut
-          ? `<div class="reward-progress"><div class="meter-track"><div class="meter-fill" style="width:${afford}%"></div></div></div>`
-          : ''}
+        <div class="reward-price">
+          <span class="reward-cost">${reward.cost}<i>分</i></span>
+          ${short && reward.isActive && !soldOut
+            ? `<div class="meter-track" aria-hidden="true"><div class="meter-fill" style="width:${afford}%"></div></div>` : ''}
+        </div>
         <div class="reward-meta">
-          <span>${reward.stock === null ? '不限' : `剩 ${reward.stock} 次`}</span>
+          <span>${reward.stock === null ? '不限次数' : `剩 ${reward.stock} 次`}</span>
           <span>已兑 ${reward.redeemedCount} 次</span>
         </div>
         <div class="reward-actions">
-          <button class="small" type="button" data-action="redeem" data-id="${reward.id}" ${canRedeem ? '' : 'disabled'}>${btnLabel}</button>
-          <button class="small ghost" type="button" data-action="edit-reward" data-id="${reward.id}">编辑</button>
-          <button class="small link" type="button" data-action="delete-reward" data-id="${reward.id}">删除</button>
+          <button class="ghost" type="button" data-action="edit-reward" data-id="${reward.id}" aria-label="编辑${title}">编辑</button>
+          <button type="button" data-action="redeem" data-id="${reward.id}" aria-label="${btnLabel}，${title}，${reward.cost} ${TRACK_LABELS[reward.track]}积分" ${canRedeem ? '' : 'disabled'}>${btnLabel}</button>
         </div>
-      </div>`;
+      </article>`;
+  }
+
+  // 货架刷新会替换按钮。按奖励和操作找回键盘位置，售罄时留在同一奖励。
+  function shopControl(source) {
+    if (!source || state.tab !== 'shop') return null;
+    const track = source.dataset.track || source.closest('.shelf')?.dataset.track;
+    const id = source.dataset.id || source.closest('.reward')?.dataset.reward;
+    const action = source.dataset.action || 'redeem';
+    const choices = el('shopShelves').querySelectorAll('button');
+    const same = Array.from(choices).find(button => button.dataset.action === action &&
+      (id ? button.dataset.id === id : button.dataset.track === track));
+    if (same && !same.disabled) return same;
+    if (same) {
+      const card = same.closest('.reward');
+      card.tabIndex = -1;
+      return card;
+    }
+    return Array.from(choices).find(button => button.dataset.track === track && button.dataset.action === 'new-reward')
+      || el('shopShelves').querySelector('button') || el('shopTrack');
   }
 
   el('shopReady').addEventListener('change', renderShop);
   el('shopTrack').addEventListener('change', renderShop);
   function renderShop() {
+    const shelves = el('shopShelves');
+    const active = shelves.contains(document.activeElement) ? document.activeElement : null;
+    const openNotes = new Set(Array.from(shelves.querySelectorAll('details[open]'), note => note.closest('.reward').dataset.reward));
+    function restoreShelf() {
+      for (const note of shelves.querySelectorAll('details')) {
+        if (openNotes.has(note.closest('.reward').dataset.reward)) note.open = true;
+      }
+      if (!active || activeModal()) return;
+      const sameNote = active.matches('summary') && Array.from(shelves.querySelectorAll('summary')).find(item =>
+        item.closest('.reward').dataset.reward === active.closest('.reward')?.dataset.reward);
+      (sameNote || shopControl(active))?.focus({ preventScroll: true });
+    }
     rememberView();
     const shop = state.shop;
     if (!shop || state.shopError) {
       const retry = state.shopError
         ? `<div class="empty"><span role="status">商店读取失败：${escapeHtml(state.shopError)}</span><button type="button" data-action="retry-shop">重试</button></div>`
         : '<div class="empty" role="status">正在读取商店...</div>';
-      el('shopShelves').innerHTML = retry;
+      shelves.innerHTML = retry;
       el('shopHistory').innerHTML = '';
+      restoreShelf();
       return;
     }
 
     const selected = el('shopTrack').value;
     const ready = el('shopReady').checked;
     const matches = (row) => !selected || row.track === selected;
-    el('shopShelves').classList.toggle('one-shelf', Boolean(selected));
-    el('shopShelves').innerHTML = (selected ? [selected] : TRACKS).map((track) => {
-      const rewards = shop.rewards.filter((reward) => reward.track === track && (!ready ||
-        (reward.isActive && reward.stock !== 0 && reward.cost <= state.wallet[track])));
+    shelves.classList.toggle('one-shelf', Boolean(selected));
+    shelves.innerHTML = (selected ? [selected] : TRACKS).map((track) => {
       const balance = state.wallet[track];
+      const rewards = shop.rewards.filter(reward => reward.track === track && (!ready || rewardAvailable(reward, balance)));
       return `
-        <section class="shelf" data-track="${track}">
+        <section class="shelf" data-track="${track}" style="--shelf-rows:${1 + Math.max(1, rewards.length)}">
           <div class="shelf-head">
             <h3>${ICONS[track]}${TRACK_LABELS[track]}奖励</h3>
             <span>可用 <b>${balance}</b> 分</span>
+            <button class="soft" type="button" data-action="new-reward" data-track="${track}" aria-label="新增${TRACK_LABELS[track]}奖励">＋ 新增</button>
           </div>
           ${rewards.length ? rewards.map((reward) => renderReward(reward, balance)).join('') : ready ? '<div class="empty">暂无可兑换奖励</div>' : '<div class="empty">暂无奖励</div>'}
-          <button class="soft small" type="button" data-action="new-reward" data-track="${track}">＋新增${TRACK_LABELS[track]}奖励</button>
         </section>`;
     }).join('');
+    restoreShelf();
 
     const history = shop.redemptions.filter(matches);
     const entries = shop.ledger.filter(matches);
@@ -2244,7 +2302,8 @@
     const modal = el(id);
     if (modal.classList.contains('hidden')) return;
     const wasActive = activeModal() === modal;
-    const origin = modalOrigins.get(id);
+    let origin = modalOrigins.get(id);
+    if (!origin?.isConnected && origin?.closest('.shelf')) origin = shopControl(origin);
     modalOrigins.delete(id);
     modal.classList.add('hidden');
     if (syncNeeded) queueSync();
@@ -2272,13 +2331,13 @@
   });
 
   let confirmResolver = null;
-  function confirmDialog(title, text, yesText = '确认', destructive = true) {
+  function confirmDialog(title, text, yesText = '确认', destructive = true, origin) {
     el('confirmTitle').textContent = title;
     el('confirmText').textContent = text;
     const yes = el('confirmYesBtn');
     yes.textContent = yesText;
     yes.className = destructive ? 'danger' : '';
-    openModal('confirmModal');
+    openModal('confirmModal', origin);
     yes.focus();
     return new Promise((resolve) => { confirmResolver = resolve; });
   }
@@ -2773,7 +2832,7 @@
     el('rewardSaveBtn').textContent = busy ? '处理中…' : modal.mode === 'edit' ? '保存' : '创建';
   }
 
-  function openRewardModal(options) {
+  function openRewardModal(options, origin) {
     const { mode, rewardId = '', track = 'main' } = options;
     const reward = mode === 'edit' && state.shop ? state.shop.rewards.find((item) => item.id === rewardId) : null;
     if (mode === 'edit' && !reward) return;
@@ -2792,7 +2851,7 @@
     el('rewardCost').value = reward ? reward.cost : '';
     el('rewardStock').value = reward && reward.stock !== null ? reward.stock : '';
     el('rewardActive').checked = reward ? reward.isActive : true;
-    openModal('rewardModal');
+    openModal('rewardModal', origin);
     el('rewardTitle').focus();
   }
 
@@ -2858,15 +2917,19 @@
     };
     setRewardBusy(modal, true);
     try {
+      let created;
       if (modal.mode === 'edit') {
         await api(`/life/rewards/${modal.rewardId}`, { method: 'POST', body: { ...payload, isActive: el('rewardActive').checked, ifVersion: modal.reward.version } });
         toast('已更新');
       } else {
-        await api('/life/rewards', { method: 'POST', body: { ...payload, track: el('rewardTrack').value } });
+        created = await api('/life/rewards', { method: 'POST', body: { ...payload, track: el('rewardTrack').value } });
         toast('奖励已创建');
       }
-      if (modal === state.rewardModal) closeModal('rewardModal');
-      await loadShop();
+      const current = modal === state.rewardModal;
+      if (current) closeModal('rewardModal');
+      await loadShop(current && created ? {
+        id: created.id, origin: document.activeElement, track: el('shopTrack').value, ready: el('shopReady').checked,
+      } : null);
     } catch (error) {
       if (error.currentReward && modal === state.rewardModal) reconcileReward(modal, error.currentReward);
       else toast(userErrorMessage(error), true);
@@ -3344,28 +3407,28 @@
         el('tab-goals').focus();
         return;
       case 'new-reward':
-        openRewardModal({ mode: 'create', track: button.dataset.track });
+        openRewardModal({ mode: 'create', track: button.dataset.track }, button);
         return;
       case 'edit-reward':
-        openRewardModal({ mode: 'edit', rewardId: id });
+        openRewardModal({ mode: 'edit', rewardId: id }, button);
         return;
       case 'delete-reward': {
         const modal = state.rewardModal;
-        const reward = modal?.reward || state.shop?.rewards.find((item) => item.id === id);
-        if (!reward || id !== reward.id || modal?.busy) return;
+        const reward = modal?.reward;
+        if (!reward || id !== reward.id || modal.busy) return;
         const ok = await confirmDialog('删除奖励', `确定删除「${reward.title}」？已有兑换记录保留。`, '删除');
-        if (!ok) return;
-        if (modal) setRewardBusy(modal, true);
+        if (!ok || modal !== state.rewardModal) return;
+        setRewardBusy(modal, true);
         try {
           await api(`/life/rewards/${id}`, { method: 'DELETE', body: { ifVersion: reward.version } });
-          if (modal && modal === state.rewardModal) closeModal('rewardModal');
+          if (modal === state.rewardModal) closeModal('rewardModal');
           toast('已删除');
         } catch (error) {
-          if (error.currentReward && modal && modal === state.rewardModal) reconcileReward(modal, error.currentReward);
+          if (error.currentReward && modal === state.rewardModal) reconcileReward(modal, error.currentReward);
           else toast(userErrorMessage(error), true);
           if (!error.currentReward && error.status !== 404) return;
         } finally {
-          if (modal) setRewardBusy(modal, false);
+          setRewardBusy(modal, false);
         }
         await loadShop();
         return;
@@ -3378,7 +3441,8 @@
           '兑换奖励',
           `消耗 ${reward.cost} ${TRACK_LABELS[reward.track]}积分兑换「${reward.title}」？`,
           '确认兑换',
-          false
+          false,
+          button
         );
         if (!ok) return;
         pendingRewards.add(id);

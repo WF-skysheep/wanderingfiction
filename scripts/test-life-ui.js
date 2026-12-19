@@ -355,6 +355,7 @@ async function runBrowser(width, today) {
     click(redeem);
     click('#confirmYesBtn');
     await until(() => text(shelfBalance) === '4' && q(redeem)?.disabled && text('#shopHistory').includes('休息一会'), '兑换未更新货架与流水');
+    check(frame.contentDocument.activeElement === q(redeem).closest('.reward'), '售罄后焦点留在原奖励');
     fits();
   });
 
@@ -414,6 +415,36 @@ async function runBrowser(width, today) {
     await until(() => text('#shopShelves').includes('听一张手选唱片'), '复核并保存');
     const saved = (await request('life/shop')).rewards.find(row => row.id === sample.id);
     check(saved.stock === 1 && saved.title === '听一张手选唱片', '旧表单重置了库存');
+  });
+
+  await test('货架标题可新增，过滤时显示新奖励，编辑中取消和确认删除', async () => {
+    const add = '.shelf[data-track="daily"] [data-action="new-reward"]';
+    click('#tab-shop');
+    await until(() => q(add), '进入生命商店');
+    check(q(add).closest('.shelf-head') && q(add).offsetHeight >= 44, '新增应在货架标题旁且便于触控');
+    check(!q('[data-action="delete-reward"]'), '兑换旁不应提供直接删除');
+    q('#shopReady').click();
+    click(add);
+    check(q('#rewardTrack').value === 'daily', '默认所属轨道');
+    input('#rewardTitle', '暂存的旅行计划');
+    input('#rewardCost', '1000000');
+    input('#rewardDescription', '说明'.repeat(48));
+    click('#rewardSaveBtn');
+    const card = () => qa('.reward').find(item => item.textContent.includes('暂存的旅行计划'));
+    await until(() => card() && !q('#shopReady').checked, '新奖励不应被只看可兑换隐藏');
+    check(frame.contentDocument.activeElement === card() && card().querySelector('details:not([open])'), '聚焦新奖励，长说明默认收起');
+    const edit = '.reward[data-reward="' + card().dataset.reward + '"] [data-action="edit-reward"]';
+    check(q(edit).offsetHeight >= 44 && card().querySelector('[data-action="redeem"]').disabled, '可编辑，不可兑换');
+    fits();
+    click(edit);
+    click('#rewardDeleteBtn');
+    click('#confirmModal [data-action="confirm-no"]');
+    check(q('#rewardTitle').value === '暂存的旅行计划' && q('#rewardDeleteBtn').getClientRects().length, '取消保留编辑窗口');
+    click('#rewardDeleteBtn');
+    click('#confirmYesBtn');
+    await until(() => !card() && frame.contentDocument.activeElement === q(add), '删除完成，焦点回到原轨道的新增按钮');
+    const shop = await request('life/shop');
+    check(!shop.rewards.some(item => item.title === '暂存的旅行计划'), '删除后回读');
   });
 
   await test('刷新恢复日期、目标详情和筛选，新入口仍打开今天且不增加浏览记录', async () => {

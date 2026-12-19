@@ -375,6 +375,7 @@ function pickMockSiteAssistant(input) {
   }
   if (mentionsLife || currentPath.includes('life') || (!android && /长期目标|阶段目标|目标工作台|复盘|改期/.test(question))) {
     if (/商店|兑换|奖励/.test(question)) {
+      if (!android) return '生命商店的主线、支线、日常积分互不通用。在对应货架标题旁点“新增”，设置兑换积分和库存，留空表示不限量。点“编辑”可修改、下架或删除奖励。点“兑换”需确认，已有兑换记录可以标记兑现。';
       return '生命商店用积分兑换奖励：主线积分只能兑换主线奖励，支线积分只能兑换支线奖励，日常积分只能兑换日常奖励，三种积分互不通用。在“生命商店”里新增奖励并设置兑换积分和库存（留空为不限），积分足够时点击“兑换”，兑换记录可以标记“已兑现”。';
     }
     if (/积分|得分|领取|长期目标|阶段目标/.test(question)) {

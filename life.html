@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261219-width1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./life.css?v=33">
+  <link rel="stylesheet" href="./life.css?v=34">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=3"></script>
@@ -134,17 +134,17 @@
       </section>
 
       <section id="panel-shop" class="tab-panel hidden" role="tabpanel">
-        <section class="shop-panel panel">
+        <section class="shop-panel panel" aria-label="奖励货架">
           <div class="section-head">
             <h2>生命商店</h2>
-            <div class="section-actions shop-tools">
+            <div class="section-actions shop-tools" role="group" aria-label="筛选奖励">
               <select id="shopTrack" aria-label="按轨道筛选奖励和明细">
                 <option value="">全部轨道</option>
                 <option value="main">主线</option>
                 <option value="side">支线</option>
                 <option value="daily">日常</option>
               </select>
-              <label class="check"><input type="checkbox" id="shopReady">只看可兑换</label>
+              <label class="check"><input type="checkbox" id="shopReady" aria-controls="shopShelves">只看可兑换</label>
             </div>
           </div>
           <div id="shopShelves" class="shelves"></div>
@@ -336,7 +336,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script defer src="./life.js?v=36"></script>
+  <script defer src="./life.js?v=37"></script>
   <script src="./site-assistant.js?v=reply3" defer></script>
 </body>
 </html>
