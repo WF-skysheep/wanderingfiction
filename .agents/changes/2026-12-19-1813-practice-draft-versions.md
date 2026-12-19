@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 18:13:40 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "cc26326"
 summary: "练笔旧页保存和送评先核对版本，支持并排查看差异、保留未同步稿与明确选择"
 files_changed:
@@ -38,7 +38,9 @@ files_changed:
 - 本地独立 SQLite、临时用户与测试 AI。旧页写入、离线暂存覆盖新稿在 Chromium 与 WebKit 均先复现、后验证不再发生。脚本覆盖首次并发写、相同正文重复送评、冲突后再次更新、批改失败版本和切题。
 - 两引擎分别测 320 到 1280 八种尺寸，浅色转屏及暗色关闭重开，首处差异可见、无横溢、按钮高度至少 44px。另测已翻动一侧保留位置、空稿、旧暂存、存储写入异常、慢批改切题与回执。
 - git diff --check、npm run check、npm test 通过。额外通过 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui 和 practice-ui。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `aab814eb01` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r9-aab814eb.P8t9wGZL`。
+- 服务器发布前后 SHA256 核对、SQLite 在线备份与 quick_check、Node 语法、PM2 重载与健康检查通过。公网 6 个入口与 22 个资源 URL 对应本次 Git 版本，练笔页面旧 ETag 返回 200，新 ETag 返回 304。四个服务状态入口正常。
+- Chromium 和 WebKit 线上只读抽验首页、工坊、人生、小说和世界书，320/390 竖屏与 667 横屏无横溢、资源错误和页面异常。复验分区跳转、注册和找回邮箱提醒，无发送操作。当前工具无已登录浏览器，生产真实账号的草稿及送评流程未验收。未操作线上作品、评论或账号数据。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
