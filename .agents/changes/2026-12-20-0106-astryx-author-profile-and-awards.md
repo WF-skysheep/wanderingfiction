@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 01:06:48 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "6ff91d0"
 summary: "对齐作者资料与墨滴名片，独立切换字数和连更勋章，保存时保护后续输入"
 files_changed:
@@ -39,7 +39,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 及 `scripts/test-{collaboration-room,site-ui,continuation-ui,relay-reference,life-ui,practice-ui}.js` 通过。
 - 隔离 SQLite 与 Chrome、WebKit 各覆盖 320–1920px 的 21 组常规尺寸，另测 9 组夜间全解锁长签名、长数字、佩戴和名片，6 组空勋章。1280×800 三个操作从 y=341/517/517、36/44/44px 到 y=351 同为 44px。390×844 从进度条直达时首屏可佩戴按钮 2 到 4，480×320 和 568×320 的大数值样本仍能显示第一枚操作。
 - 10 种尺寸下延迟资料而勋章先返回，通常高度下分类按钮位移从桌面 210px、390 宽 412px 降至 0。验证失败单侧重试、按回车及双击防重、保存期间继续输入、关闭重开、服务器回读、并发佩戴与失败重试、卸下时切页、焦点和条件归档。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `62d7cf0805` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r39-62d7cf08.mjTCkBVv`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 8 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`wf.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
