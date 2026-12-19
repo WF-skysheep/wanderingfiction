@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 17:25:13 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "1672e84"
 summary: "修复复盘长目标横溢和进度条比例失真，对齐统计卡数字并扩大筛选触控范围"
 files_changed:
@@ -32,7 +32,9 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 及站点、续写、协作、接力参考、人生、练笔六组浏览器回归通过。
 - Chrome 和 WebKit 隔离账户各检查 320 至 1280px 共 10 种尺寸，长中文、120 个连续英文字母、七位累计积分、深浅配色、减少动效均覆盖。另在 667/390/320 验证表情目标、周期、轨道、按月、刷新恢复筛选、商店键盘切换、打开详情。目标卡无横向溢出，进度条同宽。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `e9337fc68f` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r5-e9337fc6.aZWySkPt`。
+- 静态发布后 5 个文件 SHA-256 一致，life.html 旧 ETag 200、新 ETag 304，5 个地址、20 个 CSS、JS 或图片资源 URL 回读比对和 4 项状态检查通过。Chrome 和 WebKit 从公网分别打开人生页，320/390/667 视口登录前无横向溢出、脚本异常或资源错误。
+- **真实登录验收待补**。更新重启前在 Chrome 登录态确认旧版本 390px 横溢 55px、320px 横溢 125px。更新后原登录窗口的连接工具不可用。新版本的私有复盘、筛选和长目标详情仅在独立 SQLite 与隔离账号完成验证，未写入线上清单或使用模拟线上会话。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
