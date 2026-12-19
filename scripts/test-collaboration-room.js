@@ -193,6 +193,8 @@ async function browserTest() {
   };
   api = async (url, opts) => {
     if (url === '/writing-awards/me') return structuredClone(mockAwardsPayload);
+    if (url === '/community/creators/owner') return {profile: sampleCreator};
+    if (url === '/community/plaza') return {openRelayProjects: communityOpenRelays, recentRelays: communityRecentRelays};
     if (url === '/community/profile') return { profile: { ...sampleCreator, isSelf: true, archivedWorldbookCount: 0 }, projects: [] };
     if (url === '/writing-awards/equip') {
       const key = opts?.body?.awardKey || '';
@@ -250,6 +252,34 @@ async function browserTest() {
   renderCommunityPlaza();
   check(el('communityOpenRelays').textContent.includes('去接力') && el('communityOpenRelays').textContent.includes('铜摆闷响') && el('communityOpenRelays').textContent.includes('万字灯塔'), 'open-relay card shows go button, ending hook and last author title');
   check(el('communityRecentRelays').textContent.includes('读这一段') && el('communityRecentRelays').textContent.includes('空笔待续') && el('communityRecentRelays').textContent.includes('顾闻提灯走过钟楼'), 'recent relay card shows read button, open flag and excerpt');
+  communityOpenRelays = Array.from({ length: 12 }, (_, index) => ({
+    ...communityOpenRelays[0], id: 'relay-' + index, isSubscribed: index % 2 === 0,
+  }));
+  await openCommunity('plaza');
+  const relayButtons = [...document.querySelectorAll('#communityOpenRelays .js-relay-go')];
+  const firstAction = relayButtons[0].getBoundingClientRect();
+  check(relayButtons.every(button => {
+    const rect = button.getBoundingClientRect();
+    return rect.height >= 44 && Math.abs(rect.right - firstAction.right) <= 1;
+  }), 'relay action position stays stable with and without a subscription');
+  check(!document.querySelector('[data-community-jump=latestRelayHeading]').hidden, 'both lists expose the shortcut');
+  const body = el('communityCreatorDetail').parentElement;
+  const trigger = document.querySelector('[data-open-relay=relay-9] .js-community-detail');
+  trigger.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const top = body.scrollTop;
+  check(top > 0, 'the tenth entry requires scrolling');
+  await showCommunityCreator('owner', trigger);
+  check(body.scrollTop === 0 && document.activeElement === el('backToCommunityCreators'), 'creator card opens at its back button');
+  check(el('communityCreatorDetail').querySelector('.creator-handle').textContent === '@linxu', 'a distinct account handle stays visible');
+  communityLoaded.delete('plaza');
+  await closeCommunityCreatorDetail();
+  const returned = document.querySelector('[data-open-relay=relay-9] .js-community-detail');
+  check(returned !== trigger && document.activeElement === returned && Math.abs(top - body.scrollTop) <= 1,
+    'after refreshing a list with repeated authors, back returns to the same project and scroll offset');
+  communityRecentRelays = [];
+  renderCommunityPlaza();
+  check(document.querySelector('[data-community-jump=latestRelayHeading]').hidden, 'no jump to an empty relay list');
+  closeCommunity();
   const lockCard = renderProjectDetail({
     id:'lock-demo', name:'接力锁展示', status:'in_progress', creatorId:'reader', currentWriterId:'reader',
     lockExpiresAt:'2026-12-06 18:30:00', writerLockTimeoutHours:24, feedbackCount:5, continuations:[]

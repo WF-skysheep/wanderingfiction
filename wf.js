@@ -3172,7 +3172,7 @@ let myWorksRequestId = 0;
 let myWorksPage = 0;
 const myWorkIds = new Set();
 let communityDetail = null;
-let communityDetailReturnTab = '';
+let communityDetailOrigin = null;
 let communityCollaboration = null;
 let communityPlazaRequestId = 0;
 let communityFeedRequestId = 0;
@@ -3237,7 +3237,7 @@ function communityActivitiesHtml(activities, includeActor = true) {
 function bindCommunityActions(root) {
   if (!root) return;
   root.querySelectorAll('.js-community-detail').forEach((button) => {
-    button.onclick = () => showCommunityCreator(button.dataset.creatorId);
+    button.onclick = () => showCommunityCreator(button.dataset.creatorId, button);
   });
   root.querySelectorAll('.js-community-follow').forEach((button) => {
     button.onclick = () => toggleCommunityFollow(
@@ -3269,60 +3269,79 @@ function bindCommunityActions(root) {
 
 // ---------- Tab 1：接力广场 ----------
 
+// 与评论时间一致，服务端给出北京时间，避免再次做时区换算。
+function communityTime(value) {
+  const stamp = fmtTime(value);
+  if (!stamp) return '';
+  const compact = stamp.slice(0, 16);
+  return `<time class="meta" title="${escapeHtml(stamp)}">${escapeHtml(compact)}</time>`;
+}
+
+function relayAuthorHtml(id, name, award, title, time, label) {
+  return `<p class="meta relay-card-byline">
+    <span class="relay-author">${label} ${creatorNameButton(id, name)}</span>
+    ${award ? awardPillHtml(award) : ''}
+    ${title ? practiceTitlePillHtml(title) : ''}
+    ${communityTime(time)}
+  </p>`;
+}
+
 function openRelayCardHtml(item) {
+  const name = escapeHtml(item.name);
   return `
     <article class="relay-card" data-open-relay="${escapeHtml(item.id)}">
       <div class="relay-card-head">
-        <h4 class="relay-card-title">《${escapeHtml(item.name)}》</h4>
+        <h4 class="relay-card-title">${name}</h4>
+        ${item.isSubscribed ? '<span class="relay-flag">已追更</span>' : ''}
         <span class="meta relay-card-stats">${Number(item.continuationCount || 0)} 段 · ${formatWordNumber(item.totalWords || 0)} 字</span>
       </div>
-      <p class="meta relay-card-byline">
-        上一棒：${creatorNameButton(item.lastAuthorId, item.lastAuthorName)}
-        ${item.lastAuthorAward ? awardPillHtml(item.lastAuthorAward) : ''}
-        ${item.lastAuthorPracticeTitle ? practiceTitlePillHtml(item.lastAuthorPracticeTitle) : ''}
-        · ${fmtTime(item.lastUpdatedAt)}
-      </p>
+      ${relayAuthorHtml(item.lastAuthorId, item.lastAuthorName, item.lastAuthorAward,
+        item.lastAuthorPracticeTitle, item.lastUpdatedAt, '上一棒')}
       ${item.endingSnippet
         ? `<blockquote class="relay-quote">${escapeHtml(item.endingSnippet)}</blockquote>`
-        : '<p class="meta">这部作品还没有正文。</p>'}
+        : '<p class="relay-quote">还没有正文。</p>'}
       <div class="relay-card-actions">
-        <button class="js-relay-go" type="button" data-project-id="${escapeHtml(item.id)}">去接力</button>
-        ${item.isSubscribed
-          ? '<span class="relay-flag">已追更</span>'
-          : '<span class="meta relay-flag-muted">未追更</span>'}
+        <button class="js-relay-go" type="button" data-project-id="${escapeHtml(item.id)}"
+          aria-label="去接力《${name}》">去接力</button>
       </div>
     </article>
   `;
 }
 
 function recentRelayCardHtml(item) {
+  const name = escapeHtml(item.projectName);
+  const seq = Number(item.seq || 1);
   return `
     <article class="relay-card" data-recent-relay="${escapeHtml(item.id)}">
       <div class="relay-card-head">
-        <div class="relay-card-byline">
-          ${creatorNameButton(item.authorId, item.authorName)}
-          ${item.authorAward ? awardPillHtml(item.authorAward) : ''}
-          ${item.authorPracticeTitle ? practiceTitlePillHtml(item.authorPracticeTitle) : ''}
-          <span class="meta"> · ${fmtTime(item.createdAt)}</span>
-        </div>
+        <h4 class="relay-card-title">${name}</h4>
         ${item.isOpenForRelay ? '<span class="relay-flag open">空笔待续</span>' : ''}
+        <span class="meta relay-card-stats">第 ${seq} 段 · ${formatWordNumber(item.wordCount || 0)} 字</span>
       </div>
-      <p class="meta relay-card-stats">
-        《${escapeHtml(item.projectName)}》第 ${Number(item.seq || 1)} 段 · ${formatWordNumber(item.wordCount || 0)} 字
-      </p>
-      ${item.excerpt
-        ? `<blockquote class="relay-quote">${escapeHtml(item.excerpt)}</blockquote>`
-        : ''}
+      ${relayAuthorHtml(item.authorId, item.authorName, item.authorAward,
+        item.authorPracticeTitle, item.createdAt, '作者')}
+      ${item.excerpt ? `<blockquote class="relay-quote">${escapeHtml(item.excerpt)}</blockquote>` : ''}
       <div class="relay-card-actions">
         <button class="ghost js-relay-read" type="button"
-          data-project-id="${escapeHtml(item.projectId)}"
-          data-continuation-id="${escapeHtml(item.id)}">读这一段</button>
+          data-project-id="${escapeHtml(item.projectId)}" data-continuation-id="${escapeHtml(item.id)}"
+          aria-label="读这一段《${name}》第 ${seq} 段">读这一段</button>
       </div>
     </article>
   `;
 }
 
+document.querySelectorAll('[data-community-jump]').forEach((button) => {
+  button.onclick = () => {
+    const heading = el(button.dataset.communityJump);
+    heading.focus({ preventScroll: true });
+    scrollToSection(heading.parentElement);
+  };
+});
+
 function renderCommunityPlaza() {
+  el('communityPlazaPanel').querySelectorAll('[data-community-jump]').forEach((button) => {
+    button.hidden = !communityOpenRelays.length || !communityRecentRelays.length;
+  });
   const openRoot = el('communityOpenRelays');
   if (openRoot) {
     openRoot.innerHTML = communityOpenRelays.length
@@ -3618,7 +3637,9 @@ function renderCommunityCreatorDetail() {
                 ? `<span class="namecard-tag">${escapeHtml(profile.equippedNamecard.title)}</span>`
                 : ''}
             </div>
-            <p class="meta creator-handle">@${escapeHtml(profile.username)}</p>
+            ${profile.displayName && profile.username && profile.displayName !== profile.username
+              ? `<p class="meta creator-handle">@${escapeHtml(profile.username)}</p>`
+              : ''}
           </div>
         </div>
         ${profile.isSelf ? '' : `
@@ -3666,26 +3687,61 @@ function renderCommunityCreatorDetail() {
   bindCommunityActions(root);
 }
 
-function closeCommunityCreatorDetail() {
-  const tab = communityDetailReturnTab || communityTab || 'plaza';
-  communityDetailRequestId++;
-  communityDetail = null;
-  communityDetailReturnTab = '';
-  const root = el('communityCreatorDetail');
-  if (root) root.classList.add('hidden');
-  setCommunityTab(tab);
-  el(communityTab + 'Tab').focus({ preventScroll: true });
+// 同一作者可能在广场的不同作品和段落多次出现。关注后列表会重建，须按行重新找到入口。
+function creatorSourceKey(button) {
+  const row = button.closest('article');
+  return row?.dataset.openRelay || row?.dataset.recentRelay ||
+    row?.querySelector('[data-project-id]')?.dataset.projectId || '';
 }
 
-async function showCommunityCreator(creatorId) {
+// 分区重新显示时有进入动画。沿 offsetParent 取布局位置，排除动画和按压位移。
+function communityContentTop(node, body) {
+  let top = 0;
+  for (let parent = node; parent && parent !== body; parent = parent.offsetParent) {
+    top += parent.offsetTop;
+  }
+  return top;
+}
+
+async function closeCommunityCreatorDetail() {
+  const origin = communityDetailOrigin;
+  const loading = setCommunityTab(origin?.tab || communityTab);
+  const viewId = communityViewId;
+  const tab = el(communityTab + 'Tab');
+  tab.focus({ preventScroll: true });
+  if (!origin?.button) return;
+  await loading;
+  if (viewId !== communityViewId || document.activeElement !== tab || !communityLoaded.has(communityTab)) return;
+  const { list, button, key, offset, scrollTop } = origin;
+  const target = button.isConnected ? button : [...list.querySelectorAll('.js-community-detail')].find(
+    entry => entry.dataset.creatorId === button.dataset.creatorId && creatorSourceKey(entry) === key
+  );
+  const body = list.closest('.community-body');
+  if (!target) {
+    body.scrollTop = scrollTop;
+    return;
+  }
+  // 旋转屏幕或重排后尽量把原入口放回之前的可见位置。
+  const pos = Math.min(Math.max(offset, 0), Math.max(0, body.clientHeight - target.offsetHeight));
+  body.scrollTop = communityContentTop(target, body) - pos;
+  target.focus({ preventScroll: true });
+}
+
+async function showCommunityCreator(creatorId, button = null) {
   if (!creatorId) return;
   const modal = el('communityModal');
   if (!modal.open) openCommunity(communityTab, false);
   ++communityViewId;
   el('communityLoading').classList.add('hidden');
   el('communityRetry').hidden = true;
+  const body = modal.querySelector('.community-body');
+  communityDetailOrigin = {
+    tab: communityTab, button, list: button?.closest('[id]'),
+    key: button ? creatorSourceKey(button) : '',
+    scrollTop: body.scrollTop,
+    offset: button ? communityContentTop(button, body) - body.scrollTop : 0,
+  };
   el('closeCommunity').focus({ preventScroll: true });
-  if (!communityDetailReturnTab) communityDetailReturnTab = communityTab;
   const requestId = ++communityDetailRequestId;
   const root = el('communityCreatorDetail');
   if (!root) return;
@@ -3693,7 +3749,8 @@ async function showCommunityCreator(creatorId) {
     panel.classList.add('hidden');
   });
   root.classList.remove('hidden');
-  root.innerHTML = '<p class="community-empty">正在读取创作者名片...</p>';
+  body.scrollTop = 0;
+  root.innerHTML = '<p class="community-empty" role="status">正在读取创作者名片…</p>';
   el('communityTitle').textContent = '创作者名片';
   el('communityMeta').textContent = '作品、写作勋章与合写记录';
   try {
@@ -3701,13 +3758,13 @@ async function showCommunityCreator(creatorId) {
     if (requestId !== communityDetailRequestId) return;
     communityDetail = data;
     renderCommunityCreatorDetail();
-    if (document.activeElement === el('closeCommunity')) el('backToCommunityCreators')?.focus();
   } catch (error) {
     if (requestId !== communityDetailRequestId) return;
-    root.innerHTML = `<button type="button" class="ghost">← 返回</button>
+    root.innerHTML = `<button id="backToCommunityCreators" type="button" class="ghost">← 返回</button>
       <p class="community-empty">${escapeHtml(userErrorMessage(error))}</p>`;
     root.querySelector('button').onclick = closeCommunityCreatorDetail;
   }
+  if (document.activeElement === el('closeCommunity')) el('backToCommunityCreators')?.focus({ preventScroll: true });
 }
 
 async function toggleCommunityFollow(creatorId, isFollowing, button) {
@@ -3793,8 +3850,8 @@ let communityViewId = 0;
 async function setCommunityTab(tab, load = true, section = null, opening = false) {
   const viewId = ++communityViewId;
   communityTab = normalizeCommunityTab(tab);
-  if (communityDetailReturnTab) {
-    communityDetailReturnTab = '';
+  if (communityDetailOrigin) {
+    communityDetailOrigin = null;
     communityDetail = null;
     communityDetailRequestId++;
   }
@@ -3826,7 +3883,7 @@ async function setCommunityTab(tab, load = true, section = null, opening = false
   panel.parentElement.scrollTop = 0;
   function locateSection() {
     if (!section || !panel.contains(section) || !el('communityModal').open ||
-        communityDetailReturnTab || document.activeElement !== el(communityTab + 'Tab')) return;
+        communityDetailOrigin || document.activeElement !== el(communityTab + 'Tab')) return;
     if (section.hasAttribute('tabindex')) section.focus({ preventScroll: true });
     if (section !== el('myWorksTitle')) scrollToSection(section);
   }
@@ -3881,7 +3938,7 @@ function closeCommunity() {
   communityDetailRequestId++;
   communityProfileRequestId++;
   communityDetail = null;
-  communityDetailReturnTab = '';
+  communityDetailOrigin = null;
   const detail = el('communityCreatorDetail');
   if (detail) detail.classList.add('hidden');
   closeOverlay('communityModal');

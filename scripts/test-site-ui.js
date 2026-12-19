@@ -406,8 +406,10 @@ async function exercise(today, admin) {
   '登录后的小说页保留清晰且克制的页面标题');
   check(q('#whoami').getClientRects().length === 0, '手机登录后的小说页不重复占用账号身份行');
   check(q('.hero').getBoundingClientRect().height <= 84, '登录后的小说页首压缩为标题与一级操作导航');
-  const stripRect = q('#writingAwardStrip').getBoundingClientRect();
-  check(stripRect.height === 46 && q('#writingAwardStrip .award-strip-progress').getClientRects().length === 0,
+  // 入场位移会令 Chrome 返回 45.999985 这样的矩形高度，布局和视觉高度都要校验。
+  const strip = q('#writingAwardStrip');
+  check(strip.offsetHeight === 46 && Math.abs(strip.getBoundingClientRect().height - 46) < 0.001 &&
+    strip.querySelector('.award-strip-progress').getClientRects().length === 0,
     '默认手机写作进度栏与练笔、人生同高，进度详情保留给勋章墙');
   check(q('#projectsPanel').getBoundingClientRect().top <= 300,
     '作品大厅应提前进入手机首屏（实际 ' + Math.round(q('#projectsPanel').getBoundingClientRect().top) + 'px）');

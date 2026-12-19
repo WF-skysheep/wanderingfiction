@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-19 21:56 | `fullstack` | `committed-local` | 接力广场统一列表操作列，直达新段落，名片返回恢复原作者和滚动位置 | [2026-12-19-2156-astryx-plaza-lists-and-return.md](./2026-12-19-2156-astryx-plaza-lists-and-return.md) |
 | 2026-12-19 21:45 | `fullstack` | `deployed-aliyun` | 接力广场改用桌面侧栏和手机四项导航，独立我的作品，补齐 24 部以后的分页和本人段落数 | [2026-12-19-2145-astryx-community-works.md](./2026-12-19-2145-astryx-community-works.md) |
 | 2026-12-19 21:17 | `fullstack` | `deployed-aliyun` | 重排三页桌面工作区，四个功能集中靠左、进度靠右，保留手机吸顶并收紧草稿栏 | [2026-12-19-2117-desktop-workspace-actions.md](./2026-12-19-2117-desktop-workspace-actions.md) |
 | 2026-12-19 20:53 | `fullstack` | `deployed-aliyun` | 参考 Meta Astryx 改造展开书架，自适应书卡与吸顶搜索、分批选书、断点续载并保留正文 | [2026-12-19-2053-astryx-library-grid.md](./2026-12-19-2053-astryx-library-grid.md) |
