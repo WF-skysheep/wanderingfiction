@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 16:33:52 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "159c044"
 summary: "补齐首页排版与窄横屏入口，阶段目标展示和领取共用直接子项判定，减少写事务查询"
 files_changed:
@@ -33,7 +33,9 @@ files_changed:
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - `npm run check`、`npm test`、站点、续写、协作、接力参考、人生、练笔六套浏览器回归通过。Chrome 和 WebKit 检查首页 320px 至 1280px、横竖屏与纸色，WebKit 四页共 32 种窗口/页面组合无横向溢出。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `92be25708e` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r1-92be2570.oMI85FvG`。
+- 发布前完成 SQLite 在线备份和 quick_check。17 个文件 SHA256 回读一致。10 个网页 URL 与 26 个资源 URL 逐字节核验，四页旧 ETag 返回 200、新 ETag 返回 304，四项服务检查正常。
+- Chrome 实际登录，从首页分别进入今日清单、目标、今日练笔和书架。390px 无横向溢出，568×320 三个入口完全可见。未动真实作品、评论、目标和积分。领取写操作仅在隔离库实测。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

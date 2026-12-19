@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 01:11:27 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "cb4f2c8"
 summary: "每日重复子项不再让阶段目标自动变为可领取，网页与安卓同步提示"
 files_changed:
@@ -45,10 +45,11 @@ files_changed:
 
 - **已执行检查**：`npm test`、`npm run check`、`git diff --check`、`node scripts/test-life-progress.js` 及真实本地网页浏览器测试（360px、1280px）通过；Android `:app:compileDebugJavaWithJavac` 编译通过。
 - **Git 状态**：本次提交 `f989c08` 与前序主页工作台提交 `cb4f2c8` 均已推送至 `origin/main`。既有未跟踪的 `.workbuddy/` 与 `a-share-daily-review-20261208.html` 保持原样，未纳入提交。
-- **线上部署状态**：`committed-local`；尚未发布到阿里云 `39.97.40.93:/var/www/wanderingfiction`，需后续按明确文件清单部署并回读验证。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `92be25708e` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r1-92be2570.oMI85FvG`。
+- 后端及网站已上线并回读。领取和树形计算共用 `childRequirements`，真实登录验收清单、目标阅读入口。Android 未发版。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
 - 每日重复事情仍不阻塞阶段目标，且不能单独触发领取；有完成过的一次性子项或已完成子阶段后，即使仍有每日重复事情，也允许手动完成阶段目标。
-- 保留空阶段目标原有手动完成规则；`repeatOnly` 只针对含每日重复后代、没有未完成的非重复子项、没有已完成子阶段、且进度为零的阶段目标。
-- Android 代码改动仅完成 Java 编译验证，未更改版本号或发布 APK；线上服务尚未部署。
+- 保留空阶段手动完成规则。复核后 `repeatOnly` 只看直接子项，非空且全部是每天重复的事情。未完成的一次性子项或子阶段另走 `pending` 判断。
+- Android 代码改动仅完成 Java 编译验证，未更改版本号或发布 APK。网站与服务发布情况见上文。

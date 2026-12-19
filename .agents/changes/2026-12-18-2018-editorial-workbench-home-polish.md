@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-18 20:18:01 +08:00"
 scope: "frontend"
-deploy_status: "local-only"
+deploy_status: "deployed-aliyun"
 base_commit: "e8ceecf"
 summary: "精简首页与登录工作台首屏，统一手机端层级并补齐无障碍和缓存回归"
 files_changed:
@@ -54,12 +54,13 @@ files_changed:
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - **已执行检查**：`npm test`、`npm run check`、`git diff --check` 通过；`test-site-ui.js`、`test-practice-ui.js`、`test-life-ui.js`、`test-continuation-ui.js`、`test-relay-plaza.js` 通过。正式站只读核实当前真实登录态；本地样式预览测 320/390px、桌面，确认无横向溢出、主题可切换和键盘焦点轮廓可见。未写入线上作品、评论或清单。
-- **Git 状态**：基准提交 `e8ceecf`；当前工作区尚未提交，远端 `origin/main` 仍为 `e8ceecf`。
-- **线上部署状态**：`local-only`（尚未发布至阿里云 `39.97.40.93:/var/www/wanderingfiction`；推送并按静态文件白名单部署后须回读文件及 ETag）。
+- **Git 状态**  基准 `e8ceecf`，原始改动已随 `cb4f2c8` 推送至 `origin/main`。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `92be25708e` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r1-92be2570.oMI85FvG`。
+- 首页最终 `home.css?v=4`，移动与桌面图、工作台样式及缓存均已回读验证。详见本次首页与目标交接。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
 - 不要删除原始壁画资源：共享主题仍引用它们；首页使用单独压缩图和独立缓存号。
 - 不得为缩短页首而降低可见主操作和三类积分入口的 44px 触控下限。人生进度条 `#tabBar` 吸顶行为、非编辑时的滚动位置与迟到请求不得改动。
 - 已有未跟踪用户文件 `.workbuddy/` 与 `a-share-daily-review-20261208.html` 不属于本次交付，禁止纳入提交。
-- 仍需完成独立代码审查、提交推送、记录最终 SHA，并按明确文件清单部署后回读 HTML/CSS/图片状态；真实登录态服务端写操作验收不在本次变更范围。
+- 复核、发布和验收已完成，最终版本及验证范围见上文。
