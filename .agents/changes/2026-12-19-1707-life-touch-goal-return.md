@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 17:07:51 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "a31f5d9"
 summary: "优化人生进度条横屏与触控，修复长目录、复盘、商店跳转错位和焦点丢失"
 files_changed:
@@ -34,7 +34,10 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 和 `site-ui`、`continuation-ui`、`collaboration-room`、`relay-reference`、`life-ui`、`practice-ui` 六组浏览器脚本通过。独立账户与隔离 SQLite 覆盖改期、积分、挑选、复盘及多次请求。
 - 本地 Chrome、WebKit 各 7 种视口验证主线、商店、长目录、返回焦点及标题可见，另各 10 种尺寸检查触控边缘、六位数积分、长标题、日期切换及 Escape，覆盖 DPR 1 和 2。两种内核各 4 种视口确认主动滚动和焦点转移可中止待执行的平滑跳转。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `b94713d69d` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r3-b94713d6.yjMMdG24`。
+- 发布前后文件 SHA-256 一致，SQLite 备份和 quick_check 通过。PM2 重载后健康，线上 5 个页面入口和 20 个资源验证一致。life.html 旧 ETag 返回 200，新 ETag 复验 304，四个公开状态接口均通过。
+- 已登录 Chrome 窗口实测 320×568、768×1024、667×375 和 844×390 无横溢，主线、挑选、日期与快加框均高 44px。844×390 清单首项底部 378，点主线后标签栏位于 0、标题位于 136；返回目录活动项可见并聚焦，日常积分打开对应筛选，挑选弹窗关闭后焦点回到入口。未修改任何线上清单、目标、积分或作品。
+- 667×375 时公共页头仍占 94px，勾选框底部为 404px。下一轮核查公共导航高度，保留本轮的控件尺寸。触屏和 WebKit 通过浏览器模拟验证，未接实体手机。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
