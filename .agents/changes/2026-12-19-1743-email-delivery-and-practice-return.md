@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 17:43:54 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "b854a62"
 summary: "注册、绑定与找回均提醒检查垃圾箱，修复小屏登录、练笔分区回跳和墨滴流水不刷新"
 files_changed:
@@ -44,7 +44,10 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 及 site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 浏览器脚本通过。新增登录页、邮件提醒、分区回跳、先查流水再练笔获得奖励及解锁皮肤后查支出的回归。
 - 本地隔离 SQLite 与 Chrome、WebKit 双引擎测试 11 个分区及屏幕组合，480×320 和 320×568 均能看到登录及找回。验证注册、找回与绑定在五种尺寸下的发送前和模拟倒计时，无外发邮件。另压住旧流水请求，发放测试奖励后再放行，列表和余额正确，重复查看不增加请求。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `a1be5aa13f` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r7-a1be5aa1.Y4hFqNcx`。
+- 阿里云发布前备份 SQLite 并通过 quick_check，服务重载后健康。12 个文件与提交一致，5 页旧条件缓存返回 200，新缓存返回 304，22 个资源地址与 4 个服务检查通过。
+- 线上 Chrome 与 WebKit 公开访问五个页面，320、667 和 390 宽均无横溢、脚本错误或资源故障。点击练笔档案分区进入登录，在 480×320 等四档看到完整表单。打开注册及找回表单，提醒均可见。绑定只核对线上 HTML 和本地隔离界面。未发真实邮件、未操作线上账号或作品。
+- 更新后没有可接入的已登录浏览器，真实账号登录回跳、绑定和墨滴操作尚未在线验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
