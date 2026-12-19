@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 19:15:50 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "3975d70"
 summary: "修正邮件验证码收到后仍需第二张图形码的提交阻塞，重发按真实时间倒计时，保留垃圾箱提醒"
 files_changed:
@@ -38,7 +38,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 通过。站内助手用例 8/8。
 - 隔离的 Chromium、WebKit 均复现修前 3 个表单被图形码拦截。修后 6 位码可触发 1 次提交，缺码仍拦截。自测 320×568、390×844、480×320、667×375、1280×720 无横溢。
 - 本地模拟发信成功、失败、重复点击、修改邮箱、返回登录、延迟回执、后台切换、重发和选中旧码。仅隔离数据库和本地邮件测试，未实发。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `6a8f1d7af5` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r16-6a8f1d7a.i1n8mnju`。
+- 备份 SQLite 并通过完整性检查，服务重载后健康接口正常。6 个发布文件 SHA256 一致，旧页面 ETag 200，新 ETag 304，6 个网址及 22 个静态资源、认证配置与助手状态检查通过。
+- Chromium、WebKit 匿名线上访问五页，练笔档案登录回跳提示正确，注册、忘记密码可见垃圾箱提醒，三处 HTML 均保留 6 位邮件码限制，不再要求图形码参与最终提交。无页面异常、资源错误或写请求。原登录窗口不可用，绑定仅核对线上 HTML，真实登录、实际发信与完整线上提交未验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
