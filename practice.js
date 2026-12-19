@@ -63,7 +63,7 @@
     generation: 0,
     history: { items: [], total: 0, hasMore: false, loading: false, stats: null },
     store: { data: null, loading: false, busy: false, projectId: '' },
-    ledger: { items: [], total: 0, hasMore: false, loading: false },
+    ledger: emptyLedger(),
     transfer: { promptId: '', busy: false, conflict: false },
   };
 
@@ -251,17 +251,38 @@
   // ---------- 门禁与会话 ----------
 
   const AUTH_GATE_COPY = {
-    login: {
-      title: '把每一段练笔，写成看得见的成长',
-      hint: '登录后即可开始今日三题或自选出题，AI 五维批改、赚取墨滴兑换全站限定权益。',
-      button: '登录或注册',
+    write: {
+      title: '选一道题，写一段故事',
+      hint: '从每日三题中挑选，也可以自选题材。写完后查看 AI 批改和改稿建议。',
+    },
+    history: {
+      title: '查看练笔档案与成长',
+      hint: '登录后回顾以前写过的题目，查看近期得分和五项能力的变化。',
+    },
+    store: {
+      title: '进入墨滴权益商城',
+      hint: '登录后查看墨滴余额、可兑换的权益和已经获得的奖励。',
+    },
+    ledger: {
+      title: '查看墨滴流水',
+      hint: '登录后按时间查看每笔墨滴收入、支出和变动后的余额。',
     },
     bind: {
       title: '请先绑定主流邮箱',
       hint: '所有账号均须绑定唯一主流邮箱，绑定完成后才能继续使用练笔工坊。正在前往绑定页面…',
-      button: '前往绑定邮箱',
     },
   };
+
+  function requestedTab() {
+    const tab = location.hash.slice(1);
+    return TABS.includes(tab) ? tab : 'write';
+  }
+
+  function loginLink() {
+    const tab = requestedTab();
+    const next = location.hash === '#' + tab ? 'practice.html#' + tab : 'practice.html';
+    return 'wf.html?next=' + encodeURIComponent(next);
+  }
 
   function showGate(mode) {
     const gate = $('authGate');
@@ -271,12 +292,12 @@
     app.classList.add('hidden');
     meta.hidden = true;
     if (!mode) { gate.classList.add('hidden'); return; }
-    const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : 'login'];
+    const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : requestedTab()];
     $('authGateTitle').textContent = copy.title;
     $('authGateHint').textContent = copy.hint;
     const link = $('authGateLoginLink');
-    link.textContent = copy.button;
-    link.setAttribute('href', 'wf.html?next=practice.html');
+    link.textContent = mode === 'bind' ? '前往绑定邮箱' : '登录或注册';
+    link.setAttribute('href', loginLink());
     $('authGateIntro').classList.toggle('hidden', mode === 'bind');
     gate.classList.remove('hidden');
   }
@@ -299,7 +320,7 @@
     state.generatingCustom = false;
     state.history = { items: [], total: 0, hasMore: false, loading: false, stats: null };
     state.store = { data: null, loading: false, busy: false, projectId: '' };
-    state.ledger = { items: [], total: 0, hasMore: false, loading: false };
+    state.ledger = emptyLedger();
     state.tabLoaded = { write: false, history: false, store: false, ledger: false };
     state.transfer = { promptId: '', busy: false, conflict: false };
     const containers = ['dailyList', 'customList', 'workbenchPrompt', 'reportTabs', 'reportBody', 'reportActions',
@@ -359,12 +380,11 @@
     state.user = me.user || null;
     state.overviewPractice = (me.overview && me.overview.practice) || null;
     const balance = me.inkBalance !== undefined ? me.inkBalance : (state.overviewPractice && state.overviewPractice.inkBalance);
-    state.inkBalance = Number(balance) || 0;
+    updateInkBalance(balance || 0);
     showGate(null);
     $('practiceApp').classList.remove('hidden');
     $('bannerMeta').hidden = false;
     document.body.classList.add('practice-ready');
-    renderInkPill();
     updateWhoami();
     restoreTabFromHash();
     loadHome();
@@ -388,7 +408,7 @@
         state.user = null;
         showGate('bind');
         $('whoami').textContent = ((me.user && me.user.username) || '当前账号') + '（待绑定邮箱）';
-        window.location.href = 'wf.html?next=practice.html';
+        window.location.href = loginLink();
         return;
       }
       enterApp(me);
@@ -407,6 +427,7 @@
     if (checkingAccount || !state.me) return;
     checkingAccount = true;
     try {
+      const previousBalance = state.inkBalance;
       const me = await api('/auth/me', { readGroup: 'account-check' });
       const site = window.WF_SITE_CONFIG || {};
       const previous = typeof site.currentAccount === 'function' ? site.currentAccount() : null;
@@ -427,7 +448,7 @@
           state.user = null;
           showGate('bind');
           $('whoami').textContent = ((me.user && me.user.username) || '当前账号') + '（待绑定邮箱）';
-          window.location.href = 'wf.html?next=practice.html';
+          window.location.href = loginLink();
           return;
         }
         state.user = me.user || null;
@@ -435,10 +456,7 @@
         return;
       }
       // 同一账号：保留当前输入与界面，只同步站点会话状态与余额。
-      if (me.inkBalance !== undefined) {
-        state.inkBalance = Number(me.inkBalance) || 0;
-        renderInkPill();
-      }
+      if (state.inkBalance === previousBalance) updateInkBalance(me.inkBalance);
       if (typeof site.announceSession === 'function') site.announceSession(me);
     } catch (error) {
       if (!quiet) toast('暂时无法确认登录状态，请稍后重试', true);
@@ -447,9 +465,29 @@
     }
   }
 
-  function renderInkPill() {
+  function emptyLedger() {
+    return { items: [], total: 0, hasMore: false, loading: false };
+  }
+
+  function updateInkBalance(value, { fromStore = false } = {}) {
+    if (value === undefined) return;
+    const next = Number(value) || 0;
+    const changed = next !== state.inkBalance;
+    state.inkBalance = next;
+    if (state.home) state.home.inkBalance = next;
     const el = $('inkBalanceValue');
-    if (el) el.textContent = toLocale(state.inkBalance);
+    if (el) el.textContent = toLocale(next);
+    if (!changed) return;
+    // 收支会改变分页起点，旧请求即使稍后到达也不能接回旧列表。
+    if (state.tabLoaded.ledger || state.ledger.loading) {
+      state.ledger = emptyLedger();
+      state.tabLoaded.ledger = false;
+      if (state.activeTab === 'ledger') loadLedger(true);
+    }
+    if (!fromStore && state.store.data) {
+      state.tabLoaded.store = false;
+      if (state.activeTab === 'store' && !state.store.busy) loadStore();
+    }
   }
 
   function renderQuota() {
@@ -517,9 +555,7 @@
   }
 
   function restoreTabFromHash() {
-    const hash = String(location.hash || '').replace(/^#/, '');
-    const tab = TABS.includes(hash) ? hash : 'write';
-    activateTab(tab, { updateHash: false });
+    activateTab(requestedTab(), { updateHash: false });
   }
 
   // ---------- 今日练笔：首页与题目卡 ----------
@@ -649,14 +685,14 @@
       list.replaceChildren(...Array.from({ length: 3 }, () => node('div', { class: 'prompt-placeholder', 'aria-hidden': 'true' })));
     }
     try {
+      const previousBalance = state.inkBalance;
       const data = await api('/practice/home', { readGroup: 'home' });
       state.home = data;
       state.constraints = Object.assign({ minChars: 100, maxChars: 1500, maxAttempts: 3 }, data.constraints || {});
       state.catalogs = Object.assign({ genres: [], skills: [], difficulties: [] }, data.catalogs || {});
-      state.inkBalance = Number(data.inkBalance !== undefined ? data.inkBalance : state.inkBalance) || 0;
+      if (state.inkBalance === previousBalance) updateInkBalance(data.inkBalance);
       state.dailyAiUsage = data.dailyAiUsage || null;
       state.tabLoaded.write = true;
-      renderInkPill();
       renderQuota();
       fillCustomCatalogs();
       keepReadingPosition(() => {
@@ -868,13 +904,13 @@
     // 只在用户选题时定位。网络慢、切分区或已返回列表时，回包不再改变焦点与滚动位置。
     scrollToWorkbench();
     try {
+      const previousBalance = state.inkBalance;
       const data = await api('/practice/prompts/' + encodeURIComponent(promptId), { readGroup: 'prompt' });
       if (requestId !== state.promptRequest || state.selectedPromptId !== promptId) return;
       holder.removeAttribute('aria-busy');
       state.detail = data;
-      state.inkBalance = Number(data.inkBalance !== undefined ? data.inkBalance : state.inkBalance) || 0;
+      if (state.inkBalance === previousBalance) updateInkBalance(data.inkBalance);
       state.dailyAiUsage = data.dailyAiUsage || state.dailyAiUsage;
-      renderInkPill();
       renderQuota();
       renderWorkbench();
     } catch (error) {
@@ -1164,10 +1200,8 @@
     try {
       const data = await api('/practice/prompts/' + encodeURIComponent(promptId) + '/submit', { method: 'POST', body: { content } });
       const attempt = data.attempt;
-      state.inkBalance = Number(data.inkBalance !== undefined ? data.inkBalance : state.inkBalance) || 0;
+      updateInkBalance(data.inkBalance);
       state.dailyAiUsage = data.dailyAiUsage || state.dailyAiUsage;
-      if (state.home) state.home.inkBalance = state.inkBalance;
-      renderInkPill();
       renderQuota();
       updateHomeSession(promptId, data.session);
       if (state.detail && state.selectedPromptId === promptId) {
@@ -1766,17 +1800,19 @@
     }
     const pid = projectId !== undefined ? projectId : store.projectId;
     try {
+      const previousBalance = state.inkBalance;
       const data = await api('/ink/store' + (pid ? '?projectId=' + encodeURIComponent(pid) : ''), { readGroup: 'store' });
+      if (store !== state.store) return;
       store.loading = false;
+      if (state.inkBalance !== previousBalance) return loadStore(pid);
       store.data = data;
       store.projectId = (data.project && data.project.id) || pid || '';
-      state.inkBalance = Number(data.account && data.account.balance) || 0;
-      if (state.home) state.home.inkBalance = state.inkBalance;
+      updateInkBalance(data.account?.balance, { fromStore: true });
       if (typeof SITE.setUnlockedThemes === 'function') SITE.setUnlockedThemes(data.unlockedKeys || []);
       state.tabLoaded.store = true;
-      renderInkPill();
       renderStore();
     } catch (error) {
+      if (store !== state.store) return;
       store.loading = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       const box = clear($('storeNotice'));
@@ -1914,11 +1950,9 @@
     renderStore();
     try {
       const data = await api('/ink/perks/unlock', { method: 'POST', body: { perkKey: perk.key } });
-      state.inkBalance = Number(data.inkBalance !== undefined ? data.inkBalance : state.inkBalance) || 0;
-      if (state.home) state.home.inkBalance = state.inkBalance;
+      updateInkBalance(data.inkBalance);
       if (state.store.data && Array.isArray(data.unlockedKeys)) state.store.data.unlockedKeys = data.unlockedKeys;
       if (typeof SITE.setUnlockedThemes === 'function') SITE.setUnlockedThemes(data.unlockedKeys || []);
-      renderInkPill();
       toast('已解锁「' + perk.title + '」，消耗 ' + perk.costInk + ' 墨滴');
       state.store.busy = false;
       await loadStore(state.store.projectId);
@@ -2179,9 +2213,7 @@
     renderBoostDetail();
     try {
       const data = await api('/projects/' + encodeURIComponent(projectId) + '/boost', { method: 'POST', body: { tierKey: tier.key } });
-      state.inkBalance = Number(data.inkBalance !== undefined ? data.inkBalance : state.inkBalance) || 0;
-      if (state.home) state.home.inkBalance = state.inkBalance;
-      renderInkPill();
+      updateInkBalance(data.inkBalance);
       toast('已为作品使用「' + tier.title + '」');
       state.store.busy = false;
       state.store.projectId = projectId;
@@ -2214,12 +2246,15 @@
     moreBtn.disabled = true;
     if (reset) {
       l.items = [];
+      clear($('ledgerList'));
+      $('ledgerMeta').textContent = '';
       moreBtn.hidden = true;
     }
     $('ledgerStatus').textContent = reset ? '正在读取墨滴流水…' : '正在加载更多…';
     const offset = reset ? 0 : l.items.length;
     try {
       const data = await api('/ink/ledger?limit=20&offset=' + offset, { readGroup: 'ledger' });
+      if (l !== state.ledger) return;
       l.loading = false;
       l.total = Number(data.total) || 0;
       l.hasMore = Boolean(data.hasMore);
@@ -2231,10 +2266,11 @@
       moreBtn.textContent = '加载更多';
       renderLedger();
     } catch (error) {
+      if (l !== state.ledger) return;
       l.loading = false;
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       $('ledgerStatus').textContent = '墨滴流水加载失败：' + userErrorMessage(error);
-      renderLedger();
+      if (!reset) renderLedger();
       moreBtn.hidden = false;
       moreBtn.disabled = false;
       moreBtn.textContent = '重试加载';
@@ -2330,8 +2366,11 @@
       if (button) button.focus({ preventScroll: true });
     });
     window.addEventListener('hashchange', () => {
-      const hash = String(location.hash || '').replace(/^#/, '');
-      const tab = TABS.includes(hash) ? hash : 'write';
+      if (!state.user || $('practiceApp').classList.contains('hidden')) {
+        if (!$('authGate').classList.contains('hidden')) showGate(state.me?.emailBindRequired ? 'bind' : 'login');
+        return;
+      }
+      const tab = requestedTab();
       if (tab !== state.activeTab) activateTab(tab, { updateHash: false });
     });
 

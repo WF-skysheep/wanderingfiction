@@ -100,6 +100,13 @@ async function exercise(today, admin) {
 
   await load('wf.html', '#loginForm');
   check(!visible('#registerForm') && !calls('auth/config') && !calls('auth/captcha'), '普通登录不预取注册资源');
+  for (const prefix of ['reg', 'bind', 'reset']) {
+    const field = q('#' + prefix + 'EmailCode');
+    const hint = doc().getElementById(field.getAttribute('aria-describedby'));
+    check(hint && hint === field.closest('.code-row').nextElementSibling &&
+      hint.textContent.includes('验证邮件可能在垃圾箱里') && hint.textContent.includes('10 分钟'),
+      prefix + ' 验证码输入处应关联垃圾箱提醒及有效期');
+  }
   q('#appearanceToggle').click();
   check(theme() === 'paper', '切换纸色');
   const account = { username: 'site_ui', password: crypto.randomUUID() };
@@ -113,6 +120,7 @@ async function exercise(today, admin) {
   check(q('#loginPass').type === 'password' && q('#loginPass').value === account.password, '切换表单重遮密码并保留输入');
   q('#btnShowReset').click();
   await until(() => calls('auth/captcha') === 1, '打开找回表单才请求验证码');
+  check(visible('#resetEmailCodeHint'), '找回账号时在发送前就能看到收件提醒');
   q('#btnBackToLogin').click();
   check(doc().activeElement === q('#loginUser'), '返回登录恢复焦点');
   await post('auth/register', account);

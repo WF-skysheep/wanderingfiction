@@ -13,10 +13,10 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=42">
+  <link rel="stylesheet" href="./wf.css?v=43">
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
-  <link rel="stylesheet" href="./site-writing.css?v=20261219-nav1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261219-entry1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=6"></script>
@@ -72,11 +72,13 @@
     </section>
 
     <section id="authArea" class="auth card account-panel hidden" aria-label="账号">
-      <div class="auth-choices" id="authChoices" role="group" aria-label="账号操作">
-        <button type="button" id="showLogin" aria-controls="loginPanel" aria-pressed="true">登录</button>
-        <button type="button" id="showRegister" aria-controls="registerPanel" aria-pressed="false">注册</button>
+      <div class="auth-heading">
+        <div class="auth-choices" id="authChoices" role="group" aria-label="账号操作">
+          <button type="button" id="showLogin" aria-controls="loginPanel" aria-pressed="true">登录</button>
+          <button type="button" id="showRegister" aria-controls="registerPanel" aria-pressed="false">注册</button>
+        </div>
+        <p id="loginDestination" class="muted" hidden></p>
       </div>
-      <p id="loginDestination" class="muted" hidden></p>
       <div id="loginPanel">
         <form id="loginForm" class="row" method="post" aria-label="登录">
           <label for="loginUser">用户名或已绑定邮箱</label>
@@ -88,10 +90,12 @@
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
             </button>
           </span>
-          <button id="doLogin" type="submit">登录</button>
+          <div class="login-actions">
+            <button id="doLogin" type="submit">登录</button>
+            <button id="btnShowReset" class="auth-switch" type="button" aria-controls="resetPasswordPanel" aria-expanded="false">忘记账号或密码？</button>
+          </div>
           <p id="loginStatus" class="auth-status" role="status"></p>
         </form>
-        <button id="btnShowReset" class="auth-switch" type="button" aria-controls="resetPasswordPanel" aria-expanded="false">忘记账号或密码？</button>
         <div id="resetPasswordPanel" class="reset-panel hidden">
           <h2>找回账号或密码</h2>
           <p class="muted">我们会把用户名和 6 位重置验证码发到绑定邮箱。</p>
@@ -104,9 +108,10 @@
               <input id="resetCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
             </div>
             <div class="code-row">
-              <input id="resetEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+              <input id="resetEmailCode" aria-describedby="resetEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
               <button id="btnSendResetCode" type="button">发送验证码</button>
             </div>
+            <p id="resetEmailCodeHint" class="muted email-hint">验证码 10 分钟内有效。<span>验证邮件可能在垃圾箱里。</span></p>
             <label for="resetNewPass">新密码</label>
             <span class="password-field">
               <input id="resetNewPass" name="newPassword" type="password" autocomplete="new-password" aria-label="新密码，至少 6 位" placeholder="至少 6 位" minlength="6" required />
@@ -140,10 +145,10 @@
               <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
             </div>
             <div class="code-row">
-              <input id="regEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+              <input id="regEmailCode" aria-describedby="regEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
               <button id="btnSendRegCode" type="button">发送验证码</button>
             </div>
-            <p class="muted email-hint">每个邮箱仅能绑定一个账号，绑定后无法更换。邮件验证码 10 分钟内有效。</p>
+            <p id="regEmailCodeHint" class="muted email-hint">验证码 10 分钟内有效。<span>验证邮件可能在垃圾箱里。</span><br>每个邮箱限绑一个账号，绑定后无法更换。</p>
           </div>
           <button id="doRegister" type="submit">注册并登录</button>
           <p id="registerStatus" class="auth-status" role="status"></p>
@@ -163,10 +168,10 @@
           <input id="bindCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" required />
         </div>
         <div class="code-row">
-          <input id="bindEmailCode" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
+          <input id="bindEmailCode" aria-describedby="bindEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
           <button id="btnSendBindCode" type="button">发送验证码</button>
         </div>
-        <p class="muted email-hint">绑定后邮箱不可更换或解绑，验证码 10 分钟内有效。</p>
+        <p id="bindEmailCodeHint" class="muted email-hint">验证码 10 分钟内有效。<span>验证邮件可能在垃圾箱里。</span><br>绑定后邮箱不可更换或解绑。</p>
         <button id="doBindEmail" type="submit">确认绑定并继续使用</button>
         <p id="bindEmailStatus" class="auth-status" role="status"></p>
       </form>
@@ -561,6 +566,6 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=49"></script>
+  <script defer src="./wf.js?v=50"></script>
 </body>
 </html>

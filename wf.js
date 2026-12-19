@@ -5493,9 +5493,8 @@ async function submitAuth(event) {
       await bootstrap();
       return;
     }
-    const nextPage = new URLSearchParams(location.search).get('next') || '';
-    if (/^(life\.html|worldbook\.html|practice\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
-      location.href = './' + nextPage;
+    if (authDestination) {
+      location.replace(authDestination.url);
       return;
     }
     await bootstrap();
@@ -5687,7 +5686,7 @@ async function sendEmailCode(kind) {
       method: 'POST',
       body: { email, purpose: panel.purpose, captchaId, captchaAnswer },
     });
-    statusNode.textContent = '验证码已发送，请查收邮件（10 分钟内有效）';
+    statusNode.textContent = '验证码已发送，请查收邮件。';
     answerInput.value = '';
     startSendCooldown(kind, result?.cooldownSeconds || 60);
   } catch (error) {
@@ -5750,16 +5749,29 @@ async function showAuthPanel(registering) {
     await loadCaptcha('reg');
   }
 }
-const authDestination = (new URLSearchParams(location.search).get('next') || '').split('?')[0];
-const AUTH_DESTINATION_LABELS = {
-  'life.html': '登录后返回人生进度条',
-  'worldbook.html': '登录后返回个人归档',
-  'practice.html': '登录后返回练笔工坊',
-};
-if (AUTH_DESTINATION_LABELS[authDestination]) {
-  el('loginDestination').textContent = AUTH_DESTINATION_LABELS[authDestination];
+// 登录、注册和邮箱绑定共用同一份站内回跳目标和提示。
+function getAuthDestination() {
+  const next = new URLSearchParams(location.search).get('next') || '';
+  const labels = {
+    'life.html': '人生进度条',
+    'worldbook.html': '个人归档',
+    'practice.html': '练笔工坊',
+    'practice.html#write': '今日练笔',
+    'practice.html#history': '练笔档案与成长',
+    'practice.html#store': '墨滴权益商城',
+    'practice.html#ledger': '墨滴流水',
+  };
+  const page = /^(life\.html|worldbook\.html|practice\.html)(?:\?[a-zA-Z0-9_=&%-]+)?$/.exec(next);
+  const key = page ? page[1] : next;
+  if (!Object.prototype.hasOwnProperty.call(labels, key)) return null;
+  return { url: './' + next, label: labels[key] };
+}
+const authDestination = getAuthDestination();
+if (authDestination) {
+  el('loginDestination').textContent = '登录后返回' + authDestination.label;
   el('loginDestination').hidden = false;
 }
+
 el('showLogin').onclick = () => showAuthPanel(false);
 el('showRegister').onclick = () => showAuthPanel(true);
 el('btnShowReset').onclick = () => showResetPanel(true);
@@ -5830,9 +5842,8 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
     el('bindEmailCode').value = '';
     el('bindCaptchaAnswer').value = '';
     // 绑定成功后按 ?next= 无缝回跳来源页；否则直接丝滑进入写作区
-    const nextPage = new URLSearchParams(location.search).get('next') || '';
-    if (/^(life\.html|worldbook\.html|practice\.html)(\?[a-zA-Z0-9_=&%-]+)?$/.test(nextPage)) {
-      location.href = './' + nextPage;
+    if (authDestination) {
+      location.replace(authDestination.url);
       return;
     }
     await bootstrap();

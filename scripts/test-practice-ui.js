@@ -108,9 +108,45 @@ async function exercise(account, other, texts) {
   check(q('#authGateLoginLink').getAttribute('href') === 'wf.html?next=practice.html', '门禁按钮应跳登录并回跳');
   check(qa('.home-nav a').length === 3, '主导航应为三个一级入口');
 
-  // ── 2. 登录后进入练笔工坊 ──
-  await api('auth/login', 'POST', account);
-  await load('practice.html', '#tabBar', 390, 844);
+  // ── 2. 访客切换分区后，经过登录页仍然回到选择的分区 ──
+  frame.width = 667;
+  frame.height = 375;
+  frame.contentWindow.location.hash = '#history';
+  await until(() => text('#authGateTitle').includes('档案'), '分区链接应解释登录后可以看到的内容');
+  frame.contentWindow.location.hash = '#ledger';
+  await until(() => text('#authGateTitle').includes('流水'), '访客切换分区时应更新文案');
+  check(q('#authGateLoginLink').getAttribute('href') === 'wf.html?next=practice.html%23ledger', '保留流水分区');
+  check(!frame.contentWindow.performance.getEntriesByType('resource')
+    .some(entry => new URL(entry.name).pathname.startsWith('/wf/api/practice/')), '访客不请求练笔业务数据');
+  check(q('#authGateLoginLink').offsetHeight >= 44, '横屏访客登录入口应方便触摸');
+  q('#authGateLoginLink').click();
+  await until(() => visible('#loginForm'), '进入登录页');
+  check(text('#loginDestination') === '登录后返回墨滴流水', '在登录前告知返回位置');
+  for (const [width, height] of [[667, 375], [568, 320], [480, 320], [320, 568]]) {
+    frame.width = width;
+    frame.height = height;
+    await tick();
+    check(doc().documentElement.scrollWidth <= width, width + ' 登录页横向溢出');
+    for (const id of ['showRegister', 'loginUser', 'loginPass', 'doLogin', 'btnShowReset']) {
+      const rect = q('#' + id).getBoundingClientRect();
+      check(rect.height >= 44 && rect.top >= 0 && rect.bottom <= height, width + ' 登录首屏应能操作 ' + id);
+    }
+  }
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginForm').requestSubmit();
+  await until(() => q('#tab-ledger')?.getAttribute('aria-selected') === 'true', '表单登录后应回到流水');
+  check(frame.contentWindow.location.hash === '#ledger', '保留登录前请求的分区');
+  await until(() => visible('#ledgerList .empty-state'), '练笔前应读到空流水');
+  q('#tab-store').click();
+  const storeBalance = () => Number(text('#inkAccountCard strong').replace(/[^\d]/g, ''));
+  await until(() => storeBalance() === 3000, '练笔前查看商城余额');
+  frame.width = 390;
+  frame.height = 844;
+  q('#tab-write').click();
+  await until(() => visible('#panel-write'), '切换至今日练笔');
+  await tick();
+  check(doc().documentElement.scrollWidth <= 390, '练笔工坊手机竖屏横向溢出');
   check(!visible('#authGate'), '登录后应隐藏门禁');
   check(qa('#tabBar .tab').length === 4, '应有四个主标签');
   const practiceBanner = q('.practice-banner');
@@ -343,9 +379,12 @@ async function exercise(account, other, texts) {
   check(visible('#panel-history') && doc().activeElement === selectedRecord(), '返回档案时恢复原记录的键盘焦点');
   q('#tab-ledger').click();
   await until(() => qa('#ledgerList li').length >= 2, '墨滴流水应有记录');
+  const lastBalance = () => Number(text('#ledgerList .ledger-balance').replace(/[^\d]/g, ''));
+  check(lastBalance() === ink(), '从空流水去练笔获得奖励后首条记录应反映新余额');
 
   // ── 8. 墨滴商城：解锁限定皮肤并跨页同步 ──
   q('#tab-store').click();
+  await until(() => storeBalance() === ink() && ink() > 3000, '已浏览的商城应反映练笔后的新余额');
   await until(() => qa('#themeStore .perk-card').length === 6, '应展示 2 套内置 + 4 套限定皮肤');
   buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '解锁').click();
   await until(() => q('#confirmDialog').open, '解锁应弹出确认');
@@ -355,6 +394,8 @@ async function exercise(account, other, texts) {
   buttonByText(q('#themeStore .perk-card[data-perk-key="celadon"]'), '立即应用').click();
   await until(() => theme() === 'celadon', '应即时换肤');
   check(doc().documentElement.scrollWidth <= 390, '换肤后不应横向溢出');
+  q('#tab-ledger').click();
+  await until(() => lastBalance() === ink() && visible('#ledgerList li:first-child .is-minus'), '解锁后流水应显示本次支出');
   await load('index.html', '.home-button', 390, 844);
   check(theme() === 'celadon', '首页应同步限定皮肤');
   check(qa('.home-button').length === 3, '首页应有三个入口');
