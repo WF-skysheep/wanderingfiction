@@ -676,6 +676,7 @@ async function refreshLobby({ firstPageOnly = false } = {}) {
     if (generation !== lobbyGeneration) return;
     lobbyLoading = false;
     lobbyFailed = true;
+    if (!state.selectedProjectId) el('projectDetail').innerHTML = '<p class="muted">请在项目大厅重新加载作品。</p>';
     renderProjectBriefList();
     return;
   }

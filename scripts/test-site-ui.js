@@ -569,11 +569,37 @@ async function exercise(today, admin) {
       Math.abs(q('#lifeApp').getBoundingClientRect().top) <= 1, '转屏后复盘首行应保留在吸顶栏下方');
     checkMasthead();
   }
+  // 桌面首屏等待会话时沿用工作区网格，不能提前露出访客表单或个人数据。
+  frame.width = 1280;
+  frame.height = 800;
+  for (const page of ['wf', 'practice', 'life']) {
+    await hold('me');
+    await new Promise(resolve => { frame.onload = resolve; frame.src = '/' + page + '.html'; });
+    await until(() => visible('#whoami'), page + ' 等待会话提示');
+    const main = q('#main');
+    const line = () => q('.writing-page-banner h1').getBoundingClientRect().top - main.getBoundingClientRect().top;
+    const banner = line();
+    const shell = getComputedStyle(main);
+    const row = getComputedStyle(main, '::before');
+    check(shell.display === 'grid' && row.height === '48px' && row.pointerEvents === 'none' &&
+      !visible('.account-panel') && !visible('.module-area') && !calls('projects') && !calls('practice/home') && !calls('life/tree'),
+      page + ' 只预留导航，不提前加载业务');
+    const titleRow = parseFloat(shell.gridTemplateRows) + parseFloat(shell.rowGap);
+    await hold('release');
+    await until(() => visible('.module-nav'), page + ' 会话就绪显示工作区');
+    const nav = q('.module-nav').getBoundingClientRect().top - main.getBoundingClientRect().top;
+    check(Math.abs(banner - line()) <= 2 && Math.abs(titleRow - nav) <= 1 &&
+      getComputedStyle(main, '::before').content === 'none', page + ' 标题和操作行落在原位置');
+  }
+  frame.width = 360;
+  frame.height = 740;
   const novelName = '来自链接的书' + 'W'.repeat(74);
   const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
   await hold('projects');
   await load('wf.html?project=' + novel.projectId, '.js-reader');
   await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链不必等待慢书架');
+  const shelfOffset = () => q('#projectBriefList').getBoundingClientRect().top - q('#lobbyShelf').getBoundingClientRect().top;
+  const pendingShelf = shelfOffset();
   doc().documentElement.style.overflowAnchor = 'none';
   const storyTop = () => q('#projectDetailPanel').getBoundingClientRect().top;
   const firstTop = storyTop();
@@ -584,6 +610,7 @@ async function exercise(today, admin) {
   await hold('release');
   await until(() => visible('.project-brief') && !q('#writingAwardStrip').hasAttribute('aria-busy'), '其余内容就绪');
   await tick();
+  check(Math.abs(shelfOffset() - pendingShelf) <= 1, '加载提示退出时第一本书保持原位');
   check(Math.abs(storyTop() - firstTop) <= 2, '书架迟到不推动已可读的正文');
   for (const [width, height] of [[667, 375], [360, 740]]) {
     frame.width = width;
@@ -1047,6 +1074,7 @@ async function main() {
       } else {
         const key = req.params.key;
         const path = key === 'assistant' ? '/wf/api/assistant/chat'
+          : key === 'me' ? '/wf/api/auth/me'
           : key.startsWith('story-') ? '/wf/api/projects/' + key.slice(6)
           : key === 'tree' ? '/wf/api/life/tree' : '/wf/api/projects';
         held = { path };

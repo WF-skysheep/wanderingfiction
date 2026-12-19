@@ -811,6 +811,64 @@ body #main:has(.account-panel:not(.hidden)) {
   --module-title-size: clamp(22px, 2.1vw, 28px);
 }
 
+/* 会话校验与工作区使用同一个标题起点。保持真实内容隐藏，避免先显示访客横幅。 */
+:root[data-session-state="pending"] #main:has(> .module-area.hidden) .writing-page-banner {
+  order: -3;
+  margin: 0;
+  padding: 0;
+}
+:root[data-session-state="pending"] #main:has(> .module-area.hidden) .writing-page-banner h1 {
+  font-size: var(--module-title-size);
+}
+:root[data-session-state="pending"] #main:has(> .module-area.hidden) #whoami {
+  margin: 0;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+:root[data-session-state="pending"] #main:has(> .module-area.hidden) :is(.topbar .brand, .hero-top, .hero-top > div:first-child) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-height: 44px;
+  width: 100%;
+}
+:root[data-session-state="pending"] #main:has(> .module-area.hidden)::before {
+  content: "";
+  order: -1;
+  grid-area: 2 / 1;
+  height: 48px;
+  pointer-events: none;
+  border-radius: var(--wf-radius-md);
+  background: linear-gradient(to right, transparent 18%, var(--wf-border) 18% 82%, transparent 82%) 0 center / 25% 10px repeat-x,
+    var(--wf-panel);
+}
+/* 竖屏进度行在导航上方，桌面在导航右侧。这里不放真实按钮或账户数据。 */
+@media (max-width: 720px) and (min-height: 501px), (min-width: 980px) and (min-height: 501px) {
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden)::after {
+    content: "";
+    order: -2;
+    grid-area: 2 / 2;
+    justify-self: end;
+    width: min(100%, 22rem);
+    height: 48px;
+    pointer-events: none;
+    border-radius: var(--wf-radius-md);
+    background: linear-gradient(to right, transparent 15%, var(--wf-border) 15% 85%, transparent 85%) 0 center / calc(100% / 3) 8px repeat-x,
+      var(--wf-panel);
+  }
+}
+@media (max-width: 720px) and (min-height: 501px) {
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden) { gap: 4px; }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden)::after { height: 46px; width: 100%; }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden)::before { margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-session-state="pending"] .writing-page #whoami::before { animation: none; }
+}
+
 /* 三个工作区共用四栏。小说快捷操作打开弹窗，只有页内分区吸顶并标记选中。 */
 .writing-page .module-nav {
   display: grid;
@@ -932,6 +990,7 @@ body.writing-page[data-wf-page] .module-nav > button:focus-visible {
 /* 账号与标题同一行，左侧功能、右侧进度共用第二行。
    保留分区容器在导航起点的真实坐标，供 site-tabs 和作品恢复阅读位置。 */
 @media (min-width: 980px) and (min-height: 501px) {
+  :root[data-session-state="pending"] body.writing-page #main:has(> .module-area.hidden),
   body.writing-page #main:has(> .module-area:not(.hidden)) {
     --module-width: clamp(508px, 51%, 608px);
     display: grid;
@@ -942,7 +1001,9 @@ body.writing-page[data-wf-page] .module-nav > button:focus-visible {
     gap: 12px 16px;
     margin-top: 16px;
   }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden) .topbar.writing-page-banner,
   #main:has(> .module-area:not(.hidden)) .topbar.writing-page-banner { display: contents; }
+  :root[data-session-state="pending"] #main:has(> .module-area.hidden) :is(.topbar .brand, .writing-page-banner.hero),
   #main:has(> .module-area:not(.hidden)) :is(.writing-page-banner.hero, .topbar .brand) {
     grid-column: 1 / -1;
     display: flex;

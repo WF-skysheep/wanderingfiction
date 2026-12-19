@@ -315,16 +315,26 @@ button[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; box-shad
 @media (max-width: 720px), (max-width: 940px) and (max-height: 500px) {
   #writingAwardStrip[aria-busy="true"] { min-height: 46px; }
 }
+.lobby-pending #lobbyShelf:has(#projectBriefList:empty) { position: relative; }
+.lobby-pending #lobbyShelf:has(#projectBriefList:empty) #lobbyStatus {
+  position: absolute;
+  inset-inline: 0;
+  margin: 0;
+}
 .lobby-pending #projectBriefList:empty {
   height: clamp(288px, 55svh, 504px);
+  padding-top: 2rem;
   background:
     linear-gradient(transparent 12px, var(--wf-border) 12px 24px, transparent 24px) 12px 0 / 52% 72px repeat-y,
     linear-gradient(transparent 34px, var(--wf-border) 34px 42px, transparent 42px) 12px 0 / 35% 72px repeat-y;
+  background-origin: content-box;
+  background-clip: content-box;
 }
 .story-entry #projectDetailPanel {
   min-height: calc(100svh - 30px);
   min-height: calc(100dvh - 30px);
 }
+.story-loading { margin: 0; }
 .story-loading::after {
   content: "";
   display: block;
@@ -659,7 +669,7 @@ input:focus, select:focus, textarea:focus {
 #projectDetailPanel { scroll-margin-top: 10px; }
 @media (min-width: 980px) {
   #appArea:not(.shelf-expanded) #returnProjectList { display: none; }
-  #appArea:not(.shelf-expanded) #projectDetailPanel:has(.project) > .project-detail-heading {
+  #appArea:not(.shelf-expanded) #projectDetailPanel:has(.project, .story-loading) > .project-detail-heading {
     position: absolute;
     width: 1px;
     height: 1px;
