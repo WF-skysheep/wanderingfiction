@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-19 23:18:20 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "bdad7b9"
 summary: "对齐消息中心的操作列，支持单条已读，翻页失败保留内容并修正迟到回执"
 files_changed:
@@ -37,7 +37,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test`、site-ui、continuation-ui、collaboration-room、relay-reference、life-ui、practice-ui 均通过。恢复了重构中遗漏的通知直接调用路径，原有评论定位及旧回执检查通过。
 - 隔离 SQLite + Chromium、WebKit 验证两主题、常规和减少动效、长标题和 270 条消息、空列表、320–1440px 和短横屏。相同数据下首屏完整条数在 1280×800 由 3 到 6，390×844 由 3 到 4，568×320 由 0 到 2。
 - 模拟翻页失败、单条或全部写入失败、快速连击、末页仅一条、写入成功后补页失败、关闭重开、读写交错。验证保留 669px 滚动、写入一次、旧跳转失效、未读数与回读一致、Esc 关闭并还焦。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `437d4f4cb4` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r32-437d4f4c.yGG0MiEx`。
+- 发布前核对文件版本，线上 SQLite 备份完成并通过 quick_check。PM2 重载后本机及公网健康通过。发布 6 个文件哈希一致，6 个入口地址与 22 个静态资源 URL 和提交一致。`wf.html` 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书的手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。无脚本和静态资源错误。没有可用的线上真实登录，登录后流程及实际发信未作线上验收。未动线上作品、评论或账户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
