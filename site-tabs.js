@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const app = document.getElementById('tabBar')?.parentElement;
+  const app = document.querySelector('.module-nav[role=tablist]')?.parentElement;
   if (!app || typeof ResizeObserver !== 'function') return;
 
   const anchor = app.querySelector('[data-tab-anchor]');
@@ -41,7 +41,7 @@
     const changed = previous && (width !== previous.width || Math.abs(offset - previous.offset) > 1);
     const focused = document.activeElement;
     if (changed && !focused?.matches('input, textarea, select, [contenteditable]') &&
-        !document.querySelector('dialog[open], .modal-mask:not(.hidden)')) {
+        !document.querySelector('dialog[open], .modal-mask:not(dialog):not(.hidden)')) {
       const opening = approaching && focused === anchor;
       const atTitle = previous.reading !== null && Math.abs(window.scrollY - previous.reading) <= 10;
       if (reading !== null && (opening || atTitle) && (focused === anchor || !anchor.contains(focused))) {

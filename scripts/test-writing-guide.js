@@ -31,15 +31,16 @@ test('网页三大入口和桌面、手机导航与实际顺序相符', async ()
     assert.match(text, /我的作品.*24 部.*加载更多作品/);
   }
   for (const text of [CORE_GUIDE, await ask('在哪里看最新段落？')]) {
-    assert.match(text, /看最新段落.*全站新鲜接力流.*回到待续/);
+    assert.match(text, /看最新段落.*最新段落.*回到待续/);
     assert.match(text, /去接力.*不会自动锁笔/);
   }
   for (const text of [CORE_GUIDE, await ask('如何从追更列表继续阅读？')]) {
     assert.match(text, /继续阅读.*直接打开沉浸阅读.*阅读进度.*关闭后回到追更列表/);
     assert.match(text, /书名.*详情.*取消追更.*看动态.*回到追更.*单独重试/);
   }
+  assert.match(await ask('个人资料在哪里？'), /右上角.*账号.*个人资料.*退出登录/);
   const question = '接力广场有什么？';
-  assert.match(await ask(question), /接力广场.*追更动态.*我的作品.*个人资料.*四个标签/);
+  assert.match(await ask(question), /作品大厅.*接力广场.*追更动态.*我的作品.*账号.*个人资料/s);
   assert.match(await provider.answerSiteAssistant({ question, android: true }), /追更与动态.*我的.*三个标签/);
 });
 

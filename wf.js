@@ -156,11 +156,19 @@ async function bootstrap() {
   authVisible(me.loggedIn);
   renderWhoami();
   if (!me.loggedIn) return;
-  el('msgDot').classList.toggle('show', me.unreadCount > 0);
+  el('msgDot')?.classList.toggle('show', me.unreadCount > 0);
   const openOpeningRequested = consumeOpenOpeningParam();
 
   const params = new URLSearchParams(location.search);
   const requestedProjectId = params.get('project') || '';
+  const accountPanel = params.get('panel');
+  if (accountPanel === 'profile' || accountPanel === 'messages') {
+    const url = new URL(location.href);
+    url.searchParams.delete('panel');
+    try { history.replaceState(history.state, '', url); } catch { /* 受限框架内仍可打开 */ }
+    if (accountPanel === 'profile') openProfileSection();
+    else openMessageCenter();
+  }
   const resumeId = requestedProjectId ? null : lastReadId();
   state.selectedProjectId = requestedProjectId || resumeId;
   el('recentRead').hidden = true;
@@ -180,7 +188,7 @@ async function bootstrap() {
     awards.setAttribute('aria-busy', 'true');
     awards.textContent = '正在读取写作进度…';
   }
-  const loading = Promise.all([refreshProjects(resumeId), refreshCreatorWorkspace()]);
+  const loading = Promise.all([novelTabs.start(), refreshProjects(resumeId), refreshCreatorWorkspace()]);
   if (openOpeningRequested) openComposer();
   if (direct) {
     el('returnProjectList').hidden = false;
@@ -193,13 +201,18 @@ async function bootstrap() {
 }
 
 function restoreStoryTop(panel, position) {
+  if (communityTab !== 'lobby') return;
   if (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches) return;
-  if (position > 24) {
+  if (position > panelScrollOffset(panel) + 2) {
     const activeBar = panel.querySelector('.project-reading-actions:focus-within');
     if (!activeBar || activeBar.getBoundingClientRect().top >= innerHeight) return;
   }
   const delta = panel.getBoundingClientRect().top - position;
   if (Math.abs(delta) > 1) window.scrollBy({ top: delta, behavior: 'instant' });
+}
+
+function panelScrollOffset(panel) {
+  return parseFloat(getComputedStyle(panel).scrollMarginTop) || 0;
 }
 
 // 短书架可能在 ResizeObserver 前就改变滚动范围。加载提示和书卡先后变化时，
@@ -250,7 +263,7 @@ function focusProjectPanel() {
   const panel = el('projectDetailPanel');
   if (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches) {
     const top = panel.getBoundingClientRect().top;
-    if (top >= 0 && top < window.innerHeight / 2) return;
+    if (top >= panelScrollOffset(panel) && top < window.innerHeight / 2) return;
   }
   // 与正文直链共享高度。替换为加载占位或短篇时，下面仍要有空间让标题停在页首。
   el('appArea').classList.add('story-entry');
@@ -291,10 +304,11 @@ function focusStoryTarget(target, panel = null) {
 
 async function selectProjectById(projectId) {
   if (!projectId) return;
+  showLobbyForDetail();
   state.selectedProjectId = projectId;
   if (state.focusWriteAfterRender !== projectId) state.focusWriteAfterRender = null;
   renderProjectBriefList();
-  if (!await loadProjectDetail(projectId)) return false;
+  if (!await loadProjectDetail(projectId) || communityTab !== 'lobby') return false;
   updateProjectUrl(projectId);
   return true;
 }
@@ -339,7 +353,7 @@ window.addEventListener('wf-notices-read', () => {
 async function refreshUnreadDot() {
   if (!state.user) return;
   const r = await api('/messages/unread-count');
-  el('msgDot').classList.toggle('show', r.unreadCount > 0);
+  el('msgDot')?.classList.toggle('show', r.unreadCount > 0);
 }
 
 const AWARD_TIER_CLASSES = new Set(['bronze', 'silver', 'gold', 'vermilion', 'obsidian']);
@@ -397,7 +411,7 @@ function giftSummaryHtml(line, seq) {
 function announceUnlockedAwards(awards) {
   if (!Array.isArray(awards) || !awards.length) return;
   const titles = awards.map((item) => `「${item.title}」`).join('、');
-  toast(`恭喜解锁写作称号${titles}！可在「接力广场 · 个人资料」中佩戴展示`);
+  toast(`恭喜解锁写作称号${titles}！可在「账号 · 个人资料」中佩戴展示`);
   refreshUnreadDot().catch(() => {});
 }
 
@@ -2976,7 +2990,7 @@ function messageRow(message) {
 function renderMessagePage() {
   const { items, unread, total, page, unreadOnly } = messageView;
   const pages = Math.ceil(total / MESSAGE_PAGE_SIZE);
-  el('msgDot').classList.toggle('show', unread > 0);
+  el('msgDot')?.classList.toggle('show', unread > 0);
   el('msgUnread').hidden = el('markAllRead').hidden = !unread;
   el('msgCount').textContent = unread > 999 ? '999+' : unread;
   el('msgUnread').title = unread + ' 条未读';
@@ -3340,14 +3354,8 @@ function bindCollaborationRequestActions(root, refresh) {
 }
 
 // ===== 接力广场 =====
-const COMMUNITY_TABS = new Set(['plaza', 'activity', 'works', 'profile']);
-const COMMUNITY_META = {
-  plaza: '挑个故事接下一棒，或看看刚写完的段落',
-  activity: '追更的故事和关注的作者有了哪些新进展',
-  works: '你发起或参与续写的故事',
-  profile: '编辑笔名与签名，查看写作勋章',
-};
-let communityTab = 'plaza';
+const COMMUNITY_TABS = new Set(['lobby', 'plaza', 'activity', 'works']);
+let communityTab = 'lobby';
 let communityOpenRelays = [];
 let communityRecentRelays = [];
 let communitySubscriptions = [];
@@ -3418,6 +3426,11 @@ function communityActivitiesHtml(activities, includeActor = true) {
     </article>
   `).join('');
 }
+
+// WebKit 点击按钮时可能保留上一个焦点。进入作品前记住实际点击的入口。
+el('communitySections').addEventListener('click', event => {
+  event.target.closest('button[data-project-id]')?.focus({ preventScroll: true });
+}, true);
 
 function bindCommunityActions(root) {
   if (!root) return;
@@ -3592,14 +3605,14 @@ function communitySubscriptionCardHtml(item) {
   `;
 }
 
-// 正文成功后才切换大厅所选作品。读取中关闭弹窗、切换标签或改点另一本均不会被旧请求拉回。
+// 阅读追更不换掉大厅原作品。仅在读者明确选择「回到作品详情」时才切换。
 async function readSubscription(button) {
   if (button.parentElement.querySelector('[aria-busy]')) return;
   const id = button.dataset.projectId;
   const requestId = ++communityReaderRequestId;
   const viewId = communityViewId;
   const active = () => requestId === communityReaderRequestId && viewId === communityViewId &&
-    button.isConnected && el('communityModal').open;
+    button.isConnected && communityTab === 'activity';
   button.focus({ preventScroll: true });
   button.setAttribute('aria-busy', 'true');
   button.textContent = '读取中…';
@@ -3608,13 +3621,7 @@ async function readSubscription(button) {
     if (!active()) return;
     if (project?.id !== id || !Array.isArray(project.continuations)) throw new Error('正文暂时无法打开，请重试');
     if (!project.continuations.length) throw new Error('这部作品暂时没有正文');
-    ++state.projectDetailRequest;
-    window.WF_SITE_CONFIG?.cancelRead?.('story');
-    state.selectedProjectId = id;
-    state.focusWriteAfterRender = null;
-    displayProjectDetail(project);
-    // 阅读器是上层原生对话框。普通关闭保留追更列表，只有「回到作品详情」离开列表。
-    openReader(id);
+    openReader(id, project);
   } catch (error) {
     if (active()) toast(error.status === 404 ? '作品已不存在，请刷新追更列表' : userErrorMessage(error), true);
   } finally {
@@ -3676,7 +3683,7 @@ async function toggleProjectSubscription(id) {
   try {
     if (!await writeSubscription(id, subscribe)) return;
     communityLoaded.delete('activity');
-    if (el('communityModal').open && communityTab === 'activity' && !communityDetailOrigin) {
+    if (communityTab === 'activity' && !communityDetailOrigin) {
       await loadCommunityActivity();
     }
     toast(subscribe ? '已追更，更新会进入动态和创作通知' : '已取消追更');
@@ -3693,10 +3700,10 @@ async function unsubscribeProject(button) {
   button.textContent = '取消中…';
   try {
     if (!await writeSubscription(id, false)) return;
-    if (!button.isConnected || !el('communityModal').open) {
+    if (!button.isConnected || communityTab !== 'activity') {
       communityLoaded.delete('activity');
       // 在请求完成前关闭又打开了动态，重新获取两组最新内容。
-      if (el('communityModal').open && communityTab === 'activity' && !communityDetailOrigin) {
+      if (communityTab === 'activity' && !communityDetailOrigin) {
         await loadCommunityActivity();
       }
       return;
@@ -3716,7 +3723,7 @@ async function unsubscribeProject(button) {
     // 取消已写入，后续动态刷新失败也不能再显示原来的取消按钮。
     loadActivityList('feed');
   } catch (error) {
-    if (button.isConnected && el('communityModal').open) toast(userErrorMessage(error), true);
+    if (button.isConnected && communityTab === 'activity') toast(userErrorMessage(error), true);
   } finally {
     button.removeAttribute('aria-busy');
     button.textContent = '取消追更';
@@ -3960,7 +3967,7 @@ function showProfilePanel(awardsOnly) {
 }
 
 el('retryProfile').onclick = () => {
-  el('profileTab').focus({ preventScroll: true });
+  el('communityTitle').focus({ preventScroll: true });
   loadCommunityProfile();
 };
 el('retryAwards').onclick = () => {
@@ -3968,8 +3975,8 @@ el('retryAwards').onclick = () => {
   loadWritingAwards();
 };
 el('returnProfile').onclick = () => {
-  el('profileTab').focus({ preventScroll: true });
-  el('profileTab').click();
+  el('communityTitle').focus({ preventScroll: true });
+  showProfilePanel(false);
 };
 
 // 协作室（创作团队 / 招募 / 申请）仍依赖这个失效标记，必须保留。
@@ -4063,66 +4070,46 @@ function creatorSourceKey(button) {
     row?.querySelector('[data-project-id]')?.dataset.projectId || '';
 }
 
-// 分区重新显示时有进入动画。沿 offsetParent 取布局位置，排除动画和按压位移。
-function communityContentTop(node, body) {
-  let top = 0;
-  for (let parent = node; parent && parent !== body; parent = parent.offsetParent) {
-    top += parent.offsetTop;
-  }
-  return top;
-}
-
 async function closeCommunityCreatorDetail() {
   const origin = communityDetailOrigin;
-  const loading = setCommunityTab(origin?.tab || communityTab);
-  const viewId = communityViewId;
-  const tab = el(communityTab + 'Tab');
-  tab.focus({ preventScroll: true });
-  if (!origin?.button) return;
-  await loading;
-  if (viewId !== communityViewId || document.activeElement !== tab || !communityLoaded.has(communityTab)) return;
-  const { list, button, key, offset, scrollTop } = origin;
+  closeCommunity();
+  if (!origin?.button || origin.tab !== communityTab) return;
+  const { list, button, key, offset } = origin;
+  const tab = document.querySelector('#mainNav [aria-selected=true]');
+  if (!communityLoaded.has(origin.tab)) {
+    tab.focus({ preventScroll: true });
+    await renderNovelSection(origin.tab);
+    if (origin.tab !== communityTab || document.activeElement !== tab) return;
+  }
   const target = button.isConnected ? button : [...list.querySelectorAll('.js-community-detail')].find(
     entry => entry.dataset.creatorId === button.dataset.creatorId && creatorSourceKey(entry) === key
   );
-  const body = list.closest('.community-body');
-  if (!target) {
-    body.scrollTop = scrollTop;
-    return;
-  }
-  // 旋转屏幕或重排后尽量把原入口放回之前的可见位置。
-  const pos = Math.min(Math.max(offset, 0), Math.max(0, body.clientHeight - target.offsetHeight));
-  body.scrollTop = communityContentTop(target, body) - pos;
+  if (!target) return;
+  const pos = Math.min(Math.max(offset, tab.offsetHeight + 8), Math.max(0, innerHeight - target.offsetHeight));
+  // 与打开名片时使用同一视口坐标，避免多层卡片边框和取整造成累计位移。
+  window.scrollBy({ top: target.getBoundingClientRect().top - pos, behavior: 'instant' });
   target.focus({ preventScroll: true });
 }
 
 async function showCommunityCreator(creatorId, button = null) {
   if (!creatorId) return;
-  const modal = el('communityModal');
-  if (!modal.open) openCommunity(communityTab, false);
   window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
-  ++communityViewId;
-  el('communityLoading').classList.add('hidden');
-  el('communityRetry').hidden = true;
-  const body = modal.querySelector('.community-body');
+  const body = el('communityModal').querySelector('.community-body');
   communityDetailOrigin = {
     tab: communityTab, button, list: button?.closest('[id]'),
     key: button ? creatorSourceKey(button) : '',
-    scrollTop: body.scrollTop,
-    offset: button ? communityContentTop(button, body) - body.scrollTop : 0,
+    offset: button?.getBoundingClientRect().top || 0,
   };
-  el('closeCommunity').focus({ preventScroll: true });
+  button?.focus({ preventScroll: true });
   const requestId = ++communityDetailRequestId;
   const root = el('communityCreatorDetail');
-  if (!root) return;
-  document.querySelectorAll('[data-community-panel]').forEach((panel) => {
-    panel.classList.add('hidden');
-  });
+  el('communityProfilePanel').classList.add('hidden');
   root.classList.remove('hidden');
   body.scrollTop = 0;
   root.innerHTML = '<p class="community-empty" role="status">正在读取创作者名片…</p>';
   el('communityTitle').textContent = '创作者名片';
   el('communityMeta').textContent = '作品、写作勋章与合写记录';
+  showOverlay('communityModal', 'closeCommunity');
   try {
     const data = await api('/community/creators/' + encodeURIComponent(creatorId));
     if (requestId !== communityDetailRequestId) return;
@@ -4166,7 +4153,7 @@ async function openCommunityProject(projectId) {
   scrollToSection(el('projectDetailPanel'));
 }
 
-// 关闭广场 → 打开作品详情 → 滚动定位并短暂高亮目标段落。
+// 打开作品详情后定位并短暂高亮目标段落。
 // 绝不自动锁笔：只做定位与高亮，不触发任何领笔接口或「接力续写」按钮。
 function focusRelayTarget(projectId, continuationId) {
   const card = document.querySelector(
@@ -4214,68 +4201,38 @@ async function openRelayProject(projectId, continuationId) {
   focusRelayTarget(projectId, continuationId);
 }
 
-// ---------- 弹窗与标签切换 ----------
-
+// ---------- 页内分区与独立的资料对话框 ----------
 let communityViewId = 0;
 
-async function setCommunityTab(tab, load = true, section = null, opening = false) {
+async function renderNovelSection(tab, load = true, restoring = false) {
   window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
   const viewId = ++communityViewId;
-  communityTab = normalizeCommunityTab(tab);
-  if (communityDetailOrigin) {
-    communityDetailOrigin = null;
-    communityDetail = null;
-    communityDetailRequestId++;
-  }
-  const detail = el('communityCreatorDetail');
-  if (detail) detail.classList.add('hidden');
-  document.querySelectorAll('[data-community-tab]').forEach((button) => {
-    const active = button.dataset.communityTab === communityTab;
-    button.classList.toggle('active', active);
-    button.setAttribute('aria-selected', String(active));
-    button.tabIndex = active ? 0 : -1;
-  });
-  const panel = document.querySelector(`[data-community-panel="${communityTab}"]`);
+  const previous = communityTab;
+  communityTab = tab;
   const status = el('communityLoading');
   const retry = el('communityRetry');
-  // 快捷入口重试成功后仍落在原分区，切换标签时则放弃旧定位。
-  retry.onclick = () => {
-    el(communityTab + 'Tab').focus({ preventScroll: true });
-    setCommunityTab(communityTab, true, section);
-  };
-  el('communityTitle').textContent = el(communityTab + 'Tab').textContent.trim();
-  el('communityMeta').textContent = COMMUNITY_META[communityTab];
-  document.querySelectorAll('[data-community-panel]').forEach(node => {
-    node.classList.toggle('hidden', node !== panel || !communityLoaded.has(communityTab));
-  });
-  status.classList.add('hidden');
   retry.hidden = true;
-  // 在原生对话框取得焦点前同步标题与所选标签，避免读出上次打开的分区。
-  if (opening) showOverlay('communityModal', communityTab + 'Tab');
-  panel.parentElement.scrollTop = 0;
-  function locateSection() {
-    if (!section || !panel.contains(section) || !el('communityModal').open ||
-        communityDetailOrigin || document.activeElement !== el(communityTab + 'Tab')) return;
-    if (section.hasAttribute('tabindex')) section.focus({ preventScroll: true });
-    if (section !== el('myWorksTitle')) scrollToSection(section);
-  }
-  if (!load) return;
-  if (communityTab === 'profile') {
-    const direct = section === el('communityProfileAwards');
-    panel.classList.remove('hidden');
-    showProfilePanel(direct);
-    if (direct && document.activeElement === el('profileTab')) el('awardsTitle').focus({ preventScroll: true });
-    return;
-  }
-  if (communityLoaded.has(communityTab)) return locateSection();
-  status.textContent = '正在读取' + el('communityTitle').textContent + '…';
+  status.classList.add('hidden');
+  if (tab === 'lobby') return;
+  const button = document.querySelector(`[data-community-tab="${tab}"]`);
+  const panel = el(button.getAttribute('aria-controls'));
+  if (!restoring && previous === 'lobby') communityLoaded.delete(tab);
+  const ready = communityLoaded.has(tab);
+  document.querySelectorAll('[data-community-panel]').forEach(node => {
+    node.classList.toggle('hidden', node !== panel || !ready);
+  });
+  if (!load || ready) return;
+  retry.onclick = () => {
+    button.focus({ preventScroll: true });
+    renderNovelSection(tab);
+  };
+  status.textContent = '正在读取' + button.textContent.trim() + '…';
   status.classList.remove('hidden');
   try {
-    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, works: loadMyWorks }[communityTab]();
+    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, works: loadMyWorks }[tab]();
     if (viewId !== communityViewId) return;
     status.classList.add('hidden');
     panel.classList.remove('hidden');
-    locateSection();
   } catch (error) {
     if (viewId !== communityViewId) return;
     status.textContent = userErrorMessage(error);
@@ -4283,8 +4240,27 @@ async function setCommunityTab(tab, load = true, section = null, opening = false
   }
 }
 
-function openCommunity(tab = 'plaza', load = true, section = null) {
-  return setCommunityTab(tab, load, section, true);
+const novelTabs = window.createNovelTabs({
+  render: renderNovelSection,
+  project: () => state.selectedProjectId,
+  restoreProject: id => {
+    state.selectedProjectId = id;
+    renderProjectBriefList();
+    return loadProjectDetail(id);
+  },
+  beforeBack: () => {
+    if (el('communityModal').open) closeCommunity();
+    if (el('msgModal').open) closeMessageModal();
+    if (el('readerMask').open) closeReader();
+  },
+});
+
+function showLobbyForDetail() {
+  if (communityTab !== 'lobby') novelTabs.go('lobby', { detail: true, focus: false });
+}
+
+function openCommunity(tab = 'plaza', load = true) {
+  return novelTabs.go(normalizeCommunityTab(tab), { load });
 }
 
 function communityProfileEdited() {
@@ -4296,8 +4272,15 @@ function communityProfileEdited() {
 
 // 直达勋章时，不覆盖同一页面中尚未保存的笔名和签名。
 function openProfileSection(id) {
+  const direct = id === 'communityProfileAwards';
   communityLoaded.delete('awards');
-  return openCommunity('profile', true, el(id));
+  el('communityCreatorDetail').classList.add('hidden');
+  el('communityProfilePanel').classList.remove('hidden');
+  el('communityTitle').textContent = '个人资料';
+  el('communityMeta').textContent = '编辑笔名与签名，查看写作勋章';
+  showProfilePanel(direct);
+  showOverlay('communityModal', direct ? 'awardsTitle' : 'communityTitle');
+  el('communityProfilePanel').parentElement.scrollTop = 0;
 }
 
 function openCommunityCreator(creatorId) {
@@ -4305,60 +4288,28 @@ function openCommunityCreator(creatorId) {
 }
 
 function closeCommunity() {
-  ++communityViewId;
-  communityLoaded.delete('plaza');
-  communityLoaded.delete('activity');
-  communityLoaded.delete('works');
-  myWorksRequestId++;
+  if (!el('communityModal').open) return;
   if (!communityProfileEdited() && !savingProfile) communityLoaded.delete('profile');
   communityLoaded.delete('awards');
   awardsRequestId++;
   window.WF_SITE_CONFIG?.cancelRead?.('writing-awards');
   window.WF_SITE_CONFIG?.cancelRead?.('community-profile');
-  communityPlazaRequestId++;
-  communityFeedRequestId++;
-  communitySubscriptionsRequestId++;
-  window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
   communityDetailRequestId++;
   communityProfileRequestId++;
   communityDetail = null;
   communityDetailOrigin = null;
-  const detail = el('communityCreatorDetail');
-  if (detail) detail.classList.add('hidden');
+  el('communityCreatorDetail').classList.add('hidden');
   closeOverlay('communityModal');
 }
 
-const communityTabs = Array.from(document.querySelectorAll('[data-community-tab]'));
-const communityWide = window.matchMedia('not all and (max-width: 720px)');
-function syncCommunityOrientation() {
-  communityTabs[0].parentElement.setAttribute('aria-orientation', communityWide.matches ? 'vertical' : 'horizontal');
-}
-syncCommunityOrientation();
-communityWide.addEventListener('change', syncCommunityOrientation);
-communityTabs.forEach((button, index) => {
-  button.onclick = () => setCommunityTab(button.dataset.communityTab);
-  button.onkeydown = (event) => {
-    const count = communityTabs.length;
-    const key = communityWide.matches ? ({ ArrowDown: 'ArrowRight', ArrowUp: 'ArrowLeft' }[event.key] || event.key) : event.key;
-    const next = { ArrowRight: (index + 1) % count, ArrowLeft: (index + count - 1) % count, Home: 0, End: count - 1 }[key];
-    if (next === undefined) return;
-    event.preventDefault();
-    communityTabs[next].focus();
-    communityTabs[next].click();
-  };
+el('btnProfile')?.addEventListener('click', () => {
+  el('btnAccount').focus({ preventScroll: true });
+  openProfileSection();
 });
-// WebKit 触屏点击不会自动聚焦按钮。先标记入口，原生 dialog 关闭时才能还焦。
-function bindNovelShortcut(id, activate) {
-  const button = el(id);
-  button.onclick = () => {
-    button.focus({ preventScroll: true });
-    activate();
-  };
-}
-bindNovelShortcut('btnCommunity', () => openCommunity('plaza'));
-bindNovelShortcut('btnActivity', () => openCommunity('activity'));
-bindNovelShortcut('btnMyWorks', () => openCommunity('works', true, el('myWorksTitle')));
-bindNovelShortcut('btnMessages', openMessageCenter);
+el('btnMessages')?.addEventListener('click', () => {
+  el('btnMessages').focus({ preventScroll: true });
+  openMessageCenter();
+});
 el('closeCommunity').onclick = closeCommunity;
 el('communityModal').addEventListener('click', (event) => {
   if (event.target === el('communityModal')) closeCommunity();
@@ -4951,12 +4902,11 @@ function updateReaderProgress() {
   return current - 1;
 }
 
-function openReader(pid) {
-  const p = projectById(pid);
+function openReader(pid, p = projectById(pid)) {
   if (!p?.continuations) return;
   readerProject = p;
   readerFromStart = false;
-  updateProjectUrl(pid);
+  if (communityTab === 'lobby') updateProjectUrl(pid);
   const st = projectStats(p);
   el('readerTitle').textContent = p.name;
   el('readerBookTitle').textContent = p.name;
@@ -5128,11 +5078,11 @@ function jumpInReader(index, hit) {
 // The normal close path never moves the underlying page or loads comments.
 el('readerDetail').onclick = () => {
   const project = readerProject;
-  if (!project || state.selectedProjectId !== project.id) return;
+  const fromSubscriptions = communityTab === 'activity';
+  if (!project || (!fromSubscriptions && state.selectedProjectId !== project.id)) return;
   const index = updateReaderProgress();
   const line = project.continuations[index];
-  const container = el('projectDetail').querySelector('.project-lines');
-  if (!line || !container || projectById(project.id) !== project) {
+  if (!line || (!fromSubscriptions && projectById(project.id) !== project)) {
     toast('作品已更新，请重新打开阅读');
     return;
   }
@@ -5141,6 +5091,17 @@ el('readerDetail').onclick = () => {
   const content = line.content;
   closeReader();
   if (el('communityModal').open) closeCommunity();
+  showLobbyForDetail();
+  if (fromSubscriptions) {
+    ++state.projectDetailRequest;
+    window.WF_SITE_CONFIG?.cancelRead?.('story');
+    state.selectedProjectId = project.id;
+    state.focusWriteAfterRender = null;
+    displayProjectDetail(project);
+  }
+  const container = el('projectDetail').querySelector('.project-lines');
+  if (!container) return;
+  updateProjectUrl(project.id);
   const selector = `.js-comment-line[data-line-id="${CSS.escape(line.id)}"]`;
   if (!container.querySelector(selector)) renderLineGroup(container, project, index);
   const target = container.querySelector(selector);
@@ -6800,19 +6761,10 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
   }
 });
 
-el('btnLogout').onclick = async () => {
-  const button = el('btnLogout');
-  button.disabled = true;
-  try {
-    await syncOpeningDraft();
-    await api('/auth/logout', { method: 'POST' });
-    window.WF_SITE_CONFIG?.notifyAccountChange?.();
-    location.reload();
-  } catch (error) {
-    button.disabled = false;
-    toast(userErrorMessage(error), true);
-  }
-};
+window.WF_ACCOUNT?.bindLogout(async () => {
+  await syncOpeningDraft();
+  await api('/auth/logout', { method: 'POST' });
+}, error => toast(userErrorMessage(error), true));
 
 el('openingMode').addEventListener('change', () => {
   syncCreateMode();
@@ -6836,6 +6788,7 @@ el('generateDraft').onclick = async () => {
 
 function showCreatedOpening(result, publishId) {
   openingDraftSubmitted = true;
+  showLobbyForDetail();
   state.selectedProjectId = result.projectId;
   updateProjectUrl(result.projectId);
   clearCreateFields(publishId);
@@ -6955,6 +6908,7 @@ function closeAdminPanel() {
 el('closeAdminPanel').onclick = closeAdminPanel;
 el('btnAdmin').onclick = async () => {
   if (state.user?.role !== 'admin' || state.emailBindRequired) return;
+  showLobbyForDetail();
   const panel = el('adminPanel');
   if (!panel.classList.contains('hidden')) return closeAdminPanel();
   panel.classList.remove('hidden');

@@ -4115,5 +4115,9 @@
     }
   }
 
+  window.WF_ACCOUNT?.bindLogout(
+    () => api('/auth/logout', { method: 'POST' }),
+    error => toast(userErrorMessage(error), true)
+  );
   bootstrap();
 })();

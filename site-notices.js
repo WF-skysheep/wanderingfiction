@@ -317,6 +317,7 @@
       // badge intact and consume the hint so normal visits still show notices.
       if (!quiet && document.body.dataset.wfPage === 'novel') {
         const url = new URL(location.href);
+        if (['messages', 'profile'].includes(url.searchParams.get('panel'))) return;
         if (url.searchParams.get('from') === 'notice' && url.searchParams.get('project')) {
           url.searchParams.delete('from');
           try { history.replaceState(history.state, '', url); } catch { /* Restricted frames. */ }

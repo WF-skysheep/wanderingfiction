@@ -57,14 +57,14 @@ async function browserTest() {
   chosen.scrollIntoView({ block:'center', behavior:'instant' });
   chosen.querySelector('.project-brief-name').click();
   await tick();
-  check(el('projectDetail').textContent.includes('第 46 部修订版') && Math.abs(panelTop() - 10) <= 2,
+  check(el('projectDetail').textContent.includes('第 46 部修订版') && Math.abs(panelTop() - 60) <= 2 && panelTop() > el('mainNav').getBoundingClientRect().bottom,
     'opening a story from the end of a long shelf brings its title into view');
   check(rows.every((row, i) => row === lobby.children[i]) && chosen.textContent.includes('第 46 部修订版') &&
     chosen.getAttribute('aria-pressed') === 'true', 'only the changed summary and selection need updates');
   document.documentElement.style.overflowAnchor = 'none';
   finishShelf({ projects:[items(51), items(52), items(53)], hasMore:false });
   await tick();
-  check(lobby.children.length === 54 && Math.abs(panelTop() - 10) <= 2, 'late shelf rows preserve the reading position');
+  check(lobby.children.length === 54 && Math.abs(panelTop() - 60) <= 2 && panelTop() > el('mainNav').getBoundingClientRect().bottom, 'late shelf rows preserve the reading position');
   document.documentElement.style.overflowAnchor = '';
   state.projectsHasMore = true;
   const moreBooks = loadRemainingProjects();
@@ -230,7 +230,7 @@ async function browserTest() {
   awardButton.click();
   await new Promise(resolve => setTimeout(resolve, 0));
   await new Promise(resolve => setTimeout(resolve, 0));
-  check(el('communityModal').classList.contains('show') && communityTab === 'profile' && el('communityTitle').textContent === '个人资料', 'award strip opens the plaza modal on the profile tab');
+  check(el('communityModal').classList.contains('show') && !el('communityProfilePanel').classList.contains('hidden') && el('communityTitle').textContent === '个人资料', 'award strip opens profile without leaving the workspace');
   check(el('communityProfileAwards').textContent.includes('半百传世') && el('communityProfileAwards').textContent.includes('周岁恒星'), 'awards wall renders word (500k) and streak (365d) milestones');
   check(el('communityProfileAwards').textContent.includes('2,400') && el('communityProfileAwards').textContent.includes('写作勋章与称号'), 'awards wall renders summary metrics and heading');
   check(!document.getElementById('communitySpecialties'), 'minimal profile form drops the specialties field');
@@ -278,10 +278,10 @@ async function browserTest() {
   check(document.querySelectorAll('[data-relay-tab]').length === 0, 'relay reference has no worldbook tab');
   check(typeof renderProjectFeedbackItems === 'undefined', 'project feedback renderer completely removed');
   const communityTabs = [...document.querySelectorAll('[data-community-tab]')];
-  check(communityTabs.map(b => b.dataset.communityTab).join() === 'plaza,activity,works,profile', 'plaza exposes a separate works tab');
-  check(communityTabs[0].parentElement.getAttribute('aria-orientation') === (innerWidth > 720 ? 'vertical' : 'horizontal'), 'plaza tab orientation follows the layout');
-  await setCommunityTab('plaza', false);
-  check(el('communityTitle').textContent === '接力广场' && el('communityPlazaPanel').textContent.includes('等你接力') && el('communityPlazaPanel').textContent.includes('全站新鲜接力流'), 'plaza modal title and two plaza sections');
+  check(communityTabs.map(b => b.dataset.communityTab).join() === 'lobby,plaza,activity,works', 'plaza exposes a separate works tab');
+  check(communityTabs.every(b => b.closest('#mainNav') && b.getAttribute('role') === 'tab'), 'plaza tab orientation follows the layout');
+  await openCommunity('plaza', false);
+  check(el('btnCommunity').getAttribute('aria-selected') === 'true' && el('communityPlazaPanel').textContent.includes('等你接力') && el('communityPlazaPanel').textContent.includes('最新段落'), 'plaza tab and two inline sections');
   check(!document.getElementById('communityDiscoverPanel') && !document.getElementById('communitySearch'), 'creator search directory is removed');
   check(normalizeCommunityTab('feed') === 'activity' && normalizeCommunityTab('subscriptions') === 'activity', 'legacy activity tabs map to activity');
   check(normalizeCommunityTab('recruitments') === 'plaza' && normalizeCommunityTab('collaboration') === 'plaza' && normalizeCommunityTab('discover') === 'plaza', 'retired tabs fall back to plaza');
@@ -301,19 +301,19 @@ async function browserTest() {
     return rect.height >= 44 && Math.abs(rect.right - firstAction.right) <= 1;
   }), 'relay action position stays stable with and without a subscription');
   check(!document.querySelector('[data-community-jump=latestRelayHeading]').hidden, 'both lists expose the shortcut');
-  const body = el('communityCreatorDetail').parentElement;
+  const body = document.scrollingElement;
   const trigger = document.querySelector('[data-open-relay=relay-9] .js-community-detail');
   trigger.scrollIntoView({ block: 'center', behavior: 'instant' });
   const top = body.scrollTop;
   check(top > 0, 'the tenth entry requires scrolling');
   await showCommunityCreator('owner', trigger);
-  check(body.scrollTop === 0 && document.activeElement === el('backToCommunityCreators'), 'creator card opens at its back button');
+  check(el('communityModal').open && document.activeElement === el('backToCommunityCreators'), 'creator card opens at its back button');
   check(el('communityCreatorDetail').querySelector('.creator-handle').textContent === '@linxu', 'a distinct account handle stays visible');
   communityLoaded.delete('plaza');
   await closeCommunityCreatorDetail();
   const returned = document.querySelector('[data-open-relay=relay-9] .js-community-detail');
   check(returned !== trigger && document.activeElement === returned && Math.abs(top - body.scrollTop) <= 1,
-    'after refreshing a list with repeated authors, back returns to the same project and scroll offset');
+    'after refreshing a list with repeated authors, back returns to the same project and scroll offset ' + [returned !== trigger, document.activeElement === returned,top,body.scrollTop,returned?.getBoundingClientRect().top]);
   communityRecentRelays = [];
   renderCommunityPlaza();
   check(document.querySelector('[data-community-jump=latestRelayHeading]').hidden, 'no jump to an empty relay list');
@@ -332,7 +332,7 @@ try {
   const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '')
     .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
       '<style>' + styles + '</style><script>' + before + '</script></head>')
-    .replace('</body>', () => '<script>' + read('wf.js') + '</script><script>window.onload=async()=>{try {await ('+
+    .replace('</body>', () => '<script>' + (read('site-account.js') + '\n' + read('site-novel-tabs.js') + '\n' + read('wf.js')) + '</script><script>window.onload=async()=>{try {await ('+
       browserTest.toString()+')();parent.postMessage("WF_UI_PASS","*")}catch(e){parent.postMessage("WF_UI_FAIL: "+e.stack,"*")}}</script></body>');
   const chrome = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
   for (const width of [360, 1280]) {

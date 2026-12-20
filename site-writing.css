@@ -964,7 +964,72 @@ body #main:has(.account-panel:not(.hidden)) {
   :root[data-session-state="pending"] .writing-page #whoami::before { animation: none; }
 }
 
-/* 三个工作区共用四栏。小说快捷操作打开弹窗，只有页内分区吸顶并标记选中。 */
+/* 三个工作区共用四栏。账号菜单独立于分区，窄屏保留可见的消息入口。 */
+.home-header:has(#accountTools:not([hidden])) { position: relative; z-index: calc(var(--wf-z-sticky) + 3); }
+#accountTools { align-items: center; gap: 4px; position: relative; }
+#accountTools:not([hidden]) { display: flex; }
+#accountTools #btnMessages { position: relative; }
+#msgDot { display: none; }
+#msgDot.show {
+  display: block;
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  background: var(--wf-primary);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--wf-bg);
+}
+#accountMenu:not([hidden]) {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  display: grid;
+  width: 174px;
+  padding: 5px;
+  border: 1px solid var(--wf-border-strong);
+  border-radius: var(--wf-radius-md);
+  color: var(--wf-text);
+  background: var(--wf-panel);
+  box-shadow: var(--wf-shadow-md, 0 12px 32px #0003);
+}
+body[data-wf-page] #accountMenu :is(a,button) {
+  margin: 0;
+  padding-inline: 14px;
+  justify-content: flex-start;
+  border-color: transparent;
+  color: var(--wf-text);
+}
+body[data-wf-page] #accountMenu .home-action span { display: inline; }
+body[data-wf-page] #accountMenu .home-action svg { display: none; }
+body[data-wf-page] #accountMenu #btnLogout { color: var(--wf-muted); border-top: 1px solid var(--wf-border); }
+@media (max-width: 1160px) {
+  #accountTools { gap: 0; }
+  #accountTools .tool-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  body[data-wf-page] .home-tools:has(#accountTools:not([hidden])) > :is(button,a),
+  body[data-wf-page] #accountTools > :is(button,a) { padding-inline: 6px; }
+}
+@media (max-width: 940px) {
+  body[data-wf-page] .home-tools:has(#accountTools:not([hidden])) { gap: 0; }
+  body[data-wf-page] .home-tools:has(#accountTools:not([hidden])) #assistantToggle { font-size: 0; gap: 0; }
+  body[data-wf-page] .home-tools:has(#accountTools:not([hidden])) #assistantToggle svg { display: block; }
+}
+/* 为窄页头预留四个操作的触控范围。横屏已按页头宽度压缩品牌。 */
+@container (max-width: 22rem) {
+  .home-header:has(#accountTools:not([hidden])) .home-brand small { display: none; }
+}
+@media (min-width: 721px) and (max-width: 940px) {
+  @container (max-width: 46rem) {
+    .home-header:has(#accountTools:not([hidden])) .home-brand small { display: none; }
+  }
+}
 .writing-page .module-nav {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1183,7 +1248,7 @@ body.writing-page[data-wf-page] .module-nav > button:focus-visible {
     min-width: 0;
     z-index: 1;
   }
-  #main :is(#bannerMeta, #walletBar) {
+  #main :is(#bannerMeta, #walletBar, #writingAwardStrip) {
     position: sticky;
     top: 0;
     z-index: calc(var(--wf-z-sticky) + 1);

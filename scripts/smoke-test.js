@@ -66,13 +66,13 @@ async function main() {
     assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
     assert.ok(html.includes('site-tokens.css'), `${fileName} 缺少全站设计令牌`);
     assert.ok(html.includes('site-ui.css'), `${fileName} 缺少统一界面样式`);
-    assert.ok(html.includes('src="./site-notices.js?v=entry12"'), `${fileName} 账号恢复脚本缓存号不一致`);
-    assert.ok(html.includes('href="./site-writing.css?v=20261219-width1"'), `${fileName} 公共页头样式缓存号不一致`);
+    assert.ok(html.includes('src="./site-notices.js?v=entry13"'), `${fileName} 账号恢复脚本缓存号不一致`);
+    assert.ok(html.includes('href="./site-writing.css?v=20261220-nav1"'), `${fileName} 公共页头样式缓存号不一致`);
     if (fileName === 'life.html' || fileName === 'practice.html') {
-      assert.ok(html.includes('src="./site-tabs.js?v=3"'), `${fileName} 分区定位脚本版本不一致`);
+      assert.ok(html.includes('src="./site-tabs.js?v=4"'), `${fileName} 分区定位脚本版本不一致`);
     }
     if (fileName === 'practice.html') {
-      assert.ok(html.includes('src="./practice.js?v=16"') && html.includes('href="./practice.css?v=18"') && html.includes('id="workbench" data-tab-anchor'),
+      assert.ok(html.includes('src="./practice.js?v=17"') && html.includes('href="./practice.css?v=18"') && html.includes('id="workbench" data-tab-anchor'),
         '练笔题首定位与分区导航配套升级');
     }
     assert.doesNotMatch(html, /site-(?:flow|theme|art)\.(?:css|js)/, `${fileName} 加载了后续版本的界面资源`);
@@ -82,15 +82,20 @@ async function main() {
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*worldbook\.html/i, `${fileName} 不应包含流浪世界书公开入口`);
     assert.doesNotMatch(html, /流浪世界书/, `${fileName} 不应展示流浪世界书公开入口文案`);
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
+    if (['wf.html', 'practice.html', 'life.html'].includes(fileName)) {
+      assert.ok(html.includes('src="./site-account.js?v=1"'), `${fileName} 缺少统一账号操作`);
+      assert.ok(html.includes('src="./site-tabs.js?v=4"'), `${fileName} 缺少分区定位脚本`);
+    }
   }
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
   assert.ok(homeHtml.includes('href="./home.css?v=4"'), '首页样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=36"'), '人生进度条工作台样式需要有明确缓存版本');
-  assert.ok(lifeHtml.includes('src="./life.js?v=40"'), '人生进度条逻辑更新需要升级脚本缓存版本');
+  assert.ok(lifeHtml.includes('src="./life.js?v=41"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
-  assert.ok(novelHtml.includes('href="./wf.css?v=60"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=71"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
+  assert.ok(novelHtml.includes('href="./wf.css?v=61"'), '小说工作台样式需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=72"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="home-button"/g) || []).length, 3, '首页保留三个核心入口');
   assert.match(homeHtml, /school-of-athens-home-mobile\.jpg\?v=1/, '手机壁画应有长缓存版本号');
   assert.match(homeHtml, /src="\.\/school-of-athens-home\.jpg\?v=1"[^>]*fetchpriority="high"[^>]*alt="[^"]+"/,
@@ -104,8 +109,8 @@ async function main() {
   const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
   assert.ok(archiveHtml.includes('src="./site-assistant.js?v=reply3"'), '归档页助手脚本缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-config.js?v=7"'), '归档页跳到正文脚本缓存号不一致');
-  assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261219-width1"'), '归档页公共页头样式缓存号不一致');
-  assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry12"'), '归档页账号恢复脚本缓存号不一致');
+  assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261220-nav1"'), '归档页公共页头样式缓存号不一致');
+  assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry13"'), '归档页账号恢复脚本缓存号不一致');
   assert.ok(archiveHtml.includes('name="robots" content="noindex, nofollow"'), 'worldbook.html 归档页缺少防收录 meta');
   assert.ok(archiveHtml.includes('site-tokens.css'), 'worldbook.html 缺少全站设计令牌');
   assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');

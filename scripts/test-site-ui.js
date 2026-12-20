@@ -415,39 +415,46 @@ async function exercise(today, admin) {
     '作品大厅应提前进入手机首屏（实际 ' + Math.round(q('#projectsPanel').getBoundingClientRect().top) + 'px）');
   const navButtons = [...q('#mainNav').querySelectorAll('button')].filter(button => button.getClientRects().length);
   check(navButtons.length === 4 && navButtons.every(button => button.getBoundingClientRect().height >= 44 &&
-    Math.abs(button.offsetWidth - navButtons[0].offsetWidth) <= 1 && button.getAttribute('aria-haspopup') === 'dialog'),
+    Math.abs(button.offsetWidth - navButtons[0].offsetWidth) <= 1 && button.getAttribute('role') === 'tab' && button.hasAttribute('aria-selected')),
     '压缩小说页首时仍保留至少 44px 的主操作触控范围：' + JSON.stringify(navButtons.map(button => [button.id, Math.round(button.getBoundingClientRect().height)])));
-  check(!q('#mainNav').contains(q('#btnLogout')) && visible('#btnLogout'), '退出和常用操作分开');
+  check(!visible('#btnLogout') && visible('#btnAccount') && visible('#btnMessages') &&
+    !q('#mainNav').contains(q('#btnMessages')), '账号、消息与分区分开，退出默认收起');
+  q('#btnAccount').click();
+  check(visible('#btnLogout') && visible('#btnProfile'), '资料与退出同属账号菜单');
+  q('#btnProfile').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check(!visible('#btnLogout') && doc().activeElement === q('#btnAccount'), '关闭菜单应还焦账号按钮');
   check(calls('auth/me') === 2, '多次恢复通知只重试一次');
+  const selected = id => q(id).getAttribute('aria-selected') === 'true' && doc().activeElement === q(id);
+  const lengthBefore = frame.contentWindow.history.length;
   q('#btnActivity').click();
   await until(() => visible('#communityActivityPanel'), '追更动态可直达动态页');
-  check(doc().activeElement === q('#activityTab'), '动态标签接收焦点');
-  q('#closeCommunity').click();
-  check(doc().activeElement === q('#btnActivity'), '回到追更动态入口');
+  check(selected('#btnActivity') && !visible('#projectsPanel'), '动态标签接收焦点');
   await fetch('/fail-once/projects', { method: 'POST' });
   q('#btnMyWorks').click();
   await until(() => visible('#communityRetry'), '我的作品请求失败可以重试');
   q('#communityRetry').click();
-  await until(() => doc().activeElement === q('#myWorksTitle') &&
-    q('#myWorksTitle').getBoundingClientRect().bottom <= q('.community-body').getBoundingClientRect().bottom + 1,
-    '我的作品重试后定位到作品列表');
-  check(q('#communityTitle').textContent === '我的作品' && visible('#communityWorksPanel') && !visible('#communityProfilePanel'),
-    '作品和资料分别显示，标题与入口一致');
+  await until(() => selected('#btnMyWorks') && visible('#myWorksTitle'), '我的作品重试后保留标签焦点');
+  check(visible('#communityWorksPanel') && !visible('#communityProfilePanel'), '作品和资料分别显示');
   check(!calls('community/profile') && !calls('writing-awards/me'), '查看作品无需读取资料和勋章');
-  if (q('#communityMyProjects').childElementCount) {
-    check(q('#myWorksTitle').getBoundingClientRect().top <= q('.community-body').getBoundingClientRect().top + 24,
-      '作品列表从视口顶部开始');
-  } else {
+  if (!q('#communityMyProjects').childElementCount) {
     check(visible('#myWorksStart') && !visible('#moreMyWorks'), '无作品时可以直接写开篇');
   }
-  q('#closeCommunity').click();
-  check(doc().activeElement === q('#btnMyWorks'), '回到我的作品入口');
   await fetch('/fail-once/profile', { method: 'POST' });
-  q('#btnCommunity').focus();
   q('#btnCommunity').click();
-  check(q('#communityModal').matches(':modal') && doc().activeElement === q('#plazaTab'), '打开广场时在标签区接住焦点');
-  q('#plazaTab').dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
-  check(doc().activeElement === q('#profileTab'), 'End 跳到最后一个标签');
+  check(!q('#communityModal').open && selected('#btnCommunity') && doc().location.hash === '#plaza', '广场在页内打开');
+  check(frame.contentWindow.history.length === lengthBefore + 1, '跨分区只增加一条可返回记录');
+  q('#btnCommunity').dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+  check(selected('#btnMyWorks'), 'End 跳到最后一个标签');
+  frame.contentWindow.history.back();
+  await until(() => visible('#projectsPanel') &&
+    q('#btnLobby').getAttribute('aria-selected') === 'true' && doc().activeElement === q('#btnActivity'), '返回原大厅并恢复入口焦点');
+  q('#btnCommunity').click();
+  await until(() => visible('#communityPlazaPanel'), '从大厅重新打开广场');
+  q('#btnLobby').click();
+  q('#btnLobby').click();
+  await until(() => visible('#projectsPanel') && doc().activeElement === q('#btnCommunity'), '连点大厅仅返回一次');
+  q('#btnAccount').click();
+  q('#btnProfile').click();
   await until(() => visible('#retryProfile') && visible('#wordAwardTab'), '资料失败时保留勋章与重试入口');
   check(!visible('#saveCommunityProfile'), '资料没读到时不能提交空表单');
   q('#retryProfile').click();
@@ -461,17 +468,17 @@ async function exercise(today, admin) {
   awardControl.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
   check(visible('#streakAwards') && !visible('#wordAwards') && doc().activeElement === q('#streakAwardTab'), '键盘切换连更勋章');
   check(q('#streakAwards').querySelectorAll('.award-card').length === 7, '显示全部连更档位');
-  q('#activityTab').click();
-  q('#profileTab').click();
-  check(q('#communityBio').value === '暂未保存', '切换标签保留输入');
   q('#closeCommunity').click();
-  check(doc().activeElement === q('#btnCommunity'), '关闭后焦点还给广场入口');
+  check(doc().activeElement === q('#btnAccount'), '关闭后焦点还给账号入口');
   q('#btnMyWorks').click();
-  await until(() => doc().activeElement === q('#myWorksTitle') && q('#communityBio').value === '暂未保存',
+  await until(() => selected('#btnMyWorks') && q('#communityBio').value === '暂未保存',
     '快捷查看我的作品不会清空未保存资料');
-  q('#profileTab').click();
+  q('#btnAccount').click();
+  q('#btnProfile').click();
   await until(() => visible('#communityBio') && q('#communityBio').value === '暂未保存', '切回个人资料保留签名');
   q('#closeCommunity').click();
+  q('#btnLobby').click();
+  await until(() => visible('#projectsPanel'), '从我的作品回到大厅');
   await fetch('/fail-once/messages', { method: 'POST' });
   q('#btnMessages').click();
   await until(() => visible('#messageRetry'), '通知失败可重试');
@@ -645,7 +652,7 @@ async function exercise(today, admin) {
     '直链进场仅消除书架位移，手动返回书架仍可保留滚动位置');
   const storyTop = () => q('#projectDetailPanel').getBoundingClientRect().top;
   const firstTop = storyTop();
-  check(firstTop >= 0 && firstTop < 32, '长篇直链跳过项目列表');
+  check(firstTop > q('#mainNav').getBoundingClientRect().bottom && Math.abs(firstTop - 60) <= 1, '长篇直链跳过项目列表');
   await Promise.all([q('main'), q('#projectsPanel'), q('#projectDetailPanel')].flatMap(node =>
     node.getAnimations().map(animation => animation.finished)));
   check(Math.abs(storyTop() - firstTop) <= 1, '直达正文时入场动画不能带偏阅读位置');
@@ -711,7 +718,7 @@ async function exercise(today, admin) {
   check(calls('projects/' + novel.projectId) === 1, '直接续读无需再次请求正文');
   q('#clearRecentRead').click();
   const bookButton = id => q('[data-project-brief-id="' + id + '"]');
-  const atStoryStart = () => Math.abs(storyTop() - 10) <= 1;
+  const atStoryStart = () => Math.abs(storyTop() - 60) <= 1 && storyTop() > q('#mainNav').getBoundingClientRect().bottom;
   await until(() => bookButton(otherBook.projectId), '书架显示新作品');
   await hold('story-' + otherBook.projectId);
   bookButton(otherBook.projectId).click();
@@ -996,7 +1003,7 @@ async function exercise(today, admin) {
   check(matchCount() === 0 && visible('#archiveNoMatches') && q('[data-cat="character"]').getAttribute('aria-pressed') === 'true',
     '分类与搜索共同生效且有空状态');
   check(q('#exportTxtBtn').getBoundingClientRect().right <= 320, '长词条不挤走导出按钮');
-  await load('wf.html', '#btnAdmin');
+  await load('wf.html?project=' + novel.projectId, '#projectDetail .project');
   check(!calls('admin/users') && !calls('admin/projects'), '管理台未打开时不加载列表');
   q('#btnMyWorks').click();
   const works = () => [...doc().querySelectorAll('#communityMyProjects .my-work-link')];
@@ -1011,9 +1018,11 @@ async function exercise(today, admin) {
   await until(() => works().length === 25 && !visible('#moreMyWorks'), '最后一页追加且隐藏加载按钮');
   check(new Set(works().map(row => row.dataset.projectId)).size === 25 && doc().activeElement === works()[0] &&
     works()[0].dataset.projectId === 'fixture_1', '末部提前也要把作品读齐，焦点移动到新载入的作品');
-  q('#closeCommunity').click();
+  q('#btnLobby').click();
+  await until(() => visible('#projectsPanel'), '从作品列表回到大厅');
 
   await post('projects/' + followed.projectId + '/subscription', {});
+  const initialStory = q('#projectDetail .project');
   await fetch('/fail-once/feed', { method: 'POST' });
   q('#btnActivity').click();
   await until(() => visible('.js-subscription-read') && visible('#communityFeed .activity-retry button'),
@@ -1029,11 +1038,11 @@ async function exercise(today, admin) {
   await hold('story-' + followed.projectId);
   readSubscription.click();
   check(readSubscription.getAttribute('aria-busy') === 'true', '正在加载追更正文');
-  q('#worksTab').click();
+  q('#btnMyWorks').click();
   await hold('release');
   await until(() => visible('#communityWorksPanel') && !readSubscription.hasAttribute('aria-busy'), '切换分区后放弃迟到的正文');
   check(!q('#readerMask').open, '迟到的正文不会强制打开阅读器');
-  q('#activityTab').click();
+  q('#btnActivity').click();
   await until(() => visible('.js-subscription-read'), '再次查看追更列表');
   const storyCalls = calls(storyRoute);
   readSubscription.click();
@@ -1047,11 +1056,25 @@ async function exercise(today, admin) {
   readSubscription.click();
   await until(() => q('#readerMask').open && Math.abs(q('#readerShell').scrollTop - 280) <= 2, '追更列表沿用阅读断点');
   q('#readerClose').click();
+  q('#btnLobby').click();
+  await until(() => visible('#projectsPanel'), '从追更阅读返回大厅');
+  check(q('#projectDetail .project') === initialStory && initialStory.dataset.id === novel.projectId,
+    '仅阅读追更不会替换大厅原有作品或重建正文');
+  q('#btnActivity').click();
+  await until(() => visible('.js-subscription-read'), '重新打开追更列表');
+  q('.js-subscription-read').click();
+  await until(() => q('#readerMask').open, '再次阅读追更作品');
+  q('#readerDetail').click();
+  await until(() => visible('.reader-return') && q('#projectDetail .project').dataset.id === followed.projectId &&
+    new URL(doc().URL).searchParams.get('project') === followed.projectId, '回到作品详情才切换大厅作品和地址');
+  q('#btnActivity').click();
+  await until(() => visible('.js-community-unsubscribe'), '从当前作品查看追更');
   q('.js-community-unsubscribe').click();
   await until(() => visible('#communitySubscriptions .community-empty'), '取消后不残留旧作品');
   check(q('.js-project-subscription').textContent === '追更作品' && q('.subscriber-count').textContent === '0',
     '详情追更按钮和人数同步');
-  q('#closeCommunity').click();
+  q('#btnLobby').click();
+  await until(() => visible('#projectsPanel'), '退出追更动态');
   const storyBar = q('.project-reading-actions');
   const actions = [...storyBar.querySelectorAll('button')];
   const moveAction = key => doc().activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
@@ -1075,13 +1098,18 @@ async function exercise(today, admin) {
   check(doc().activeElement === q('.js-reader') && q('.js-reader').tabIndex === 0, '按方向键移动工具栏焦点');
   const subscribe = q('.js-project-subscription');
   const storyLines = q('.project-lines');
+  const subscriptionState = () => fetch('/subscription-check/' + followed.projectId).then(res => res.json());
+  const beforeWrite = await subscriptionState();
   const writes = calls(storyRoute + '/subscription');
   subscribe.click();
   subscribe.click();
   check(doc().activeElement === subscribe && subscribe.getAttribute('aria-busy') === 'true', '追更请求中仍保留焦点');
   q('.js-reader').click();
   await until(() => subscribe.textContent === '取消追更' && q('.subscriber-count').textContent === '1', '追更回执');
-  check(calls(storyRoute + '/subscription') === writes + 1 && q('.project-lines') === storyLines, '双击只写一次，保留原正文');
+  const afterWrite = await subscriptionState();
+  check(calls(storyRoute + '/subscription') === writes + 1 && q('.project-lines') === storyLines &&
+    afterWrite.writes === beforeWrite.writes + 1 && beforeWrite.total === 0 && afterWrite.total === 1,
+    '双击只发起一次追更，服务端只有一条记录，保留原正文');
   q('#readerClose').click();
   check(doc().activeElement === q('.js-reader'), '追更回执不打断从阅读器返回');
   q('[data-lobby-scope="subscribed"]').click();
@@ -1279,6 +1307,17 @@ async function main() {
         };
       }
       next();
+    });
+    const subscriptionWrites = new Map();
+    app.post('/wf/api/projects/:id/subscription', (req, res, next) => {
+      const { id } = req.params;
+      subscriptionWrites.set(id, (subscriptionWrites.get(id) || 0) + 1);
+      next();
+    });
+    app.get('/subscription-check/:id', (req, res) => {
+      const { id } = req.params;
+      const total = db.prepare('SELECT COUNT(*) AS n FROM project_subscriptions WHERE project_id = ?').get(id).n;
+      res.json({ writes: subscriptionWrites.get(id) || 0, total });
     });
     const unavailable = new Set();
     for (const route of ['auth/me', 'worldbooks', 'messages', 'projects', 'community/profile', 'community/feed', 'writing-drafts/opening']) {

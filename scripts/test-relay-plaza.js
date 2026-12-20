@@ -32,10 +32,10 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '全站新鲜接力流', 'wf.css?v=60', 'wf.js?v=71']) {
+  for (const required of ['接力广场', '等你接力', '最新段落', 'wf.css?v=61', 'wf.js?v=72']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
-  for (const tab of ['plaza', 'activity', 'works', 'profile']) {
+  for (const tab of ['lobby', 'plaza', 'activity', 'works']) {
     assert.ok(html.includes(`data-community-tab="${tab}"`), `wf.html 缺少 ${tab} 标签`);
   }
   assert.ok(!html.includes('创作者社区'), 'wf.html 不应再出现旧「创作者社区」文案');
@@ -198,7 +198,7 @@ async function main() {
     assert.equal(p1Card.endingSnippet.length, 91);
     assert.equal(p1Card.isSubscribed, false);
 
-    // 全站新鲜接力流：最新倒序 + 摘录 + 有效字数 + 佩戴称号
+    // 最新段落：最新倒序 + 摘录 + 有效字数 + 佩戴称号
     const recent = res.data.recentRelays;
     assert.deepEqual(recent.map((item) => item.projectId), [p2, p1, p1]);
     assert.deepEqual(recent.map((item) => item.seq), [1, 2, 1]);

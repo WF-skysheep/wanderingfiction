@@ -3100,6 +3100,14 @@
   // ---------- 初始化与事件绑定 ----------
 
   function init() {
+    window.WF_ACCOUNT?.bindLogout(
+      () => api('/auth/logout', { method: 'POST' }),
+      error => toast(userErrorMessage(error), true),
+      () => {
+        if (!state.submission && !state.draft.pending.size && !state.draft.dirty && !state.draft.failed.size) return true;
+        return window.confirm('仍有练笔内容未确认保存，退出前建议复制正文。确定退出登录吗？');
+      }
+    );
     bindStoreMenu();
     $('promptBackBtn').addEventListener('click', backToPrompts);
     $('jumpToDraft').addEventListener('click', focusDraftEditor);

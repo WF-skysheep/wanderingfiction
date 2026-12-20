@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-20 13:21 | `fullstack` | `committed-local` | 小说改为页内四分区，返回保留原书、筛选和焦点，三个工作区统一账号与消息入口 | [2026-12-20-1321-novel-sections-and-common-account.md](./2026-12-20-1321-novel-sections-and-common-account.md) |
 | 2026-12-20 02:11 | `fullstack` | `deployed-aliyun` | 通知定位原段落，补齐动态分页和空档案，修复完成事项编辑并支持保留历史停止重复 | [2026-12-20-0211-repair-navigation-pagination-and-routines.md](./2026-12-20-0211-repair-navigation-pagination-and-routines.md) |
 | 2026-12-20 01:59 | `fullstack` | `deployed-aliyun` | 练笔断线恢复与开篇覆盖核对、文房赠礼幂等及跨设备任务编辑保护 | [2026-12-20-0159-protect-drafts-gifts-and-life-edits.md](./2026-12-20-0159-protect-drafts-gifts-and-life-edits.md) |
 | 2026-12-20 01:25 | `fullstack` | `deployed-aliyun` | 练笔档案优先展示可继续的记录，宽屏并列成长报告，窄屏切换，按状态筛选并稳定翻页和改稿返回 | [2026-12-20-0125-astryx-practice-archive.md](./2026-12-20-0125-astryx-practice-archive.md) |
