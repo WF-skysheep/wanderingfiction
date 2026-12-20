@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 13:36:14 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "6c33fc6"
 summary: "突出接力与清单添加，练笔草稿优先，墨滴流水支持收支筛选并对齐日期和余额"
 files_changed:
@@ -46,7 +46,9 @@ files_changed:
 - `npm run check`、`npm test`、六组浏览器回归和 `git diff --check` 通过。核对草稿前移和原题号、批改迟到不夺焦、未读弹窗关闭后继续翻页、切换筛选时旧请求不得污染新余额。临时账号切换与清单跨页修改保护通过。
 - Chrome 159 与 WebKit 27.2 用 24 组桌面及模拟手机视口核对题卡、清单和选项触控。第三题草稿直接打开并按原题还焦，填写日常后回读当天清单仅新增一条。390×844 三题高度从 472px 到 366px。
 - 65 笔同秒收支含零变动，全部 65、收入 46、支出 18，逐笔对照测试库。六组尺寸检查分页、快速切换和 409 重试。另测 503 重试、翻页中途新增、其他标签批改到账及迟到回执。常规样本首屏完整行数 390×844 从 3 到 5，1280×800 从 5 到 8，568×320 从 0 到 1。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `f6ece876fc` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r44-f6ece876.RJTVXYoP`。
+- SQLite 在线备份通过 quick_check，PM2 重载后 12 个文件 SHA-256 与提交一致。公网六个地址、24 个资源地址和四个接口正常，三个 HTML 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome 与 WebKit 线上桌面、手机模拟访客检查通过。核对注册和重置密码的垃圾箱提醒及回跳，未发信、未写入。没有可用线上登录，续写、练笔、收支及清单交互通过本地临时账号验收，未操作已有线上作品、评论或用户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
