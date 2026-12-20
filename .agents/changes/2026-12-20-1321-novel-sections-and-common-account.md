@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 13:21:10 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "b4aa917"
 summary: "小说改为页内四分区，返回保留原书、筛选和焦点，三个工作区统一账号与消息入口"
 files_changed:
@@ -53,7 +53,9 @@ files_changed:
 - `git diff --check`、`npm run check`、`npm test` 及六组浏览器回归通过。临时测试库回读确认双击只发一次追更请求且只留一条追更，取消追更后同步更新筛选。
 - Chrome 159 与 WebKit 27.2 本地真实临时账号检查三页 20 组视口的导航对齐，并单独检查页头临界宽度、手机横屏、未读提示、账号直达及退出。复核 25 和 219 部作品动态分页，续写第 10、21 段与赠礼第 11 段、旧消息及段落已删除的定位。
 - 两种浏览器验证查询和筛选、返回与前进、刷新后返回、创作者焦点、追更阅读断点和回到详情。12 部作品样本，1366×768 首屏完整显示 4 条待续作品，390×844 显示 3 条，操作右缘一致，按钮高至少 44px。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `b624fb11ea` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r43-b624fb11.WiZEZ6RY`。
+- SQLite 在线备份通过 quick_check，PM2 重载后 18 个文件 SHA-256 与提交一致。公网六个地址、24 个资源地址和四个接口正常，五个 HTML 旧 ETag 返回 200，新 ETag 返回 304。
+- Chrome 与 WebKit 线上桌面、手机模拟访客检查通过。核对注册和重置密码的垃圾箱提醒及回跳，未发信、未写入。没有可用线上登录，账号操作、追更读写及交互通过本地临时账号验收，未操作已有线上作品、评论或用户。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
