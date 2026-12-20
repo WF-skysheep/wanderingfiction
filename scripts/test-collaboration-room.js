@@ -332,7 +332,7 @@ try {
   const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '')
     .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
       '<style>' + styles + '</style><script>' + before + '</script></head>')
-    .replace('</body>', () => '<script>' + (read('site-account.js') + '\n' + read('site-novel-tabs.js') + '\n' + read('wf.js')) + '</script><script>window.onload=async()=>{try {await ('+
+    .replace('</body>', () => '<script>' + require('./novel-fixture')(read) + '</script><script>window.onload=async()=>{try {await ('+
       browserTest.toString()+')();parent.postMessage("WF_UI_PASS","*")}catch(e){parent.postMessage("WF_UI_FAIL: "+e.stack,"*")}}</script></body>');
   const chrome = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
   for (const width of [360, 1280]) {

@@ -263,7 +263,35 @@
     status.replaceChildren(message, button);
   }
 
+  // 页面只传入随发布固定的静态资源地址。同一脚本的并行请求共享结果，失败后允许重试。
+  const scripts = new Map();
+  function loadScript(src) {
+    if (scripts.has(src)) return scripts.get(src);
+    const script = document.createElement('script');
+    script.src = src;
+    const ready = new Promise((resolve, reject) => {
+      const timer = setTimeout(fail, 20000);
+      function fail() {
+        clearTimeout(timer);
+        script.onload = script.onerror = null;
+        script.remove();
+        scripts.delete(src);
+        reject(new Error('脚本加载失败'));
+      }
+      script.onload = () => {
+        clearTimeout(timer);
+        script.onload = script.onerror = null;
+        resolve();
+      };
+      script.onerror = fail;
+    });
+    scripts.set(src, ready);
+    document.head.append(script);
+    return ready;
+  }
+
   window.WF_SITE_CONFIG = Object.freeze({
+    loadScript,
     accountFetch,
     currentAccount: () => account,
     accessChanged: me => access !== null && access !== accessFor(me),

@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-20 14:05 | `frontend` | `committed-local` | 压缩横幅并按登录状态加载工作区，拆分赠礼、消息定位、练笔草稿和流水，统一六组浏览器回归 | [2026-12-20-1405-lighter-workspaces-and-browser-suite.md](./2026-12-20-1405-lighter-workspaces-and-browser-suite.md) |
 | 2026-12-20 13:36 | `fullstack` | `deployed-aliyun` | 突出接力与清单添加，练笔草稿优先，墨滴流水支持收支筛选并对齐日期和余额 | [2026-12-20-1336-prioritize-writing-tasks-and-ledger.md](./2026-12-20-1336-prioritize-writing-tasks-and-ledger.md) |
 | 2026-12-20 13:21 | `fullstack` | `deployed-aliyun` | 小说改为页内四分区，返回保留原书、筛选和焦点，三个工作区统一账号与消息入口 | [2026-12-20-1321-novel-sections-and-common-account.md](./2026-12-20-1321-novel-sections-and-common-account.md) |
 | 2026-12-20 02:11 | `fullstack` | `deployed-aliyun` | 通知定位原段落，补齐动态分页和空档案，修复完成事项编辑并支持保留历史停止重复 | [2026-12-20-0211-repair-navigation-pagination-and-routines.md](./2026-12-20-0211-repair-navigation-pagination-and-routines.md) |

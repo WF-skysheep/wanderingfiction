@@ -406,7 +406,7 @@ body.writing-page {
   --writing-accent-hover: var(--brand-2);
   --writing-accent-soft: var(--home-accent-soft);
   --writing-field-border: var(--home-border-strong);
-  --writing-banner-art: url("./school-of-athens-bg.jpg");
+  --writing-banner-art: var(--writing-desktop-art, url("./school-of-athens-bg.jpg"));
   --wf-ui-text: var(--home-text);
   --wf-ui-muted: var(--home-muted);
   --wf-ui-focus: var(--wf-focus);
@@ -568,6 +568,20 @@ body[data-wf-page="life"]:has(#authGate.hidden) .topbar.writing-page-banner {
   animation: wf-loading 1s linear infinite;
 }
 @keyframes wf-loading { to { transform: rotate(360deg); } }
+
+/* 只选取一个共享横幅。旧引擎仍使用上面的 JPEG，手机不随设备像素比下载桌面图。 */
+@supports (background-image: image-set(url("image.webp") type("image/webp"))) {
+  body.writing-page {
+    --writing-desktop-art: image-set(
+      url("./school-of-athens-bg-1366.webp?v=1") type("image/webp") 1x,
+      url("./school-of-athens-bg.jpg") type("image/jpeg") 1x
+    );
+    --writing-mobile-art: image-set(
+      url("./school-of-athens-bg-mobile.webp?v=1") type("image/webp"),
+      url("./school-of-athens-bg-mobile.jpg") type("image/jpeg")
+    );
+  }
+}
 
 /* Chiaroscuro Gallery Page Banner */
 .writing-page .writing-page-banner {
@@ -1412,7 +1426,7 @@ body:has(.continuation-dialog[open]) { overflow: hidden; }
 
 @media (max-width: 660px) {
   body.writing-page {
-    --writing-banner-art: url("./school-of-athens-bg-mobile.jpg");
+    --writing-banner-art: var(--writing-mobile-art, url("./school-of-athens-bg-mobile.jpg"));
     padding: 0 12px calc(24px + env(safe-area-inset-bottom));
   }
 

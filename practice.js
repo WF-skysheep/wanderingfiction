@@ -1,4 +1,4 @@
-(() => {
+window.WF_WORKSPACE.register(function createPractice() {
   'use strict';
 
   const SITE = window.WF_SITE_CONFIG || {};
@@ -18,13 +18,6 @@
     { key: 'pacing', label: '语言节奏', skill: 'pacing' },
   ];
   const TIER_LABELS = { bronze: '铜章', silver: '银章', gold: '金章', vermilion: '朱印', obsidian: '玄墨' };
-  const LEDGER_KIND_LABELS = {
-    practice_reward: '练笔奖励',
-    perk_purchase: '解锁权益',
-    project_boost: '作品置顶',
-    gift_sent: '送出赠礼',
-    gift_received: '收到回礼',
-  };
   // 各主题真实色板（来源 site-tokens.css），仅用于权益商城的色板预览条。
   const THEME_SWATCHES = {
     night: ['#101216', '#191c21', '#20242a', '#f6f0e5', '#b74228', '#e3bd79'],
@@ -51,7 +44,7 @@
     inkBalance: 0,
     dailyAiUsage: null,
     activeTab: 'write',
-    tabLoaded: { history: false, store: false, ledger: false },
+    tabLoaded: { history: false, store: false },
     selectedPromptId: '',
     fromHistory: false,
     editorPromptId: '',
@@ -67,7 +60,6 @@
     generation: 0,
     history: emptyHistory(),
     store: { data: null, loading: false, busy: false, selected: null },
-    ledger: emptyLedger(),
     transfer: { promptId: '', busy: false, conflict: false },
   };
 
@@ -228,32 +220,10 @@
 
   // ---------- 本地草稿暂存 ----------
 
-  function draftKey(promptId) {
-    return 'wf_practice_draft_v1:' + ((state.user && state.user.id) || 'guest') + ':' + promptId;
-  }
-
-  // 每份未同步稿单独存放。其他标签页的修改不能被本页迟到的保存回执清掉。
-  function recoveryPrefix() {
-    return 'wf_practice_recovery_v1:' + state.user.id + ':';
-  }
-
-  function recoveryCopies() {
-    const copies = new Map();
-    if (!state.user) return copies;
-    const prefix = recoveryPrefix();
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (!key?.startsWith(prefix)) continue;
-        let record;
-        try { record = JSON.parse(localStorage.getItem(key)); } catch { continue; }
-        if (!record?.promptId || record.file !== key || typeof record.content !== 'string') continue;
-        const previous = copies.get(record.promptId);
-        if (!previous || record.at > previous.at) copies.set(record.promptId, record);
-      }
-    } catch { /* 无本地存储时仍可使用本页内存。 */ }
-    return copies;
-  }
+  const { draftKey, recoveryCopies, readLocalDraft, writeLocalDraft, clearLocalDraft } =
+    window.WF_DRAFTS.createLocalDrafts(state, promptId => {
+      if (promptId !== state.selectedPromptId && !$('draftRecovery').hidden) showRecoveries();
+    });
 
   function showRecoveries() {
     const box = clear($('draftRecovery'));
@@ -272,118 +242,10 @@
     }
   }
 
-  function readLocalDraft(promptId, recover = false) {
-    const key = draftKey(promptId);
-    if (state.draft.unsynced.has(key)) return state.draft.unsynced.get(key);
-    let local;
-    try {
-      const parsed = JSON.parse(sessionStorage.getItem(key));
-      if (typeof parsed?.content === 'string') local = parsed;
-    } catch (error) { /* 存储不可用时忽略 */ }
-    if (!local && recover) {
-      local = recoveryCopies().get(promptId);
-      // 其他窗口可能仍在编辑，不能擅自代它上传。
-      if (local) local.review = true;
-    }
-    if (local) state.draft.unsynced.set(key, local);
-    return local;
-  }
-
-  function ownsCopy(record, promptId) {
-    if (!record?.file?.startsWith(recoveryPrefix() + promptId + ':')) return false;
-    const current = JSON.parse(localStorage.getItem(record.file));
-    return current?.at === record.at && current.content === record.content && current.baseVersion === record.baseVersion;
-  }
-
-  function writeLocalDraft(promptId, content, baseVersion = state.draft.version) {
-    const key = draftKey(promptId);
-    const previous = state.draft.unsynced.get(key);
-    const snapshot = {
-      promptId, content: String(content || ''), baseVersion, at: Date.now(),
-      title: state.detail?.prompt?.id === promptId ? state.detail.prompt.title : previous?.title,
-      review: state.editorPromptId === promptId && state.draft.conflict,
-    };
-    try {
-      snapshot.file = ownsCopy(previous, promptId) ? previous.file
-        : recoveryPrefix() + promptId + ':' + Date.now() + '-' + Math.random().toString(36).slice(2);
-      localStorage.setItem(snapshot.file, JSON.stringify(snapshot));
-    } catch { delete snapshot.file; }
-    state.draft.unsynced.set(key, snapshot);
-    try { sessionStorage.setItem(key, JSON.stringify(snapshot)); } catch { /* 仍有内存中的原文 */ }
-  }
-
-  function clearLocalDraft(promptId) {
-    const key = draftKey(promptId);
-    const previous = state.draft.unsynced.get(key);
-    try {
-      if (ownsCopy(previous, promptId)) localStorage.removeItem(previous.file);
-    } catch { /* 清理失败时保留副本 */ }
-    state.draft.unsynced.delete(key);
-    state.draft.failed.delete(promptId);
-    try { window.sessionStorage.removeItem(key); } catch { state.draft.unsynced.set(key, null); }
-    if (promptId !== state.selectedPromptId && !$('draftRecovery').hidden) showRecoveries();
-  }
-
   // ---------- 门禁与会话 ----------
 
-  const AUTH_GATE_COPY = {
-    write: {
-      title: '今日练笔',
-      hint: '从每日三题中挑选，也可以自选题材。写完后查看 AI 批改和改稿建议。',
-    },
-    history: {
-      title: '查看练笔档案与成长',
-      hint: '登录后回顾以前写过的题目，查看近期得分和五项能力的变化。',
-    },
-    store: {
-      title: '进入墨滴权益商城',
-      hint: '登录后查看墨滴余额、可兑换的权益和已经获得的奖励。',
-    },
-    ledger: {
-      title: '查看墨滴流水',
-      hint: '登录后按时间查看每笔墨滴收入、支出和变动后的余额。',
-    },
-    bind: {
-      title: '请先绑定主流邮箱',
-      hint: '所有账号均须绑定唯一主流邮箱，绑定完成后才能继续使用练笔工坊。正在前往绑定页面…',
-    },
-  };
-
-  function requestedTab() {
-    const tab = location.hash.slice(1);
-    return TABS.includes(tab) ? tab : 'write';
-  }
-
-  function loginLink() {
-    const tab = requestedTab();
-    const next = location.hash === '#' + tab ? 'practice.html#' + tab : 'practice.html';
-    return 'wf.html?next=' + encodeURIComponent(next);
-  }
-
-  function showGate(mode) {
-    const gate = $('authGate');
-    const app = $('practiceApp');
-    const meta = $('bannerMeta');
-    if (!gate || !app || !meta) return;
-    app.classList.add('hidden');
-    meta.hidden = true;
-    if (!mode) { gate.classList.add('hidden'); return; }
-    const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : requestedTab()];
-    $('authGateTitle').textContent = copy.title;
-    $('authGateHint').textContent = copy.hint;
-    const link = $('authGateLoginLink');
-    link.textContent = mode === 'bind' ? '前往绑定邮箱' : '登录或注册';
-    link.setAttribute('href', loginLink());
-    const intro = $('authGateIntro');
-    intro.classList.toggle('hidden', mode === 'bind');
-    const current = requestedTab();
-    for (const item of intro.querySelectorAll('[data-destination]')) {
-      const target = item.dataset.destination;
-      item.hidden = target === current;
-      if (!item.querySelector('svg')) item.querySelector('a').prepend($('tab-' + target).querySelector('svg').cloneNode(true));
-    }
-    gate.classList.remove('hidden');
-  }
+  const { showGate, loginLink } = window.WF_WORKSPACE;
+  const requestedTab = () => window.WF_WORKSPACE.linkedTab() || 'write';
 
   function resetWorkspace() {
     ++state.promptRequest;
@@ -430,11 +292,8 @@
     state.store = { data: null, loading: false, busy: false, selected: null };
     selectStoreTab($('store-themes'));
     $('storeNotice').classList.add('hidden');
-    state.ledger = emptyLedger();
-    syncLedgerFilter();
-    $('ledgerList').removeAttribute('aria-busy');
-    document.querySelector('.ledger-columns').hidden = true;
-    state.tabLoaded = { history: false, store: false, ledger: false };
+    ledger.reset();
+    state.tabLoaded = { history: false, store: false };
     state.transfer = { promptId: '', busy: false, conflict: false };
     const containers = ['dailyList', 'customList', 'workbenchPrompt', 'reportTabs', 'reportBody', 'reportActions',
       'growthStats', 'dimensionChart', 'trendList', 'historyList', 'inkAccountCard', 'themeStore',
@@ -505,38 +364,6 @@
     restoreTabFromHash();
   }
 
-  async function bootstrap() {
-    const gen = ++state.generation;
-    try {
-      const me = await api('/auth/me?overview=1', { readGroup: 'me' });
-      if (gen !== state.generation) return;
-      state.me = me;
-      state.user = me.loggedIn ? (me.user || null) : null;
-      if (typeof SITE.announceSession === 'function') SITE.announceSession(me);
-      if (!me.loggedIn) {
-        state.user = null;
-        showGate('login');
-        $('whoami').textContent = '当前未登录';
-        return;
-      }
-      if (me.emailBindRequired) {
-        state.user = null;
-        showGate('bind');
-        $('whoami').textContent = ((me.user && me.user.username) || '当前账号') + '（待绑定邮箱）';
-        window.location.href = loginLink();
-        return;
-      }
-      enterApp(me);
-    } catch (error) {
-      if (gen !== state.generation) return;
-      if (error && error.accountMismatch) { verifyAccount(false); return; }
-      showGate(null);
-      $('practiceApp').classList.add('hidden');
-      if (typeof SITE.sessionUnavailable === 'function') SITE.sessionUnavailable(() => bootstrap());
-      else $('whoami').textContent = '暂时无法确认登录状态，请刷新重试';
-    }
-  }
-
   // 全站账号弹窗保管原账号的编辑区，核对期间不能再由练笔页并行重置它。
   const accountPaused = () => document.documentElement.hasAttribute('data-account-check');
   let checkingAccount = false;
@@ -584,10 +411,6 @@
     }
   }
 
-  function emptyLedger(direction = 'all') {
-    return { direction, items: [], total: 0, hasMore: false, loading: false, before: null, newEntries: false };
-  }
-
   function updateInkBalance(value, { fromStore = false, fromLedger = false } = {}) {
     if (value === undefined) return;
     const next = Number(value) || 0;
@@ -598,11 +421,7 @@
     if (el) el.textContent = toLocale(next);
     if (!changed) return;
     // 收支会改变分页起点，旧请求即使稍后到达也不能接回旧列表。
-    if (!fromLedger && (state.tabLoaded.ledger || state.ledger.loading)) {
-      state.ledger = emptyLedger(state.ledger.direction);
-      state.tabLoaded.ledger = false;
-      if (state.activeTab === 'ledger') loadLedger(true);
-    }
+    if (!fromLedger) ledger.invalidate();
     if (!fromStore && state.store.data) {
       state.tabLoaded.store = false;
       if (state.activeTab === 'store' && !state.store.busy) loadStore();
@@ -680,7 +499,7 @@
       if (!state.tabLoaded.store) loadStore();
       else if (state.store.data) renderStore();
     } else if (tab === 'ledger') {
-      if (!state.tabLoaded.ledger) loadLedger(true);
+      ledger.open();
     }
     // 先挂载题库占位，再对齐分区。否则浏览器的滚动锚定会把上方插入的内容推到视口外。
     if (resetScroll) app.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -1138,57 +957,6 @@
     renderReport();
   }
 
-  // 未手动滚动的预览在转屏后仍对准差异。已翻动的一侧按自己的阅读进度恢复。
-  const previewPositions = new WeakMap();
-  function alignDraftPreview(box, opened = false) {
-    const mark = box.querySelector('mark');
-    if (!mark || !box.clientHeight) return;
-    const previous = opened ? null : previewPositions.get(box);
-    const width = box.clientWidth;
-    const height = box.clientHeight;
-    if (previous?.width === width && previous.height === height) return;
-    const progress = previous?.progress;
-    if (progress != null) {
-      box.scrollTop = progress * (box.scrollHeight - height);
-    } else {
-      const style = getComputedStyle(box);
-      const line = parseFloat(style.lineHeight);
-      const padding = parseFloat(style.paddingTop);
-      const top = mark.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-      const first = Math.floor((top - height / 3) / line);
-      box.scrollTop = first > 0 ? first * line + padding : 0;
-    }
-    previewPositions.set(box, { width, height, progress, top: box.scrollTop });
-  }
-
-  function compareDrafts() {
-    if (!state.draft.conflict || !state.detail) return;
-    const device = Array.from($('draftEditor').value);
-    const account = Array.from(state.draft.lastSaved);
-    // 去掉共同的首尾，长文打开时直接定位到第一处不同，原文可原样选择与复制。
-    const limit = Math.min(device.length, account.length);
-    let prefix = 0;
-    let suffix = 0;
-    while (prefix < limit && device[prefix] === account[prefix]) prefix++;
-    while (suffix < limit - prefix && device[device.length - 1 - suffix] === account[account.length - 1 - suffix]) suffix++;
-    function preview(side, chars) {
-      const text = chars.join('');
-      $(side + 'DraftCount').textContent = countEffective(text) + ' 字';
-      const box = clear($(side + 'DraftText'));
-      if (!chars.length) return;
-      const end = chars.length - suffix;
-      box.append(chars.slice(0, prefix).join(''), node('mark', { text: chars.slice(prefix, end).join('') }), chars.slice(end).join(''));
-    }
-    preview('device', device);
-    preview('account', account);
-    $('chooseDeviceDraft').textContent = device.length ? '用本机稿更新账号' : '清空账号稿';
-    $('chooseAccountDraft').textContent = account.length ? '用账号稿替换本机稿' : '清空本机稿';
-    const dialog = $('draftCompare');
-    dialog.showModal();
-    dialog.scrollTop = 0;
-    for (const box of dialog.querySelectorAll('.version-text')) alignDraftPreview(box, true);
-  }
-
   function chooseDraft(useDevice) {
     if (!state.draft.conflict || !state.detail || accountPaused()) return;
     const editor = $('draftEditor');
@@ -1423,26 +1191,13 @@
     if (state.editorPromptId !== promptId) {
       state.editorPromptId = promptId;
       const editor = $('draftEditor');
-      const serverDraft = String((detail.session && detail.session.draftContent) || '');
       const local = readLocalDraft(promptId, true);
       const pending = state.draft.pending.get(promptId);
-      const version = detail.session?.draftVersion || 'none';
-      state.draft.version = pending?.version ?? version;
-      let content = serverDraft;
-      let restoredLocal = false;
       editor.readOnly = grading(promptId);
-      if (editor.readOnly) {
-        content = state.submission.content;
-      } else if (pending) {
-        content = pending.next ?? pending.content;
-      } else if (local && local.content !== serverDraft) {
-        content = local.content;
-        restoredLocal = true;
-        // 旧缓存没有版本，只有账号端还没有这道题的记录时才可以直接同步。
-        state.draft.version = local.baseVersion ?? (detail.session ? 'legacy' : 'none');
-      } else if (local && local.content === serverDraft) {
-        clearLocalDraft(promptId);
-      }
+      const plan = window.WF_DRAFTS.planRestore(detail.session, local, pending, editor.readOnly ? state.submission : null);
+      const { content, serverDraft } = plan;
+      state.draft.version = plan.version;
+      if (plan.clearLocal) clearLocalDraft(promptId);
       editor.value = content;
       state.draft.lastSaved = serverDraft;
       state.draft.dirty = content !== serverDraft;
@@ -1453,10 +1208,10 @@
         setDraftStatus('AI 正在批改，稿件已保留。可以先写其他题。');
       } else if (pending) {
         setDraftStatus('正在保存草稿…');
-      } else if (restoredLocal && (local.review || state.draft.version !== version)) {
+      } else if (plan.conflict) {
         setDraftConflict(true);
         if (local.review) setDraftStatus('发现未同步的本机稿，请先核对再保存。');
-      } else if (restoredLocal) {
+      } else if (plan.sync) {
         writeLocalDraft(promptId, content);
         setDraftStatus('已恢复本机暂存草稿，正在同步到云端…');
         scheduleAutosave();
@@ -2993,130 +2748,10 @@
 
   // ---------- 墨滴流水 ----------
 
-  function syncLedgerFilter() {
-    for (const button of $('ledgerFilter').querySelectorAll('button')) {
-      button.setAttribute('aria-pressed', String(button.dataset.ledgerDirection === state.ledger.direction));
-    }
-  }
-
-  function filterLedger(event) {
-    const button = event.target.closest('button[data-ledger-direction]');
-    if (!button) return;
-    button.focus({ preventScroll: true });
-    const direction = button.dataset.ledgerDirection;
-    if (direction === state.ledger.direction) return;
-    // 切换收支范围意味着更换分页边界。迟到的旧回执不得替换新列表或余额。
-    state.ledger = emptyLedger(direction);
-    state.tabLoaded.ledger = false;
-    syncLedgerFilter();
-    loadLedger(true);
-  }
-
-  async function loadLedger(reset) {
-    const l = state.ledger;
-    if (l.loading) return;
-    if (!reset && !l.hasMore) return;
-    l.loading = true;
-    const moreBtn = $('ledgerMoreBtn');
-    const latest = $('ledgerLatestBtn');
-    const refresh = reset && state.tabLoaded.ledger;
-    const list = $('ledgerList');
-    list.setAttribute('aria-busy', 'true');
-    for (const button of [latest, moreBtn]) button.setAttribute('aria-disabled', 'true');
-    if (reset && !refresh) {
-      latest.hidden = true;
-      l.items = [];
-      clear(list);
-      document.querySelector('.ledger-columns').hidden = true;
-      $('ledgerMeta').textContent = '';
-      moreBtn.hidden = true;
-    }
-    $('ledgerStatus').textContent = reset ? '正在读取墨滴流水…' : '正在加载更多…';
-    const params = new URLSearchParams({ limit: '20', direction: l.direction });
-    if (!reset && l.before) params.set('before', l.before);
-    else params.set('offset', reset ? 0 : l.items.length);
-    try {
-      const data = await api('/ink/ledger?' + params, { readGroup: 'ledger' });
-      if (l !== state.ledger) return;
-      if (!Array.isArray(data.items)) throw new Error('未收到流水数据');
-      l.before = data.nextBefore || null;
-      l.total = Number(data.total) || 0;
-      l.hasMore = Boolean(data.hasMore);
-      l.items = reset ? data.items : l.items.concat(data.items);
-      l.newEntries = Boolean(!reset && data.latestId && data.latestId !== l.items[0]?.id);
-      const returnToStart = refresh && document.activeElement === latest;
-      latest.hidden = !l.newEntries;
-      updateInkBalance(data.inkBalance, { fromLedger: true });
-      state.tabLoaded.ledger = true;
-      $('ledgerStatus').textContent = l.newEntries ? '有新流水，更新后将回到首笔。' : '';
-      moreBtn.textContent = '加载更多';
-      latest.textContent = '查看新流水';
-      const paging = document.activeElement === moreBtn && state.activeTab === 'ledger';
-      const first = renderLedger(data.items, reset);
-      if (returnToStart && state.activeTab === 'ledger') {
-        $('ledgerTitle').focus({ preventScroll: true });
-        $('practiceApp').scrollIntoView({ block: 'start', behavior: 'instant' });
-      } else if (paging && first) {
-        first.focus({ preventScroll: true });
-        first.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-      }
-    } catch (error) {
-      if (l !== state.ledger) return;
-      if (error && error.accountMismatch) { handleAccountMismatch(); return; }
-      $('ledgerStatus').textContent = '墨滴流水加载失败：' + userErrorMessage(error);
-      if (error.status === 409 || refresh) {
-        latest.hidden = false;
-        latest.textContent = '重新查看最新流水';
-        if (document.activeElement === moreBtn) latest.focus({ preventScroll: true });
-        moreBtn.hidden = !l.hasMore || error.status === 409;
-        return;
-      }
-      moreBtn.hidden = false;
-      moreBtn.textContent = '重试加载';
-    } finally {
-      if (l === state.ledger) {
-        l.loading = false;
-        list.removeAttribute('aria-busy');
-        for (const button of [latest, moreBtn]) button.removeAttribute('aria-disabled');
-      }
-    }
-  }
-
-  function ledgerRow(item) {
-    const delta = Number(item.delta) || 0;
-    const kindLabel = LEDGER_KIND_LABELS[item.kind] || item.kind || '墨滴变动';
-    const stamp = formatTime(item.createdAt);
-    return node('li', { class: 'ledger-row', 'data-ledger-id': item.id, tabindex: '-1' },
-      node('span', { class: 'ledger-kind', text: kindLabel }),
-      node('span', { class: 'ledger-note', text: item.note || kindLabel }),
-      node('time', { class: 'ledger-time', text: stamp || '—',
-        datetime: stamp ? stamp.replace(' ', 'T') + '+08:00' : null }),
-      node('span', { class: 'ledger-delta' + (delta > 0 ? ' is-plus' : delta < 0 ? ' is-minus' : ''),
-        text: (delta > 0 ? '+' : '') + toLocale(delta) }),
-      node('span', { class: 'ledger-balance' },
-        node('span', { class: 'balance-label', text: '余额 ' }), toLocale(item.balanceAfter))
-    );
-  }
-
-  function renderLedger(page, reset) {
-    const holder = $('ledgerList');
-    const l = state.ledger;
-    $('ledgerMeta').textContent = '共 ' + toLocale(l.total) + ' 笔';
-    $('ledgerMoreBtn').hidden = !l.hasMore;
-    document.querySelector('.ledger-columns').hidden = !l.items.length;
-    if (reset) clear(holder);
-    if (!l.items.length) {
-      if (l.direction === 'all') {
-        holder.append(writeInvitation('li', '还没有墨滴收支记录。练笔达到 60 分就能获得墨滴，兑换权益的支出也会记在这里。'));
-      } else {
-        holder.append(node('li', { class: 'empty-state', text: l.direction === 'income' ? '暂无收入记录' : '暂无支出记录' }));
-      }
-      return;
-    }
-    const rows = page.map(ledgerRow);
-    holder.append(...rows);
-    return rows[0];
-  }
+  const ledger = window.WF_LEDGER.createLedger({
+    api, $, node, clear, formatTime, toLocale, writeInvitation, updateInkBalance,
+    userErrorMessage, handleAccountMismatch, isActive: () => state.activeTab === 'ledger',
+  });
 
   // ---------- 确认弹窗 ----------
 
@@ -3191,10 +2826,7 @@
       if (button) button.focus({ preventScroll: true });
     });
     window.addEventListener('hashchange', () => {
-      if (!state.user || $('practiceApp').classList.contains('hidden')) {
-        if (!$('authGate').classList.contains('hidden')) showGate(state.me?.emailBindRequired ? 'bind' : 'login');
-        return;
-      }
+      if (!state.user || $('practiceApp').classList.contains('hidden')) return;
       const tab = requestedTab();
       if (tab !== state.activeTab) activateTab(tab, { updateHash: false });
     });
@@ -3222,27 +2854,7 @@
 
     const editor = $('draftEditor');
     editor.addEventListener('input', onEditorInput);
-    $('compareDraftBtn').addEventListener('click', compareDrafts);
-    const observer = typeof ResizeObserver === 'function' && new ResizeObserver(entries => {
-      for (const { target } of entries) alignDraftPreview(target);
-    });
-    for (const box of $('draftCompare').querySelectorAll('.version-text')) {
-      if (observer) observer.observe(box);
-      box.addEventListener('scroll', () => {
-        const pos = previewPositions.get(box);
-        if (!pos || pos.width !== box.clientWidth || pos.height !== box.clientHeight || Math.abs(pos.top - box.scrollTop) < 1) return;
-        pos.top = box.scrollTop;
-        pos.progress = pos.top / Math.max(1, box.scrollHeight - pos.height);
-      });
-    }
-    $('closeDraftCompare').addEventListener('click', () => $('draftCompare').close());
-    $('draftCompare').addEventListener('close', () => {
-      if ($('draftCompare').open) return;
-      clear($('deviceDraftText'));
-      clear($('accountDraftText'));
-    });
-    $('chooseDeviceDraft').addEventListener('click', () => chooseDraft(true));
-    $('chooseAccountDraft').addEventListener('click', () => chooseDraft(false));
+    window.WF_DRAFTS.bindComparison({ state, $, clear, node, countEffective, chooseDraft });
     $('saveDraftBtn').addEventListener('click', () => { saveDraft(true); });
     $('copyDraftBtn').addEventListener('click', copyDraft);
     window.addEventListener('online', retryDraftOnline);
@@ -3298,19 +2910,7 @@
       if (h.restart) showHistoryPanel(false);
       loadHistory(h.restart || !state.tabLoaded.history || !h.items.length);
     });
-    $('ledgerFilter').addEventListener('click', filterLedger);
-    $('ledgerLatestBtn').addEventListener('click', event => {
-      if (state.ledger.loading) return;
-      event.currentTarget.focus({ preventScroll: true });
-      loadLedger(true);
-    });
-    $('ledgerMoreBtn').addEventListener('click', () => {
-      if (state.ledger.loading) return;
-      const reset = state.ledger.items.length === 0;
-      $('ledgerMoreBtn').focus({ preventScroll: true });
-      $('ledgerMoreBtn').textContent = '加载更多';
-      loadLedger(reset);
-    });
+    ledger.bind();
 
     bindBoostPicker();
 
@@ -3331,11 +2931,6 @@
     window.addEventListener('pageshow', (event) => { if (event.persisted) verifyAccount(true); });
   }
 
-  function start() {
-    init();
-    bootstrap();
-  }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-  else start();
-})();
+  init();
+  return enterApp;
+});

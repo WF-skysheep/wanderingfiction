@@ -63,7 +63,13 @@ async function exercise(today, admin) {
     }
   }
   async function load(url, ready) {
-    await new Promise(resolve => { frame.onload = resolve; frame.src = '/' + url; });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error(url + ' 未触发页面加载')), 7000);
+      frame.onload = () => { clearTimeout(timer); resolve(); };
+      // 登录回跳后再次测试相同分区时，重复设置含 # 的地址只会定位锚点。
+      if (frame.contentWindow.location.href === location.origin + '/' + url) frame.contentWindow.location.reload();
+      else frame.src = '/' + url;
+    });
     await until(() => visible(ready), url + ' 未就绪');
     await tick();
     check(doc().documentElement.scrollWidth <= Number(frame.width), url + ' 横向溢出');
@@ -206,6 +212,8 @@ async function exercise(today, admin) {
 
   await load('wf.html', '#loginForm');
   check(!visible('#registerForm') && !calls('auth/config') && !calls('auth/captcha'), '普通登录不预取注册资源');
+  check(!q('script[src*="/site-gifts.js"]') && !q('#openComposerBtn').onclick,
+    '未登录不加载赠礼或启动开篇编辑器');
   for (const prefix of ['reg', 'bind', 'reset']) {
     const field = q('#' + prefix + 'EmailCode');
     const hint = doc().getElementById(field.getAttribute('aria-describedby'));
@@ -236,6 +244,7 @@ async function exercise(today, admin) {
   await post('messages/mark-all-read', {});
   await post('auth/logout', {});
   await load('life.html#goals', '#authGateLoginLink');
+  check(!q('script[src*="/life.js"]'), '访客不加载清单、复盘和商店');
   check(q('#authGateTitle').textContent.includes('目标'), '目标直链需要说明登录去向');
   check(q('#authGateIntro li[data-destination="goals"]').hidden &&
     q('#authGateIntro li[data-destination="review"] a').getAttribute('href') === 'wf.html?next=life.html%23review',
@@ -266,6 +275,16 @@ async function exercise(today, admin) {
   await load('wf.html?next=practice.html%23ledger', '#panel-ledger');
   check(frame.contentWindow.location.hash === '#ledger' && !calls('practice/home') && !calls('projects'),
     '已有登录时直接进入练笔流水，不进入小说大厅或出题');
+  // 真实登录，单次脚本请求失败。恢复前不能半初始化工作区或发出业务读写。
+  await fetch('/fail-workspace-once', { method: 'POST' });
+  await load('practice.html#ledger', '#whoami button');
+  check(!visible('#practiceApp') && !visible('#authGate') && !visible('#btnAccount') && !calls('ink/ledger'),
+    '工作区下载失败时保留重试按钮，不误报退出登录');
+  q('#whoami button').click();
+  await until(() => visible('#ledgerList li'), '重连后应回到原流水分区');
+  check(frame.contentWindow.location.hash === '#ledger' && calls('auth/me') === 2 &&
+    calls('ink/ledger') === 1 && !calls('practice/home') && visible('#btnAccount') && q('#btnLogout').onclick &&
+    doc().querySelectorAll('script[src*="/practice.js"]').length === 1, '重试应重新确认身份，已下载的模块只初始化一次');
   await post('projects', { name: '试阅', openingMode: 'manual', openingText: '旅人 回家' });
   const { day } = await post('life/day/' + today + '/daily', { title: '校对全文', points: 4 });
 
@@ -456,9 +475,11 @@ async function exercise(today, admin) {
   q('#btnAccount').click();
   q('#btnProfile').click();
   await until(() => visible('#retryProfile') && visible('#wordAwardTab'), '资料失败时保留勋章与重试入口');
+  check(calls('community/profile') === 1, '多次切换分区后打开资料只发出一次读取');
   check(!visible('#saveCommunityProfile'), '资料没读到时不能提交空表单');
   q('#retryProfile').click();
   await until(() => visible('#saveCommunityProfile'), '资料重试成功');
+  check(calls('community/profile') === 2, '手动重试只补发一次读取');
   check(q('#saveCommunityProfile').getAttribute('aria-disabled') === 'true', '未修改时不重复保存');
   q('#communityBio').value = '暂未保存';
   q('#communityBio').dispatchEvent(new Event('input', { bubbles: true }));
@@ -1252,7 +1273,15 @@ async function main() {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|home|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:bg|home)(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
+    let failWorkspace = false;
+    app.post('/fail-workspace-once', (_, res) => { failWorkspace = true; res.sendStatus(204); });
+    app.get('/site-practice-drafts.js', (_, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      if (!failWorkspace) return next();
+      failWorkspace = false;
+      res.sendStatus(503);
+    });
+    app.get(/^\/(?:site-[a-z-]+|home|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

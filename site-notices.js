@@ -212,13 +212,11 @@
 
   function noticeItem(message) {
     const row = document.createElement('article');
-    const project = message.action === 'project' && message.projectId;
+    const project = window.WF_NOTICE_TARGETS.projectLink(message);
     const title = document.createElement(project ? 'a' : 'strong');
     title.textContent = message.title || '站内消息';
     if (project) {
-      const line = message.kind === 'continuation' || message.kind === 'gift'
-        ? '&line=' + encodeURIComponent(message.targetId || 'latest') : '';
-      title.href = 'wf.html?project=' + encodeURIComponent(message.projectId) + '&from=notice' + line;
+      title.href = project;
       title.setAttribute('aria-label', title.textContent + '，打开作品' + (message.projectName || ''));
     }
     row.append(title);

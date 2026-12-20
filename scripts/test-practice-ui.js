@@ -104,6 +104,7 @@ async function exercise(account, other, texts) {
 
   // ── 1. 未登录门禁 ──
   await load('practice.html', '#authGate', 390, 844);
+  check(!q('script[src*="/practice.js"],script[src*="/site-practice-"]'), '访客不加载编辑器、草稿和流水脚本');
   check(!visible('#practiceApp'), '未登录不应展示练笔应用');
   check(q('#authGateLoginLink').getAttribute('href') === 'wf.html?next=practice.html', '门禁按钮应跳登录并回跳');
   const guestRoutes = () => qa('#authGateIntro li:not([hidden]) a');
@@ -729,8 +730,10 @@ async function exercise(account, other, texts) {
   await api('auth/logout', 'POST', {});
   await api('auth/login', 'POST', account);
   await load('wf.html?project=' + otherNovel.projectId, '.js-gift-line', 390, 844);
+  q('.entry-notices[open]:not(.session-guard) [data-later]')?.click();
   const giftButton = q('.js-gift-line');
   check(giftButton, '非本人段落应提供赠礼按钮');
+  const beforeGift = await api('ink/ledger?limit=1');
   giftButton.click();
   await until(() => q('#giftSendDialog') && q('#giftSendDialog').open, '赠礼弹窗应打开');
   await until(() => qa('#giftOptions [data-gift-key]').length === 4, '应展示四档文房礼物');
@@ -750,6 +753,11 @@ async function exercise(account, other, texts) {
   q('#confirmGiftSend').click();
   await until(() => text('#confirmGiftSend') === '再送一份', '丢回执后应自动核对赠礼');
   check(sent === 1 && text('#giftSendStatus').includes('已送达') && visible('#giftLedger'), '核对回执不应再次送礼');
+  const receipt = await api('continuations/' + giftButton.dataset.lineId + '/gifts');
+  const afterGift = await api('ink/ledger?limit=1');
+  check(receipt.items.length === 1 && receipt.items[0].message === '这一段写得真好。' &&
+    afterGift.total === beforeGift.total + 1 && afterGift.items[0].kind === 'gift_sent' &&
+    afterGift.inkBalance === beforeGift.inkBalance - receipt.items[0].costInk, '回读赠礼与流水，只应产生一笔扣款');
   giftWindow.fetch = send;
   q('#giftSendDialog').close();
   await until(() => qa('.gift-summary').length > 0, '段落应显示礼物汇总条');
@@ -888,7 +896,7 @@ async function main() {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:bg|home)(?:-mobile)?\.jpg$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

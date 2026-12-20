@@ -103,13 +103,13 @@ async function exercise() {
 }
 
 const html = read('wf.html');
-for (const asset of ['scroll-hint.css?v=2','scroll-hint.js?v=2','site-writing.css?v=20261220-nav1']) {
+for (const asset of ['scroll-hint.css?v=2','scroll-hint.js?v=2','site-writing.css?v=20261220-light1']) {
   assert.ok(html.includes(`./${asset}"`), asset + ' cache version');
 }
 const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(m => read(m[1])).join('\n');
 const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link\b[^>]*>/g,'')
   .replace('</head>', () => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>${styles}</style><script>window.requestAnimationFrame=fn=>setTimeout(fn,16);window.WF_SITE_CONFIG={getApiBases:()=>['']};window.fetch=async()=>({ok:true,headers:new Headers({'Content-Type':'application/json'}),json:async()=>({loggedIn:false})});</script></head>`)
-  .replace('</body>', () => `<script>${read('scroll-hint.js')}</script><script>${(read('site-account.js') + '\n' + read('site-novel-tabs.js') + '\n' + read('wf.js'))}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
+  .replace('</body>', () => `<script>${read('scroll-hint.js')}</script><script>${require('./novel-fixture')(read)}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-relay-'));
 try {
   for (const width of [360,1280]) {

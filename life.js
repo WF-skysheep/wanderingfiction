@@ -1,4 +1,4 @@
-(() => {
+window.WF_WORKSPACE.register(function createLife() {
   'use strict';
 
   const TRACKS = ['main', 'side', 'daily'];
@@ -26,13 +26,10 @@
   ];
 
   const ICONS = {
-    day: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5"/><path d="M2 6.5h12M5.5 1.8v2.6M10.5 1.8v2.6"/></svg>',
-    goals: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 12.6 6.2 7.8l3 2.5L14 3.4"/><circle cx="14" cy="3.4" r="1.3"/></svg>',
-    review: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13.2h12M4.2 10.8V7.6M8 10.8V3.8M11.8 10.8V6"/></svg>',
+    ...window.WF_WORKSPACE.icons,
     main: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13 6.2 8.2l3 2.6L14 3.4"/><circle cx="14" cy="3.4" r="1.3"/></svg>',
     side: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3.6" r="1.5"/><circle cx="4" cy="12.4" r="1.5"/><circle cx="12" cy="5.6" r="1.5"/><path d="M4 5.1v5.8M12 7.1c0 2.6-2.2 3.4-8 3.8"/></svg>',
     daily: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.4 8a5.4 5.4 0 1 1-1.7-3.9"/><path d="M12.3 1.7v2.9H9.4"/></svg>',
-    shop: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 5.6h10.8l-.8 7.9H3.4z"/><path d="M5.6 5.6V4.3a2.4 2.4 0 0 1 4.8 0v1.3"/></svg>',
   };
 
   // ---------- API ----------
@@ -471,9 +468,7 @@
   // creates a fresh entry, so it still starts on today's list.
   let lastView = '';
   let lastTab = '';
-  function linkedTab() {
-    return TABS.find(tab => location.hash === '#' + tab.id)?.id;
-  }
+  const { linkedTab } = window.WF_WORKSPACE;
 
   function rememberView() {
     if (!state.user) return;
@@ -4009,62 +4004,7 @@
   });
 
   // ---------- 启动 ----------
-  // 门禁文案：未登录保持原有引导；已登录但未绑定邮箱时切换为强制绑定提示
-  const AUTH_GATE_COPY = {
-    day: {
-      title: '今日清单',
-      hint: '记下今天要做的事，也可以从长期目标中挑选下一步。',
-    },
-    goals: {
-      title: '查看目标',
-      hint: '登录后，查看主线与支线目标，把下一步排进清单。',
-    },
-    review: {
-      title: '查看复盘',
-      hint: '登录后，回顾完成记录、每周趋势和目标进展。',
-    },
-    shop: {
-      title: '进入生命商店',
-      hint: '登录后，查看积分和可兑换的奖励，或为自己设定新奖励。',
-    },
-    bind: {
-      title: '请先绑定主流邮箱',
-      hint: '所有账号均须绑定唯一主流邮箱，绑定完成后才能继续使用人生进度条。绑定后不可更换或解绑，并可用于找回账号密码。',
-      button: '前往绑定邮箱',
-    },
-  };
-
-  let gateMode = 'login';
-  function setAuthGateMode(mode) {
-    gateMode = mode;
-    const tab = linkedTab();
-    const copy = AUTH_GATE_COPY[mode === 'bind' ? 'bind' : tab || 'day'];
-    const title = el('authGateTitle');
-    const hint = el('authGateHint');
-    const link = el('authGateLoginLink');
-    const intro = el('authGateIntro');
-    if (title) title.textContent = copy.title;
-    if (hint) hint.textContent = copy.hint;
-    if (link) {
-      link.textContent = copy.button || '登录或注册';
-      const next = tab ? 'life.html#' + tab : 'life.html';
-      link.setAttribute('href', 'wf.html?next=' + encodeURIComponent(next));
-    }
-    if (intro) {
-      intro.classList.toggle('hidden', mode === 'bind');
-      for (const item of intro.querySelectorAll('[data-destination]')) {
-        const target = item.dataset.destination;
-        item.hidden = target === (tab || 'day');
-        if (!item.querySelector('svg')) item.querySelector('a').insertAdjacentHTML('afterbegin', ICONS[target]);
-      }
-    }
-  }
-
   function followTabLink() {
-    if (!el('authGate').classList.contains('hidden')) {
-      setAuthGateMode(gateMode);
-      return;
-    }
     if (!document.body.classList.contains('life-ready')) return;
     const tab = location.hash ? linkedTab() : 'day';
     // 跳到正文等普通页内锚点不切换业务分区。
@@ -4073,55 +4013,29 @@
   }
   window.addEventListener('hashchange', followTabLink);
 
-  async function bootstrap() {
-    try {
-      const me = await api('/auth/me');
-      window.WF_SITE_CONFIG?.announceSession?.(me);
-      if (!me.loggedIn) {
-        setAuthGateMode('login');
-        el('whoami').textContent = '当前未登录';
-        el('authGate').classList.remove('hidden');
-        el('lifeApp').classList.add('hidden');
-        return;
-      }
-      if (me.emailBindRequired) {
-        // 强制绑定门禁：不展示进度条、不拉取任何业务数据，只引导回 wf.html 完成绑定后跳回本页
-        setAuthGateMode('bind');
-        el('whoami').textContent = `${me.user.username}（待绑定邮箱）`;
-        el('authGate').classList.remove('hidden');
-        el('lifeApp').classList.add('hidden');
-        el('walletBar').classList.add('hidden');
-        return;
-      }
-      setAuthGateMode('login');
-      state.user = me.user;
-      restoreView();
-      const entryHash = location.hash;
-      state.tab = linkedTab() || state.tab;
-      state.dailyQuick = readQuickDraft(`day:${state.date}`);
-      el('authGate').classList.add('hidden');
-      const section = TABS.find(tab => tab.id === state.tab);
-      el('whoami').textContent = state.tab === 'day' ? '正在读取清单…' : `正在读取${section.label}…`;
-      document.documentElement.dataset.sessionState = 'pending';
-      await refresh();
-      delete document.documentElement.dataset.sessionState;
-      el('whoami').textContent = me.user.username;
-      el('lifeApp').classList.remove('hidden');
-      el('walletBar').classList.remove('hidden');
-      document.body.classList.add('life-ready');
-      if (location.hash !== entryHash) followTabLink();
-      observeCalendar();
-    } catch {
-      el('authGate').classList.add('hidden');
-      el('lifeApp').classList.add('hidden');
-      el('walletBar').classList.add('hidden');
-      window.WF_SITE_CONFIG.sessionUnavailable(bootstrap, state.user ? '暂时无法读取目标，请重试' : undefined);
-    }
+  async function enterLife(me) {
+    state.user = me.user;
+    restoreView();
+    const entryHash = location.hash;
+    state.tab = linkedTab() || state.tab;
+    state.dailyQuick = readQuickDraft(`day:${state.date}`);
+    el('authGate').classList.add('hidden');
+    const section = TABS.find(tab => tab.id === state.tab);
+    el('whoami').textContent = state.tab === 'day' ? '正在读取清单…' : `正在读取${section.label}…`;
+    document.documentElement.dataset.sessionState = 'pending';
+    await refresh();
+    delete document.documentElement.dataset.sessionState;
+    el('whoami').textContent = me.user.username;
+    el('lifeApp').classList.remove('hidden');
+    el('walletBar').classList.remove('hidden');
+    document.body.classList.add('life-ready');
+    if (location.hash !== entryHash) followTabLink();
+    observeCalendar();
   }
 
   window.WF_ACCOUNT?.bindLogout(
     () => api('/auth/logout', { method: 'POST' }),
     error => toast(userErrorMessage(error), true)
   );
-  bootstrap();
-})();
+  return enterLife;
+});
