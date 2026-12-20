@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-20 02:11:58 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "efc2e7e"
 summary: "通知定位原段落，补齐动态分页和空档案，修复完成事项编辑并支持保留历史停止重复"
 files_changed:
@@ -55,7 +55,9 @@ files_changed:
 
 - `npm run check`、`npm test` 和 6 组浏览器回归通过。覆盖生成专属题前已看过空档案、全部与未提交筛选、未读与消息中心分段定位、重试翻页、已完成支线从两处编辑、零分日常和跨日确认。
 - Chrome 和 WebKit 隔离测试第 10、11、21 段及旧通知、删除目标，25 和 219 部动态排序，同秒写入中途新增收入、加载失败重试、迟到回执。两页 40 笔唯一，样本余额由 158 同步到 183。另测停止后次日只读总数、完成时间与积分，320×568 到 1366×768，含横屏。
-- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+- **线上部署状态**  `deployed-aliyun`，网站代码 `7499d3f78a` 先提交并推送到 `origin/main`，再按文件清单发布到 `39.97.40.93:/var/www/wanderingfiction`。回滚备份 `/home/tianyang/backups/wf-ux19-r42-7499d3f7.K0sjD5tF`。
+- SQLite 在线备份已完成并通过 quick_check，PM2 重载后确认 `life_nodes.routine_until` 类型为 TEXT。19 个文件哈希一致，公网 6 个页面地址和 22 个资源地址与提交一致。5 个 HTML 的旧 ETag 正确返回 200，新 ETag 返回 304，4 项服务检查正常。
+- Chrome、WebKit 访客检查首页、小说、练笔、人生、世界书手机及横屏，三页桌面 820–1920px，另测练笔回跳、注册与找回邮箱提示。未出现脚本和静态资源错误。此次无可用线上真实登录，登录后的写入、实际发信均未作线上验收，未动线上作品、评论或账号。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
