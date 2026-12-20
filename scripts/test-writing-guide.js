@@ -44,6 +44,18 @@ test('网页三大入口和桌面、手机导航与实际顺序相符', async ()
   assert.match(await provider.answerSiteAssistant({ question, android: true }), /追更与动态.*我的.*三个标签/);
 });
 
+test('选题、收支和清单入口与网页一致', async () => {
+  for (const text of [CORE_GUIDE, await ask('如何继续写练笔？')]) {
+    assert.match(text, /未提交草稿.*排在前面.*原题号.*继续写/);
+  }
+  for (const text of [CORE_GUIDE, await ask('怎么查墨滴流水？')]) {
+    assert.match(text, /「全部」「收入」「支出」.*北京时间.*查看新流水/);
+  }
+  for (const text of [CORE_GUIDE, await ask('手机怎么添加日常？')]) {
+    assert.match(text, /写一件日常.*输入名称.*添加.*积分.*每天/);
+  }
+});
+
 test('网页访客可以先选分区再登录', async () => {
   for (const text of [CORE_GUIDE, await ask('没登录可以直达练笔档案或复盘吗？')]) {
     assert.match(text, /共用一个账号.*登录或注册.*保留当前分区.*登录后直达其他分区.*标题和顶部导航.*绑定后会回到选定分区/);

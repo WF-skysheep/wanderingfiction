@@ -152,6 +152,11 @@ async function exercise(account, other, texts) {
   await until(() => q('#tab-ledger')?.getAttribute('aria-selected') === 'true', '表单登录后应回到流水');
   check(frame.contentWindow.location.hash === '#ledger', '保留登录前请求的分区');
   await until(() => visible('#ledgerList .empty-state'), '练笔前应读到空流水');
+  const directionButton = name => q('[data-ledger-direction="' + name + '"]');
+  directionButton('expense').click();
+  await until(() => text('#ledgerList').includes('暂无支出记录'), '空支出筛选与整本流水为空应能区分');
+  directionButton('all').click();
+  await until(() => visible('#ledgerList .write-invitation'), '回到全量空流水可以去选题');
   check(visible('#dailyProgress') && text('#dailyProgress').includes('0 / 3') && !visible('#gradeQuota'),
     '直达流水读取已知进度，不预估尚未读取的批改余量');
   const ledgerHistory = frame.contentWindow.history.length;
@@ -303,7 +308,8 @@ async function exercise(account, other, texts) {
   await until(aligned, '只降低窗口时不能遮住题首');
   await rotate(390, 844);
   await until(aligned, '切回竖屏后仍应显示题首');
-  const daily = n => qa('#dailyList .prompt-link')[n];
+  const slots = qa('#dailyList .prompt-card').map(card => card.dataset.promptId);
+  const daily = n => qa('#dailyList .prompt-link').find(button => button.parentElement.dataset.promptId === slots[n]);
   const reopen = () => {
     daily(0).focus({ preventScroll: true });
     daily(0).scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -486,6 +492,8 @@ async function exercise(account, other, texts) {
   if (!visible('#reportBlock')) throw Error('提交未成功：' + text('#submitMessage') + '｜' + text('#draftStatus'));
   await tick();
   check(doc().activeElement === daily(0) && daily(0).getBoundingClientRect().top >= 48, '报告不能带走选题焦点');
+  check(q('#dailyList .prompt-link') === daily(1) && daily(1).textContent.includes('继续写') &&
+    daily(1).textContent.includes('第 2 题'), '未完成的第二题前移，保留原题号和继续写提示');
   daily(0).click();
   check(text('#reportBody .score-value') === '72', '初稿总分应为 72');
   check(text('#reportBody .grade-badge') === 'B', '初稿等级应为 B');
@@ -797,17 +805,55 @@ async function exercise(account, other, texts) {
   check((await api('practice/prompts/' + promptId)).session.draftContent === '断线时写下的段落' &&
     !Object.keys(localStorage).some(key => key.startsWith('wf_practice_recovery_v1:')), '同步后应清除对应的副本');
 
+  // 送礼测试会产生未读提醒。先退出原生对话框，浏览器才能把焦点交给流水。
+  q('.entry-notices[open]:not(.session-guard) [data-later]')?.click();
   await fetch('/add-ink/40', { method: 'POST' });
   q('#tab-ledger').click();
   const receipts = () => qa('#ledgerList .ledger-row').map(row => row.dataset.ledgerId);
   await until(() => receipts().length === 20, '打开流水第一页');
+  const firstReceipt = q('#ledgerList .ledger-row');
   const balance = ink();
   await fetch('/add-ink/1', { method: 'POST' });
   q('#ledgerMoreBtn').click();
   await until(() => receipts().length === 40, '同秒插入后继续读取');
   check(new Set(receipts()).size === 40 && ink() === balance + 1 && visible('#ledgerLatestBtn'), '翻页重复、未提示新记录或余额未更新');
+  check(q('#ledgerList .ledger-row') === firstReceipt && doc().activeElement === qa('#ledgerList .ledger-row')[20],
+    '追加一页保留原行，焦点落到新加载的第一笔');
   q('#ledgerLatestBtn').click();
   await until(() => receipts()[0] === 'receipt41' && receipts().length === 20 && !visible('#ledgerLatestBtn'), '按需刷新到第一笔');
+  const currentBalance = ink();
+  const spending = await api('ink/ledger?direction=expense&limit=20');
+  check(spending.items.length > 0 && spending.items.every(item => item.delta < 0), '测试账号应有可核验的历史支出');
+  const ledgerWindow = frame.contentWindow;
+  const readLedger = ledgerWindow.fetch.bind(ledgerWindow);
+  let releaseIncome;
+  ledgerWindow.fetch = (url, init) => {
+    if (!String(url).includes('direction=income')) return readLedger(url, init);
+    return new Promise(resolve => {
+      releaseIncome = () => resolve(new ledgerWindow.Response(JSON.stringify({
+        items: [{ id: 'stale', delta: 1 }], inkBalance: 999999, total: 1
+      })));
+    });
+  };
+  directionButton('income').click();
+  await until(() => releaseIncome, '延迟收入回执');
+  directionButton('expense').click();
+  await until(() => receipts().length === spending.items.length, '支出记录可从第一页之外找回');
+  releaseIncome();
+  ledgerWindow.fetch = readLedger;
+  await tick();
+  check(receipts().join() === spending.items.map(item => item.id).join() && ink() === currentBalance &&
+    directionButton('expense').getAttribute('aria-pressed') === 'true', '收入迟到不得替换支出记录、筛选和余额');
+  q('#tab-history').click();
+  q('#tab-ledger').click();
+  check(directionButton('expense').getAttribute('aria-pressed') === 'true', '返回流水保留筛选');
+  directionButton('income').click();
+  await until(() => receipts()[0] === 'receipt41', '切换收入须重置分页起点');
+  q('#ledgerMoreBtn').click();
+  await until(() => receipts().length === 40, '继续加载收入');
+  const income = await api('ink/ledger?direction=income&limit=40');
+  check(receipts().join() === income.items.map(item => item.id).join() && qa('#ledgerList .is-plus').length === 40,
+    '按全部收入翻页，核对真实流水顺序');
 }
 
 async function main() {

@@ -540,14 +540,18 @@ body[data-wf-page="life"] #mainLine .line-card.clickable {
 #quickAdd:empty { display: none; }
 
 .day-summary {
-  background: radial-gradient(ellipse at 50% 16%, var(--wf-gold-soft), transparent 68%), var(--life-panel);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+  background: var(--life-panel);
 }
 
 .day-dial {
   position: relative;
-  width: min(76%, 180px);
+  width: min(44%, 124px);
   aspect-ratio: 1;
-  margin: 0 auto 16px;
+  margin: 0;
   display: grid;
   place-items: center;
 }
@@ -555,10 +559,10 @@ body[data-wf-page="life"] #mainLine .line-card.clickable {
 .day-dial circle { fill: none; stroke: var(--track); stroke-width: 7; opacity: .16; }
 .day-dial .ring-value { opacity: 1; stroke-linecap: round; }
 .day-dial div { display: grid; justify-items: center; color: var(--life-muted); font-size: 12px; }
-.day-dial b { font: 700 32px/1.25 var(--life-serif); color: var(--life-text); }
-.day-dial b span { color: var(--life-muted); font-size: 15px; }
+.day-dial b { font: 700 22px/1.25 var(--life-serif); color: var(--life-text); }
+.day-dial b span { color: var(--life-muted); font-size: 13px; }
 
-.day-stats { display: grid; gap: 9px; }
+.day-stats { display: grid; gap: 9px; flex: 1 1 110px; }
 .day-stats > div,
 .credit,
 .day-credits h3 { display: flex; align-items: center; gap: 9px; }
@@ -568,7 +572,7 @@ body[data-wf-page="life"] #mainLine .line-card.clickable {
 .credit b,
 .day-credits h3 b { color: var(--track, var(--life-side)); margin-left: auto; font-variant-numeric: tabular-nums; }
 
-.ready-goals { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--life-border); }
+.ready-goals { width: 100%; margin-top: 0; padding-top: 12px; border-top: 1px solid var(--life-border); }
 .ready-goals summary { cursor: pointer; color: var(--life-side); font-size: 13px; font-weight: 600; }
 .ready-goals .credit button { flex-shrink: 0; margin-left: auto; }
 
@@ -592,7 +596,11 @@ body[data-wf-page="life"] :is(.day-progress-link, .day-progress-back) { display:
 .day-toolbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .date-controls { display: flex; align-items: center; gap: 5px; }
 body[data-wf-page="life"] .date-controls input { width: auto; min-width: 138px; padding: 7px 9px; }
-body[data-wf-page="life"] .date-controls .date-step { width: 34px; min-width: 34px; padding: 0; font-size: 18px; line-height: 1; }
+body[data-wf-page="life"] .date-controls .date-step { width: 44px; min-width: 44px; padding: 0; font-size: 18px; line-height: 1; }
+body[data-wf-page="life"] .day-toolbar-right :is(button, input),
+body[data-wf-page="life"] #quickAdd :is(.quick-title, .quick-points, .quick-toggle, button) { min-height: 44px; }
+#quickAdd [type="submit"] { min-width: 68px; font-weight: 700; }
+#quickAdd .daily-quick-form { padding-block: 4px; }
 
 .future-note {
   padding: 8px 11px;
@@ -2241,13 +2249,6 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
   #dayProgressLink circle { fill: none; stroke: var(--life-border); stroke-width: 3; }
   #dayProgressLink .ring-value { stroke: var(--life-ok); }
   .date-title { flex-wrap: wrap; gap: 2px 5px; }
-  .day-summary { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .day-dial { width: 124px; margin: 0; flex-shrink: 0; }
-  .day-dial b { font-size: 22px; }
-  .day-dial b span { font-size: 13px; }
-  .day-stats { flex: 1 1 120px; }
-  .ready-goals { width: 100%; margin-top: 6px; }
-
   /* 窄屏目标工作台：干净的目录 ⇄ 详情切换 */
   .goals-shell { grid-template-columns: minmax(0, 1fr); }
   .goals-shell[data-mobile-pane="nav"] .goal-detail { display: none; }
@@ -2447,7 +2448,7 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
     position: relative;
     padding: 0;
   }
-  .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown)::before {
+  .goal-quick-form:not(.expanded):has(.quick-title:placeholder-shown)::before {
     content: '＋';
     position: absolute;
     left: 12px;
@@ -2455,14 +2456,26 @@ body[data-wf-page="life"] .receipt button { flex: none; color: var(--track, var(
     color: var(--wf-primary-ink);
     pointer-events: none;
   }
-  body[data-wf-page="life"] .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown) .quick-title {
+  body[data-wf-page="life"] .goal-quick-form:not(.expanded):has(.quick-title:placeholder-shown) .quick-title {
     min-height: 44px;
     padding-left: 40px;
   }
-  body[data-wf-page="life"] .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown) > :not(.quick-title) {
+  body[data-wf-page="life"] .quick-add-form:not(.expanded):has(.quick-title:placeholder-shown) > :not(.quick-title, .daily-quick-form > [type="submit"]) {
     display: none;
   }
 
+  /* 添加始终紧靠名称。展开选项时第一行和提交按钮原地不动。 */
+  #quickAdd .daily-quick-form {
+    display: grid;
+    grid-template-columns: 64px auto minmax(0, 1fr) minmax(68px, auto);
+    padding: 4px;
+    gap: 6px;
+  }
+  #quickAdd .daily-quick-title { grid-column: 1 / 4; min-width: 0; width: 100%; }
+  #quickAdd [type="submit"] { grid-column: 4; grid-row: 1; }
+  #quickAdd .daily-quick-points { width: 100%; min-width: 0; }
+  #quickAdd .quick-toggle { justify-self: center; }
+  #quickAdd .daily-quick-form > button { min-width: 44px; }
   .subgoal-inline-form { padding: 8px; gap: 6px; }
   body[data-wf-page="life"] .subgoal-inline-form .subgoal-title-input { flex: 1 1 100%; font-size: 16px; }
   body[data-wf-page="life"] .subgoal-inline-form .subgoal-points-input { font-size: 16px; }

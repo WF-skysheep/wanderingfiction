@@ -3243,8 +3243,11 @@
     if (!confirmQuickRetry(quick)) return;
     const title = quick.title.trim();
     if (!title) {
-      toast('请输入日常事项', true);
-      form.querySelector('.quick-title').focus();
+      const input = form.querySelector('.quick-title');
+      if (form.querySelector('.quick-points').offsetWidth) {
+        toast('请输入日常事项', true);
+      }
+      input.focus();
       return;
     }
     const points = quick.points.trim() || '10';
@@ -3839,6 +3842,7 @@
   // Keep the controls in place until the next render. Collapsing on blur can move
   // the task the user is tapping between pointerdown and click.
   el('lifeApp').addEventListener('focusin', event => {
+    if (event.target.matches('.daily-quick-form [type="submit"]')) return;
     event.target.closest('.quick-add-form')?.classList.add('expanded');
   });
 

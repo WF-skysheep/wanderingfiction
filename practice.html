@@ -17,14 +17,14 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-nav1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=18">
+  <link rel="stylesheet" href="./practice.css?v=19">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=7"></script>
   <script defer src="./site-tabs.js?v=4"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry13"></script>
-  <script defer src="./practice.js?v=17"></script>
+  <script defer src="./practice.js?v=18"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -313,17 +313,24 @@
       </section>
 
       <section id="panel-ledger" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-ledger">
-        <section class="panel practice-section" aria-labelledby="ledgerTitle">
+        <section class="panel practice-section ledger-panel" aria-labelledby="ledgerTitle">
           <div class="section-head">
-            <div>
-              <p class="section-kicker">LEDGER</p>
-              <h2 id="ledgerTitle" tabindex="-1">墨滴流水</h2>
+            <h2 id="ledgerTitle" tabindex="-1">墨滴流水</h2>
+            <span class="muted ledger-caption"><span id="ledgerMeta" aria-live="polite"></span>北京时间</span>
+            <div id="ledgerFilter" role="group" aria-label="按收支筛选">
+              <button type="button" data-ledger-direction="all" aria-controls="ledgerList" aria-pressed="true">全部</button>
+              <button type="button" data-ledger-direction="income" aria-controls="ledgerList" aria-pressed="false">收入</button>
+              <button type="button" data-ledger-direction="expense" aria-controls="ledgerList" aria-pressed="false">支出</button>
             </div>
-            <span class="muted" id="ledgerMeta"></span>
-            <button type="button" class="soft" id="ledgerLatestBtn" hidden>查看新流水</button>
           </div>
-          <ul id="ledgerList" class="ledger-list"></ul>
+          <div>
+            <div class="ledger-columns" aria-hidden="true" hidden>
+              <span>类型</span><span>说明</span><span>时间</span><span>变动</span><span>余额</span>
+            </div>
+            <ul id="ledgerList" class="ledger-list" aria-labelledby="ledgerTitle"></ul>
+          </div>
           <div class="section-foot">
+            <button type="button" class="soft" id="ledgerLatestBtn" hidden>查看新流水</button>
             <button type="button" class="ghost" id="ledgerMoreBtn" hidden>加载更多</button>
             <span class="muted" id="ledgerStatus" role="status"></span>
           </div>

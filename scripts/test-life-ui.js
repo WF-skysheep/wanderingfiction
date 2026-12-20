@@ -206,6 +206,12 @@ async function runBrowser(width, today) {
     if (width <= 660) {
       check(firstCheck.getBoundingClientRect().bottom <= 568, '首项在小屏首屏外');
       check(!points.getClientRects().length && title.getBoundingClientRect().height >= 44, '快加未收拢或输入太小');
+      const add = q('.daily-quick-form [type="submit"]');
+      const before = add.getBoundingClientRect();
+      check(before.height >= 44 && before.left >= title.getBoundingClientRect().right, '添加在名称旁常驻且可触控');
+      add.click();
+      check(frame.contentDocument.activeElement === title && Math.abs(add.getBoundingClientRect().top - before.top) <= 1,
+        '空白时点添加直接开始输入，按钮原地保留');
     }
     title.focus();
     check(points.getClientRects().length && q('.daily-quick-repeat').getClientRects().length, '输入时未展开积分与每天');
