@@ -2816,6 +2816,7 @@ body.relay-writing {
   }
   .continuation-dialog .focus-editor {
     position: relative;
+    container: relay / size;
     top: var(--relay-top, 0px);
     height: var(--relay-height, 100%);
     display: flex;
@@ -2874,6 +2875,7 @@ body.relay-writing {
   .continuation-dialog .js-writing-toast {
     position: absolute;
     bottom: calc(100% - var(--relay-top, 0px) - var(--relay-height, 100%) + 64px);
+    transition-property: opacity, transform;
   }
   .continuation-dialog[data-short] .focus-editor { padding-block: 2px 6px; }
   .continuation-dialog[data-short] .focus-editor-head { padding-bottom: 5px; }
@@ -2893,6 +2895,25 @@ body.relay-writing {
   /* 键盘挤压时，上文独占正文区。收起后继续编辑同一个文本框。 */
   .continuation-dialog[data-short] .relay-reference { max-height: 100%; }
   .continuation-dialog[data-short]:has(.relay-reference-toggle[aria-expanded="true"]) .relay-editor { display: none; }
+}
+
+/* 横屏键盘可把可视区压到 150px 以下。共用一行工具栏，保持正文宽度和换行位置。 */
+@container relay (max-height: 180px) {
+  .continuation-dialog[data-short] .focus-editor textarea.js-content { padding-block: 4px 8px; }
+  .continuation-dialog[data-short] .focus-editor-actions { padding-top: 5px; }
+}
+@container relay (max-height: 180px) and (min-width: 420px) {
+  .continuation-dialog[data-short] .relay-story-body { flex-direction: row; gap: 12px; align-items: center; }
+  .continuation-dialog[data-short] .relay-story-body > label { width: 38%; max-width: 260px; }
+  .continuation-dialog[data-short] .relay-reference-text { align-self: stretch; margin: 0; }
+  .continuation-dialog .focus-editor-head { padding-right: 208px; }
+  .continuation-dialog .continuation-buttons {
+    position: absolute;
+    top: 2px;
+    right: max(12px, env(safe-area-inset-right));
+    width: 196px;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 660px) {

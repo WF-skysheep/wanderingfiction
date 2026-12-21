@@ -25,17 +25,19 @@ files_changed:
 - `wf.js` 的 `openRelayDialog` 用原生模态框保留全屏背景，在手机和触控设备上冻结原作品页，按 `visualViewport` 的高度和顶部偏移调整内部写作区。监听窗口大小变化，在弹窗关闭或卡片被替换时恢复滚动并清掉监听。
 - `keepRelayLineVisible` 在可见高度缩小、正文聚焦且没有选区时，按同宽临时文本框计算光标所在的换行位置。仅当原本可见的行被挤出时向下滚动。`setRelayReference` 负责上文按钮，`updateWorkspacePreview` 复用 `keepStoryDuringLobbyUpdate` 抵消首次增加草稿预览的位置变化。
 - `wf.css` 的 `body.relay-writing`、`.continuation-dialog .focus-editor`、`.relay-layout`、`.js-content` 和 `.relay-conflict` 分开控制背景、编辑区和冲突选择。手机把查看上文移到顶部，短屏下在正文和上文之间切换，重新输入时优先显示原文本框。保留电脑双栏。
+- 首次发布后在极短横屏下继续复测。`@container relay` 在可用高度不足、宽度足够时让操作共用顶部一行。`.js-writing-toast` 只过渡不透明度和位移，键盘移动时立即对齐，避免跨帧溢出。
 
 ## 3. 契约与联动影响 (Contracts & Side Effects)
 
-- `wf.html` 将 `wf.css?v=62` 升为 `wf.css?v=63`，`wf.js?v=73` 升为 `wf.js?v=74`。同步 `scripts/smoke-test.js`、`scripts/test-continuation-ui.js`、`scripts/test-relay-plaza.js` 的缓存断言。
+- `wf.html` 将 `wf.css?v=62` 先后升为 `wf.css?v=63` 和 `wf.css?v=64`，`wf.js?v=73` 升为 `wf.js?v=74`。同步 `scripts/smoke-test.js`、`scripts/test-continuation-ui.js`、`scripts/test-relay-plaza.js` 的缓存断言。
 - 沿用领取、草稿、续写、移交及查看上文的原入口和接口，`CORE_GUIDE` 的相关说明仍然适用。未更改数据库、本机草稿键、账号同步、服务端或 Android 安装包。
 
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - `git diff --check` 与 `npm run test:all` 通过，含语法、后端和六组 UI 测试。`scripts/test-relay-reference.js` 在旧代码上复现提交按钮被挡，在修复后验证可视区缩放与平移、末行和中段定位、选区、上文、提交返回和作品重绘解锁。
-- 本地隔离 SQLite 与站内真实路由，Chrome 159 和 WebKit 27.2 分别检查 11 种触控尺寸及连续 10 次窗口变化，测试最窄 320 px、最短可视区 157 px。验证接笔、保存、退出重开、提交回读、账号稿冲突、字数上限及空稿移交。Chrome 触摸滑动和 WebKit 窄窗滚轮各 10 次，外层与背景保持不动。
-- 键盘弹出和上移由浏览器可视区变化模拟，未连接实体手机。
+- 本地隔离 SQLite 与站内真实路由，Chrome 159 和 WebKit 27.2 分别检查 16 组触控尺寸和键盘高度及连续 10 次窗口变化，测试最窄 320 px、最短可视区 124 px。验证接笔、保存、退出重开、提交回读、账号稿冲突、字数上限及空稿移交。Chrome 触摸滑动和 WebKit 窄窗滚轮各 10 次，外层与背景保持不动。
+- 键盘弹出和上移由浏览器可视区变化模拟，未连接实体手机。补测 568×131 模拟键盘可见区以及 844→377 高度变化，按帧检查显示中的提示框。修复前最大溢出 403 px，修复后两个引擎各 22 帧均未溢出。
+- 首次发布 `bc635b577c` 已推送、备份并部署到阿里云。备份 `/home/tianyang/backups/wf-ux19-r46-bc635b57.fiWPMxog`。6 个页面入口、29 个本地资源地址、4 个接口及缓存复核通过。已登录 Chrome 在 390×385 下接笔本次新建的临时作品，16 行正文内滚动 213 px，背景和外层滚动值为零。回到作品后刷新重开，恢复的正文逐字匹配。提交短句并回读第二段及专属评论，已清除本次作品和关联评论。站内重新搜索无结果，服务器按临时记录只读核查作品、正文、评论、账号草稿均为 0。
 - **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)

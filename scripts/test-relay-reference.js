@@ -82,7 +82,11 @@ async function exercise() {
       const field = editor.getBoundingClientRect();
       const submit = q('.js-submit').getBoundingClientRect();
       check(head.top >= offsetTop - 1 && submit.bottom <= offsetTop + height + 1, 'keep return and submit above keyboard');
-      check(field.top >= head.bottom && field.height >= 90 && field.bottom <= submit.top, 'reserve writing space without overlap');
+      if (height < 180) {
+        const back = q('.js-close-write').getBoundingClientRect();
+        check(submit.left > back.right && submit.bottom < field.top && field.height >= 45, 'one unobstructed line on a landscape phone');
+      } else check(field.top >= head.bottom && field.height >= 90 && field.bottom <= submit.top, 'reserve writing space without overlap');
+      check(q('.js-writing-toast').getBoundingClientRect().bottom <= offsetTop + height, 'the message follows the keyboard without sliding under it');
       dialog.scrollTop = 1000;
       check(!dialog.scrollTop && dialog.scrollHeight <= dialog.clientHeight + 1, 'no second scroll under the text');
       check(getComputedStyle(document.body).position === 'fixed', 'lock the story while writing');
@@ -98,6 +102,7 @@ async function exercise() {
     await fit(370, 127, 'scroll');
     check(editor.selectionStart === 12 && editor.selectionEnd === 17 && editor.scrollTop === 40, 'panning preserves selection and reading position');
     await fit(286, 185, 'resize');
+    if (innerWidth === 568) await fit(131, 65, 'resize');
     delete viewport.height;
     delete viewport.offsetTop;
     viewport.dispatchEvent(new Event('resize'));
@@ -177,7 +182,7 @@ const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link\b[^>]*>/g,
   .replace('</body>', () => `<script>${read('scroll-hint.js')}</script><script>${require('./novel-fixture')(read)}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-relay-'));
 try {
-  for (const width of [360,1280]) {
+  for (const width of [360,568,1280]) {
     const f = path.join(dir, width+'.html');
     fs.writeFileSync(f, `<script>onmessage=e=>document.body.textContent=e.data</script><iframe width="${width}" height="850" srcdoc="${fixture.replaceAll('&','&amp;').replaceAll('"','&quot;')}"></iframe>`);
     const bin = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
