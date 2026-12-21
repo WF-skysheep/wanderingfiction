@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 22:47 | `fullstack` | `deployed-aliyun` | 修复练笔跨域草稿保存，限制正文吸顶范围，确保批改报告无遮挡 | [2026-12-21-2247-practice-cloud-save-and-report-scroll.md](./2026-12-21-2247-practice-cloud-save-and-report-scroll.md) |
 | 2026-12-21 12:39 | `frontend` | `deployed-aliyun` | 锁定手机续写背景，正文跟随键盘可见区并保留光标和阅读位置 | [2026-12-21-1239-mobile-relay-keyboard-viewport.md](./2026-12-21-1239-mobile-relay-keyboard-viewport.md) |
 | 2026-12-20 14:05 | `frontend` | `deployed-aliyun` | 压缩横幅并按登录状态加载工作区，拆分赠礼、消息定位、练笔草稿和流水，统一六组浏览器回归 | [2026-12-20-1405-lighter-workspaces-and-browser-suite.md](./2026-12-20-1405-lighter-workspaces-and-browser-suite.md) |
 | 2026-12-20 13:36 | `fullstack` | `deployed-aliyun` | 突出接力与清单添加，练笔草稿优先，墨滴流水支持收支筛选并对齐日期和余额 | [2026-12-20-1336-prioritize-writing-tasks-and-ledger.md](./2026-12-20-1336-prioritize-writing-tasks-and-ledger.md) |
