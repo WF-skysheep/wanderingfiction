@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-21 23:52:15 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "49f013f"
 summary: "管理员免绑邮箱，普通用户保留注册验邮及绑定限制，登录和已有会话统一按当前角色判断"
 files_changed:
@@ -45,7 +45,10 @@ files_changed:
 
 - 新增的 scripts/test-email-auth.js 用例在原代码复现管理员登录被要求绑定。修复后覆盖管理员未绑及已绑、普通用户绑定前后、安卓请求、同会话升降级、普通用户传入角色无效和非管理员权限拒绝。
 - git diff --check 与 npm run test:all 通过，含 73 个 JS、2 个行内脚本、服务端及六组 UI 测试。scripts/test-site-ui.js 在临时 SQLite 中开启强制绑定，验证普通用户进入绑定页并提交预置的本地验证码、未绑管理员在浏览器中打开管理员台。scripts/test-writing-guide.js 检查助手回答。
-- 基准 49f013f。本次提交状态为 committed-local，待推送至 origin/main 后发布至阿里云并回读。
+- 基准 49f013f，代码 `67cda1d98a` 已先推送到 GitHub origin/main，再按提交清单发布到 39.97.40.93:/var/www/wanderingfiction，状态为 deployed-aliyun。旧文件及 SQLite 热备份位于 `/home/tianyang/backups/wf-admin-email-67cda1d9.SBYHsSAk`，数据库备份通过 quick_check。
+- 9 份运行文件部署前后分别核对旧版、新版 SHA-256，PM2 重载后进程 online。服务器本机和公网健康检查通过，注册和普通用户绑定开关仍为 true。公网 3 份 HTML、2 份脚本均与提交一致，旧 HTML ETag 请求均返回 200。
+- 阿里云 Node 20 直接加载部署后的模块，在隔离环境与临时 SQLite 上重跑 scripts/test-email-auth.js，通过全部 HTTP 和本机 SMTP 测试。未触及生产账号、邮箱绑定和角色数据。
+- 线上 Chrome 已登录的普通账号可进入作品大厅、练笔工坊和人生进度条，账号菜单没有管理员台。此次只读验收，无作品或评论写入，未复制凭据，保留原标签页。没有可用的未绑管理员或未绑普通用户线上登录会话，未做这两项线上真实账号验收。未做安卓真机验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
