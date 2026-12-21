@@ -556,6 +556,12 @@ body[data-wf-page="practice"] .prompt-card.active .prompt-link {
   min-height: calc(100svh - 64px);
 }
 .workbench:focus { outline: none; }
+/* 吸顶编辑器随题面一起离开视口，下面的批改报告不参与定位。 */
+.practice-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: inherit;
+}
 .prompt-toolbar {
   display: flex;
   align-items: center;
@@ -666,11 +672,10 @@ body[data-wf-page="practice"] label.editor-label {
 }
 /* 足够宽时原文和写作区并排。批改报告在两栏下方独占整行。 */
 @container practice-workspace (min-width: 52rem) {
-  #workbench:has(#editorBlock:not([hidden])) {
+  .practice-compose:has(#editorBlock:not([hidden])) {
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.15fr);
     column-gap: clamp(22px, 3vw, 44px);
   }
-  .prompt-toolbar, #reportBlock { grid-column: 1 / -1; }
   .prompt-toolbar { padding-bottom: 12px; border-bottom: 1px solid var(--pr-border); }
   #jumpToDraft, #reviewPrompt { display: none; }
   #editorBlock { position: sticky; top: 64px; align-self: start; }

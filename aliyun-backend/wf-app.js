@@ -224,7 +224,7 @@ function createApp({
       res.header('Access-Control-Allow-Credentials', 'true');
       res.header('Access-Control-Allow-Headers', 'Content-Type, X-WF-Account');
       res.header('Access-Control-Expose-Headers', 'X-WF-Account');
-      res.header('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS');
+      res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
     }
     if (req.method === 'OPTIONS') return res.status(allowed ? 204 : 403).end();
     if (!['GET', 'HEAD'].includes(req.method)) {

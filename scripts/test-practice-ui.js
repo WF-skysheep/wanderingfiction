@@ -784,6 +784,22 @@ async function exercise(account, other, texts) {
   check(daily(2).textContent.includes('已评') && text('#dailyProgress').includes('2 / 3') &&
     text('#gradeQuota').includes((otherGrade.dailyAiUsage.gradesLimit - otherGrade.dailyAiUsage.gradesUsed) + ' 次'),
     '再次打开后题卡、已练题数、批改余量和报告应一致');
+  q('.entry-notices[open]:not(.session-guard) [data-later]')?.click();
+  for (const target of ['#reportBlock', '#reportBody .suggestion-item', '#reportActions']) {
+    q(target).scrollIntoView({ block: 'start', behavior: 'instant' });
+    await tick();
+    const bounds = q('#reportBlock').getBoundingClientRect();
+    check(bounds.top <= 65 && q('#editorBlock').getBoundingClientRect().bottom <= bounds.top,
+      '滚动阅读批改时正文不得遮挡报告 ' + target);
+  }
+  q('#reviseBtn').click();
+  await until(() => doc().activeElement === q('#draftEditor') && editorInView(), '宽屏从报告回到正文修订');
+  type('#draftEditor', DRAFT_TWO);
+  q('#submitBtn').click();
+  await until(() => text('#reportBody .score-value') === '88' &&
+    Math.abs(q('#reportBlock').getBoundingClientRect().top - 64) <= 1, '复评完成后自动滚到报告');
+  check(q('#editorBlock').getBoundingClientRect().bottom <= q('#tabBar').getBoundingClientRect().bottom,
+    '复评完成后正文应离开报告阅读区');
   await load('wf.html?project=' + novel.projectId, '.js-reader', 1440, 900);
   await until(() => qa('#projectDetail .practice-title-pill').length > 0, '桌面应展示双称号');
 
@@ -868,7 +884,7 @@ async function main() {
   const root = path.resolve(__dirname, '..');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wf-practice-ui-'));
   const db = openDatabase(path.join(dir, 'test.db'));
-  let server, chrome, exited, timer;
+  let server, apiServer, chrome, exited, timer;
   try {
     runMigrations(db);
     const account = { username: 'practice_ui', password: crypto.randomUUID() };
@@ -891,7 +907,9 @@ async function main() {
       }
       res.sendStatus(204);
     });
-    app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
+    // 和线上一样让浏览器实际执行跨源预检，避免同源测试漏掉草稿 PUT 被拦截。
+    app.get('/local.js', (_, res) => res.type('js').send(
+      'window.WF_API_BASE = "http://127.0.0.1:' + apiServer.address().port + '";'));
     for (const name of ['index', 'wf', 'life', 'worldbook', 'practice']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
@@ -905,9 +923,13 @@ async function main() {
       + '.then(() => ({ ok: true }), e => ({ error: e.stack }))'
       + '.then(result => fetch("/result", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(result) }))\n'
       + '</script>'));
-    app.use(createApp({ db, siteRoot: root, aiProvider, requireRegisterEmail: false, requireEmailBinding: false }));
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
+    const apiApp = createApp({ db, siteRoot: root, aiProvider, requireRegisterEmail: false, requireEmailBinding: false,
+      corsOrigin: 'http://127.0.0.1:' + server.address().port });
+    app.use(apiApp);
+    apiServer = apiApp.listen(0, '127.0.0.1');
+    await once(apiServer, 'listening');
     const bin = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
     chrome = spawn(bin, ['--headless', '--disable-background-networking', '--no-first-run', '--window-size=1440,1000',
       '--user-data-dir=' + dir + '/profile', 'http://127.0.0.1:' + server.address().port + '/test'], { stdio: 'ignore' });
@@ -919,7 +941,9 @@ async function main() {
   } finally {
     clearTimeout(timer);
     if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }
-    if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+    for (const listener of [server, apiServer]) {
+      if (listener) { listener.closeAllConnections(); await new Promise(resolve => listener.close(resolve)); }
+    }
     db.close();
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* 临时目录清理失败不影响结论 */ }
   }

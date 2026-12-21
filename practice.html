@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./practice.css?v=19">
+  <link rel="stylesheet" href="./practice.css?v=20">
   <link rel="stylesheet" href="./site-motion.css?v=20261218-flow1">
   <script src="./site-config.js?v=8"></script>
   <script defer src="./site-tabs.js?v=4"></script>
@@ -173,26 +173,28 @@
             <p class="section-kicker" id="promptSource"></p>
             <button type="button" id="jumpToDraft" aria-controls="draftEditor">开始续写</button>
           </div>
-          <div id="workbenchPrompt"></div>
-          <div class="editor-block" id="editorBlock" hidden>
-            <div class="editor-head">
-              <label for="draftEditor" class="editor-label">续写正文</label>
-              <span class="muted" id="attemptHint"></span>
-              <button type="button" id="reviewPrompt" class="ghost" aria-controls="workbenchPrompt">回看题目</button>
+          <div class="practice-compose">
+            <div id="workbenchPrompt"></div>
+            <div class="editor-block" id="editorBlock" hidden>
+              <div class="editor-head">
+                <label for="draftEditor" class="editor-label">续写正文</label>
+                <span class="muted" id="attemptHint"></span>
+                <button type="button" id="reviewPrompt" class="ghost" aria-controls="workbenchPrompt">回看题目</button>
+              </div>
+              <textarea id="draftEditor" class="draft-editor" maxlength="4000" spellcheck="false" placeholder="承接引文继续写下去……先想好这一段的画面与转折，再落笔。" aria-describedby="charCounter charHint"></textarea>
+              <div class="editor-meta">
+                <span id="charCounter" class="char-counter" role="status"></span>
+                <span id="charHint" class="char-hint"></span>
+              </div>
+              <div class="editor-actions">
+                <button type="button" class="ghost" id="saveDraftBtn">保存草稿</button>
+                <button type="button" id="submitBtn">提交给 AI 批改</button>
+                <button type="button" id="compareDraftBtn" aria-haspopup="dialog" aria-controls="draftCompare" hidden>核对两份草稿</button>
+                <button type="button" class="ghost" id="copyDraftBtn" hidden>复制正文</button>
+                <span class="muted" id="draftStatus" role="status"></span>
+              </div>
+              <div id="submitMessage" class="notice-box hidden" role="alert" tabindex="-1"></div>
             </div>
-            <textarea id="draftEditor" class="draft-editor" maxlength="4000" spellcheck="false" placeholder="承接引文继续写下去……先想好这一段的画面与转折，再落笔。" aria-describedby="charCounter charHint"></textarea>
-            <div class="editor-meta">
-              <span id="charCounter" class="char-counter" role="status"></span>
-              <span id="charHint" class="char-hint"></span>
-            </div>
-            <div class="editor-actions">
-              <button type="button" class="ghost" id="saveDraftBtn">保存草稿</button>
-              <button type="button" id="submitBtn">提交给 AI 批改</button>
-              <button type="button" id="compareDraftBtn" aria-haspopup="dialog" aria-controls="draftCompare" hidden>核对两份草稿</button>
-              <button type="button" class="ghost" id="copyDraftBtn" hidden>复制正文</button>
-              <span class="muted" id="draftStatus" role="status"></span>
-            </div>
-            <div id="submitMessage" class="notice-box hidden" role="alert" tabindex="-1"></div>
           </div>
           <div class="report-block hidden" id="reportBlock">
             <div class="report-head">

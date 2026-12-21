@@ -76,7 +76,7 @@ async function main() {
       assert.doesNotMatch(html, /<script[^>]*\ssrc="\.\/(?:practice|life|site-practice-[a-z-]+)\.js\?/, '访客不应提前加载工作区');
     }
     if (fileName === 'practice.html') {
-      assert.ok(html.includes('data-src="./practice.js?v=19"') && html.includes('href="./practice.css?v=19"') && html.includes('id="workbench" data-tab-anchor'),
+      assert.ok(html.includes('data-src="./practice.js?v=19"') && html.includes('href="./practice.css?v=20"') && html.includes('id="workbench" data-tab-anchor'),
         '练笔题首定位与分区导航配套升级');
       for (const name of ['drafts', 'ledger']) assert.ok(html.includes(`./site-practice-${name}.js?v=1`));
     }
