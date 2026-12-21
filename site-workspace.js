@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  // 两页共用一次会话确认。只有已登录、已绑定账号才请求工作区脚本。
+  // 两页共用一次会话确认。已登录且无需补绑邮箱时才请求工作区脚本。
   const site = window.WF_SITE_CONFIG;
   const { src: main, modules = '' } = document.currentScript.dataset;
   const page = document.body.dataset.wfPage;
@@ -32,7 +32,7 @@
     },
     bind: {
       title: '请先绑定主流邮箱',
-      hint: '所有账号均须绑定唯一主流邮箱，绑定完成后才能继续使用练笔工坊。正在前往绑定页面…',
+      hint: '绑定邮箱后即可继续练笔。正在前往绑定页面…',
     },
   } : {
     day: {
@@ -53,7 +53,7 @@
     },
     bind: {
       title: '请先绑定主流邮箱',
-      hint: '所有账号均须绑定唯一主流邮箱，绑定完成后才能继续使用人生进度条。绑定后不可更换或解绑，并可用于找回账号密码。',
+      hint: '绑定邮箱后即可继续使用人生进度条。该邮箱可用于找回账号密码，绑定后不可更换或解绑。',
     },
   };
   const first = practice ? 'write' : 'day';

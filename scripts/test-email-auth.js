@@ -2,7 +2,7 @@
 'use strict';
 
 // 邮箱唯一认证专项回归：白名单 / 别名归一化 / 图形验证码一次性消费 / 强制邮箱注册 /
-// 用户名与邮箱双登录 / 忘记账号密码 / 存量老账号绑定邮箱 / 全员强制绑定门禁 / 真实本地 TCP SMTP 发信。
+// 用户名与邮箱双登录 / 忘记账号密码 / 存量老账号绑定邮箱 / 普通用户强制绑定与管理员豁免 / 真实本地 TCP SMTP 发信。
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -470,7 +470,7 @@ async function runHttpFlows() {
     });
     assert.equal(newPasswordLogin.status, 200, JSON.stringify(newPasswordLogin.data));
 
-    // ── 全员强制绑定邮箱：存量老账号（含管理员）绑定前禁止使用任何业务功能 ──
+    // ── 普通用户必须绑定邮箱，管理员按数据库中的当前角色豁免 ──
     const legacyHash = await bcrypt.hash('legacypass', 12);
     for (const [id, username, role] of [
       ['legacy-user-1', 'legacy_user', 'user'],
@@ -483,6 +483,7 @@ async function runHttpFlows() {
 
     const BUSINESS_ROUTES = [
       '/wf/api/projects',
+      '/wf/api/practice/history',
       '/wf/api/life/tree',
       '/wf/api/community/profile',
       '/wf/api/creator/workspace',
@@ -499,10 +500,10 @@ async function runHttpFlows() {
       }
     }
 
-    async function assertBusinessRestored(cookie, ip, routes, label) {
+    async function assertBusinessAllowed(cookie, ip, routes, label) {
       for (const route of routes) {
         const res = await request(baseUrl, route, { headers: Object.assign({ Cookie: cookie }, ipHeader(ip)) });
-        assert.equal(res.status, 200, label + ' 绑定后访问 ' + route + ' 应恢复 200：' + JSON.stringify(res.data));
+        assert.equal(res.status, 200, label + ' 访问 ' + route + ' 应返回 200：' + JSON.stringify(res.data));
       }
     }
 
@@ -517,9 +518,10 @@ async function runHttpFlows() {
     const legacyLogin = await request(baseUrl, '/wf/api/auth/login', {
       method: 'POST',
       headers: ipHeader(IP_BIND),
-      body: { username: 'legacy_user', password: 'legacypass' },
+      body: { username: 'legacy_user', password: 'legacypass', role: 'admin' },
     });
     assert.equal(legacyLogin.status, 200, JSON.stringify(legacyLogin.data));
+    assert.equal(legacyLogin.data.user.role, 'user', '登录请求不能指定管理员身份');
     assert.equal(legacyLogin.data.user.emailBound, false);
     assert.equal(legacyLogin.data.user.emailMasked, null);
     assert.equal(legacyLogin.data.emailBindRequired, true, '登录响应应提示必须先绑定邮箱');
@@ -566,7 +568,10 @@ async function runHttpFlows() {
     assert.equal(boundMe.data.user.emailMasked, 'le***@qq.com');
     assert.equal(boundMe.data.emailBindRequired, false);
     assert.equal(boundMe.data.user.email, undefined);
-    await assertBusinessRestored(legacyCookie, IP_BIND, BUSINESS_ROUTES, '存量普通用户');
+    await assertBusinessAllowed(legacyCookie, IP_BIND, BUSINESS_ROUTES, '已绑定的普通用户');
+    const userAdminAccess = await request(baseUrl, '/wf/api/admin/users', { headers: { Cookie: legacyCookie } });
+    assert.equal(userAdminAccess.status, 403);
+    assert.equal(userAdminAccess.data.error, '仅管理员可操作');
 
     // 已绑定后不可换绑 / 解绑
     const rebindSend = await sendCode(IP_BIND, 'other@qq.com', 'bind_email', legacyCookie);
@@ -611,7 +616,7 @@ async function runHttpFlows() {
     assert.equal(legacyEmailLogin.data.user.username, 'legacy_user');
     assert.equal(legacyEmailLogin.data.emailBindRequired, false);
 
-    // ── 存量管理员账号：同样必须先绑定邮箱，管理员台也不例外 ──
+    // ── 管理员无需绑定即可使用业务和管理接口，邮箱状态仍如实返回 ──
     const adminLogin = await request(baseUrl, '/wf/api/auth/login', {
       method: 'POST',
       headers: ipHeader(IP_BIND),
@@ -620,18 +625,34 @@ async function runHttpFlows() {
     assert.equal(adminLogin.status, 200, JSON.stringify(adminLogin.data));
     assert.equal(adminLogin.data.user.role, 'admin');
     assert.equal(adminLogin.data.user.emailBound, false);
-    assert.equal(adminLogin.data.emailBindRequired, true);
+    assert.equal(adminLogin.data.user.emailMasked, null);
+    assert.equal(adminLogin.data.emailBindRequired, false);
     const adminCookie = adminLogin.cookie;
 
-    const adminMe = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: adminCookie } });
+    const adminMe = await request(baseUrl, '/wf/api/auth/me?overview=1', { headers: { Cookie: adminCookie } });
     assert.equal(adminMe.data.loggedIn, true);
-    assert.equal(adminMe.data.user.emailBound, false);
-    assert.equal(adminMe.data.emailBindRequired, true);
-    assert.equal(adminMe.data.unreadCount, 0);
+    assert.deepEqual(adminMe.data.user, adminLogin.data.user);
+    assert.equal(adminMe.data.emailBindRequired, false);
+    assert.ok(adminMe.data.overview && adminMe.data.preferences, '管理员应正常获得首页概览与偏好');
 
     const ADMIN_ROUTES = [...BUSINESS_ROUTES, '/wf/api/admin/users'];
-    await assertBlockedByEmailGate(adminCookie, IP_BIND, ADMIN_ROUTES, '存量管理员');
-    await assertAndroidBlocked(adminCookie, '/wf/api/admin/users', '存量管理员');
+    await assertBusinessAllowed(adminCookie, IP_BIND, ADMIN_ROUTES, '未绑定的管理员');
+    const androidHeaders = { Cookie: adminCookie, 'User-Agent': ANDROID_UA };
+    const androidMe = await request(baseUrl, '/wf/api/auth/me', { headers: androidHeaders });
+    assert.equal(androidMe.data.emailBindRequired, false);
+    assert.equal((await request(baseUrl, '/wf/api/admin/users', { headers: androidHeaders })).status, 200);
+
+    // 同一个会话中角色变动后，下一次请求应立即遵循新角色的规则。
+    const setRole = db.prepare("UPDATE users SET role = ? WHERE id = 'legacy-admin-1'");
+    setRole.run('user');
+    const downgraded = await request(baseUrl, '/wf/api/auth/me?overview=1', { headers: { Cookie: adminCookie } });
+    assert.equal(downgraded.data.emailBindRequired, true);
+    assert.equal(downgraded.data.overview, undefined);
+    await assertBlockedByEmailGate(adminCookie, IP_BIND, ['/wf/api/projects', '/wf/api/admin/users'], '已降为普通用户');
+    setRole.run('admin');
+    const promoted = await request(baseUrl, '/wf/api/auth/me', { headers: { Cookie: adminCookie } });
+    assert.equal(promoted.data.emailBindRequired, false);
+    await assertBusinessAllowed(adminCookie, IP_BIND, ['/wf/api/projects', '/wf/api/admin/users'], '恢复管理员角色');
 
     // 未绑定期间仍可退出登录，切换其他账号
     const adminLogout = await request(baseUrl, '/wf/api/auth/logout', {
@@ -648,7 +669,7 @@ async function runHttpFlows() {
       body: { username: 'legacy_admin', password: 'legacypass' },
     });
     assert.equal(adminRelogin.status, 200, JSON.stringify(adminRelogin.data));
-    assert.equal(adminRelogin.data.emailBindRequired, true);
+    assert.equal(adminRelogin.data.emailBindRequired, false);
     const adminCookie2 = adminRelogin.cookie;
 
     const adminBindSend = await sendCode(IP_BIND, 'legacyadmin@163.com', 'bind_email', adminCookie2);
@@ -669,7 +690,7 @@ async function runHttpFlows() {
     assert.equal(adminBoundMe.data.emailBindRequired, false);
     assert.equal(adminBoundMe.data.user.emailBound, true);
     assert.equal(adminBoundMe.data.user.emailMasked, 'le***@163.com');
-    await assertBusinessRestored(adminCookie2, IP_BIND, ADMIN_ROUTES, '存量管理员');
+    await assertBusinessAllowed(adminCookie2, IP_BIND, ADMIN_ROUTES, '已绑定的管理员');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();

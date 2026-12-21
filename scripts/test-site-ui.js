@@ -9,7 +9,8 @@ const path = require('node:path');
 const express = require('express');
 const { openDatabase, runMigrations } = require('../aliyun-backend/db');
 const { createApp } = require('../aliyun-backend/wf-app');
-const { beijingDateKey } = require('../aliyun-backend/wf-shared');
+const { beijingDateKey, formatBeijingTime } = require('../aliyun-backend/wf-shared');
+const { hashAuthToken } = require('../aliyun-backend/email-auth');
 
 async function exercise(today, admin) {
   const check = (value, label) => { if (!value) throw Error(label); };
@@ -239,8 +240,14 @@ async function exercise(today, admin) {
   check(doc().activeElement === q('#loginUser'), '返回登录恢复焦点');
   await post('auth/register', account);
   q('#loginForm').requestSubmit();
-  await until(() => visible('#projectsPanel'), '真实本地表单登录');
-  check(calls('auth/me') === 2 && !calls('messages/unread-count'), '登录后消息与正文复用状态');
+  await until(() => visible('#bindEmailForm'), '普通用户登录后必须先绑定邮箱');
+  check(!visible('#appArea') && !visible('#btnAdmin') && !calls('projects') && !calls('messages'),
+    '普通用户绑定前不加载业务数据');
+  q('#bindEmail').value = 'siteui@qq.com';
+  q('#bindEmailCode').value = '123456';
+  q('#bindEmailForm').requestSubmit();
+  await until(() => visible('#projectsPanel'), '普通用户绑定邮箱后进入工作区');
+  check(calls('auth/me') === 3 && !calls('messages/unread-count'), '登录及绑定后消息与正文复用状态');
   await post('messages/mark-all-read', {});
   await post('auth/logout', {});
   await load('life.html#goals', '#authGateLoginLink');
@@ -931,7 +938,8 @@ async function exercise(today, admin) {
   const teamUrl = 'projects/' + novel.projectId + '/collaboration/';
   await post(teamUrl + 'recruitment', { isOpen: true, roles: ['校对'], pitch: '共同创作' });
   await post('auth/logout', {});
-  await post('auth/login', admin);
+  const adminLogin = await post('auth/login', admin);
+  check(adminLogin.user.emailBound === false && adminLogin.emailBindRequired === false, '管理员未绑定邮箱也能进入工作区');
   frame.width = 667;
   frame.height = 375;
   await hold('messages');
@@ -1145,6 +1153,7 @@ async function exercise(today, admin) {
   check(Math.abs(storyBar.getBoundingClientRect().top - actionTop) <= 2 && doc().activeElement === subscribe,
     '追更书架变短不移动正在操作的按钮');
   q('[data-lobby-scope="all"]').click();
+  check(visible('#btnAdmin') && !visible('#mandatoryEmailBindArea'), '未绑定邮箱的管理员可直接打开管理台');
   q('#btnAdmin').click();
   const countRows = () => doc().querySelectorAll('.admin-record').length;
   await until(() => countRows() === 12, '管理员项目分页');
@@ -1226,6 +1235,11 @@ async function main() {
   let server, chrome, exited, timer;
   try {
     runMigrations(db);
+    // 只在隔离库中预置一封绑定邮件的验证码，浏览器走实际绑定表单与 API。
+    db.prepare(`INSERT INTO email_verification_codes
+      (id,email_normalized,email_raw,purpose,code_hash,attempts,ip_hash,expires_at,created_at)
+      VALUES ('ui-bind','siteui@qq.com','siteui@qq.com','bind_email',?,0,'local',?,?)`)
+      .run(hashAuthToken('123456', 'email-code'), formatBeijingTime(new Date(Date.now() + 600000)), formatBeijingTime(new Date()));
     const admin = { username: 'site_admin', password: crypto.randomUUID() };
     db.prepare("INSERT INTO users (id,username,password_hash,role,created_at) VALUES ('admin_ui',?,?,'admin',?)")
       .run(admin.username, require('bcryptjs').hashSync(admin.password, 4), new Date().toISOString());
@@ -1359,7 +1373,7 @@ async function main() {
         res.status(503).json({ error: '测试临时故障' });
       });
     }
-    app.use(createApp({ db, siteRoot: root, aiProvider: { name: 'test' }, requireRegisterEmail: false, requireEmailBinding: false }));
+    app.use(createApp({ db, siteRoot: root, aiProvider: { name: 'test' }, requireRegisterEmail: false, requireEmailBinding: true }));
     server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const bin = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');

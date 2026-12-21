@@ -100,8 +100,7 @@ function createApp({
       : (envRequireRegisterEmail === 'false' || envRequireRegisterEmail === '0'
         ? false
         : (String(process.env.NODE_ENV || '').toLowerCase() === 'production' || mailProvider.configured === true)));
-  // 全员强制绑定邮箱：显式参数 > 环境变量 > 跟随注册邮箱验证开关。
-  // 开启后，存量未绑定邮箱的老账号（含管理员）在绑定完成前不得使用任何业务页面与业务 API。
+  // 普通用户强制绑定邮箱：显式参数 > 环境变量 > 跟随注册邮箱验证开关。
   const envRequireEmailBinding = String(process.env.WF_REQUIRE_EMAIL_BINDING || '').trim().toLowerCase();
   const resolvedRequireEmailBinding = typeof requireEmailBinding === 'boolean'
     ? requireEmailBinding
@@ -283,6 +282,11 @@ function createApp({
   const EMAIL_BIND_REQUIRED_WEB = '请先绑定主流邮箱后再使用本站功能';
   const EMAIL_BIND_REQUIRED_ANDROID = '请先在网页端（wanderingfiction.xyz/wf.html）登录后绑定主流邮箱，再回到 App 使用';
 
+  // 登录和每次会话读取都使用数据库中的角色。管理员豁免不改变实际绑定状态。
+  function needsEmailBinding(user) {
+    return resolvedRequireEmailBinding && user.role !== 'admin' && !user.emailBound;
+  }
+
   function isAndroidClient(req) {
     return /WanderingFictionAndroid/.test(String(req.get('user-agent') || ''));
   }
@@ -302,13 +306,13 @@ function createApp({
 
   function requireAuth(req, res, next) {
     if (!req.user) return fail(res, 401, '请先登录');
-    if (resolvedRequireEmailBinding && !req.user.emailBound) return rejectUnboundEmail(req, res);
+    if (needsEmailBinding(req.user)) return rejectUnboundEmail(req, res);
     return next();
   }
 
   function requireAdmin(req, res, next) {
     if (!req.user) return fail(res, 401, '请先登录');
-    if (resolvedRequireEmailBinding && !req.user.emailBound) return rejectUnboundEmail(req, res);
+    if (needsEmailBinding(req.user)) return rejectUnboundEmail(req, res);
     if (req.user.role !== 'admin') return fail(res, 403, '仅管理员可操作');
     return next();
   }
@@ -2759,6 +2763,7 @@ function createApp({
     mailProvider,
     resolvedRequireRegisterEmail,
     resolvedRequireEmailBinding,
+    needsEmailBinding,
     resolvedMaxRegPerIp24h,
     communityWriteLimiter,
     writingWriteLimiter,

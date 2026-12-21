@@ -94,6 +94,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     mailProvider,
     resolvedRequireRegisterEmail,
     resolvedRequireEmailBinding,
+    needsEmailBinding,
     resolvedMaxRegPerIp24h,
     assistantInFlight,
     deleteSession,
@@ -547,16 +548,17 @@ function registerAuthAssistantRoutes(app, ctx) {
       maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
     });
 
+    const sessionUser = {
+      id: user.id,
+      username: user.username,
+      role: user.role,
+      emailBound: Boolean(user.email_normalized),
+      emailMasked: user.email ? maskEmail(user.email) : null,
+    };
     return res.json({
       ok: true,
-      user: {
-        id: user.id,
-        username: user.username,
-        role: user.role,
-        emailBound: Boolean(user.email_normalized),
-        emailMasked: user.email ? maskEmail(user.email) : null,
-      },
-      emailBindRequired: Boolean(resolvedRequireEmailBinding && !user.email_normalized),
+      user: sessionUser,
+      emailBindRequired: needsEmailBinding(sessionUser),
     });
   }));
 
@@ -646,9 +648,8 @@ function registerAuthAssistantRoutes(app, ctx) {
 
   app.get('/wf/api/auth/me', (req, res) => {
     if (!req.user) return res.json({ loggedIn: false });
-    const emailBindRequired = Boolean(resolvedRequireEmailBinding && !req.user.emailBound);
-    // 未绑定邮箱时不再查询或暴露任何业务数据，前端据此直接进入强制绑定视图
-    if (emailBindRequired) {
+    // 需要绑定的普通账号只返回绑定视图所需数据。
+    if (needsEmailBinding(req.user)) {
       return res.json({ loggedIn: true, user: req.user, unreadCount: 0, emailBindRequired: true });
     }
     cleanMessageData(db);

@@ -72,7 +72,7 @@ async function main() {
     assert.ok(html.includes('href="./site-writing.css?v=20261220-light1"'), `${fileName} 公共页头样式缓存号不一致`);
     if (fileName === 'life.html' || fileName === 'practice.html') {
       assert.ok(html.includes('src="./site-tabs.js?v=4"'), `${fileName} 分区定位脚本版本不一致`);
-      assert.ok(html.includes('src="./site-workspace.js?v=1"'), `${fileName} 缺少工作区登录入口`);
+      assert.ok(html.includes('src="./site-workspace.js?v=2"'), `${fileName} 缺少工作区登录入口`);
       assert.doesNotMatch(html, /<script[^>]*\ssrc="\.\/(?:practice|life|site-practice-[a-z-]+)\.js\?/, '访客不应提前加载工作区');
     }
     if (fileName === 'practice.html') {
@@ -112,6 +112,7 @@ async function main() {
     assert.ok(fs.statSync(path.join(siteRoot, imageName)).size < 220 * 1024, `${imageName} 首页图片应保持轻量`);
   }
   const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
+  assert.ok(archiveHtml.includes('src="./worldbook.js?v=17"'), '归档页邮箱提示脚本版本不一致');
   assert.ok(archiveHtml.includes('src="./site-assistant.js?v=reply3"'), '归档页助手脚本缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-config.js?v=8"'), '归档页跳到正文脚本缓存号不一致');
   assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261220-light1"'), '归档页公共页头样式缓存号不一致');

@@ -6,6 +6,12 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const provider = createAIProvider({ WF_AI_PROVIDER: 'mock' });
 const ask = (question) => provider.answerSiteAssistant({ question });
 
+test('管理员可免绑邮箱，普通用户仍需绑定', async () => {
+  for (const text of [CORE_GUIDE, await ask('管理员账号也要绑定邮箱吗？')]) {
+    assert.match(text, /普通用户必须绑定主流邮箱.*管理员无需绑定邮箱/);
+  }
+});
+
 test('网页邮件验证码与重发流程', async () => {
   for (const text of [CORE_GUIDE, await ask('邮箱验证码收不到怎么办？')]) {
     assert.match(text, /4 位图形验证码.*发送验证码.*六位数字.*10 分钟.*垃圾箱.*重新发送.*图形验证码.*输入框下方.*修改前的邮箱/);
