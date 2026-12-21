@@ -1093,7 +1093,6 @@ function projectStats(p) {
 function relayReference(lines) {
   const last = lines.length - 1;
   return `<aside class="relay-reference" aria-label="上文参考">
-    <button class="ghost relay-reference-toggle" type="button" aria-expanded="false" aria-controls="relayReferenceBody">查看上文</button>
     <div class="relay-reference-body" id="relayReferenceBody">
       <div class="relay-story-body">
         ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
@@ -1103,6 +1102,81 @@ function relayReference(lines) {
       </div>
     </div>
   </aside>`;
+}
+
+function setRelayReference(dialog, expanded) {
+  const toggle = dialog.querySelector('.relay-reference-toggle');
+  if (toggle.getAttribute('aria-expanded') === String(expanded)) return;
+  toggle.setAttribute('aria-expanded', String(expanded));
+  toggle.textContent = expanded ? '收起上文' : '查看上文';
+}
+
+// textarea 不提供光标坐标。仅在键盘压缩长稿时按原宽度排版到光标处，
+// 不改正在输入的正文、选区或输入法状态。
+function keepRelayLineVisible(editor, oldHeight) {
+  if (editor.clientHeight >= oldHeight || editor.scrollHeight <= editor.clientHeight) return;
+  let bottom = editor.scrollHeight;
+  if (editor.selectionStart !== editor.value.length) {
+    const prefix = editor.cloneNode(false);
+    prefix.removeAttribute('id');
+    prefix.removeAttribute('autofocus');
+    prefix.style.cssText = `position:absolute;visibility:hidden;width:${editor.getBoundingClientRect().width}px;height:0`;
+    prefix.value = editor.value.slice(0, editor.selectionStart);
+    editor.after(prefix);
+    bottom = prefix.scrollHeight;
+    prefix.remove();
+  }
+  // 已经主动滚离光标时，不把读者拉回。只移动被键盘遮住的那几行。
+  const y = bottom - editor.scrollTop;
+  if (y > editor.clientHeight && y <= oldHeight + parseFloat(getComputedStyle(editor).paddingBottom)) {
+    editor.scrollTop = bottom - editor.clientHeight;
+  }
+}
+
+// 手机键盘会单独缩小或平移可视区。保持弹窗铺满背景，只移动里面的写作区。
+function openRelayDialog(dialog, editor) {
+  if (dialog.open || !dialog.isConnected) return;
+  const storyY = window.scrollY;
+  setRelayReference(dialog, false);
+  dialog.showModal();
+  if (!matchMedia('(max-width: 720px), (pointer: coarse)').matches) return;
+
+  const viewport = window.visualViewport;
+  document.body.style.setProperty('--relay-story-top', -storyY + 'px');
+  document.body.classList.add('relay-writing');
+  let lastHeight = innerHeight;
+  function fit() {
+    if (!dialog.open || (viewport && Math.abs(viewport.scale - 1) > 0.01)) return;
+    const height = Math.floor(Math.min(innerHeight, viewport?.height || innerHeight));
+    const top = Math.max(0, Math.min(innerHeight - height, Math.round(viewport?.offsetTop || 0)));
+    const editing = document.activeElement === editor;
+    const oldHeight = editing && height < lastHeight && editor.selectionStart === editor.selectionEnd
+      ? editor.clientHeight : 0;
+    lastHeight = height;
+    if (editing && height < 480) setRelayReference(dialog, false);
+    dialog.style.setProperty('--relay-height', height + 'px');
+    dialog.style.setProperty('--relay-top', top + 'px');
+    dialog.toggleAttribute('data-short', height < 480);
+    if (oldHeight) keepRelayLineVisible(editor, oldHeight);
+  }
+  fit();
+  viewport?.addEventListener('resize', fit);
+  viewport?.addEventListener('scroll', fit);
+  window.addEventListener('resize', fit);
+
+  // 提交、取消或重绘作品卡都会结束本次会话。节点直接移除时不会发出 close。
+  const observer = new MutationObserver(() => {
+    if (dialog.open && dialog.isConnected) return;
+    observer.disconnect();
+    viewport?.removeEventListener('resize', fit);
+    viewport?.removeEventListener('scroll', fit);
+    window.removeEventListener('resize', fit);
+    document.body.classList.remove('relay-writing');
+    document.body.style.removeProperty('--relay-story-top');
+    window.scrollTo({top: storyY, behavior: 'instant'});
+  });
+  observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  observer.observe(el('projectDetail'), { childList: true });
 }
 
 function formatLockDeadline(value) {
@@ -1214,6 +1288,7 @@ function renderProjectDetail(p) {
       <div class="focus-editor">
         <header class="focus-editor-head">
           <h2 id="continuationTitle">${escapeHtml(p.name)}</h2>
+          <button class="ghost relay-reference-toggle" type="button" aria-expanded="false" aria-controls="relayReferenceBody">查看上文</button>
           <button type="button" class="ghost mode-control" data-appearance-toggle><span class="visually-hidden">切换到</span><span class="to-paper">纸色</span><span class="to-night">夜间</span></button>
           <button class="ghost js-close-write" type="button">返回作品</button>
         </header>
@@ -1536,11 +1611,11 @@ function bindProjectActions(pid) {
 
     const reference = card.querySelector('.relay-reference');
     if (reference) {
-      const toggle = reference.querySelector('.relay-reference-toggle');
+      const toggle = writingDialog.querySelector('.relay-reference-toggle');
       toggle.onclick = () => {
         const expanded = toggle.getAttribute('aria-expanded') !== 'true';
-        toggle.setAttribute('aria-expanded', String(expanded));
-        toggle.textContent = expanded ? '收起上文' : '查看上文';
+        toggle.focus({ preventScroll: true });
+        setRelayReference(writingDialog, expanded);
       };
       const select = reference.querySelector('select');
       const lines = currentProject?.continuations || [];
@@ -1649,7 +1724,8 @@ function bindProjectActions(pid) {
       const preview = content.trim().replace(/\s+/g, ' ').slice(0, 90);
       if (item.draftPreview === preview) return;
       item.draftPreview = preview;
-      renderCreatorWorkspace();
+      // 首次存稿会在正文上方新增预览，返回作品时保持原阅读位置。
+      keepStoryDuringLobbyUpdate(renderCreatorWorkspace);
     }
 
     function readContinuationDraft() {
@@ -1913,7 +1989,7 @@ function bindProjectActions(pid) {
       conflictPanel.querySelector('.js-relay-local').onclick = () => resolveDraftConflict(true);
       conflictPanel.querySelector('.js-relay-cloud').onclick = () => resolveDraftConflict(false);
       const openWriting = () => {
-        writingDialog.showModal();
+        openRelayDialog(writingDialog, contentEl);
         if (draftConflict) return conflictPanel.querySelector('h3').focus();
         contentEl.focus();
         restoreCursor();

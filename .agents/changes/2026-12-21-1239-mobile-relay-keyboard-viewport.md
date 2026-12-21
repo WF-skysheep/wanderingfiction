@@ -1,0 +1,45 @@
+---
+timestamp: "2026-12-21 12:39:31 +08:00"
+scope: "frontend"
+deploy_status: "committed-local"
+base_commit: "b213128"
+summary: "锁定手机续写背景，正文跟随键盘可见区并保留光标和阅读位置"
+files_changed:
+  - "scripts/smoke-test.js"
+  - "scripts/test-continuation-ui.js"
+  - "scripts/test-relay-plaza.js"
+  - "scripts/test-relay-reference.js"
+  - "wf.css"
+  - "wf.html"
+  - "wf.js"
+---
+
+# 锁定手机续写背景，正文跟随键盘可见区并保留光标和阅读位置
+
+## 1. 变更背景与目标 (Why)
+
+用户在手机浏览器点进续写后能滑到编辑框下方。原弹窗和正文可分别滚动，键盘也可能只压缩可视区。旧版在 360×400 下外层溢出 85 px，812×375 下溢出 130 px。长稿中间落笔时，当前行也可能被键盘挡住。目标是写作期间只滚动正文或已展开的上文，离开后仍在原作品位置。
+
+## 2. 核心改动定位 (Where & What)
+
+- `wf.js` 的 `openRelayDialog` 用原生模态框保留全屏背景，在手机和触控设备上冻结原作品页，按 `visualViewport` 的高度和顶部偏移调整内部写作区。监听窗口大小变化，在弹窗关闭或卡片被替换时恢复滚动并清掉监听。
+- `keepRelayLineVisible` 在可见高度缩小、正文聚焦且没有选区时，按同宽临时文本框计算光标所在的换行位置。仅当原本可见的行被挤出时向下滚动。`setRelayReference` 负责上文按钮，`updateWorkspacePreview` 复用 `keepStoryDuringLobbyUpdate` 抵消首次增加草稿预览的位置变化。
+- `wf.css` 的 `body.relay-writing`、`.continuation-dialog .focus-editor`、`.relay-layout`、`.js-content` 和 `.relay-conflict` 分开控制背景、编辑区和冲突选择。手机把查看上文移到顶部，短屏下在正文和上文之间切换，重新输入时优先显示原文本框。保留电脑双栏。
+
+## 3. 契约与联动影响 (Contracts & Side Effects)
+
+- `wf.html` 将 `wf.css?v=62` 升为 `wf.css?v=63`，`wf.js?v=73` 升为 `wf.js?v=74`。同步 `scripts/smoke-test.js`、`scripts/test-continuation-ui.js`、`scripts/test-relay-plaza.js` 的缓存断言。
+- 沿用领取、草稿、续写、移交及查看上文的原入口和接口，`CORE_GUIDE` 的相关说明仍然适用。未更改数据库、本机草稿键、账号同步、服务端或 Android 安装包。
+
+## 4. 验证与发布状态 (Verification & Deploy)
+
+- `git diff --check` 与 `npm run test:all` 通过，含语法、后端和六组 UI 测试。`scripts/test-relay-reference.js` 在旧代码上复现提交按钮被挡，在修复后验证可视区缩放与平移、末行和中段定位、选区、上文、提交返回和作品重绘解锁。
+- 本地隔离 SQLite 与站内真实路由，Chrome 159 和 WebKit 27.2 分别检查 11 种触控尺寸及连续 10 次窗口变化，测试最窄 320 px、最短可视区 157 px。验证接笔、保存、退出重开、提交回读、账号稿冲突、字数上限及空稿移交。Chrome 触摸滑动和 WebKit 窄窗滚轮各 10 次，外层与背景保持不动。
+- 键盘弹出和上移由浏览器可视区变化模拟，未连接实体手机。
+- **线上部署状态**  `committed-local`，先推送到 GitHub，线上部署与验收后回填本节。
+
+## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
+
+- 请保持全屏遮挡。只让写作区适配可见高度，不要恢复手机正文 `100dvh` 最小高度、弹窗外层滚动或给可编辑的正文添加渐隐遮罩。
+- 不改写正文来测量换行，不重建输入节点，不对全局触摸事件强制取消默认行为。修改布局后同时复测上文切回输入、手动滚离光标、稿件冲突和原生关闭。
+- 发布后只在此次独立创建的测试作品内操作并清理回查，不触碰既有作品和草稿。

@@ -25,6 +25,8 @@ async function exercise() {
   refreshProjectsAndWorkspace = async () => {};
   state.user = user; authVisible(true); state.projects = [p]; state.selectedProjectId = p.id;
   const show = () => {renderSelectedProjectDetail(); document.querySelector('.js-focus-write').click();};
+  window.scrollTo(0, 180);
+  const storyTop = window.scrollY;
   show();
   const q = selector => document.querySelector('#projectDetail '+selector);
   const editor = q('.js-content'), select = q('.relay-reference select'), toggle = q('.relay-reference-toggle');
@@ -66,6 +68,62 @@ async function exercise() {
   check(getComputedStyle(editor).maskImage === 'none' && (getComputedStyle(editor).webkitMaskImage || 'none') === 'none', 'CSS defense-in-depth prevents textarea fade even with attribute');
   editor.removeAttribute('data-scroll-more');
   check(!dialog.hasAttribute('data-scroll-more') && getComputedStyle(dialog).maskImage === 'none', 'continuation dialog must not fade viewport bottom');
+  if (mobile) {
+    // A phone keyboard can shrink and then pan the visual viewport without a window resize.
+    const viewport = window.visualViewport;
+    const fit = async (height, offsetTop, event) => {
+      Object.defineProperties(viewport, {
+        height: {configurable: true, value: height},
+        offsetTop: {configurable: true, value: offsetTop},
+      });
+      viewport.dispatchEvent(new Event(event));
+      await new Promise(r => setTimeout(r, 50));
+      const head = q('.focus-editor-head').getBoundingClientRect();
+      const field = editor.getBoundingClientRect();
+      const submit = q('.js-submit').getBoundingClientRect();
+      check(head.top >= offsetTop - 1 && submit.bottom <= offsetTop + height + 1, 'keep return and submit above keyboard');
+      check(field.top >= head.bottom && field.height >= 90 && field.bottom <= submit.top, 'reserve writing space without overlap');
+      dialog.scrollTop = 1000;
+      check(!dialog.scrollTop && dialog.scrollHeight <= dialog.clientHeight + 1, 'no second scroll under the text');
+      check(getComputedStyle(document.body).position === 'fixed', 'lock the story while writing');
+      check(document.activeElement === editor && editor.value === longText, 'keep input and focus during viewport changes');
+    };
+    editor.focus();
+    editor.setSelectionRange(longText.length, longText.length);
+    editor.scrollTop = editor.scrollHeight;
+    await fit(370, 0, 'resize');
+    check(editor.scrollTop + editor.clientHeight >= editor.scrollHeight - 2, 'last line stays visible when the keyboard opens');
+    editor.setSelectionRange(12, 17);
+    editor.scrollTop = 40;
+    await fit(370, 127, 'scroll');
+    check(editor.selectionStart === 12 && editor.selectionEnd === 17 && editor.scrollTop === 40, 'panning preserves selection and reading position');
+    await fit(286, 185, 'resize');
+    delete viewport.height;
+    delete viewport.offsetTop;
+    viewport.dispatchEvent(new Event('resize'));
+    await new Promise(r => setTimeout(r, 50));
+    check(q('.js-submit').getBoundingClientRect().bottom > innerHeight - 90, 'reclaim height on keyboard dismissal');
+    // Tap a line that the keyboard would cover in the middle of a long draft.
+    const row = 16;
+    const pos = longText.split('\n').slice(0, row - 1).join('\n').length + 3;
+    editor.setSelectionRange(pos, pos);
+    editor.scrollTop = 0;
+    await fit(360, 118, 'resize');
+    const line = parseFloat(getComputedStyle(editor).lineHeight);
+    const y = row * line + parseFloat(getComputedStyle(editor).paddingTop) - editor.scrollTop;
+    check(y >= line && y < editor.clientHeight && editor.selectionStart === pos, 'visible caret in middle of draft before typing');
+    toggle.click();
+    check(visible(select) && !visible(editor), 'compact reference uses the available space');
+    delete viewport.height;
+    delete viewport.offsetTop;
+    viewport.dispatchEvent(new Event('resize'));
+    editor.focus();
+    await fit(350, 80, 'resize');
+    check(!visible(select) && toggle.getAttribute('aria-expanded') === 'false', 'typing below a reference cannot hide the editor');
+    delete viewport.height;
+    delete viewport.offsetTop;
+    viewport.dispatchEvent(new Event('resize'));
+  }
   if (!mobile) {
     check(preview.scrollHeight > preview.clientHeight && preview.hasAttribute('data-scroll-more') && getComputedStyle(preview).maskImage.includes('linear-gradient'), 'read-only reference pane keeps scroll hint');
     preview.textContent = lines[0].content;
@@ -83,6 +141,8 @@ async function exercise() {
   check(submissions.length === 1 && submitted.content === '新稿未发布' && /^[a-f0-9]{32}$/.test(submitted.requestId), 'submit content once with receipt');
   check(requests.some(([u])=>u.endsWith('/draft?requestId=' + submitted.requestId)), 'verify missing response by receipt');
   check(!dialog.open && !localStorage.getItem('wf_draft_writer_relay'), 'confirmed submission clears matching draft');
+  await tick();
+  if (mobile) check(storyTop > 0 && window.scrollY === storyTop && getComputedStyle(document.body).position !== 'fixed', 'restore story position after submit');
   show(); restored({draft:null}); await tick(); await q('.js-release-write').onclick();
   check(requests.some(([u,b])=>u.endsWith('/continue') && JSON.stringify(b) === '{"content":""}'),'release empty lock');
   const longBody = '窗外的雨停了。'.repeat(450);
@@ -100,6 +160,11 @@ async function exercise() {
   check(q('.js-content').value === '<b>另一版本</b>' && !q('.js-content').readOnly, 'reopen selected text');
   check(!requests.some(([u]) => /writing-context|handoff|outline/.test(u)), 'no retired requests');
   check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content'),'draft saves omit retired fields');
+  if (mobile) {
+    el('projectDetail').replaceChildren();
+    await tick();
+    check(getComputedStyle(document.body).position !== 'fixed' && window.scrollY === storyTop, 'release page when the open card is removed');
+  }
 }
 
 const html = read('wf.html');

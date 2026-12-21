@@ -2797,13 +2797,102 @@ button.ghost.root-disclosure:hover {
   scrollbar-color: rgba(207, 169, 104, 0.28) transparent;
   scrollbar-width: thin;
 }
-.relay-reference .relay-reference-toggle { display: none; }
-@media (max-width: 720px) {
-  .relay-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .relay-reference .relay-reference-toggle { display: inline-block; }
-  .relay-reference-toggle[aria-expanded="false"] + .relay-reference-body { display: none; }
-  .relay-reference-body { margin-top: 8px; }
-  .relay-reference-text { max-height: 30dvh; }
+.focus-editor-head .relay-reference-toggle { display: none; }
+
+/* 锁住作品页，弹窗覆盖整个布局视口，只有正文和展开的上文可以滚动。 */
+html:has(body.relay-writing) { overscroll-behavior: none; }
+body.relay-writing {
+  position: fixed;
+  top: var(--relay-story-top);
+  width: 100%;
+  overscroll-behavior: none;
+}
+.continuation-dialog::backdrop { background: var(--wf-bg, #101216); }
+@media (max-width: 720px), (pointer: coarse) {
+  dialog.continuation-dialog {
+    overflow: hidden;
+    overflow: clip;
+    overscroll-behavior: none;
+  }
+  .continuation-dialog .focus-editor {
+    position: relative;
+    top: var(--relay-top, 0px);
+    height: var(--relay-height, 100%);
+    display: flex;
+    flex-direction: column;
+    padding: 8px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .continuation-dialog .focus-editor-head {
+    flex: none;
+    gap: 6px;
+    padding-bottom: 8px;
+    border: 0;
+  }
+  .continuation-dialog .focus-editor-head h2 {
+    flex: 1;
+    font-size: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.writing-page .continuation-dialog button { min-height: 44px; padding-inline: 8px; }
+  .continuation-dialog .relay-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    margin-top: 0;
+  }
+  .relay-editor,
+  .relay-reference,
+  .relay-reference-body,
+  .relay-story-body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .relay-reference-body { padding: 10px 12px; }
+  .continuation-dialog .relay-reference select { font-size: 16px; min-height: 44px; margin-top: 4px; }
+  .relay-reference-text { max-height: none; margin-top: 8px; overscroll-behavior: contain; }
+  .relay-editor-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  body.writing-page .continuation-dialog .focus-editor .js-content {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    resize: none;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    line-height: 1.75;
+    padding: 12px 14px 24px;
+  }
+  .continuation-dialog .focus-editor-actions { flex: none; gap: 8px; padding: 10px 0 0; border: 0; }
+  .continuation-dialog .word-count { flex: 1 1 240px; display: flex; align-items: center; text-align: left; }
+  .continuation-dialog .draft-tip { flex: 1; text-align: right; }
+  .continuation-dialog .js-retry-draft { margin-left: 6px; }
+  .continuation-dialog .continuation-buttons { flex: 1 0 240px; max-width: 100%; }
+  .continuation-dialog .continuation-buttons button { flex: 1; }
+  .continuation-dialog .relay-conflict { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 4px; }
+  .continuation-dialog .js-writing-toast {
+    position: absolute;
+    bottom: calc(100% - var(--relay-top, 0px) - var(--relay-height, 100%) + 64px);
+  }
+  .continuation-dialog[data-short] .focus-editor { padding-block: 2px 6px; }
+  .continuation-dialog[data-short] .focus-editor-head { padding-bottom: 5px; }
+  .continuation-dialog[data-short] .focus-editor-actions { gap: 5px; padding-top: 6px; }
+  .continuation-dialog[data-short] .focus-editor textarea.js-content { padding-block: 6px 14px; }
+  .continuation-dialog[data-short] .relay-reference-body { padding: 4px 10px; }
+  .continuation-dialog[data-short] .relay-story-body > label { display: flex; align-items: center; gap: 10px; flex: none; }
+  .continuation-dialog[data-short] .relay-reference select { flex: 1; min-width: 0; margin: 0; }
+  .continuation-dialog[data-short] .relay-reference-text { margin-top: 4px; }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 540px) {
+  .continuation-dialog .relay-layout { display: flex; flex-direction: column; gap: 10px; }
+  .relay-editor { flex: 1; }
+  .focus-editor:not(:has(.relay-layout.hidden)) .relay-reference-toggle { display: block; }
+  .focus-editor:has([aria-expanded="false"].relay-reference-toggle) .relay-reference { display: none; }
+  .relay-reference { max-height: 40%; }
+  /* 键盘挤压时，上文独占正文区。收起后继续编辑同一个文本框。 */
+  .continuation-dialog[data-short] .relay-reference { max-height: 100%; }
+  .continuation-dialog[data-short]:has(.relay-reference-toggle[aria-expanded="true"]) .relay-editor { display: none; }
 }
 
 @media (max-width: 660px) {
@@ -2959,16 +3048,7 @@ body:has(.reader-mask[open]) { overflow: hidden; }
   }
   #openingOptions { margin-bottom: 8px; }
   #openingOptions select { flex: 1; }
-  body.writing-page .continuation-dialog .focus-editor .js-content { min-height: max(180px, calc(100dvh - 310px)); }
-  .continuation-dialog .focus-editor-head h2 {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .continuation-dialog .continuation-buttons { width: 100%; }
-  .continuation-dialog .continuation-buttons button { flex: 1; padding-inline: 5px; }
 }
-
 
 .reader-shell {
   position: absolute;
