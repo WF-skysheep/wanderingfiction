@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-22 17:04:27 +08:00"
 scope: "android"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "c980545"
 summary: "Android 1.1.31 修复绑定后返回、账号切换与草稿隔离，清理 20 条告警并补齐单元和设备回归，稳定小说浏览器测试"
 files_changed:
@@ -66,7 +66,10 @@ files_changed:
 - Android 16 ARM64 模拟器的手机 1080×2400 和大屏 1800×1600 配置各通过 9 项，无跳过。覆盖未绑管理员登录和重开、普通用户绑定后返回练笔、角色变化、业务提示和退出、练笔草稿恢复、开篇与续写、排队及迟到请求、公开更新清单、字数显示。未连接安卓真机，未使用生产管理员登录或实发验证码。
 - `npm run apk:build` 通过。Debug 和 Release 各 7 项单元测试全部通过，Lint 均为零错误零警告。两版签名一致，模拟器上从 1.1.30 覆盖安装 1.1.31 后保留初次安装时间，正式版冷启动和首页入口可见。
 - 正式包 SHA-256 为 `24993da3c1e06665d0f0abda37bc1b4c7ea98cb8d2b380934f4eac6d3889505d`。
-- 基准为 `c980545`。本记录与修复同批提交并推送 GitHub main，状态为 `committed-local`，尚未切换阿里云下载文件。
+- 基准为 `c980545`，代码提交 `4a90f87` 已推送 GitHub main 并核对远端。用 Git 暂存内容的独立副本重跑 `npm run test:all` 通过，覆盖 74 个 JS 文件、1 段行内脚本、15 份后端与功能脚本、6 组浏览器测试以及 Android 检查。
+- `deployed-aliyun`。2026-12-22 17:06（北京时间）经 `npm run apk:deploy` 更新 `39.97.40.93:/var/www/wanderingfiction/downloads` 的 5 个发布文件。原 1.1.30 保留，原 latest、校验文件、清单和交接索引备份在 `/home/tianyang/backups/wf-android-1131-4a90f87-p4dmH5`。未覆盖网站业务代码，未重启 API。
+- 从公网读取的版本清单、两份 APK、两份校验文件均为 HTTP 200。两个 APK 各 179348 字节，逐字节与本机签名产物相同。公开文件的 SHA-256、签名、versionCode 33 与下载地址核对通过。首页下载链接仍指向 `/downloads/WanderingFiction-latest.apk`。
+- 发布后通过 Chrome 的真实已绑定会话核对练笔工坊、流浪小说账号信息和退出入口。未退出账号，未接触既有作品或评论，未创建线上测试内容。未在安卓正式包以真实账号登录，线上管理员及未绑定普通用户的实发邮件场景未验收。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

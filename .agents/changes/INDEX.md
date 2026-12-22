@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-22 17:04 | `android` | `committed-local` | Android 1.1.31 修复绑定后返回、账号切换与草稿隔离，清理 20 条告警并补齐单元和设备回归，稳定小说浏览器测试 | [2026-12-22-1704-android-session-regression-1131.md](./2026-12-22-1704-android-session-regression-1131.md) |
+| 2026-12-22 17:04 | `android` | `deployed-aliyun` | Android 1.1.31 修复绑定后返回、账号切换与草稿隔离，清理 20 条告警并补齐单元和设备回归，稳定小说浏览器测试 | [2026-12-22-1704-android-session-regression-1131.md](./2026-12-22-1704-android-session-regression-1131.md) |
 | 2026-12-21 23:52 | `fullstack` | `deployed-aliyun` | 管理员免绑邮箱，普通用户保留注册验邮及绑定限制，登录和已有会话统一按当前角色判断 | [2026-12-21-2352-admin-optional-email.md](./2026-12-21-2352-admin-optional-email.md) |
 | 2026-12-21 22:47 | `fullstack` | `deployed-aliyun` | 修复练笔跨域草稿保存，限制正文吸顶范围，确保批改报告无遮挡 | [2026-12-21-2247-practice-cloud-save-and-report-scroll.md](./2026-12-21-2247-practice-cloud-save-and-report-scroll.md) |
 | 2026-12-21 12:39 | `frontend` | `deployed-aliyun` | 锁定手机续写背景，正文跟随键盘可见区并保留光标和阅读位置 | [2026-12-21-1239-mobile-relay-keyboard-viewport.md](./2026-12-21-1239-mobile-relay-keyboard-viewport.md) |
