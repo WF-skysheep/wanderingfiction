@@ -9,7 +9,7 @@ RELEASE_DIR="$ROOT_DIR/release"
 RELEASE_APK="$RELEASE_DIR/WanderingFiction-v$VERSION.apk"
 RELEASE_MANIFEST="$RELEASE_DIR/android-release.json"
 
-"$ROOT_DIR/scripts/run-gradle.sh" clean assembleRelease lintRelease
+"$ROOT_DIR/scripts/run-gradle.sh" clean :app:testReleaseUnitTest :app:assembleRelease :app:lintRelease
 
 mkdir -p "$RELEASE_DIR"
 cp "$SOURCE_APK" "$RELEASE_APK"

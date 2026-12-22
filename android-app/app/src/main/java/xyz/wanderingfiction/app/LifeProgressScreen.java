@@ -932,7 +932,7 @@ public final class LifeProgressScreen implements AppScreen {
         bottom.setPadding(0, Ui.dp(activity, 7), 0, 0);
 
         EditText ptsInput = Ui.numberInput(activity, "积分");
-        ptsInput.setText("10");
+        ptsInput.setText(R.string.daily_default_points);
         bottom.addView(ptsInput, new LinearLayout.LayoutParams(Ui.dp(activity, 72), Ui.dp(activity, 38)));
 
         CheckBox repeatBox = new CheckBox(activity);

@@ -20,6 +20,7 @@ android {
         targetSdk = 36
         versionCode = Integer.parseInt(versionProperties["VERSION_CODE"])
         versionName = versionProperties["VERSION_NAME"]
+        testInstrumentationRunner = "xyz.wanderingfiction.app.WfTestRunner"
     }
 
     signingConfigs {
@@ -34,6 +35,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             minifyEnabled = true
             shrinkResources = true
@@ -51,4 +55,12 @@ android {
         abortOnError = true
         checkReleaseBuilds = true
     }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20261213"
+    androidTestImplementation "androidx.test:runner:1.7.0"
+    androidTestImplementation "androidx.test:core:1.7.0"
+    androidTestImplementation "androidx.test.espresso:espresso-core:3.7.0"
 }

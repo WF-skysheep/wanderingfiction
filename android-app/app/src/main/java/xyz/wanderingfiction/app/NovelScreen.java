@@ -751,11 +751,6 @@ public final class NovelScreen implements AppScreen {
         host.addView(error);
     }
 
-    private static String draftUserId(MainActivity activity) {
-        JSONObject user = activity.user();
-        return user == null ? "guest" : user.optString("id", "guest");
-    }
-
     private static JSONObject readLocalDraft(MainActivity activity, String key) {
         String raw = activity.getSharedPreferences(DRAFT_PREFERENCES, Context.MODE_PRIVATE)
             .getString(key, "");
@@ -804,7 +799,7 @@ public final class NovelScreen implements AppScreen {
         };
     }
 
-    private static final class OpeningDraftSession {
+    static final class OpeningDraftSession {
         private final MainActivity activity;
         private final EditText title;
         private final EditText opening;
@@ -815,6 +810,7 @@ public final class NovelScreen implements AppScreen {
         private final Button generate;
         private final TextView aiHint;
         private final Handler handler = new Handler(Looper.getMainLooper());
+        private final String ownerId;
         private final String localKey;
         private final Runnable localSave = this::saveLocal;
         private final Runnable cloudSave = this::syncCloud;
@@ -849,7 +845,8 @@ public final class NovelScreen implements AppScreen {
             this.ai = ai;
             this.generate = generate;
             this.aiHint = aiHint;
-            localKey = "opening_" + draftUserId(activity);
+            ownerId = activity.session().id;
+            localKey = "opening_" + ownerId;
 
             TextWatcher watcher = draftWatcher(this::changed);
             title.addTextChangedListener(watcher);
@@ -864,6 +861,7 @@ public final class NovelScreen implements AppScreen {
         }
 
         void start() {
+            if (!activity.session().ownsWorkspace(ownerId)) return;
             JSONObject local = readLocalDraft(activity, localKey);
             if (hasContent(local)) {
                 apply(local);
@@ -1003,7 +1001,7 @@ public final class NovelScreen implements AppScreen {
 
         private void syncCloud() {
             handler.removeCallbacks(cloudSave);
-            if (submitted || conflictPaused) return;
+            if (submitted || conflictPaused || !activity.session().ownsWorkspace(ownerId)) return;
             saveLocal();
             if (postInFlight) {
                 postQueued = true;
@@ -1085,7 +1083,7 @@ public final class NovelScreen implements AppScreen {
         private void runAfterDrain() {
             Runnable action = afterDrain;
             afterDrain = null;
-            if (action != null) action.run();
+            if (action != null && activity.session().ownsWorkspace(ownerId)) action.run();
         }
 
         private void setStatus(String text) {
@@ -1093,12 +1091,13 @@ public final class NovelScreen implements AppScreen {
         }
     }
 
-    private static final class ContinuationDraftSession {
+    static final class ContinuationDraftSession {
         private final MainActivity activity;
         private final String projectId;
         private final EditText contentInput;
         private final TextView status;
         private final Handler handler = new Handler(Looper.getMainLooper());
+        private final String ownerId;
         private final String localKey;
         private final Runnable localSave = this::saveLocal;
         private final Runnable cloudSave = this::syncCloud;
@@ -1122,11 +1121,13 @@ public final class NovelScreen implements AppScreen {
             this.projectId = projectId;
             this.contentInput = contentInput;
             this.status = status;
-            localKey = "continuation_" + draftUserId(activity) + "_" + projectId;
+            ownerId = activity.session().id;
+            localKey = "continuation_" + ownerId + "_" + projectId;
             contentInput.addTextChangedListener(draftWatcher(this::changed));
         }
 
         void start() {
+            if (!activity.session().ownsWorkspace(ownerId)) return;
             JSONObject local = readLocalDraft(activity, localKey);
             if (hasContent(local)) {
                 apply(local);
@@ -1246,7 +1247,7 @@ public final class NovelScreen implements AppScreen {
 
         private void syncCloud() {
             handler.removeCallbacks(cloudSave);
-            if (submitted || conflictPaused) return;
+            if (submitted || conflictPaused || !activity.session().ownsWorkspace(ownerId)) return;
             saveLocal();
             if (postInFlight) {
                 postQueued = true;
@@ -1320,7 +1321,7 @@ public final class NovelScreen implements AppScreen {
         private void runAfterDrain() {
             Runnable action = afterDrain;
             afterDrain = null;
-            if (action != null) action.run();
+            if (action != null && activity.session().ownsWorkspace(ownerId)) action.run();
         }
 
         private void setStatus(String text) {

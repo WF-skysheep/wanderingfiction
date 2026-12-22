@@ -73,12 +73,13 @@ public final class ProfileScreen implements AppScreen {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
-        // 全员强制绑定邮箱：未绑定账号会被全局门禁拦在绑定界面，这里只展示已绑定的脱敏邮箱。
         String emailMasked = activity.user().optString("emailMasked", "");
-        if (activity.user().optBoolean("emailBound", false)) {
+        boolean emailBound = activity.user().optBoolean("emailBound", false);
+        if (emailBound || activity.isAdmin()) {
             TextView emailText = Ui.text(
                 activity,
-                emailMasked.isEmpty() ? "已绑定邮箱" : "已绑定邮箱：" + emailMasked,
+                emailBound ? (emailMasked.isEmpty() ? "已绑定邮箱" : "已绑定邮箱：" + emailMasked)
+                    : activity.getString(R.string.admin_email_optional),
                 12,
                 Ui.GOLD
             );

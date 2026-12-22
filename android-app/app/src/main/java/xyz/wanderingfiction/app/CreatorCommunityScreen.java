@@ -781,10 +781,10 @@ public final class CreatorCommunityScreen implements AppScreen {
             int length = bio.getText() == null ? 0 : bio.getText().length();
             if (length > MAX_BIO_LENGTH) {
                 bioHint.setTextColor(Ui.GOLD);
-                bioHint.setText("当前签名共 " + length + " 字，超过 " + MAX_BIO_LENGTH + " 字；可自行精简后保存。");
+                bioHint.setText(activity.getString(R.string.bio_over_limit, length, MAX_BIO_LENGTH));
             } else {
                 bioHint.setTextColor(Ui.MUTED);
-                bioHint.setText(length + " / " + MAX_BIO_LENGTH + " 字");
+                bioHint.setText(activity.getString(R.string.bio_count, length, MAX_BIO_LENGTH));
             }
         };
         refreshHint.run();

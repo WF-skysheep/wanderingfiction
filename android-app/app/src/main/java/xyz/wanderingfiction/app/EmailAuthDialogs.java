@@ -148,7 +148,7 @@ public final class EmailAuthDialogs {
             activity.api().post("/auth/email/send-code", body, new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
-                    statusText.setText("验证码已发送，请查收邮件（10 分钟内有效）");
+                    statusText.setText(R.string.mail_sent);
                     captcha.answer.setText("");
                     int seconds = Math.max(1, data.optInt("cooldownSeconds", 60));
                     startCooldown(send, seconds);
@@ -176,7 +176,7 @@ public final class EmailAuthDialogs {
     private static void startCooldown(Button send, int seconds) {
         final int[] remaining = {seconds};
         send.setEnabled(false);
-        send.setText("重新发送（" + remaining[0] + "s）");
+        send.setText(send.getContext().getString(R.string.mail_resend_seconds, remaining[0]));
         final Runnable[] tick = new Runnable[1];
         tick[0] = () -> {
             if (!send.isAttachedToWindow()) return;
@@ -186,7 +186,7 @@ public final class EmailAuthDialogs {
                 send.setText("发送验证码");
                 return;
             }
-            send.setText("重新发送（" + remaining[0] + "s）");
+            send.setText(send.getContext().getString(R.string.mail_resend_seconds, remaining[0]));
             send.postDelayed(tick[0], 1000L);
         };
         send.postDelayed(tick[0], 1000L);
@@ -262,13 +262,9 @@ public final class EmailAuthDialogs {
             activity.api().post("/auth/login", ScreenTools.json("username", username, "password", pass), new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
-                    JSONObject loggedIn = data.optJSONObject("user");
-                    // 存量未绑定邮箱的老账号：登录成功后立刻切入不可绕过的强制绑定门禁。
-                    boolean bindRequired = data.optBoolean("emailBindRequired", false);
                     dialog.dismiss();
-                    activity.applyLoginSession(loggedIn, bindRequired);
+                    activity.applyLoginSession(data, afterLogin);
                     Ui.toast(activity, "已登录");
-                    if (!bindRequired && afterLogin != null) afterLogin.run();
                 }
 
                 @Override
@@ -479,9 +475,7 @@ public final class EmailAuthDialogs {
         introCard.addView(heading);
         TextView intro = Ui.text(
             activity,
-            "所有账号都必须先绑定唯一主流邮箱，才能继续使用流浪小说与人生进度条。"
-                + "支持 QQ / 163 / 126 / Gmail / Outlook / iCloud 等主流邮箱；"
-                + "绑定后永久锁定、不可更换或解绑，并可用于登录与找回账号密码。",
+            activity.getString(R.string.email_bind_intro),
             13,
             Ui.MUTED
         );

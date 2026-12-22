@@ -5,13 +5,23 @@
 ## 版本
 
 - 应用 ID：`xyz.wanderingfiction.app`
-- 版本名：`1.1.29`
+- 版本名：`1.1.31`
 - 最低系统：Android 7.0（API 24）
 - 目标系统：Android 16 / API 36
 
+## 自动化测试
+
+在仓库根目录运行下列命令。构建与测试需要 JDK 17、Android SDK 36 和 Build Tools 35.0.0。
+
+- `npm run test:android` 运行账号单元测试、Debug Lint 并编译设备测试包。已接入 `npm run test:all`。
+- `npm run test:android:device` 在已启动的模拟器或已授权测试设备上运行界面测试。连接多台设备时可用 `ANDROID_SERIAL=目标序列号` 指定一台。测试设备需带可用的系统 WebView。
+- `npm run apk:build` 在生成发布文件前运行 Release 单元测试与 Lint。
+
+设备测试通过独立的 `xyz.wanderingfiction.app.debug` 应用驱动登录、邮箱绑定、角色变化、重开应用、草稿恢复与账号切换，并核对更新检查和字数显示。测试运行器在进程内模拟接口，使用虚构数据，不向线上发送请求或邮件。每次测试清理调试包的测试偏好设置，正式包使用独立的存储。发布前需另行核对线上版本清单、安装包签名和升级安装。
+
 ## 构建
 
-本机需要 JDK 17、Android SDK 36 和 Build Tools 35.0.0。
+在仓库根目录运行以下命令。
 
 ```bash
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
@@ -27,7 +37,7 @@ npm run apk:build
 ./scripts/create-release-signing.sh
 ```
 
-构建结果写入 `release/WanderingFiction-v1.1.29.apk`，并同时生成 SHA-256 校验文件和
+构建结果写入 `release/WanderingFiction-v1.1.31.apk`，并同时生成 SHA-256 校验文件和
 `release/android-release.json` 在线版本清单。
 
 ## 发布更新

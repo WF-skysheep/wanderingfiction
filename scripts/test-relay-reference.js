@@ -2,9 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
-const { spawnSync } = require('node:child_process');
-const { pathToFileURL } = require('node:url');
+const runNovelUi = require('./run-novel-ui');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
 async function exercise() {
@@ -179,17 +177,8 @@ for (const asset of ['scroll-hint.css?v=2','scroll-hint.js?v=2','site-writing.cs
 const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(m => read(m[1])).join('\n');
 const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<link\b[^>]*>/g,'')
   .replace('</head>', () => `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><style>${styles}</style><script>window.requestAnimationFrame=fn=>setTimeout(fn,16);window.WF_SITE_CONFIG={getApiBases:()=>['']};window.fetch=async()=>({ok:true,headers:new Headers({'Content-Type':'application/json'}),json:async()=>({loggedIn:false})});</script></head>`)
-  .replace('</body>', () => `<script>${read('scroll-hint.js')}</script><script>${require('./novel-fixture')(read)}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
-const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-relay-'));
-try {
-  for (const width of [360,568,1280]) {
-    const f = path.join(dir, width+'.html');
-    fs.writeFileSync(f, `<script>onmessage=e=>document.body.textContent=e.data</script><iframe width="${width}" height="850" srcdoc="${fixture.replaceAll('&','&amp;').replaceAll('"','&quot;')}"></iframe>`);
-    const bin = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
-    const result = spawnSync(bin,['--headless','--disable-gpu','--disable-background-networking','--no-first-run','--user-data-dir='+path.join(dir,'profile'),'--virtual-time-budget=10000','--dump-dom',pathToFileURL(f).href], {encoding:'utf8',timeout:45000});
-    if (result.error) throw result.error;
-    assert.equal(result.status,0,result.stderr);
-    const message = result.stdout.match(/<body[^>]*>([\s\S]*?)<\/body>/)?.[1];
-    assert.equal(message?.slice(0,500),'PASS'); console.log(`relay reference passed (${width}px)`);
-  }
-} finally { fs.rmSync(dir,{recursive:true,force:true}); }
+  .replace('</body>', () => `<script>${read('scroll-hint.js')}</script><script>${require('./novel-fixture')(read)}</script><script>window.onload=async()=>{try{await (${exercise})();parent.postMessage('WF_UI_PASS','*')}catch(e){parent.postMessage(e.stack,'*')}}</script></body>`);
+runNovelUi(fixture, [360, 568, 1280], 'relay reference').catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

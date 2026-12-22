@@ -8,6 +8,7 @@ import android.os.Looper;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -43,22 +44,22 @@ public final class ApiClient {
         void onError(String message, int status);
     }
 
-    /** 全员强制绑定邮箱门禁：业务接口返回 403 + EMAIL_BIND_REQUIRED 时在主线程回调。 */
+    /** 业务接口返回 403 + EMAIL_BIND_REQUIRED 时在主线程回调。 */
     public interface OnEmailBindRequiredListener {
         void onEmailBindRequired();
     }
 
-    private static volatile OnEmailBindRequiredListener emailBindRequiredListener;
+    private OnEmailBindRequiredListener emailBindRequiredListener;
 
-    public static void setEmailBindRequiredListener(OnEmailBindRequiredListener listener) {
+    public void setEmailBindRequiredListener(OnEmailBindRequiredListener listener) {
         emailBindRequiredListener = listener;
     }
 
-    private static void notifyEmailBindRequired() {
-        OnEmailBindRequiredListener listener = emailBindRequiredListener;
-        if (listener != null) listener.onEmailBindRequired();
+    interface ConnectionFactory {
+        HttpURLConnection open(URL url) throws IOException;
     }
 
+    private final ConnectionFactory connections;
     private final SharedPreferences preferences;
     private final ExecutorService executor = Executors.newFixedThreadPool(3);
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -68,7 +69,8 @@ public final class ApiClient {
     public ApiClient(Context context) {
         preferences = context.getSharedPreferences("wf_session", Context.MODE_PRIVATE);
         userAgent = buildUserAgent(context);
-
+        connections = context.getApplicationContext() instanceof ConnectionFactory factory
+            ? factory : url -> (HttpURLConnection) url.openConnection();
     }
 
     public String getSessionCookie() {
@@ -227,10 +229,13 @@ public final class ApiClient {
     }
 
     public void request(String method, String path, JSONObject body, JsonCallback callback) {
+        // 在排队时固定会话。切换账号后不发送排队中的旧操作，也不接收旧回执。
+        String cookie = requestCookie(path);
         execute(() -> {
+            if (!isCurrent(cookie)) return;
             HttpURLConnection connection = null;
             try {
-                connection = open(method, path);
+                connection = open(method, path, cookie);
                 if (body != null) {
                     byte[] encoded = body.toString().getBytes(StandardCharsets.UTF_8);
                     connection.setDoOutput(true);
@@ -241,25 +246,24 @@ public final class ApiClient {
                     }
                 }
                 int status = connection.getResponseCode();
-                captureCookie(connection);
+                String nextCookie = cookie == null ? null : readCookie(connection);
                 byte[] bytes = readResponse(connection, status);
                 String raw = new String(bytes, StandardCharsets.UTF_8);
                 JSONObject data = raw.isBlank() ? new JSONObject() : new JSONObject(raw);
-                if (status >= 200 && status < 300) {
-                    deliver(() -> callback.onSuccess(data));
-                } else {
-                    String message = data.optString("error", "请求失败，请稍后重试");
-                    String code = data.optString("code", "");
-                    // 未绑定邮箱的账号访问业务接口一律 403 + EMAIL_BIND_REQUIRED：
-                    // 先通知全局门禁，再把文案回传原回调，避免调用方卡在 loading 状态。
-                    if (status == 403 && "EMAIL_BIND_REQUIRED".equals(code)) {
-                        deliver(ApiClient::notifyEmailBindRequired);
+                deliver(cookie, nextCookie, () -> {
+                    if (status >= 200 && status < 300) {
+                        callback.onSuccess(data);
+                        return;
                     }
-                    deliver(() -> callback.onError(message, status, data));
-                }
+                    if (cookie != null && status == 403 && "EMAIL_BIND_REQUIRED".equals(data.optString("code"))
+                        && emailBindRequiredListener != null) {
+                        emailBindRequiredListener.onEmailBindRequired();
+                    }
+                    callback.onError(data.optString("error", "请求失败，请稍后重试"), status, data);
+                });
             } catch (Exception error) {
                 String message = error.getMessage();
-                deliver(() -> callback.onError(
+                deliver(cookie, null, () -> callback.onError(
                     message == null || message.isBlank() ? "网络连接失败，请稍后重试" : message,
                     0
                 ));
@@ -270,19 +274,21 @@ public final class ApiClient {
     }
 
     public void download(String path, BinaryCallback callback) {
+        String cookie = requestCookie(path);
         execute(() -> {
+            if (!isCurrent(cookie)) return;
             HttpURLConnection connection = null;
             try {
-                connection = open("GET", path);
+                connection = open("GET", path, cookie);
                 int status = connection.getResponseCode();
-                captureCookie(connection);
+                String nextCookie = cookie == null ? null : readCookie(connection);
                 byte[] bytes = readResponse(connection, status);
                 if (status >= 200 && status < 300) {
                     String type = connection.getContentType();
                     String fileName = fileNameFromDisposition(
                         connection.getHeaderField("Content-Disposition")
                     );
-                    deliver(() -> callback.onSuccess(bytes, type, fileName));
+                    deliver(cookie, nextCookie, () -> callback.onSuccess(bytes, type, fileName));
                 } else {
                     String raw = new String(bytes, StandardCharsets.UTF_8);
                     String message = "下载失败，请稍后重试";
@@ -292,11 +298,11 @@ public final class ApiClient {
                         // The server may return plain text for a failed download.
                     }
                     String finalMessage = message;
-                    deliver(() -> callback.onError(finalMessage, status));
+                    deliver(cookie, nextCookie, () -> callback.onError(finalMessage, status));
                 }
             } catch (Exception error) {
                 String message = error.getMessage();
-                deliver(() -> callback.onError(
+                deliver(cookie, null, () -> callback.onError(
                     message == null || message.isBlank() ? "下载失败，请检查网络" : message,
                     0
                 ));
@@ -306,17 +312,25 @@ public final class ApiClient {
         });
     }
 
-    private HttpURLConnection open(String method, String path) throws Exception {
+    // 公开下载与版本清单独立于登录状态。null 表示公开请求，空串表示访客访问业务接口。
+    private String requestCookie(String path) {
+        return resolveUrl(path).startsWith(API_ORIGIN + "/") ? getSessionCookie() : null;
+    }
+
+    private boolean isCurrent(String cookie) {
+        return cookie == null || cookie.equals(getSessionCookie());
+    }
+
+    private HttpURLConnection open(String method, String path, String cookie) throws IOException {
         URL url = new URL(resolveUrl(path));
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        HttpURLConnection connection = connections.open(url);
         connection.setRequestMethod(method);
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(90000);
         connection.setUseCaches(false);
         connection.setRequestProperty("Accept", "application/json");
         connection.setRequestProperty("User-Agent", userAgent);
-        String cookie = getSessionCookie();
-        if (!cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
+        if (cookie != null && !cookie.isEmpty()) connection.setRequestProperty("Cookie", cookie);
         return connection;
     }
 
@@ -341,7 +355,7 @@ public final class ApiClient {
         }
     }
 
-    private void captureCookie(HttpURLConnection connection) {
+    private String readCookie(HttpURLConnection connection) {
         String activeCookie = "";
         boolean sessionCleared = false;
         boolean foundIndexedHeader = false;
@@ -380,12 +394,8 @@ public final class ApiClient {
                 }
             }
         }
-        if (!activeCookie.isEmpty()) {
-            preferences.edit().putString(SESSION_KEY, activeCookie).apply();
-
-        } else if (sessionCleared) {
-            clearSession();
-        }
+        if (!activeCookie.isEmpty()) return activeCookie;
+        return sessionCleared ? "" : null;
     }
 
     private String fileNameFromDisposition(String disposition) {
@@ -404,9 +414,14 @@ public final class ApiClient {
         return disposition.substring(index + 9).split(";", 2)[0].replace("\"", "").trim();
     }
 
-    private void deliver(Runnable action) {
+    private void deliver(String cookie, String nextCookie, Runnable action) {
         if (!closed) main.post(() -> {
-            if (!closed) action.run();
+            if (closed || !isCurrent(cookie)) return;
+            if (nextCookie != null) {
+                if (nextCookie.isEmpty()) clearSession();
+                else preferences.edit().putString(SESSION_KEY, nextCookie).apply();
+            }
+            action.run();
         });
     }
 

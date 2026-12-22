@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
     private final List<AppScreen> history = new ArrayList<>();
     private final List<NavItem> navItems = new ArrayList<>();
     private ApiClient api;
-    private JSONObject user;
+    private AccountSession session = AccountSession.GUEST;
     private int unreadCount;
     private FrameLayout content;
     private TextView title;
@@ -58,7 +58,8 @@ public final class MainActivity extends Activity {
     private LinearLayout bottomBar;
     private AppScreen currentScreen;
     private AppUpdateManager updateManager;
-    private boolean emailBindRequired;
+    private Runnable afterBinding;
+    private int sessionRequest;
     private boolean bindGateShown;
 
     private static final String APPEARANCE_PREFERENCES = "wf_appearance";
@@ -104,20 +105,24 @@ public final class MainActivity extends Activity {
     }
 
     public JSONObject user() {
-        return user;
+        return session.user;
+    }
+
+    AccountSession session() {
+        return session;
     }
 
     public boolean isLoggedIn() {
-        return user != null;
+        return session.user != null;
     }
 
     public boolean isAdmin() {
-        return user != null && "admin".equals(user.optString("role"));
+        return session.isAdmin();
     }
 
     /** 当前登录账号是否必须先绑定主流邮箱才能继续使用业务功能。 */
     public boolean isEmailBindRequired() {
-        return isLoggedIn() && emailBindRequired;
+        return session.bindingRequired;
     }
 
     /** 供页面内「返回」按钮调用，等价于系统返回键。 */
@@ -253,7 +258,7 @@ public final class MainActivity extends Activity {
     /** 消费 /auth/me 的墨滴余额与外观偏好，返回本次是否发生了主题变化。 */
     private boolean applySessionAppearance(JSONObject data) {
         if (data == null) return false;
-        if (!data.optBoolean("loggedIn", user != null)) return resetAppearanceForGuest();
+        if (!data.optBoolean("loggedIn", isLoggedIn())) return resetAppearanceForGuest();
         inkBalance = data.optInt("inkBalance", inkBalance);
         JSONObject prefs = data.optJSONObject("preferences");
         if (prefs != null) preferences = prefs;
@@ -394,10 +399,11 @@ public final class MainActivity extends Activity {
     }
 
     public void requireLogin(Runnable action) {
-        if (isLoggedIn()) {
+        if (session.canUseWorkspace()) {
             action.run();
             return;
         }
+        if (isEmailBindRequired()) return;
         showAuthDialog(action);
     }
 
@@ -405,27 +411,38 @@ public final class MainActivity extends Activity {
         EmailAuthDialogs.showLogin(this, afterLogin, "");
     }
 
-    /** 登录成功后由认证弹窗回填会话用户，并刷新当前页面。 */
-    public void applyLoginSession(JSONObject userData) {
-        applyLoginSession(userData, false);
+    /** 账号变化时丢弃旧账号的导航、待执行操作和展示数据，保留按账号分开的草稿。 */
+    private boolean replaceSession(AccountSession next) {
+        boolean changed = isLoggedIn() && (!session.id.equals(next.id)
+            || ("admin".equals(session.user.optString("role")) && !next.isAdmin()));
+        if (changed) {
+            afterBinding = null;
+            history.clear();
+            currentScreen = new HomeScreen(this);
+            AssistantDialog.clearHistory();
+            resetAppearanceForGuest();
+        }
+        session = next;
+        return changed;
     }
 
-    /** 登录响应带 emailBindRequired 时，登录后立刻切入强制绑定门禁。 */
-    public void applyLoginSession(JSONObject userData, boolean bindRequired) {
-        user = userData;
+    void applyLoginSession(JSONObject response, Runnable destination) {
+        replaceSession(AccountSession.fromLogin(response));
         unreadCount = 0;
-        emailBindRequired = user != null && bindRequired;
-        applySessionAppearance(userData);
+        afterBinding = isEmailBindRequired() ? destination : null;
+        applySessionAppearance(response);
         refreshCurrent();
         // 登录响应不含墨滴余额与装扮偏好，登录后立刻拉取会话补齐跨设备外观。
         refreshSession(null);
+        if (session.canUseWorkspace() && destination != null) destination.run();
     }
 
     /** 业务接口返回 403 + EMAIL_BIND_REQUIRED：立刻把主内容区换成不可绕过的绑定界面。 */
     private void onEmailBindRequired() {
         if (!isLoggedIn()) return;
-        emailBindRequired = true;
+        session = session.requireBinding();
         if (bindGateShown) return;
+        sessionRequest++;
         if (currentScreen == null) {
             showRoot(new HomeScreen(this));
         } else {
@@ -448,49 +465,51 @@ public final class MainActivity extends Activity {
     }
 
     private void finishLogout() {
-        AssistantDialog.clearHistory();
+        sessionRequest++;
         api.clearSession();
-        user = null;
+        replaceSession(AccountSession.GUEST);
         unreadCount = 0;
-        emailBindRequired = false;
         bindGateShown = false;
-        resetAppearanceForGuest();
         Ui.toast(this, "已退出登录");
-        showRoot(new HomeScreen(this));
         rebuildShell();
     }
 
     public void refreshSession(Runnable finished) {
+        int request = ++sessionRequest;
         api.get("/auth/me", new ApiClient.JsonCallback() {
             @Override
             public void onSuccess(JSONObject data) {
+                if (request != sessionRequest) return;
                 boolean refreshVisibleScreen = currentScreen != null;
-                user = data.optBoolean("loggedIn") ? data.optJSONObject("user") : null;
+                boolean changed = replaceSession(AccountSession.fromMe(data));
                 unreadCount = data.optInt("unreadCount", 0);
-                emailBindRequired = user != null && data.optBoolean("emailBindRequired", false);
-                if (user == null && api.hasSession()) api.clearSession();
+                if (!isLoggedIn() && api.hasSession()) api.clearSession();
                 boolean themeChanged = applySessionAppearance(data);
                 if (finished != null) finished.run();
-                if (themeChanged) {
+                if (changed || themeChanged) {
                     rebuildShell();
-                } else if (refreshVisibleScreen && currentScreen != null) {
+                } else if (refreshVisibleScreen && !(bindGateShown && isEmailBindRequired())) {
                     refreshCurrent();
+                }
+                if (session.canUseWorkspace() && afterBinding != null) {
+                    Runnable destination = afterBinding;
+                    afterBinding = null;
+                    destination.run();
                 }
             }
 
             @Override
             public void onError(String message, int status) {
+                if (request != sessionRequest) return;
                 boolean refreshVisibleScreen = currentScreen != null;
-                boolean themeChanged = false;
+                boolean changed = false;
                 if (status == 401) {
-                    user = null;
+                    changed = replaceSession(AccountSession.GUEST);
                     unreadCount = 0;
-                    emailBindRequired = false;
                     api.clearSession();
-                    themeChanged = resetAppearanceForGuest();
                 }
                 if (finished != null) finished.run();
-                if (themeChanged) {
+                if (changed) {
                     rebuildShell();
                 } else if (refreshVisibleScreen && currentScreen != null) {
                     refreshCurrent();
@@ -761,8 +780,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * 全员强制绑定邮箱门禁：主内容区只展示不可绕过的绑定卡片，隐藏底部导航与返回键，
-     * 并且不创建任何业务页面视图，从源头阻止未绑定邮箱的账号发出业务 API 请求。
+     * 仅在服务端要求绑定时隐藏导航和返回键，不创建业务页面视图。
      */
     private void showMandatoryBindGate() {
         bindGateShown = true;

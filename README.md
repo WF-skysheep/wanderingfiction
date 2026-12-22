@@ -108,7 +108,13 @@ npm run apk:build
 npm run apk:deploy
 npm run check
 npm test
+npm run test:ui
+npm run test:android
+npm run test:android:device
+npm run test:all
 ```
+
+`npm run test:all` 包括语法、后端、浏览器和 Android 单元测试、Lint 及设备测试包编译。实际运行 Android 界面测试需另行执行 `npm run test:android:device`，环境要求见 [Android 测试说明](android-app/README.md#自动化测试)。
 
 ## Android APK
 
@@ -120,7 +126,9 @@ Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`�
 
 最新版安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-latest.apk`
 
-V1.1.30 安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.30.apk`
+[V1.1.31 安装包](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.31.apk)
+
+V1.1.30 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.30.apk`
 
 V1.1.29 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.29.apk`
 

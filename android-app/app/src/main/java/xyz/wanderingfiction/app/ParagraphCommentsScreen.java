@@ -138,7 +138,8 @@ final class ParagraphCommentsScreen implements AppScreen {
 
     private void setReplyTarget(String commentId, String authorName) {
         replyParentId = commentId == null ? "" : commentId;
-        replyBanner.setText("正在回复 " + (authorName == null || authorName.isEmpty() ? "作者" : authorName));
+        String name = authorName == null || authorName.isEmpty() ? activity.getString(R.string.reply_author) : authorName;
+        replyBanner.setText(activity.getString(R.string.reply_to, name));
         cancelReply.setVisibility(View.VISIBLE);
         input.requestFocus();
     }

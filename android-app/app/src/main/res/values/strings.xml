@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">流浪地</string>
+    <string name="admin_email_optional">未绑定邮箱（管理员可免绑）</string>
+    <string name="brand_mark" translatable="false">WF</string>
+    <string name="bio_over_limit">当前签名共 %1$d 字，超过 %2$d 字。精简后即可保存。</string>
+    <string name="bio_count">%1$d / %2$d 字</string>
+    <string name="mail_sent">验证码已发送，10 分钟内有效。收件箱里没有时请查看垃圾箱。</string>
+    <string name="mail_resend_seconds">重新发送（%1$d 秒）</string>
+    <string name="email_bind_intro">绑定邮箱后即可继续使用流浪地。支持 QQ、163、126、Gmail、Outlook、iCloud 等邮箱。该邮箱可用于登录和找回密码，绑定后不可更换或解绑。</string>
+    <string name="daily_default_points" translatable="false">10</string>
+    <string name="reply_to">正在回复 %1$s</string>
+    <string name="reply_author">作者</string>
+    <string name="practice_word_count">%1$d 有效字（不含空白）· %2$s</string>
+    <string name="practice_attempts_used">已用完 %1$d 次机会</string>
+    <string name="include_prompt">附带 AI 引文段</string>
+    <string name="opening_conflict">你已有未发布的开篇草稿，确认覆盖后再转入。</string>
+    <string name="opening_conflict_titled">你已有未发布的开篇草稿《%1$s》，确认覆盖后再转入。</string>
+    <string name="continuation_word_count">%1$d / %2$d 字（不含空白）</string>
 </resources>

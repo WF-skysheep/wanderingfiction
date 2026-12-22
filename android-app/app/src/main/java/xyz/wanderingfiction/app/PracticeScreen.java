@@ -1192,6 +1192,7 @@ public final class PracticeScreen implements AppScreen {
     static final class PracticeSessionScreen implements AppScreen {
         private final MainActivity activity;
         private final String promptId;
+        private final String ownerId;
         private FrameLayout host;
         private JSONObject prompt;
         private JSONObject session;
@@ -1206,6 +1207,11 @@ public final class PracticeScreen implements AppScreen {
         PracticeSessionScreen(MainActivity activity, String promptId) {
             this.activity = activity;
             this.promptId = promptId;
+            this.ownerId = activity.session().id;
+        }
+
+        private boolean activeAccount() {
+            return activity.session().ownsWorkspace(ownerId);
         }
 
         @Override
@@ -1226,7 +1232,7 @@ public final class PracticeScreen implements AppScreen {
         @Override
         public View createView() {
             host = new FrameLayout(activity);
-            if (!activity.isLoggedIn()) {
+            if (!activeAccount()) {
                 host.addView(Ui.scroll(activity, buildGate()));
                 return host;
             }
@@ -1255,13 +1261,8 @@ public final class PracticeScreen implements AppScreen {
             return activity.getSharedPreferences(DRAFT_PREFERENCES, Context.MODE_PRIVATE);
         }
 
-        /** 本机草稿按「用户 ID:题目 ID」隔离，避免切换账号时每日精选题草稿串号。 */
-        private String draftStorageKey() {
-            String uid = ScreenTools.string(activity.user(), "id");
-            return (uid.isEmpty() ? "guest" : uid) + ":" + promptId;
-        }
-
         private void load() {
+            if (!activeAccount()) return;
             loading = true;
             error = null;
             if (host != null) {
@@ -1271,6 +1272,7 @@ public final class PracticeScreen implements AppScreen {
             activity.api().getPracticePromptDetail(promptId, new ApiClient.JsonCallback() {
                 @Override
                 public void onSuccess(JSONObject data) {
+                    if (!activeAccount()) return;
                     loading = false;
                     prompt = data.optJSONObject("prompt");
                     session = data.optJSONObject("session");
@@ -1308,7 +1310,7 @@ public final class PracticeScreen implements AppScreen {
         }
 
         private void render() {
-            if (host == null) return;
+            if (host == null || !activeAccount()) return;
             host.removeAllViews();
             if (loading) {
                 host.addView(Ui.loading(activity));
@@ -1387,7 +1389,7 @@ public final class PracticeScreen implements AppScreen {
             return panel;
         }
 
-        private String initialContent() {
+        private String initialContent(String draftKey) {
             String server = session == null ? "" : ScreenTools.string(session, "draftContent");
             if (!server.isEmpty()) return server;
             JSONObject latest = findAttempt(latestAttemptNo());
@@ -1395,7 +1397,7 @@ public final class PracticeScreen implements AppScreen {
                 String content = ScreenTools.string(latest, "content");
                 if (!content.isEmpty()) return content;
             }
-            return drafts().getString(draftStorageKey(), "");
+            return drafts().getString(draftKey, "");
         }
 
         private String submitLabel(int attemptCount) {
@@ -1426,7 +1428,7 @@ public final class PracticeScreen implements AppScreen {
                 state = "已达标";
                 color = Ui.OK;
             }
-            counter.setText(count + " 有效字（不含空白）· " + state);
+            counter.setText(activity.getString(R.string.practice_word_count, count, state));
             counter.setTextColor(color);
         }
 
@@ -1449,7 +1451,9 @@ public final class PracticeScreen implements AppScreen {
             counter.setPadding(0, Ui.dp(activity, 6), 0, 0);
             panel.addView(counter);
 
-            editor.setText(initialContent());
+            String draftKey = activity.session().practiceDraftKey(promptId);
+            EditText field = editor;
+            editor.setText(initialContent(draftKey));
             editor.setSelection(editor.getText().length());
             editor.addTextChangedListener(new TextWatcher() {
                 @Override
@@ -1462,7 +1466,8 @@ public final class PracticeScreen implements AppScreen {
 
                 @Override
                 public void afterTextChanged(Editable s) {
-                    drafts().edit().putString(draftStorageKey(), s == null ? "" : s.toString()).apply();
+                    if (field != editor || !activeAccount()) return;
+                    drafts().edit().putString(draftKey, s == null ? "" : s.toString()).apply();
                     refreshCounter();
                 }
             });
@@ -1488,7 +1493,7 @@ public final class PracticeScreen implements AppScreen {
             if (attemptCount >= MAX_ATTEMPTS) {
                 submit.setEnabled(false);
                 submit.setAlpha(0.56f);
-                submit.setText("已用完 " + MAX_ATTEMPTS + " 次机会");
+                submit.setText(activity.getString(R.string.practice_attempts_used, MAX_ATTEMPTS));
             } else {
                 submit.setOnClickListener(view -> submitAttempt(submit, label));
             }
@@ -1500,6 +1505,7 @@ public final class PracticeScreen implements AppScreen {
         }
 
         private void saveDraft(Button button) {
+            if (!activeAccount()) return;
             final String label = "保存草稿";
             Ui.setBusy(button, true, label);
             activity.api().savePracticeDraft(promptId, editor.getText().toString(), new ApiClient.JsonCallback() {
@@ -1519,7 +1525,8 @@ public final class PracticeScreen implements AppScreen {
         }
 
         private void submitAttempt(Button button, String label) {
-            if (submitting) return;
+            if (submitting || !activeAccount()) return;
+            String draftKey = activity.session().practiceDraftKey(promptId);
             String content = editor.getText().toString();
             int effective = Ui.countEffectiveChars(content);
             if (effective < MIN_EFFECTIVE_CHARS || effective > MAX_EFFECTIVE_CHARS) {
@@ -1532,6 +1539,7 @@ public final class PracticeScreen implements AppScreen {
                 @Override
                 public void onSuccess(JSONObject data) {
                     submitting = false;
+                    if (!activeAccount()) return;
                     JSONObject attempt = data.optJSONObject("attempt");
                     session = data.optJSONObject("session");
                     if (attempt != null) {
@@ -1539,7 +1547,9 @@ public final class PracticeScreen implements AppScreen {
                         selectedAttemptNo = attempt.optInt("attemptNo", selectedAttemptNo);
                     }
                     activity.setInkBalance(data.optInt("inkBalance", activity.inkBalance()));
-                    drafts().edit().remove(draftStorageKey()).apply();
+                    if (content.equals(drafts().getString(draftKey, ""))) {
+                        drafts().edit().remove(draftKey).apply();
+                    }
                     int delta = data.optInt("deltaInk", 0);
                     Ui.toast(activity, delta > 0 ? "批改完成，获得 +" + delta + " 墨滴" : "批改完成");
                     render();
@@ -1769,7 +1779,7 @@ public final class PracticeScreen implements AppScreen {
             final EditText title = Ui.input(activity, "开篇标题", false);
             title.setText(prompt.optString("title"));
             final CheckBox include = new CheckBox(activity);
-            include.setText("附带 AI 引文段");
+            include.setText(R.string.include_prompt);
             include.setChecked(true);
             include.setTextColor(Ui.TEXT);
             final TextView status = Ui.text(activity, "", 12, Ui.MUTED);
@@ -1834,11 +1844,9 @@ public final class PracticeScreen implements AppScreen {
                         Ui.setBusy(action, false, label);
                         if (statusCode == 409) {
                             String existingTitle = ScreenTools.string(data, "existingTitle");
-                            status.setText(
-                                "你已有未发布的开篇草稿"
-                                    + (existingTitle.isEmpty() ? "" : "《" + existingTitle + "》")
-                                    + "，确认覆盖后再转入。"
-                            );
+                            status.setText(existingTitle.isEmpty()
+                                ? activity.getString(R.string.opening_conflict)
+                                : activity.getString(R.string.opening_conflict_titled, existingTitle));
                             status.setTextColor(Ui.GOLD);
                             action.setText("确认覆盖并转入");
                             action.setOnClickListener(view ->

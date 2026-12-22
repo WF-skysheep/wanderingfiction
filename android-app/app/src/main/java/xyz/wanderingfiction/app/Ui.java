@@ -670,7 +670,7 @@ public final class Ui {
     /** 朱砂方印 WF 徽标，对齐网站 .home-brand-mark */
     public static TextView brandMark(Context context, int sizeDp) {
         TextView mark = new TextView(context);
-        mark.setText("WF");
+        mark.setText(R.string.brand_mark);
         mark.setTextSize(sizeDp >= 36 ? 15 : 12);
         mark.setTypeface(Typeface.SERIF, Typeface.BOLD);
         mark.setTextColor(ON_PRIMARY);
@@ -931,12 +931,12 @@ public final class Ui {
     }
 
     public static TextView attachEffectiveWordCounter(Context context, EditText input) {
-        TextView counter = text(context, "0 / " + MAX_CONTINUATION_EFFECTIVE_WORDS + " 字", 12, MUTED);
+        TextView counter = text(context, "", 12, MUTED);
         counter.setGravity(Gravity.END);
         counter.setPadding(0, dp(context, 6), 0, dp(context, 4));
         Runnable refresh = () -> {
             int n = countEffectiveChars(input.getText());
-            counter.setText(n + " / " + MAX_CONTINUATION_EFFECTIVE_WORDS + " 字（不含空白）");
+            counter.setText(context.getString(R.string.continuation_word_count, n, MAX_CONTINUATION_EFFECTIVE_WORDS));
             if (n > MAX_CONTINUATION_EFFECTIVE_WORDS) {
                 counter.setTextColor(RED);
             } else if (n > 10000) {

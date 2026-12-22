@@ -1,11 +1,9 @@
 // Run with CHROME_BIN=/path/to/chromium node scripts/test-continuation-ui.js.
-// The isolated fixture loads the actual wf markup, stylesheet and script. No network or login is used.
+// The isolated fixture loads the actual wf markup, stylesheet and script. Only loopback is used, without a login.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
-const { spawnSync } = require('node:child_process');
-const { pathToFileURL } = require('node:url');
+const runNovelUi = require('./run-novel-ui');
 const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
@@ -579,27 +577,14 @@ async function browserTest() {
   eq(countEffectiveChars('　第一 行\n第二行\t！ '), 7, 'effective char count ignores all whitespace');
   eq(projectStats({continuations:[{authorId:'a',content:'　甲 乙\n'},{authorId:'b',content:'丙丁！'}]}).chars, 5, 'projectStats uses non-whitespace effective chars');
 }
-const dir = fs.mkdtempSync(path.join(os.tmpdir(),'wf-ui-'));
-try {
-  const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(match=>read(match[1])).join('\n');
-  const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '')
-    .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
-      '<style>' + styles + '</style><script>' + before + '</script></head>')
-    .replace('</body>', () => '<script>' + require('./novel-fixture')(read) + '</script><script>window.onload=async()=>{try {await ('+
-      browserTest.toString()+')();parent.postMessage("WF_UI_PASS","*")}catch(e){parent.postMessage("WF_UI_FAIL: "+e.stack,"*")}}</script></body>');
-  const chrome = process.env.CHROME_BIN || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'chromium');
-  for (const width of [360, 1280]) {
-    // Chrome caps its outer window at a minimum width. srcdoc gives the real
-    // page an exact CSS viewport even when the desktop window is wider.
-    const f = path.join(dir, `fixture-${width}.html`);
-    fs.writeFileSync(f, `<script>onmessage=e=>document.body.textContent=e.data</script><iframe width="${width}" height="850" style="border:0" srcdoc="${fixture.replaceAll('&','&amp;').replaceAll('"','&quot;')}"></iframe>`);
-    const result=spawnSync(chrome,['--headless','--disable-gpu','--disable-background-networking','--no-first-run',
-      '--window-size='+width+',850','--user-data-dir='+path.join(dir,'profile-'+width),'--virtual-time-budget=10000',
-      '--dump-dom',pathToFileURL(f).href+'#'+width], {encoding:'utf8', timeout:45000});
-    if(result.error) throw result.error;
-    assert.equal(result.status,0,result.stderr);
-    const body = result.stdout.match(/<body[^>]*>([\s\S]*?)<\/body>/)?.[1];
-    assert.ok(body === 'WF_UI_PASS',(body||'No test result').slice(0,600));
-    console.log(`continuation UI browser test passed (${width}px)`);
-  }
-} finally { fs.rmSync(dir,{recursive:true,force:true}); }
+
+const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(match=>read(match[1])).join('\n');
+const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '')
+  .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
+    '<style>' + styles + '</style><script>' + before + '</script></head>')
+  .replace('</body>', () => '<script>' + require('./novel-fixture')(read) + '</script><script>window.onload=async()=>{try {await ('+
+    browserTest.toString()+')();parent.postMessage("WF_UI_PASS","*")}catch(e){parent.postMessage("WF_UI_FAIL: "+e.stack,"*")}}</script></body>');
+runNovelUi(fixture, [360, 1280], 'continuation UI browser test').catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
