@@ -13,7 +13,7 @@
   <meta property="og:title" content="流浪小说 · 接力续写 | 流浪地">
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 9h10a4 4 0 0 1 4 4v10H13a4 4 0 0 1-4-4z'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./wf.css?v=64">
+  <link rel="stylesheet" href="./wf.css?v=65">
   <link rel="stylesheet" href="./site-tokens.css?v=20261217-skins1">
   <link rel="stylesheet" href="./site-ui.css?v=20261218-flow1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
@@ -460,6 +460,23 @@
               </form>
               <section id="communityProfilePerks"></section>
             </div>
+            <section class="community-profile-card email-pref-card" id="emailPreferencesCard" hidden aria-labelledby="emailPrefTitle">
+              <div class="email-pref-head">
+                <h3 id="emailPrefTitle">邮件回访与周笺</h3>
+                <span class="meta" id="emailPrefStatus" role="status"></span>
+              </div>
+              <p class="meta" id="emailPrefUnbound" hidden>当前账号尚未绑定邮箱，绑定主流邮箱后即可接收克制的邮件提醒。</p>
+              <div class="email-pref-options" id="emailPrefOptions">
+                <label class="email-pref-toggle">
+                  <input type="checkbox" id="prefEventDigest" />
+                  <span><strong>互动回访邮件</strong><small>收到续写、递笔邀请、段落评论或赠礼时合并发信提醒</small></span>
+                </label>
+                <label class="email-pref-toggle">
+                  <input type="checkbox" id="prefWeeklyLetter" />
+                  <span><strong>每周「流浪信笺」</strong><small>每周日晚汇总本周写作、练笔与人生进度条足迹</small></span>
+                </label>
+              </div>
+            </section>
           </div>
 
           <section id="communityProfileAwards" class="community-profile-awards" aria-labelledby="awardsTitle">
@@ -632,6 +649,6 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script defer src="./site-novel-tabs.js?v=1"></script>
-  <script defer src="./wf.js?v=74"></script>
+  <script defer src="./wf.js?v=75"></script>
 </body>
 </html>

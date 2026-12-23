@@ -4,6 +4,7 @@ const {
   LIFE_TRACK_LABELS,
   LIFE_NODE_KINDS,
   LIFE_REPEAT_MODES,
+  LIFE_AUTO_TRIGGERS,
   MAX_LIFE_NODES_PER_USER,
   MAX_LIFE_NODE_DEPTH,
   MAX_LIFE_TITLE_LENGTH,
@@ -42,6 +43,96 @@ const CARRIED_WHERE = `WHERE i.owner_id = @userId AND i.plan_date < @date AND i.
     SELECT 1 FROM life_day_items x
     WHERE x.owner_id = i.owner_id AND x.node_id = i.node_id AND x.plan_date = @date
   )`;
+
+function normalizeAutoTrigger(raw) {
+  const val = String(raw == null ? '' : raw).trim();
+  return LIFE_AUTO_TRIGGERS.includes(val) ? val : null;
+}
+
+function triggerLinkedLifeTasks(db, userId, triggerType) {
+  const safeTrigger = normalizeAutoTrigger(triggerType);
+  if (!userId || !safeTrigger) return [];
+  const today = beijingDateKey();
+  const tx = db.transaction(() => {
+    const t = nowIso();
+    db.prepare(
+      `INSERT OR IGNORE INTO life_day_items
+         (id, owner_id, node_id, plan_date, source, is_skipped, sort_order, done_at, created_at, updated_at)
+       SELECT lower(hex(randomblob(16))), owner_id, id, @date, 'routine', 0, sort_order, NULL, @t, @t
+       FROM life_nodes
+       ${ROUTINE_WHERE}`
+    ).run({ date: today, t, userId });
+
+    const todayRows = db
+      .prepare(
+        `SELECT i.id, i.node_id, i.plan_date, n.track, n.title, n.points, n.repeat_mode, n.status, 0 AS carried
+         FROM life_day_items i
+         JOIN life_nodes n ON n.id = i.node_id
+         WHERE i.owner_id = ? AND i.plan_date = ? AND i.is_skipped = 0 AND i.done_at IS NULL
+           AND n.kind = 'task' AND n.status = 'active' AND n.auto_trigger = ?
+         ORDER BY i.sort_order ASC, i.created_at ASC`
+      )
+      .all(userId, today, safeTrigger);
+
+    const carriedRows = db
+      .prepare(
+        `SELECT i.id, i.node_id, i.plan_date, n.track, n.title, n.points, n.repeat_mode, n.status, 1 AS carried
+         FROM life_day_items i
+         JOIN life_nodes n ON n.id = i.node_id
+         ${CARRIED_WHERE}
+           AND n.kind = 'task' AND n.auto_trigger = @trigger
+         ORDER BY i.plan_date ASC, i.sort_order ASC, i.created_at ASC`
+      )
+      .all({ userId, date: today, trigger: safeTrigger });
+
+    const seen = new Set();
+    const candidates = [];
+    for (const row of [...todayRows, ...carriedRows]) {
+      if (seen.has(row.node_id)) continue;
+      seen.add(row.node_id);
+      candidates.push(row);
+    }
+
+    const synced = [];
+    for (const item of candidates) {
+      const marked = item.carried
+        ? db
+            .prepare('UPDATE life_day_items SET plan_date = ?, done_at = ?, updated_at = ? WHERE id = ? AND done_at IS NULL')
+            .run(today, t, t, item.id)
+        : db
+            .prepare('UPDATE life_day_items SET done_at = ?, updated_at = ? WHERE id = ? AND done_at IS NULL')
+            .run(t, t, item.id);
+      if (!marked.changes) continue;
+
+      if (item.repeat_mode !== 'daily') {
+        db.prepare(
+          "UPDATE life_nodes SET status = 'completed', completed_at = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND status = 'active'"
+        ).run(t, t, item.node_id, userId);
+        db.prepare(
+          'DELETE FROM life_day_items WHERE node_id = ? AND owner_id = ? AND id <> ? AND done_at IS NULL'
+        ).run(item.node_id, userId, item.id);
+      }
+
+      const points = Number(item.points || 0);
+      if (points > 0) {
+        db.prepare(
+          `INSERT INTO life_point_ledger
+             (id, owner_id, track, delta, reason, node_id, title_snapshot, plan_date, created_at)
+           VALUES (?, ?, ?, ?, 'task', ?, ?, ?, ?)`
+        ).run(uuidv4(), userId, item.track, points, item.node_id, item.title, today, t);
+      }
+      synced.push({
+        id: item.id,
+        nodeId: item.node_id,
+        title: item.title,
+        track: item.track,
+        points,
+      });
+    }
+    return synced;
+  });
+  return tx.immediate();
+}
 
 function getTodayCounts(db, userId, date) {
   // 当天已有记录（包括已跳过的）优先。UNION 按 node_id 合并多日顺延与待生成的重复项。
@@ -173,6 +264,7 @@ function registerLifeRoutes(app, ctx) {
       isRoutine: Boolean(row.is_routine),
       routineFrom: row.routine_from || null,
       routineUntil: row.routine_until || null,
+      autoTrigger: row.kind === 'task' ? String(row.auto_trigger || '') : '',
       status: row.status,
       completedAt: row.completed_at || null,
     };
@@ -869,7 +961,7 @@ function registerLifeRoutes(app, ctx) {
       .prepare(
         `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
                 n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status,
-                n.is_routine, n.routine_from, n.routine_until, n.completed_at
+                n.is_routine, n.routine_from, n.routine_until, n.auto_trigger, n.completed_at
          FROM life_day_items i
          JOIN life_nodes n ON n.id = i.node_id
          WHERE i.owner_id = ? AND i.plan_date = ? AND i.is_skipped = 0
@@ -884,7 +976,7 @@ function registerLifeRoutes(app, ctx) {
           .prepare(
             `SELECT i.id, i.node_id, i.plan_date, i.source, i.done_at,
                     n.track, n.kind, n.title, n.description, n.points, n.repeat_mode, n.parent_id, n.status,
-                    n.is_routine, n.routine_from, n.routine_until, n.completed_at
+                    n.is_routine, n.routine_from, n.routine_until, n.auto_trigger, n.completed_at
              FROM life_day_items i
              JOIN life_nodes n ON n.id = i.node_id
              ${CARRIED_WHERE}
@@ -935,6 +1027,7 @@ function registerLifeRoutes(app, ctx) {
         version: nodeEditSnapshot(row).version,
         routineFrom: row.routine_from || null,
         routineUntil: row.routine_until || null,
+        autoTrigger: String(row.auto_trigger || ''),
         track: row.track,
         title: row.title,
         description: row.description,
@@ -1336,6 +1429,8 @@ function registerLifeRoutes(app, ctx) {
     const parentId = req.body?.parentId ? String(req.body.parentId).trim() : '';
     const requestedTrack = String(req.body?.track || '').trim();
     const requestedRepeat = String(req.body?.repeat || 'once');
+    const requestedAutoTrigger = req.body?.autoTrigger === undefined ? '' : normalizeAutoTrigger(req.body.autoTrigger);
+    if (requestedAutoTrigger === null) return fail(res, 400, '创作联动选项无效');
     // 参照节点：新节点插在它的上方（beforeId）或下方（afterId），上级与轨道跟它一致
     const beforeId = req.body?.beforeId ? String(req.body.beforeId).trim() : '';
     const afterId = req.body?.afterId ? String(req.body.afterId).trim() : '';
@@ -1445,14 +1540,15 @@ function registerLifeRoutes(app, ctx) {
               )
               .get(userId, track).n;
 
+      const autoTrigger = kind === 'task' ? requestedAutoTrigger : '';
       db.prepare(
         `INSERT INTO life_nodes
            (id, owner_id, track, parent_id, kind, is_ongoing, title, description, points, repeat_mode,
-            is_routine, routine_from, status, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
+            is_routine, routine_from, auto_trigger, status, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
       ).run(
         id, userId, track, parent ? parent.id : null, kind, isOngoing, title, description, points, repeat,
-        isRoutine, isRoutine ? routineFrom : null, Number(nextOrder || 0), t, t
+        isRoutine, isRoutine ? routineFrom : null, autoTrigger, Number(nextOrder || 0), t, t
       );
       if (orderedIds) {
         orderedIds.splice(insertAt, 0, id);
@@ -1771,12 +1867,21 @@ function registerLifeRoutes(app, ctx) {
         }
       }
 
+      let autoTrigger = String(node.auto_trigger || '');
+      if (kind !== 'task') {
+        autoTrigger = '';
+      } else if (req.body?.autoTrigger !== undefined) {
+        const parsedTrigger = normalizeAutoTrigger(req.body.autoTrigger);
+        if (parsedTrigger === null) return { ok: false, code: 400, error: '创作联动选项无效' };
+        autoTrigger = parsedTrigger;
+      }
+
       db.prepare(
         `UPDATE life_nodes
          SET kind = ?, is_ongoing = ?, title = ?, description = ?, points = ?, repeat_mode = ?,
-             is_routine = ?, routine_from = ?, sort_order = ?, updated_at = ?
+             is_routine = ?, routine_from = ?, auto_trigger = ?, sort_order = ?, updated_at = ?
          WHERE id = ? AND owner_id = ?`
-      ).run(kind, isOngoing, title, description, points, repeat, isRoutine, routineFrom, sortOrder, nowIso(), node.id, userId);
+      ).run(kind, isOngoing, title, description, points, repeat, isRoutine, routineFrom, autoTrigger, sortOrder, nowIso(), node.id, userId);
 
       const wasRoutine = Number(node.is_routine || 0) === 1 || (node.track === 'daily' && node.repeat_mode === 'daily');
       if (keepDailyItem) {
@@ -1926,6 +2031,8 @@ function registerLifeRoutes(app, ctx) {
     const title = String(req.body?.title || '').trim();
     const description = String(req.body?.description || '').trim();
     const repeat = String(req.body?.repeat || 'once');
+    const autoTrigger = req.body?.autoTrigger === undefined ? '' : normalizeAutoTrigger(req.body.autoTrigger);
+    if (autoTrigger === null) return fail(res, 400, '创作联动选项无效');
     if (!title) return fail(res, 400, '名称不能为空');
     if (title.length > MAX_LIFE_TITLE_LENGTH) {
       return fail(res, 400, `名称不能超过 ${MAX_LIFE_TITLE_LENGTH} 个字符`);
@@ -1962,9 +2069,9 @@ function registerLifeRoutes(app, ctx) {
       db.prepare(
         `INSERT INTO life_nodes
            (id, owner_id, track, parent_id, kind, title, description, points, repeat_mode,
-            is_routine, routine_from, status, sort_order, created_at, updated_at)
-         VALUES (?, ?, 'daily', NULL, 'task', ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
-      ).run(id, userId, title, description, points, repeat, isRoutine, isRoutine ? date : null, nextNodeOrder, t, t);
+            is_routine, routine_from, auto_trigger, status, sort_order, created_at, updated_at)
+         VALUES (?, ?, 'daily', NULL, 'task', ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
+      ).run(id, userId, title, description, points, repeat, isRoutine, isRoutine ? date : null, autoTrigger, nextNodeOrder, t, t);
       db.prepare(
         `INSERT INTO life_day_items
            (id, owner_id, node_id, plan_date, source, is_skipped, sort_order, done_at, created_at, updated_at)
@@ -2545,4 +2652,4 @@ function registerLifeRoutes(app, ctx) {
   });
 }
 
-module.exports = { registerLifeRoutes, getTodayCounts };
+module.exports = { registerLifeRoutes, getTodayCounts, triggerLinkedLifeTasks };

@@ -75,7 +75,7 @@ test('人生分区链接和登录回跳范围', async () => {
   }
 });
 
-test('网页大厅筛选与本机阅读进度', async () => {
+test('网页大厅筛选与云端阅读进度', async () => {
   for (const text of [CORE_GUIDE, await ask('在哪里找我写过的小说？')]) {
     assert.match(text, /书名或创建者用户名/);
     assert.match(text, /可接力.*追更中.*我写过/);
@@ -85,7 +85,7 @@ test('网页大厅筛选与本机阅读进度', async () => {
   }
   for (const text of [CORE_GUIDE, await ask('如何恢复阅读进度？')]) {
     assert.match(text, /目录.*从头读.*最新一段/);
-    assert.match(text, /当前浏览器.*不跨设备/);
+    assert.match(text, /账号云端.*跨设备续读/);
   }
 });
 

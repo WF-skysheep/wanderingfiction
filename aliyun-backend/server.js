@@ -174,11 +174,20 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`[ALIYUN BACKEND] db: ${DB_PATH}`);
 });
 
+const digestScheduler = app.emailDigest && process.env.WF_DISABLE_EMAIL_SCHEDULER !== '1'
+  ? app.emailDigest.startScheduler()
+  : null;
+
 let shuttingDown = false;
 function gracefulShutdown(signal, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[ALIYUN BACKEND] received ${signal}, shutting down...`);
+  try {
+    digestScheduler?.stop?.();
+  } catch (err) {
+    console.error('[ALIYUN BACKEND] digestScheduler.stop failed:', err);
+  }
   try {
     tradeRouter.stop?.();
   } catch (err) {

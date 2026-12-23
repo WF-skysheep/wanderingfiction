@@ -931,6 +931,9 @@ function registerPracticeRoutes(app, ctx) {
       if (!outcome.ok) return fail(res, outcome.status, outcome.error);
 
       const attemptRow = db.prepare('SELECT * FROM practice_attempts WHERE id = ?').get(outcome.attemptId);
+      const syncedLifeTasks = typeof ctx.triggerLinkedLifeTasks === 'function'
+        ? ctx.triggerLinkedLifeTasks(req.user.id, 'practice_grade')
+        : [];
       return res.json({
         ok: true,
         attempt: mapPracticeAttempt(attemptRow),
@@ -939,6 +942,7 @@ function registerPracticeRoutes(app, ctx) {
         inkBalance: outcome.inkBalance,
         practiceOverview: getPracticeOverview(db, req.user.id, outcome.inkBalance),
         dailyAiUsage: getDailyAiUsage(req.user.id, dateKey),
+        syncedLifeTasks,
       });
     } finally {
       submitLocks.delete(lockKey);

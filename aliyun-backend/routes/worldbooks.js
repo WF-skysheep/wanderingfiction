@@ -48,6 +48,7 @@ function registerWorldbookRoutes(app, ctx) {
     getWorldbookCanonStatesBatch,
     getWorldbookRevisions,
     syncUserWritingAwards,
+    triggerLinkedLifeTasks,
   } = ctx;
 
   function loadOwnedArchiveWorldbook(req, res) {
@@ -177,12 +178,14 @@ function registerWorldbookRoutes(app, ctx) {
     if (result?.error) return res.status(409).json(result);
 
     const awardSync = result?.replay ? null : syncUserWritingAwards(req.user.id, { notify: true });
+    const syncedLifeTasks = result?.replay ? [] : triggerLinkedLifeTasks(req.user.id, 'novel_publish');
     res.json({
       ok: true,
       projectId,
       worldbookId: '',
       opening: trimmedOpening,
       newlyUnlockedAwards: awardSync?.newlyUnlocked || [],
+      syncedLifeTasks,
     });
   }));
 

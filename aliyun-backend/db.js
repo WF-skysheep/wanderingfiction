@@ -70,6 +70,7 @@ function runMigrations(db) {
   ensureLifeTables(db);
   ensureEmailAuthTables(db);
   ensurePracticeAndPerksTables(db);
+  ensureRetentionP0Tables(db);
   ensureOperationalIndexes(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
@@ -287,6 +288,8 @@ function ensureContinuationHandoffColumns(db) {
     handoff_progress: "TEXT NOT NULL DEFAULT ''",
     handoff_threads: "TEXT NOT NULL DEFAULT ''",
     handoff_suggestion: "TEXT NOT NULL DEFAULT ''",
+    handoff_note: "TEXT NOT NULL DEFAULT ''",
+    handoff_invited_user_id: 'TEXT',
   };
   for (const [name, definition] of Object.entries(definitions)) {
     if (!names.has(name)) {
@@ -361,6 +364,8 @@ function ensureWritingDraftTables(db) {
     handoff_progress: "TEXT NOT NULL DEFAULT ''",
     handoff_threads: "TEXT NOT NULL DEFAULT ''",
     handoff_suggestion: "TEXT NOT NULL DEFAULT ''",
+    handoff_note: "TEXT NOT NULL DEFAULT ''",
+    handoff_invited_user_id: 'TEXT',
   };
   for (const [name, definition] of Object.entries(definitions)) {
     if (!names.has(name)) {
@@ -951,6 +956,9 @@ function ensureLifeTables(db) {
   if (!nodeColumns.includes('routine_until')) {
     db.exec('ALTER TABLE life_nodes ADD COLUMN routine_until TEXT');
   }
+  if (!nodeColumns.includes('auto_trigger')) {
+    db.exec("ALTER TABLE life_nodes ADD COLUMN auto_trigger TEXT NOT NULL DEFAULT ''");
+  }
   const columns = db.prepare('PRAGMA table_info(life_redemptions)').all().map((row) => row.name);
   if (!columns.includes('request_key')) {
     db.exec('ALTER TABLE life_redemptions ADD COLUMN request_key TEXT');
@@ -1172,6 +1180,58 @@ function ensurePracticeAndPerksTables(db) {
       ON continuation_gifts(recipient_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_continuation_gifts_daily_pair
       ON continuation_gifts(sender_id, recipient_id, date_key);
+  `);
+}
+
+function ensureRetentionP0Tables(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_email_preferences (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      event_digest_enabled INTEGER NOT NULL DEFAULT 1,
+      weekly_letter_enabled INTEGER NOT NULL DEFAULT 1,
+      unsubscribe_token TEXT NOT NULL UNIQUE,
+      last_event_email_at TEXT,
+      last_weekly_week_key TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS email_digest_queue (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK (kind IN ('continuation', 'comments', 'gift', 'handoff')),
+      project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+      target_id TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      sent_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_digest_queue_pending
+      ON email_digest_queue(sent_at, user_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS project_reading_progress (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      continuation_id TEXT NOT NULL DEFAULT '',
+      segment_index INTEGER NOT NULL DEFAULT 0,
+      paragraph_index INTEGER NOT NULL DEFAULT 0,
+      offset_ratio REAL NOT NULL DEFAULT 0,
+      end_continuation_id TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, project_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_reading_progress_user_updated
+      ON project_reading_progress(user_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS continuation_applause (
+      continuation_id TEXT NOT NULL REFERENCES continuations(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (continuation_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_continuation_applause_project
+      ON continuation_applause(project_id, continuation_id);
   `);
 }
 

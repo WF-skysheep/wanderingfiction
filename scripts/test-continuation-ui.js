@@ -8,7 +8,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=64','wf.js?v=74']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=65','wf.js?v=75']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -47,6 +47,7 @@ async function browserTest() {
   let fail = false;
   const deletes = [];
   api = async (url, options = {}) => {
+    if (/\/reading-progress$/.test(url)) return { ok: true, readingProgress: null, unreadContinuationCount: 0 };
     if (options.method === 'DELETE') {
       deletes.push(url);
       if (fail) throw Error('暂时无法删除');
@@ -256,7 +257,9 @@ async function browserTest() {
   closeReader();
   eq(el('readerSearch').value, '', 'no search text after closing');
   el('clearRecentRead').click();
-  eq(readerRequests, [], 'reading, changing font, scrolling and toggling authors issue no requests'); api = readApi;
+  const nonProgressRequests = readerRequests.filter(url => !/\/reading-progress$/.test(url));
+  eq(nonProgressRequests, [], 'reading, changing font, scrolling and toggling authors issue no content requests');
+  ok(readerRequests.some(url => /\/reading-progress$/.test(url)), 'closing reader syncs cloud reading progress'); api = readApi;
   eq(reads, [], '3×3 first paint issues no comments request');
   const rootsButton = () => fresh.tree.querySelector('[data-thread-toggle]');
   const branchButton = () => fresh.tree.querySelector('[data-replies-toggle="A"]');
