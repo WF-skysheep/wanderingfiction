@@ -68,9 +68,6 @@ function registerCommunityRoutes(app, ctx) {
     syncUserWritingAwards,
     getUserWritingAwardsPayload,
     getCreatorPerkFields,
-    getEmailPreferences,
-    updateEmailPreferences,
-    unsubscribeByToken,
   } = ctx;
 
   app.get('/wf/api/writing-awards/me', requireAuth, (req, res) => {
@@ -112,45 +109,11 @@ function registerCommunityRoutes(app, ctx) {
   // 网页的作品列表已独立分页。只有明确省略列表的请求才跳过旧版的作品聚合。
   function ownProfile(req) {
     const profile = getCreatorProfile(req.user.id, req.user.id);
-    const emailPreferences = getEmailPreferences(req.user.id);
-    return req.query.projects === '0'
-      ? { profile, emailPreferences }
-      : { profile, emailPreferences, projects: getCreatorProjects(req.user.id) };
+    return req.query.projects === '0' ? { profile } : { profile, projects: getCreatorProjects(req.user.id) };
   }
 
   app.get('/wf/api/community/profile', requireAuth, (req, res) => {
     res.json(ownProfile(req));
-  });
-
-  app.post('/wf/api/community/email-preferences', requireAuth, communityWriteLimiter, (req, res) => {
-    const hasEvent = req.body?.eventDigestEnabled !== undefined;
-    const hasWeekly = req.body?.weeklyLetterEnabled !== undefined;
-    if (!hasEvent && !hasWeekly) {
-      return fail(res, 400, '请指定要更新的邮件偏好');
-    }
-    const emailPreferences = updateEmailPreferences(req.user.id, {
-      eventDigestEnabled: hasEvent ? Boolean(req.body.eventDigestEnabled) : undefined,
-      weeklyLetterEnabled: hasWeekly ? Boolean(req.body.weeklyLetterEnabled) : undefined,
-    });
-    return res.json({ ok: true, emailPreferences });
-  });
-
-  app.get('/wf/api/email/unsubscribe', (req, res) => {
-    const token = String(req.query?.token || '').trim();
-    const scope = String(req.query?.scope || 'all').trim().toLowerCase();
-    const result = unsubscribeByToken(token, scope);
-    if (String(req.get('Accept') || '').includes('application/json') || req.query?.format === 'json') {
-      return res.status(result.ok ? 200 : 400).json(result);
-    }
-    const scopeLabel = scope === 'events'
-      ? '互动回访邮件'
-      : scope === 'weekly'
-        ? '每周「流浪信笺」'
-        : '全部提醒邮件';
-    const html = result.ok
-      ? `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>已退订 · 流浪地</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#f3ece1;font-family:system-ui,-apple-system,sans-serif;padding:24px}main{max-width:460px;background:#171a20;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:28px;line-height:1.7}h1{margin:0 0 12px;font-size:20px;color:#fff8f0}p{margin:0 0 14px;color:#c9bfb2;font-size:15px}a{color:#e0684b;text-decoration:none}</style></head><body><main><h1>已为你退订${scopeLabel}</h1><p>之后不会再向你的邮箱发送此类提醒。如果你以后想重新开启，随时可以登录流浪地，在「账号 → 个人资料」里重新勾选。</p><p><a href="https://wanderingfiction.xyz/wf.html">返回流浪地 →</a></p></main></body></html>`
-      : `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>退订链接无效 · 流浪地</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101216;color:#f3ece1;font-family:system-ui,-apple-system,sans-serif;padding:24px}main{max-width:460px;background:#171a20;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:28px;line-height:1.7}h1{margin:0 0 12px;font-size:20px}p{margin:0 0 14px;color:#c9bfb2;font-size:15px}a{color:#e0684b;text-decoration:none}</style></head><body><main><h1>退订链接无效或已过期</h1><p>请登录后前往「账号 → 个人资料」管理你的邮件偏好。</p><p><a href="https://wanderingfiction.xyz/wf.html">返回流浪地 →</a></p></main></body></html>`;
-    return res.status(result.ok ? 200 : 400).type('html').send(html);
   });
 
   app.post('/wf/api/community/profile', requireAuth, communityWriteLimiter, (req, res) => {

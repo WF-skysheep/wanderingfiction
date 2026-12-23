@@ -975,7 +975,6 @@ function projectBriefMarkup(p) {
   const open = p.status === 'in_progress' && !p.currentWriterId;
   const status = p.status === 'completed' ? '已完结' : open ? '可接力' :
     p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
-  const unread = Number(p.unreadContinuationCount || 0);
   // 最窄卡片有约 12 个全角字的标题空间。长标题和置顶标识按实际高度排版。
   const wrap = lobbyExpanded && (p.isPinned || String(p.name).length > 12);
   return `
@@ -984,7 +983,7 @@ function projectBriefMarkup(p) {
     <span class="project-brief-name${wrap ? ' long-title' : ''}">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
     <span class="project-brief-info">
       ${lobbyQuery || lobbyExpanded ? `<span class="project-brief-byline"><span>创建者 · </span>${escapeHtml(p.creatorName || '已删除用户')}</span>` : ''}
-      <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字${unread > 0 ? ` <span class="unread-seg-badge">+${unread} 新段</span>` : ''}</span>
+      <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
     </span>
   `;
 }
@@ -1091,19 +1090,11 @@ function projectStats(p) {
   return stats;
 }
 
-function relayReference(lines, latestHandoff = null) {
+function relayReference(lines) {
   const last = lines.length - 1;
-  const note = String(latestHandoff?.note || '').trim();
-  const handoffHtml = note
-    ? `<div class="relay-handoff-note" role="note" aria-label="上一棒交接便签">
-        <p class="relay-handoff-note-head">上一棒便签（仅执笔可见）${latestHandoff.authorName ? ` · ${escapeHtml(latestHandoff.authorName)}` : ''}</p>
-        <p class="relay-handoff-note-body">${escapeHtml(note)}</p>
-      </div>`
-    : '';
   return `<aside class="relay-reference" aria-label="上文参考">
     <div class="relay-reference-body" id="relayReferenceBody">
       <div class="relay-story-body">
-        ${handoffHtml}
         ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
           `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(line.authorName || '已删除用户')}</option>`
         ).join('')}</select></label>` : ''}
@@ -1248,17 +1239,6 @@ function renderProjectDetail(p) {
       ? `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（若无更新最晚 ${escapeHtml(lockDeadline)} 自动释放）。</p>`
       : `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（超时无编辑将自动释放）。</p>`;
   }
-  let handoffBanner = '';
-  if (p.status === 'in_progress' && !p.currentWriterId && p.latestHandoff) {
-    const h = p.latestHandoff;
-    if (h.invitedUserId && h.invitedUserId === state.user?.id) {
-      handoffBanner = `<p class="handoff-hint-banner is-for-me">上一棒 ${escapeHtml(h.authorName || '笔友')} 向你递笔，欢迎领笔续写${h.hasNote ? '（附有交接便签，领笔后可见）' : ''}。</p>`;
-    } else if (h.invitedUserName) {
-      handoffBanner = `<p class="handoff-hint-banner">上一棒 ${escapeHtml(h.authorName || '笔友')} 向 ${escapeHtml(h.invitedUserName)} 递笔（仍开放自由接力）${h.hasNote ? ' · 附有交接便签' : ''}。</p>`;
-    } else if (h.hasNote) {
-      handoffBanner = '<p class="handoff-hint-banner">上一棒留有交接便签，领笔后可在上文参考栏查看。</p>';
-    }
-  }
   const activeBoost = p.activeBoost || null;
   const boostCooldownUntil = p.boostCooldownUntil || '';
   let boostBanner = '';
@@ -1281,7 +1261,6 @@ function renderProjectDetail(p) {
     </div>
     ${renderLegacyWorldbookNote(p)}
     ${penBanner}
-    ${handoffBanner}
     ${boostBanner}
 
     <div class="project-reading-actions" role="toolbar" aria-label="作品操作">
@@ -1330,16 +1309,10 @@ function renderProjectDetail(p) {
           </div>
         </section>
         <div class="relay-layout">
-          ${relayReference(p.continuations || [], p.latestHandoff)}
+          ${relayReference(p.continuations || [])}
           <div class="relay-editor">
             <label class="relay-editor-label" for="relayContent">续写正文</label>
             <textarea id="relayContent" class="js-content" placeholder="接着上一段写下去…" autofocus></textarea>
-            <div class="relay-handoff-controls">
-              <input type="text" class="js-handoff-note" maxlength="80" aria-label="给下一棒的交接便签" placeholder="交接便签（选填，≤80 字，仅下一棒执笔可见）" />
-              <select class="js-handoff-invite" aria-label="递笔邀请笔友">
-                <option value="">递笔给：不指定（自由接力）</option>
-              </select>
-            </div>
             <div class="focus-editor-actions">
               <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span> <button class="ghost js-retry-draft" type="button" hidden>重试读取</button></p>
               <div class="row continuation-buttons">
@@ -1418,11 +1391,6 @@ function renderLineGroup(container, p, requested) {
               >修订本段</button>`
             : ''}
           <button class="ghost js-revision-history" type="button" data-line-id="${escapeHtml(line.id)}">版本历史</button>
-          ${line.authorId && line.authorId !== state.user.id
-            ? `<button class="ghost js-applause-line${line.applaudedByMe ? ' is-applauded' : ''}" type="button" data-line-id="${escapeHtml(line.id)}" aria-pressed="${Boolean(line.applaudedByMe)}">击节${Number(line.applauseCount || 0) > 0 ? ` · ${Number(line.applauseCount)}` : ''}</button>`
-            : (Number(line.applauseCount || 0) > 0
-              ? `<span class="line-applause-count" aria-label="收到 ${Number(line.applauseCount)} 次击节">获击节 ${Number(line.applauseCount)}</span>`
-              : '')}
           ${line.authorId && line.authorId !== state.user.id
             ? `<button class="ghost js-gift-line" type="button" data-line-id="${escapeHtml(line.id)}" data-line-seq="${i + 1}">赠礼</button>`
             : ''}
@@ -2020,29 +1988,8 @@ function bindProjectActions(pid) {
     if (writingDialog) {
       conflictPanel.querySelector('.js-relay-local').onclick = () => resolveDraftConflict(true);
       conflictPanel.querySelector('.js-relay-cloud').onclick = () => resolveDraftConflict(false);
-      const inviteSelect = card.querySelector('.js-handoff-invite');
-      let inviteesLoaded = false;
-      const loadRelayInvitees = async () => {
-        if (inviteesLoaded || !inviteSelect) return;
-        inviteesLoaded = true;
-        try {
-          const data = await api('/projects/' + pid + '/relay-invitees');
-          if (!inviteSelect.isConnected) return;
-          const prev = inviteSelect.value;
-          const options = ['<option value="">递笔给：不指定（自由接力）</option>'].concat(
-            (data?.candidates || []).map((c) =>
-              `<option value="${escapeHtml(c.id)}">递笔给：${escapeHtml(c.displayName)}（${escapeHtml(c.relation)}）</option>`
-            )
-          );
-          inviteSelect.innerHTML = options.join('');
-          if (prev) inviteSelect.value = prev;
-        } catch {
-          inviteesLoaded = false;
-        }
-      };
       const openWriting = () => {
         openRelayDialog(writingDialog, contentEl);
-        loadRelayInvitees();
         if (draftConflict) return conflictPanel.querySelector('h3').focus();
         contentEl.focus();
         restoreCursor();
@@ -2072,28 +2019,18 @@ function bindProjectActions(pid) {
 
     const submitBtn = card.querySelector('.js-submit');
     const releaseBtn = card.querySelector('.js-release-write');
-    const handoffNoteEl = card.querySelector('.js-handoff-note');
-    const handoffInviteEl = card.querySelector('.js-handoff-invite');
     async function publishContinuation(draft) {
       const publishId = (pendingDraft?.content === draft.content && pendingDraft.publishId) || newRequestId();
       const saved = readContinuationDraft();
       pendingDraft = { ...draft, baseVersion, publishId, pendingSync: true };
       localCopySaved = (!saved || saved.content === draft.content) && storeContinuationDraft(pendingDraft);
       retryDraftBtn.hidden = true;
-      const handoffNote = handoffNoteEl ? handoffNoteEl.value.trim() : '';
-      const inviteUserId = handoffInviteEl ? handoffInviteEl.value.trim() : '';
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 20000);
       try {
         const result = await api('/projects/' + pid + '/continue', {
           method: 'POST', signal: controller.signal,
-          body: {
-            content: draft.content,
-            ...versionFields(),
-            requestId: publishId,
-            ...(handoffNote ? { handoffNote } : {}),
-            ...(inviteUserId ? { inviteUserId } : {}),
-          },
+          body: { content: draft.content, ...versionFields(), requestId: publishId },
         });
         if (!result?.addedContent) throw new Error('尚未确认发表');
         return result;
@@ -2161,15 +2098,10 @@ function bindProjectActions(pid) {
         const saved = readContinuationDraft();
         if (saved && saved.content === content && saved.publishId === pendingDraft?.publishId) storeContinuationDraft(null);
         writingDialog.close();
-        const syncedSuffix = Array.isArray(contRes?.syncedLifeTasks) && contRes.syncedLifeTasks.length
-          ? ' · 已同步完成今日「' + contRes.syncedLifeTasks.map((t) => t.title).slice(0, 2).join('、') + '」'
-          : '';
         if (Array.isArray(contRes?.newlyUnlockedAwards) && contRes.newlyUnlockedAwards.length) {
           announceUnlockedAwards(contRes.newlyUnlockedAwards);
-        } else if (contRes?.invitedUser) {
-          toast(`续写已提交，已向 ${contRes.invitedUser.username} 递笔${syncedSuffix}`);
         } else {
-          toast((releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交') + syncedSuffix);
+          toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
         }
         if (!releaseOnly) detailGroup = { id: pid, start: Number.MAX_SAFE_INTEGER };
         refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
@@ -2380,8 +2312,6 @@ function mountParagraphTrees(container, lines) {
 }
 
 el('projectDetail').addEventListener('click', event => {
-  const applause = event.target.closest('.js-applause-line');
-  if (applause) return toggleParagraphApplause(applause);
   const gift = event.target.closest('.js-gift-summary, .js-gift-line');
   if (gift) return openGiftPanel(gift);
   const panel = event.target.closest('[data-thread-line]');
@@ -3717,7 +3647,6 @@ function communitySubscriptionCardHtml(item) {
             aria-label="查看《${name}》详情">${name}</button>
         </h4>
         <span class="relay-flag">${item.status === 'completed' ? '已完结' : '连载中'}</span>
-        ${Number(item.unreadContinuationCount || 0) > 0 ? `<span class="unread-seg-badge">+${Number(item.unreadContinuationCount)} 新段</span>` : ''}
         <span class="meta relay-card-stats">${Number(item.continuationCount || 0)} 段 · ${Number(item.authorCount || 0)} 位作者 · ${Number(item.subscriberCount || 0)} 人追更</span>
       </div>
       ${relayAuthorHtml(item.creatorId, item.creatorName, null, null, item.updatedAt, '发起人')}
@@ -4064,7 +3993,6 @@ async function loadCommunityProfile() {
   const requestId = ++communityProfileRequestId;
   el('profileLoading').hidden = false;
   el('profileColumns').hidden = true;
-  if (el('emailPreferencesCard')) el('emailPreferencesCard').hidden = true;
   el('communityProfileArchive').classList.add('hidden');
   el('profileLoadStatus').textContent = '正在读取个人资料…';
   el('retryProfile').hidden = true;
@@ -4074,7 +4002,6 @@ async function loadCommunityProfile() {
     if (!data?.profile) throw new Error('资料暂时无法显示');
     communityProfile = data.profile;
     fillCommunityProfile();
-    renderEmailPreferences(data.emailPreferences || null);
     communityLoaded.add('profile');
     el('profileLoading').hidden = true;
     el('profileColumns').hidden = false;
@@ -4795,46 +4722,21 @@ el('resumeRead').onclick = async event => {
   }
 };
 
-function normalizeCloudMark(p) {
-  const rp = p?.readingProgress;
-  if (!rp || !rp.continuationId) return null;
-  return {
-    id: rp.continuationId,
-    segment: Number(rp.segmentIndex || 0),
-    paragraph: Number(rp.paragraphIndex || 0),
-    offset: Number(rp.offsetRatio || 0),
-    endId: rp.endContinuationId || null,
-    updatedAt: rp.updatedAt || '',
-  };
-}
-
 function savedPosition(p) {
-  let local = null;
   try {
     const mark = JSON.parse(localStorage.getItem(readerKey(p)));
     if (mark && Number.isInteger(mark.paragraph) && mark.paragraph >= 0 &&
         Number.isFinite(mark.offset) && mark.offset >= 0 && mark.offset <= 1 &&
         p.continuations?.some(line => line.id === mark.id)) {
-      local = mark;
+      // Reading to the end is distinct from pausing partway through the last screen.
+      const end = mark.endId ? p.continuations.findIndex(line => line.id === mark.endId) : -1;
+      if (end >= 0 && end + 1 < p.continuations.length) {
+        return { id: p.continuations[end + 1].id, paragraph: 0, offset: 0, unread: true };
+      }
+      return mark;
     }
   } catch { /* Reading remains available with blocked or corrupt storage. */ }
-  const cloudRaw = normalizeCloudMark(p);
-  const cloud = cloudRaw && p.continuations?.some(line => line.id === cloudRaw.id) ? cloudRaw : null;
-  let chosen = local;
-  if (!local && cloud) {
-    chosen = cloud;
-  } else if (local && cloud) {
-    const localTs = Date.parse(local.updatedAt || '') || 0;
-    const cloudTs = Date.parse(cloud.updatedAt || '') || 0;
-    if (cloudTs > localTs) chosen = cloud;
-  }
-  if (!chosen) return null;
-  // Reading to the end is distinct from pausing partway through the last screen.
-  const end = chosen.endId ? p.continuations.findIndex(line => line.id === chosen.endId) : -1;
-  if (end >= 0 && end + 1 < p.continuations.length) {
-    return { id: p.continuations[end + 1].id, paragraph: 0, offset: 0, unread: true };
-  }
-  return chosen;
+  return null;
 }
 
 function readerSegment(p, mark) {
@@ -4971,66 +4873,13 @@ function restorePosition(mark, jump = null) {
   updateReaderProgress();
 }
 
-let cloudReadSyncTimer = null;
-let cloudReadLastSent = '';
-function applyReadingProgressLocally(project, progress, unreadCount) {
-  if (!project) return;
-  project.readingProgress = progress || null;
-  project.unreadContinuationCount = Number(unreadCount || 0);
-  if (state.detail?.id === project.id) {
-    state.detail.readingProgress = project.readingProgress;
-    state.detail.unreadContinuationCount = project.unreadContinuationCount;
-  }
-  const summary = state.projects.find((item) => item.id === project.id);
-  if (summary) {
-    summary.readingProgress = project.readingProgress;
-    summary.unreadContinuationCount = project.unreadContinuationCount;
-    renderProjectBriefList();
-  }
-}
-
-function syncCloudReadingProgress(project, mark, immediate = false) {
-  if (!project?.id || !state.user) return;
-  const sig = mark ? `${project.id}:${mark.id}:${mark.segment}:${mark.paragraph}:${mark.endId || ''}` : `${project.id}:clear`;
-  if (!immediate && sig === cloudReadLastSent) return;
-  clearTimeout(cloudReadSyncTimer);
-  const run = async () => {
-    cloudReadLastSent = sig;
-    try {
-      if (mark) {
-        const res = await api('/projects/' + encodeURIComponent(project.id) + '/reading-progress', {
-          method: 'PUT',
-          body: {
-            continuationId: mark.id,
-            segmentIndex: mark.segment || 0,
-            paragraphIndex: mark.paragraph || 0,
-            offsetRatio: mark.offset || 0,
-            endContinuationId: mark.endId || '',
-          },
-        });
-        if (res?.ok) applyReadingProgressLocally(project, res.readingProgress, res.unreadContinuationCount);
-      } else {
-        await api('/projects/' + encodeURIComponent(project.id) + '/reading-progress', { method: 'DELETE' });
-        applyReadingProgressLocally(project, null, 0);
-      }
-    } catch { /* 云端书签同步失败不影响本机阅读 */ }
-  };
-  if (immediate) run();
-  else cloudReadSyncTimer = setTimeout(run, 1400);
-}
-
-function saveReaderPosition(immediate = false) {
+function saveReaderPosition() {
   clearTimeout(readerSaveTimer);
   if (!readerProject) return;
-  const raw = readerPosition();
-  const mark = raw && (!readerFromStart || readerShell.scrollTop > 1)
-    ? { ...raw, updatedAt: new Date().toISOString() }
-    : null;
-  let hadBookmark = Boolean(readerProject.readingProgress);
+  const mark = readerPosition();
   try {
     const key = readerKey(readerProject);
-    if (localStorage.getItem(key)) hadBookmark = true;
-    if (mark) {
+    if (mark && (!readerFromStart || readerShell.scrollTop > 1)) {
       localStorage.setItem(key, JSON.stringify(mark));
       localStorage.setItem(lastReadKey(), readerProject.id);
     } else {
@@ -5038,12 +4887,7 @@ function saveReaderPosition(immediate = false) {
       clearRecentRead(readerProject.id);
     }
   } catch { /* Storage is optional. */ }
-  if (immediate && (mark || hadBookmark)) syncCloudReadingProgress(readerProject, mark, true);
 }
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && readerProject && el('readerMask')?.open) saveReaderPosition(true);
-});
 
 function readerLocationText(current, total, percent) {
   return total ? `第 ${current} / ${total} 段 · ${percent}%` : '';
@@ -5097,7 +4941,7 @@ function openReader(pid, p = projectById(pid)) {
 }
 
 function closeReader() {
-  saveReaderPosition(true);
+  saveReaderPosition();
   if (readerProject) renderRecentRead(readerProject);
   if (readerProgressFrame) cancelAnimationFrame(readerProgressFrame);
   readerProgressFrame = 0;
@@ -6614,13 +6458,10 @@ function showCreatedOpening(result, publishId) {
   updateProjectUrl(result.projectId);
   clearCreateFields(publishId);
   closeComposer();
-  const syncedSuffix = Array.isArray(result.syncedLifeTasks) && result.syncedLifeTasks.length
-    ? ' · 已同步完成今日「' + result.syncedLifeTasks.map((t) => t.title).slice(0, 2).join('、') + '」'
-    : '';
   if (Array.isArray(result.newlyUnlockedAwards) && result.newlyUnlockedAwards.length) {
     announceUnlockedAwards(result.newlyUnlockedAwards);
   } else {
-    toast('故事创建成功，等人来接力吧' + syncedSuffix);
+    toast('故事创建成功，等人来接力吧');
   }
   refreshProjectsAndWorkspace()
     .then(() => state.user?.role === 'admin' && refreshAdminData())
@@ -6877,93 +6718,6 @@ function bindComposerActions() {
   };
 
   syncCreateMode();
-}
-
-let emailPrefsSaving = false;
-function renderEmailPreferences(prefs) {
-  const card = el('emailPreferencesCard');
-  if (!card) return;
-  if (!prefs) {
-    card.hidden = true;
-    return;
-  }
-  card.hidden = false;
-  const bound = Boolean(prefs.emailBound);
-  el('emailPrefUnbound').hidden = bound;
-  el('emailPrefOptions').hidden = !bound;
-  el('emailPrefStatus').textContent = '';
-  el('prefEventDigest').checked = Boolean(prefs.eventDigestEnabled);
-  el('prefWeeklyLetter').checked = Boolean(prefs.weeklyLetterEnabled);
-  el('prefEventDigest').disabled = !bound || emailPrefsSaving;
-  el('prefWeeklyLetter').disabled = !bound || emailPrefsSaving;
-}
-
-async function saveEmailPreferences() {
-  if (emailPrefsSaving) return;
-  const eventBox = el('prefEventDigest');
-  const weeklyBox = el('prefWeeklyLetter');
-  const statusEl = el('emailPrefStatus');
-  if (!eventBox || !weeklyBox) return;
-  emailPrefsSaving = true;
-  eventBox.disabled = true;
-  weeklyBox.disabled = true;
-  statusEl.textContent = '正在保存…';
-  try {
-    const res = await api('/community/email-preferences', {
-      method: 'POST',
-      body: {
-        eventDigestEnabled: eventBox.checked,
-        weeklyLetterEnabled: weeklyBox.checked,
-      },
-    });
-    if (res?.emailPreferences) {
-      eventBox.checked = Boolean(res.emailPreferences.eventDigestEnabled);
-      weeklyBox.checked = Boolean(res.emailPreferences.weeklyLetterEnabled);
-    }
-    statusEl.textContent = '已保存';
-  } catch (error) {
-    statusEl.textContent = userErrorMessage(error);
-    toast(userErrorMessage(error), true);
-  } finally {
-    emailPrefsSaving = false;
-    eventBox.disabled = false;
-    weeklyBox.disabled = false;
-  }
-}
-
-el('prefEventDigest')?.addEventListener('change', saveEmailPreferences);
-el('prefWeeklyLetter')?.addEventListener('change', saveEmailPreferences);
-
-const applauseBusy = new Set();
-async function toggleParagraphApplause(button) {
-  const lineId = button?.dataset?.lineId;
-  if (!lineId || applauseBusy.has(lineId)) return;
-  applauseBusy.add(lineId);
-  button.setAttribute('aria-busy', 'true');
-  try {
-    const res = await api('/continuations/' + encodeURIComponent(lineId) + '/applause', {
-      method: 'POST',
-      body: {},
-    });
-    if (!res?.ok) return;
-    const count = Number(res.applauseCount || 0);
-    const applauded = Boolean(res.applauded);
-    const line = state.detail?.continuations?.find((item) => item.id === lineId);
-    if (line) {
-      line.applauseCount = count;
-      line.applaudedByMe = applauded;
-    }
-    if (button.isConnected) {
-      button.classList.toggle('is-applauded', applauded);
-      button.setAttribute('aria-pressed', String(applauded));
-      button.textContent = count > 0 ? `击节 · ${count}` : '击节';
-    }
-  } catch (error) {
-    toast(userErrorMessage(error), true);
-  } finally {
-    applauseBusy.delete(lineId);
-    if (button.isConnected) button.removeAttribute('aria-busy');
-  }
 }
 
 el('loadMoreProjectsBtn').addEventListener('click', toggleLobby);

@@ -1,7 +1,6 @@
 const { v5: uuidv5 } = require('uuid');
 const {
   MAX_CONTINUATION_LENGTH,
-  MAX_HANDOFF_NOTE_LENGTH,
   MAX_MESSAGE_LENGTH,
   MAX_PROJECT_NAME_LENGTH,
   nowIso,
@@ -10,7 +9,6 @@ const {
   checkMaxLength,
   checkMaxEffectiveLength,
   cleanMessageData,
-  visibleName,
 } = require('../wf-shared');
 
 function encodeRfc5987(value) {
@@ -42,7 +40,6 @@ function registerWritingAdminRoutes(app, ctx) {
     snapshotProjectLegacyWorldbookNotesByOwner,
     syncWorldbookLegacyLinkedProject,
     getProjectBoostFields,
-    triggerLinkedLifeTasks,
   } = ctx;
 
   function changedWriter(req, project) {
@@ -293,62 +290,18 @@ function registerWritingAdminRoutes(app, ctx) {
   app.post('/wf/api/projects/:id/continue', requireAuth, writingWriteLimiter, (req, res) => {
     const content = String(req.body?.content || '').trim();
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
-    const handoffNote = content ? String(req.body?.handoffNote || '').trim() : '';
-    if (handoffNote && checkMaxLength(res, handoffNote, MAX_HANDOFF_NOTE_LENGTH, '交接便签')) return;
-    const rawInviteUserId = content && req.body?.inviteUserId ? String(req.body.inviteUserId).trim() : '';
-    let invitedUser = null;
-    if (rawInviteUserId) {
-      if (rawInviteUserId === req.user.id) return fail(res, 400, '不能向自己递笔');
-      invitedUser = db
-        .prepare('SELECT id, username FROM users WHERE id = ? AND deleted_at IS NULL')
-        .get(rawInviteUserId);
-      if (!invitedUser) return fail(res, 404, '要递笔的笔友不存在');
-    }
     const requestId = req.body?.requestId;
     if (requestId != null && (!content || !validReceipt(requestId))) return fail(res, 400, '续写请求编号不正确');
-    const result = continueProjectTx(
-      req.params.id,
-      req.user.id,
-      content,
-      req.body?.ifVersion,
-      req.body?.clearDraft === true,
-      requestId ? receiptId(req, requestId) : null,
-      { handoffNote, inviteUserId: invitedUser ? invitedUser.id : null }
-    );
+    const result = continueProjectTx(req.params.id, req.user.id, content, req.body?.ifVersion,
+      req.body?.clearDraft === true, requestId ? receiptId(req, requestId) : null);
     if (result.conflict) return res.status(409).json(result.conflict);
     if (!result.ok) return fail(res, result.code, result.error);
     let newlyUnlockedAwards = [];
-    let syncedLifeTasks = [];
     if (result.added && !result.replay) {
       newlyUnlockedAwards = syncUserWritingAwards(req.user.id, { notify: true }).newlyUnlocked;
-      syncedLifeTasks = triggerLinkedLifeTasks(req.user.id, 'novel_publish');
       const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
       if (project) {
-        const senderProfile = db
-          .prepare('SELECT display_name FROM creator_profiles WHERE user_id = ?')
-          .get(req.user.id);
-        const senderLabel = visibleName({
-          author_display_name: senderProfile?.display_name,
-          author_name: req.user.username,
-        });
-        const excluded = invitedUser ? [invitedUser.id] : [];
-        if (invitedUser) {
-          const inviteText = `${senderLabel} 写完了《${project.name}》第 ${result.seq || ''} 段，向你递笔邀请接下一棒${handoffNote ? `（附便签：${handoffNote}）` : ''}。`;
-          notifyUser(
-            invitedUser.id,
-            req.user.id,
-            inviteText,
-            {
-              kind: 'continuation',
-              emailDigestKind: 'handoff',
-              title: '笔友向你递笔',
-              projectId: project.id,
-              action: 'project',
-              targetId: result.continuationId,
-            }
-          );
-        }
-        const updateText = `${senderLabel} 为《${project.name}》提交了新的续写，接力笔已经释放。`;
+        const updateText = `${req.user.username} 为《${project.name}》提交了新的续写，接力笔已经释放。`;
         notifyProjectParticipants(
           project.id,
           req.user.id,
@@ -358,8 +311,7 @@ function registerWritingAdminRoutes(app, ctx) {
             title: '故事有了新段落',
             action: 'project',
             targetId: result.continuationId,
-          },
-          excluded
+          }
         );
         notifyProjectSubscribers(
           project.id,
@@ -370,8 +322,7 @@ function registerWritingAdminRoutes(app, ctx) {
             title: '追更作品有了新段落',
             action: 'project',
             targetId: result.continuationId,
-          },
-          excluded
+          }
         );
       }
     }
@@ -379,8 +330,6 @@ function registerWritingAdminRoutes(app, ctx) {
       ok: true,
       addedContent: result.added,
       newlyUnlockedAwards,
-      syncedLifeTasks,
-      invitedUser: invitedUser ? { id: invitedUser.id, username: invitedUser.username } : null,
     });
   });
 

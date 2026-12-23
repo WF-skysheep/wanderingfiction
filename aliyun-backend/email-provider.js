@@ -71,91 +71,6 @@ function buildVerificationEmail({ code, purpose, username }) {
   };
 }
 
-function buildEventDigestEmail({ username, items = [], siteUrl = 'https://wanderingfiction.xyz', unsubscribeUrl = '' } = {}) {
-  const safeName = String(username || '').trim() || '笔友';
-  const base = String(siteUrl || 'https://wanderingfiction.xyz').replace(/\/+$/, '');
-  const list = Array.isArray(items) ? items : [];
-  const hasHandoff = list.some((item) => item.kind === 'handoff');
-  const subject = hasHandoff
-    ? `【流浪地】有笔友向你递笔（共 ${list.length} 条新动态）`
-    : list.length === 1
-      ? `【流浪地】${String(list[0].title || '站内有新动态').slice(0, 40)}`
-      : `【流浪地】你在流浪地有 ${list.length} 条新动态`;
-
-  const lines = [
-    `${safeName}，你好：`,
-    '',
-    '以下为你近期的站内新动态：',
-    '',
-  ];
-  list.slice(0, 12).forEach((item, index) => {
-    const title = String(item.title || '').trim();
-    const summary = String(item.summary || '').trim();
-    lines.push(`${index + 1}. ${title ? `【${title}】` : ''}${summary}`);
-    if (item.projectId) {
-      const target = item.targetId ? `&line=${encodeURIComponent(item.targetId)}` : '';
-      lines.push(`   直达查看：${base}/wf.html?project=${encodeURIComponent(item.projectId)}${target}`);
-    }
-  });
-  if (list.length > 12) {
-    lines.push(`……以及其余 ${list.length - 12} 条动态，可在站内消息中心查看。`);
-  }
-  lines.push(
-    '',
-    `前往流浪地：${base}/wf.html`,
-    '',
-    '—— 流浪地 WanderingFiction',
-  );
-  if (unsubscribeUrl) {
-    lines.push(`如不想再收到互动回访邮件，可一键退订：${unsubscribeUrl}`);
-  }
-  return { subject, text: lines.join('\n') };
-}
-
-function buildWeeklyLetterEmail({
-  username,
-  weekLabel = '',
-  stats = {},
-  closingNote = '',
-  siteUrl = 'https://wanderingfiction.xyz',
-  unsubscribeUrl = '',
-} = {}) {
-  const safeName = String(username || '').trim() || '笔友';
-  const base = String(siteUrl || 'https://wanderingfiction.xyz').replace(/\/+$/, '');
-  const novelWords = Number(stats.novelWords || 0);
-  const novelSegments = Number(stats.novelSegments || 0);
-  const subscribedUpdates = Number(stats.subscribedUpdates || 0);
-  const practiceAttempts = Number(stats.practiceAttempts || 0);
-  const practiceInk = Number(stats.practiceInk || 0);
-  const lifeActiveDays = Number(stats.lifeActiveDays || 0);
-  const lifeDoneCount = Number(stats.lifeDoneCount || 0);
-  const lifeMilestones = Array.isArray(stats.lifeMilestones) ? stats.lifeMilestones : [];
-
-  const subject = `【流浪周笺】${weekLabel ? `${weekLabel} · ` : ''}写下故事，也写下这一周`;
-  const lines = [
-    `${safeName}，见字如晤：`,
-    '',
-    `这一周（${weekLabel || '近 7 天'}），你在流浪地留下的足迹如下：`,
-    '',
-    `· 流浪小说：写下 ${novelWords} 个有效字（${novelSegments} 段正文）${subscribedUpdates > 0 ? `；追更的作品新增了 ${subscribedUpdates} 段续写` : ''}`,
-    `· 练笔工坊：完成 ${practiceAttempts} 稿练习${practiceInk > 0 ? `，收获 ${practiceInk} 墨滴` : ''}`,
-    `· 人生进度条：活跃 ${lifeActiveDays} 天，完成 ${lifeDoneCount} 件事项${lifeMilestones.length ? `，达成里程碑：${lifeMilestones.slice(0, 3).join('、')}` : ''}`,
-  ];
-  if (closingNote) {
-    lines.push('', `案头寄语：${String(closingNote).trim()}`);
-  }
-  lines.push(
-    '',
-    `打开流浪地继续新的一周：${base}/`,
-    '',
-    '—— 流浪地 WanderingFiction',
-  );
-  if (unsubscribeUrl) {
-    lines.push(`如需退订每周「流浪信笺」，可点此一键退订：${unsubscribeUrl}`);
-  }
-  return { subject, text: lines.join('\n') };
-}
-
 function sanitizeHeader(value) {
   return String(value == null ? '' : value).replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ').trim();
 }
@@ -491,20 +406,6 @@ function createEmailProvider(env = process.env) {
   };
 
   const sentEmails = [];
-  async function dispatchEmail(record) {
-    if (mode === 'mock') {
-      sentEmails.push(record);
-      if (sentEmails.length > MOCK_SENT_LIMIT) sentEmails.splice(0, sentEmails.length - MOCK_SENT_LIMIT);
-      return { ok: true, provider: 'mock' };
-    }
-    if (mode === 'smtp') {
-      if (!host) throw new EmailNotConfiguredError('SMTP 主机未配置（WF_SMTP_HOST）');
-      await sendViaSmtp(smtpConfig, record);
-      return { ok: true, provider: 'smtp' };
-    }
-    throw new EmailNotConfiguredError();
-  }
-
   const provider = {
     name: mode,
     configured: mode !== 'disabled',
@@ -512,7 +413,7 @@ function createEmailProvider(env = process.env) {
       const recipient = sanitizeHeader(to);
       if (!recipient) throw new Error('收件邮箱为空');
       const { subject, text } = buildVerificationEmail({ code, purpose, username });
-      return dispatchEmail({
+      const record = {
         to: recipient,
         subject,
         text,
@@ -520,19 +421,18 @@ function createEmailProvider(env = process.env) {
         purpose: String(purpose || 'register'),
         username: String(username || ''),
         sentAt: new Date().toISOString(),
-      });
-    },
-    async sendEmail({ to, subject, text, purpose = 'digest', metadata = null } = {}) {
-      const recipient = sanitizeHeader(to);
-      if (!recipient) throw new Error('收件邮箱为空');
-      return dispatchEmail({
-        to: recipient,
-        subject: sanitizeHeader(subject),
-        text: String(text || ''),
-        purpose: String(purpose || 'digest'),
-        metadata,
-        sentAt: new Date().toISOString(),
-      });
+      };
+      if (mode === 'mock') {
+        sentEmails.push(record);
+        if (sentEmails.length > MOCK_SENT_LIMIT) sentEmails.splice(0, sentEmails.length - MOCK_SENT_LIMIT);
+        return { ok: true, provider: 'mock' };
+      }
+      if (mode === 'smtp') {
+        if (!host) throw new EmailNotConfiguredError('SMTP 主机未配置（WF_SMTP_HOST）');
+        await sendViaSmtp(smtpConfig, record);
+        return { ok: true, provider: 'smtp' };
+      }
+      throw new EmailNotConfiguredError();
     },
   };
   if (mode === 'mock') provider.sentEmails = sentEmails;
@@ -542,8 +442,6 @@ function createEmailProvider(env = process.env) {
 module.exports = {
   createEmailProvider,
   buildVerificationEmail,
-  buildEventDigestEmail,
-  buildWeeklyLetterEmail,
   buildMimeMessage,
   EmailNotConfiguredError,
 };

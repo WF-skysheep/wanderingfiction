@@ -45,16 +45,7 @@ const { registerAuthAssistantRoutes } = require('./routes/auth-assistant');
 const { registerCommunityRoutes } = require('./routes/community');
 const { registerWorldbookRoutes } = require('./routes/worldbooks');
 const { registerPacaRoutes } = require('./routes/paca');
-const { registerLifeRoutes, getTodayCounts, triggerLinkedLifeTasks } = require('./routes/life');
-const {
-  getEmailPreferences,
-  updateEmailPreferences,
-  unsubscribeByToken,
-  enqueueEmailEvent,
-  flushPendingEventDigests,
-  sendWeeklyLetters,
-  startDigestScheduler,
-} = require('./email-digest');
+const { registerLifeRoutes, getTodayCounts } = require('./routes/life');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 const {
@@ -1018,42 +1009,18 @@ function createApp({
                  WHERE project_stats.project_id = p.id) AS subscriber_count,
                 (SELECT SUBSTR(latest.content, 1, 400) FROM continuations latest
                  WHERE latest.project_id = p.id
-                 ORDER BY latest.seq DESC LIMIT 1) AS latest_content,
-                rp.continuation_id AS read_continuation_id,
-                rp.segment_index AS read_segment_index,
-                rp.paragraph_index AS read_paragraph_index,
-                rp.offset_ratio AS read_offset_ratio,
-                rp.end_continuation_id AS read_end_continuation_id,
-                rp.updated_at AS read_updated_at,
-                CASE
-                  WHEN rp.project_id IS NULL THEN 0
-                  ELSE (
-                    SELECT COUNT(*) FROM continuations nc
-                    WHERE nc.project_id = p.id
-                      AND nc.seq > COALESCE(
-                        (SELECT rc.seq FROM continuations rc
-                         WHERE rc.project_id = p.id
-                           AND rc.id = CASE
-                             WHEN COALESCE(rp.end_continuation_id, '') <> '' THEN rp.end_continuation_id
-                             ELSE rp.continuation_id
-                           END
-                         LIMIT 1),
-                        0
-                      )
-                  )
-                END AS unread_continuation_count
+                 ORDER BY latest.seq DESC LIMIT 1) AS latest_content
          FROM project_subscriptions ps
          JOIN projects p ON p.id = ps.project_id
          LEFT JOIN users u ON u.id = p.creator_id AND u.deleted_at IS NULL
          LEFT JOIN creator_profiles cp ON cp.user_id = u.id
          LEFT JOIN continuations c ON c.project_id = p.id
-         LEFT JOIN project_reading_progress rp ON rp.project_id = p.id AND rp.user_id = ?
          WHERE ps.subscriber_id = ?
          GROUP BY p.id, ps.subscriber_id
          ORDER BY p.updated_at DESC, ps.created_at DESC, p.id ASC
          LIMIT 200`
       )
-      .all(userId, userId)
+      .all(userId)
       .map((row) => ({
         projectId: row.project_id,
         projectName: row.project_name,
@@ -1067,17 +1034,6 @@ function createApp({
         latestPreview: compactTextPreview(row.latest_content, 180),
         subscribedAt: row.subscribed_at,
         updatedAt: row.updated_at,
-        unreadContinuationCount: Number(row.unread_continuation_count || 0),
-        readingProgress: row.read_continuation_id
-          ? {
-              continuationId: row.read_continuation_id,
-              segmentIndex: Number(row.read_segment_index || 0),
-              paragraphIndex: Number(row.read_paragraph_index || 0),
-              offsetRatio: Number(row.read_offset_ratio || 0),
-              endContinuationId: row.read_end_continuation_id || '',
-              updatedAt: row.read_updated_at || '',
-            }
-          : null,
       }));
   }
 
@@ -1270,36 +1226,19 @@ function createApp({
     if (!userId || !content) return;
     const kind = NOTIFICATION_KINDS.has(metadata.kind) ? metadata.kind : 'system';
     const action = NOTIFICATION_ACTIONS.has(metadata.action) ? metadata.action : '';
-    const title = String(metadata.title || '').trim().slice(0, 120);
-    const targetId = String(metadata.targetId || '').trim().slice(0, 120);
     insertMessageStmt.run(
       uuidv4(),
       userId,
       senderId || null,
       String(content).slice(0, MAX_MESSAGE_LENGTH),
       kind,
-      title,
+      String(metadata.title || '').trim().slice(0, 120),
       metadata.projectId || null,
       action,
-      targetId,
+      String(metadata.targetId || '').trim().slice(0, 120),
       action === 'comments' ? metadata.commentId || null : null,
       nowIso()
     );
-    if (metadata.emailDigest !== false) {
-      const digestKind = metadata.emailDigestKind || kind;
-      try {
-        enqueueEmailEvent(db, {
-          userId,
-          kind: digestKind,
-          projectId: metadata.projectId || null,
-          targetId,
-          title: title || NOTIFICATION_KIND_LABELS[kind] || '站内新动态',
-          summary: String(content).slice(0, 300),
-        });
-      } catch (err) {
-        console.error('[EMAIL DIGEST] enqueue failed:', err?.message || err);
-      }
-    }
   }
 
   const notifyUsersBatchTx = db.transaction((recipientIds, senderId, content, metadata) => {
@@ -2680,16 +2619,14 @@ function createApp({
     return claimProjectTxInner.immediate(projectId, userId);
   }
 
-  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft, receiptId, handoff = {}) => {
+  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft, receiptId) => {
     const safe = String(content || '').trim();
-    const handoffNote = safe ? String(handoff?.handoffNote || '').trim() : '';
-    const inviteUserId = safe && handoff?.inviteUserId ? String(handoff.inviteUserId).trim() : null;
     // The first submission released the pen. A retry must not consume the next turn or its draft.
     if (receiptId) {
-      const prior = db.prepare('SELECT id, content, seq FROM continuations WHERE id = ? AND project_id = ? AND author_id = ?')
+      const prior = db.prepare('SELECT content FROM continuations WHERE id = ? AND project_id = ? AND author_id = ?')
         .get(receiptId, projectId, userId);
       if (prior) return prior.content === safe
-        ? { ok: true, added: true, replay: true, continuationId: prior.id, seq: prior.seq }
+        ? { ok: true, added: true, replay: true }
         : { ok: false, code: 409, error: '这次提交已发表过，请先核对原文' };
     }
     releaseExpiredWriterLocks(projectId, { force: true });
@@ -2702,23 +2639,18 @@ function createApp({
     if (conflict) return { ok: false, conflict };
     const t = nowIso();
     const continuationId = safe ? (receiptId || uuidv4()) : null;
-    let seq = null;
     if (safe) {
       const nextSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM continuations WHERE project_id = ?').get(projectId);
-      seq = Number(nextSeqRow.nextSeq || 1);
       db.prepare(
         `INSERT INTO continuations
-         (id, project_id, author_id, content, effective_chars, seq, handoff_note, handoff_invited_user_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (id, project_id, author_id, content, effective_chars, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
       ).run(
         continuationId,
         projectId,
         userId,
         safe,
         countEffectiveChars(safe),
-        seq,
-        handoffNote,
-        inviteUserId,
+        nextSeqRow.nextSeq,
         t
       );
     }
@@ -2731,12 +2663,11 @@ function createApp({
       ok: true,
       added: Boolean(safe),
       continuationId,
-      seq,
     };
   });
 
-  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false, receiptId = null, handoff = {}) {
-    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft, receiptId, handoff);
+  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false, receiptId = null) {
+    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft, receiptId);
   }
 
   const reviseContinuationTxInner = db.transaction(({
@@ -2923,16 +2854,6 @@ function createApp({
     getContinuationGiftSummaries: (continuationIds) =>
       getContinuationGiftSummaries(db, continuationIds),
     getPracticeOverview: (userId) => getPracticeOverview(db, userId),
-    triggerLinkedLifeTasks: (userId, triggerType) => triggerLinkedLifeTasks(db, userId, triggerType),
-    getEmailPreferences: (userId) => getEmailPreferences(db, userId),
-    updateEmailPreferences: (userId, prefs) => updateEmailPreferences(db, userId, prefs),
-    unsubscribeByToken: (token, scope) => unsubscribeByToken(db, token, scope),
-  };
-
-  app.emailDigest = {
-    flushEventDigests: (options = {}) => flushPendingEventDigests(db, mailProvider, options),
-    sendWeeklyLetters: (options = {}) => sendWeeklyLetters(db, mailProvider, provider, options),
-    startScheduler: (options = {}) => startDigestScheduler(db, mailProvider, provider, options),
   };
 
   registerAuthAssistantRoutes(app, routeContext);

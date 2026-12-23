@@ -1429,15 +1429,12 @@ window.WF_WORKSPACE.register(function createPractice() {
         }
       }
       updateWhoami();
-      const syncedTitles = Array.isArray(data.syncedLifeTasks) && data.syncedLifeTasks.length
-        ? ' · 已同步完成今日「' + data.syncedLifeTasks.map((t) => t.title).slice(0, 2).join('、') + '」'
-        : '';
       if (Number(data.deltaInk) > 0) {
-        toast('批改完成：' + attempt.score + ' 分 · ' + attempt.grade + ' 级，获得 +' + data.deltaInk + ' 墨滴' + syncedTitles);
+        toast('批改完成：' + attempt.score + ' 分 · ' + attempt.grade + ' 级，获得 +' + data.deltaInk + ' 墨滴');
       } else if (Number(attempt.score) < 60) {
-        toast('批改完成：' + attempt.score + ' 分 · ' + attempt.grade + ' 级，60 分及格可得墨滴' + syncedTitles);
+        toast('批改完成：' + attempt.score + ' 分 · ' + attempt.grade + ' 级，60 分及格可得墨滴');
       } else {
-        toast('批改完成：' + attempt.score + ' 分 · ' + attempt.grade + ' 级' + syncedTitles);
+        toast('批改完成：' + attempt.score + ' 分 · ' + attempt.grade + ' 级');
       }
     } catch (error) {
       if (state.submission !== job) return;

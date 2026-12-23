@@ -76,7 +76,7 @@ async function main() {
       assert.doesNotMatch(html, /<script[^>]*\ssrc="\.\/(?:practice|life|site-practice-[a-z-]+)\.js\?/, '访客不应提前加载工作区');
     }
     if (fileName === 'practice.html') {
-      assert.ok(html.includes('data-src="./practice.js?v=20"') && html.includes('href="./practice.css?v=20"') && html.includes('id="workbench" data-tab-anchor'),
+      assert.ok(html.includes('data-src="./practice.js?v=19"') && html.includes('href="./practice.css?v=20"') && html.includes('id="workbench" data-tab-anchor'),
         '练笔题首定位与分区导航配套升级');
       for (const name of ['drafts', 'ledger']) assert.ok(html.includes(`./site-practice-${name}.js?v=1`));
     }
@@ -96,11 +96,11 @@ async function main() {
   assert.ok(homeHtml.includes('href="./home.css?v=4"'), '首页样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
-  assert.ok(lifeHtml.includes('data-src="./life.js?v=44"'), '人生进度条逻辑更新需要升级脚本缓存版本');
+  assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
-  assert.ok(novelHtml.includes('href="./wf.css?v=65"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=75"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('href="./wf.css?v=64"'), '小说工作台样式需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=74"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="home-button"/g) || []).length, 3, '首页保留三个核心入口');
   assert.match(homeHtml, /school-of-athens-home-mobile\.jpg\?v=1/, '手机壁画应有长缓存版本号');
   assert.match(homeHtml, /src="\.\/school-of-athens-home\.jpg\?v=1"[^>]*fetchpriority="high"[^>]*alt="[^"]+"/,

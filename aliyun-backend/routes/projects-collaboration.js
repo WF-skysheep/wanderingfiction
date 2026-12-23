@@ -56,13 +56,10 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     getContinuationGiftSummaries,
   } = ctx;
 
-  function mapContinuationRow(line, giftSummaries, applauseMap = null) {
+  function mapContinuationRow(line, giftSummaries) {
     const awardMeta = line.author_award_key ? getWritingAwardMeta(line.author_award_key) : null;
     const giftSummary = giftSummaries && typeof giftSummaries.get === 'function'
       ? giftSummaries.get(line.id)
-      : null;
-    const applause = applauseMap && typeof applauseMap.get === 'function'
-      ? applauseMap.get(line.id)
       : null;
     return {
       id: line.id,
@@ -74,8 +71,6 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       authorPracticeTitle: describeTitlePerk(line.author_practice_title_key),
       authorNamecard: describeNamecardPerk(line.author_namecard_key),
       giftSummary: giftSummary || { totalCount: 0, totalInk: 0, items: [] },
-      applauseCount: applause ? Number(applause.count || 0) : 0,
-      applaudedByMe: applause ? Boolean(applause.byMe) : false,
       content: line.content,
       seq: line.seq,
       revisionCount: Number(line.revision_count || 0),
@@ -84,81 +79,10 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     };
   }
 
-  function getApplauseSummaries(continuationIds, viewerId) {
-    const map = new Map();
-    const ids = Array.from(new Set((continuationIds || []).filter(Boolean)));
-    if (!ids.length) return map;
-    const ph = ids.map(() => '?').join(', ');
-    const rows = db
-      .prepare(
-        `SELECT continuation_id,
-                COUNT(*) AS total,
-                MAX(CASE WHEN user_id = ? THEN 1 ELSE 0 END) AS by_me
-         FROM continuation_applause
-         WHERE continuation_id IN (${ph})
-         GROUP BY continuation_id`
-      )
-      .all(viewerId || '', ...ids);
-    for (const row of rows) {
-      map.set(row.continuation_id, { count: Number(row.total || 0), byMe: Number(row.by_me) === 1 });
-    }
-    return map;
-  }
-
-  function mapReadingProgressRow(row) {
-    if (!row || !row.continuation_id) return null;
-    return {
-      continuationId: row.continuation_id,
-      segmentIndex: Number(row.segment_index || 0),
-      paragraphIndex: Number(row.paragraph_index || 0),
-      offsetRatio: Number(row.offset_ratio || 0),
-      endContinuationId: row.end_continuation_id || '',
-      updatedAt: row.updated_at || '',
-    };
-  }
-
-  function getReadingProgressMap(userId, projectIds) {
-    const map = new Map();
-    const ids = Array.from(new Set((projectIds || []).filter(Boolean)));
-    if (!userId || !ids.length) return map;
-    const ph = ids.map(() => '?').join(', ');
-    const rows = db
-      .prepare(
-        `SELECT rp.project_id, rp.continuation_id, rp.segment_index, rp.paragraph_index,
-                rp.offset_ratio, rp.end_continuation_id, rp.updated_at,
-                (
-                  SELECT COUNT(*) FROM continuations nc
-                  WHERE nc.project_id = rp.project_id
-                    AND nc.seq > COALESCE(
-                      (SELECT rc.seq FROM continuations rc
-                       WHERE rc.project_id = rp.project_id
-                         AND rc.id = CASE
-                           WHEN COALESCE(rp.end_continuation_id, '') <> '' THEN rp.end_continuation_id
-                           ELSE rp.continuation_id
-                         END
-                       LIMIT 1),
-                      0
-                    )
-                ) AS unread_count
-         FROM project_reading_progress rp
-         WHERE rp.user_id = ? AND rp.project_id IN (${ph})`
-      )
-      .all(userId, ...ids);
-    for (const row of rows) {
-      map.set(row.project_id, {
-        progress: mapReadingProgressRow(row),
-        unreadCount: Number(row.unread_count || 0),
-      });
-    }
-    return map;
-  }
-
   function mapProjectPayload(project, continuations, extras = {}) {
     const lockInfo = computeLockExpiresAt(project);
     const boostFields = extras.boostFields || {};
     const giftSummaries = extras.giftSummaries || null;
-    const applauseMap = extras.applauseMap || null;
-    const readingEntry = extras.readingEntry || null;
     const payload = {
       id: project.id,
       name: project.name,
@@ -176,8 +100,6 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       writerLockTimeoutHours,
       isSubscribed: Number(project.is_subscribed) === 1,
       subscriberCount: Number(project.subscriber_count || 0),
-      readingProgress: readingEntry?.progress || null,
-      unreadContinuationCount: Number(readingEntry?.unreadCount || 0),
       feedbackCount: 0,
       worldbookId: '',
       worldbookTitle: '',
@@ -185,7 +107,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       updatedAt: project.updated_at,
     };
     if (Array.isArray(continuations)) {
-      payload.continuations = continuations.map((line) => mapContinuationRow(line, giftSummaries, applauseMap));
+      payload.continuations = continuations.map((line) => mapContinuationRow(line, giftSummaries));
     } else {
       payload.continuationCount = Number(project.continuation_count || 0);
       payload.characterCount = Number(project.character_count || 0);
@@ -309,15 +231,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
         )
         .all(...values, req.user.id, ...(mine ? [req.user.id] : []));
       const hasMore = rows.length > limit;
-      const pageRows = rows.slice(0, limit);
-      const pageIds = pageRows.map((project) => project.id);
-      const boostMap = getProjectBoostFields(pageIds);
-      const readingMap = getReadingProgressMap(req.user.id, pageIds);
-      const summaries = pageRows.map((project) =>
-        mapProjectPayload(project, undefined, {
-          boostFields: boostMap.get(project.id),
-          readingEntry: readingMap.get(project.id),
-        })
+      const boostMap = getProjectBoostFields(rows.map((project) => project.id));
+      const summaries = rows.slice(0, limit).map((project) =>
+        mapProjectPayload(project, undefined, { boostFields: boostMap.get(project.id) })
       );
       return res.json({ projects: summaries, page, limit, hasMore, order });
     }
@@ -500,12 +416,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
 
     const continuations = db
       .prepare(
-          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.handoff_note, c.handoff_invited_user_id, c.created_at,
+          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
                 u.username AS author_name,
-                cp.display_name AS author_display_name,
-                iu.username AS invited_username,
-                icp.display_name AS invited_display_name,
                 CASE
                   WHEN COALESCE(cp.equipped_award_key, '') <> ''
                     AND EXISTS(
@@ -538,8 +451,6 @@ function registerProjectsCollaborationRoutes(app, ctx) {
          FROM continuations c
          LEFT JOIN users u ON u.id = c.author_id
          LEFT JOIN creator_profiles cp ON cp.user_id = c.author_id
-         LEFT JOIN users iu ON iu.id = c.handoff_invited_user_id AND iu.deleted_at IS NULL
-         LEFT JOIN creator_profiles icp ON icp.user_id = iu.id
          LEFT JOIN (
            SELECT continuation_id, COUNT(*) AS revision_count, MAX(created_at) AS revised_at
            FROM continuation_revisions
@@ -551,34 +462,11 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       )
       .all(project.id, project.id);
     const boostMap = getProjectBoostFields([project.id]);
-    const lineIds = continuations.map((line) => line.id);
-    const giftSummaries = getContinuationGiftSummaries(lineIds);
-    const applauseMap = getApplauseSummaries(lineIds, req.user.id);
-    const readingMap = getReadingProgressMap(req.user.id, [project.id]);
+    const giftSummaries = getContinuationGiftSummaries(continuations.map((line) => line.id));
     const payload = mapProjectPayload(project, continuations, {
       boostFields: boostMap.get(project.id),
       giftSummaries,
-      applauseMap,
-      readingEntry: readingMap.get(project.id),
     });
-    const lastLine = continuations.at(-1);
-    const latestNote = String(lastLine?.handoff_note || '').trim();
-    const latestInvitedId = lastLine?.handoff_invited_user_id || '';
-    const canSeeHandoffNote = project.current_writer_id === req.user.id ||
-      (project.status === 'in_progress' && !project.current_writer_id && lastLine?.author_id === req.user.id);
-    payload.latestHandoff = lastLine && (latestNote || latestInvitedId)
-      ? {
-          seq: lastLine.seq,
-          authorId: lastLine.author_id || '',
-          authorName: visibleName(lastLine),
-          note: canSeeHandoffNote ? latestNote : '',
-          hasNote: Boolean(latestNote),
-          invitedUserId: latestInvitedId,
-          invitedUserName: latestInvitedId
-            ? visibleName({ author_display_name: lastLine.invited_display_name, author_name: lastLine.invited_username })
-            : '',
-        }
-      : null;
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
     payload.hasMyContinuationDraft = Boolean(project.my_draft);
     if (req.user.id === project.creator_id || req.user.role === 'admin') payload.lockVersion = project.lock_version;
@@ -610,172 +498,6 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       }
     }
     return res.set('Cache-Control', 'no-store').json({ project: payload });
-  });
-
-  app.put('/wf/api/projects/:id/reading-progress', requireAuth, writingWriteLimiter, (req, res) => {
-    const projectId = String(req.params.id || '').trim();
-    const project = db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId);
-    if (!project) return fail(res, 404, '项目不存在');
-    const continuationId = String(req.body?.continuationId || '').trim();
-    if (!continuationId) return fail(res, 400, '缺少段落标识');
-    const line = db
-      .prepare('SELECT id, seq FROM continuations WHERE id = ? AND project_id = ?')
-      .get(continuationId, projectId);
-    if (!line) return fail(res, 404, '对应段落不存在');
-    const rawEndId = String(req.body?.endContinuationId || '').trim();
-    let endContinuationId = '';
-    if (rawEndId) {
-      const endLine = db
-        .prepare('SELECT id FROM continuations WHERE id = ? AND project_id = ?')
-        .get(rawEndId, projectId);
-      if (endLine) endContinuationId = endLine.id;
-    }
-    const segmentIndex = Math.max(0, Math.trunc(Number(req.body?.segmentIndex) || 0));
-    const paragraphIndex = Math.max(0, Math.trunc(Number(req.body?.paragraphIndex) || 0));
-    const rawOffset = Number(req.body?.offsetRatio);
-    const offsetRatio = Number.isFinite(rawOffset) ? Math.max(0, Math.min(1, rawOffset)) : 0;
-    const t = nowIso();
-    db.prepare(
-      `INSERT INTO project_reading_progress
-         (user_id, project_id, continuation_id, segment_index, paragraph_index, offset_ratio, end_continuation_id, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(user_id, project_id) DO UPDATE SET
-         continuation_id = excluded.continuation_id,
-         segment_index = excluded.segment_index,
-         paragraph_index = excluded.paragraph_index,
-         offset_ratio = excluded.offset_ratio,
-         end_continuation_id = excluded.end_continuation_id,
-         updated_at = excluded.updated_at`
-    ).run(req.user.id, projectId, line.id, segmentIndex, paragraphIndex, offsetRatio, endContinuationId, t);
-    const entry = getReadingProgressMap(req.user.id, [projectId]).get(projectId);
-    return res.json({
-      ok: true,
-      readingProgress: entry?.progress || null,
-      unreadContinuationCount: Number(entry?.unreadCount || 0),
-    });
-  });
-
-  app.delete('/wf/api/projects/:id/reading-progress', requireAuth, writingWriteLimiter, (req, res) => {
-    const projectId = String(req.params.id || '').trim();
-    db.prepare('DELETE FROM project_reading_progress WHERE user_id = ? AND project_id = ?')
-      .run(req.user.id, projectId);
-    return res.json({ ok: true });
-  });
-
-  app.post('/wf/api/continuations/:id/applause', requireAuth, communityWriteLimiter, (req, res) => {
-    const continuationId = String(req.params.id || '').trim();
-    const line = db
-      .prepare(
-        `SELECT c.id, c.project_id, c.author_id, c.seq, p.name AS project_name
-         FROM continuations c
-         JOIN projects p ON p.id = c.project_id
-         WHERE c.id = ?`
-      )
-      .get(continuationId);
-    if (!line) return fail(res, 404, '段落不存在');
-    if (line.author_id && line.author_id === req.user.id) {
-      return fail(res, 400, '不能给自己的段落击节');
-    }
-    const tx = db.transaction(() => {
-      const existing = db
-        .prepare('SELECT 1 FROM continuation_applause WHERE continuation_id = ? AND user_id = ?')
-        .get(continuationId, req.user.id);
-      let applauded = false;
-      if (existing) {
-        db.prepare('DELETE FROM continuation_applause WHERE continuation_id = ? AND user_id = ?')
-          .run(continuationId, req.user.id);
-      } else {
-        db.prepare(
-          `INSERT INTO continuation_applause (continuation_id, project_id, user_id, created_at)
-           VALUES (?, ?, ?, ?)`
-        ).run(continuationId, line.project_id, req.user.id, nowIso());
-        applauded = true;
-      }
-      const total = Number(
-        db.prepare('SELECT COUNT(*) AS n FROM continuation_applause WHERE continuation_id = ?')
-          .get(continuationId).n || 0
-      );
-      return { applauded, total };
-    });
-    const result = tx.immediate();
-    if (result.applauded && line.author_id && line.author_id !== req.user.id) {
-      // 同一段落在 6 小时内已提醒过作者时不再重复发站内通知，避免刷屏；也不触发邮件打扰
-      const recentNotice = db
-        .prepare(
-          `SELECT 1 FROM messages
-           WHERE user_id = ? AND project_id = ? AND target_id = ? AND title = '段落收到读者击节'
-             AND created_at >= datetime('now', '+8 hours', '-6 hours')
-           LIMIT 1`
-        )
-        .get(line.author_id, line.project_id, continuationId);
-      if (!recentNotice) {
-        const senderProfile = db
-          .prepare('SELECT display_name FROM creator_profiles WHERE user_id = ?')
-          .get(req.user.id);
-        const senderLabel = visibleName({
-          author_display_name: senderProfile?.display_name,
-          author_name: req.user.username,
-        });
-        notifyUser(
-          line.author_id,
-          req.user.id,
-          `${senderLabel} 为你在《${line.project_name}》第 ${line.seq} 段的文字点了一次击节${result.total > 1 ? `（累计 ${result.total} 次）` : ''}。`,
-          {
-            kind: 'project',
-            title: '段落收到读者击节',
-            projectId: line.project_id,
-            action: 'project',
-            targetId: continuationId,
-            emailDigest: false,
-          }
-        );
-      }
-    }
-    return res.json({
-      ok: true,
-      applauded: result.applauded,
-      applauseCount: result.total,
-    });
-  });
-
-  app.get('/wf/api/projects/:id/relay-invitees', requireAuth, (req, res) => {
-    const projectId = String(req.params.id || '').trim();
-    const project = db.prepare('SELECT id, creator_id FROM projects WHERE id = ?').get(projectId);
-    if (!project) return fail(res, 404, '项目不存在');
-    const rows = db
-      .prepare(
-        `WITH scored AS (
-           SELECT u.id, u.username, cp.display_name,
-                  CASE
-                    WHEN EXISTS(SELECT 1 FROM continuations c WHERE c.project_id = ? AND c.author_id = u.id)
-                      OR u.id = ? THEN 1
-                    WHEN EXISTS(SELECT 1 FROM project_team_members tm WHERE tm.project_id = ? AND tm.user_id = u.id) THEN 2
-                    WHEN EXISTS(SELECT 1 FROM creator_follows f WHERE f.follower_id = ? AND f.followed_id = u.id) THEN 3
-                    ELSE 4
-                  END AS priority,
-                  COALESCE(
-                    (SELECT MAX(c.created_at) FROM continuations c WHERE c.author_id = u.id),
-                    u.created_at
-                  ) AS last_active
-           FROM users u
-           LEFT JOIN creator_profiles cp ON cp.user_id = u.id
-           WHERE u.deleted_at IS NULL AND u.id <> ?
-         )
-         SELECT id, username, display_name, priority
-         FROM scored
-         ORDER BY priority ASC, last_active DESC, username ASC
-         LIMIT 24`
-      )
-      .all(projectId, project.creator_id || '', projectId, req.user.id, req.user.id);
-    const relationLabels = { 1: '本书笔友', 2: '创作团队', 3: '已关注', 4: '站内笔友' };
-    return res.json({
-      candidates: rows.map((row) => ({
-        id: row.id,
-        username: row.username,
-        displayName: visibleName({ author_display_name: row.display_name, author_name: row.username }),
-        relation: relationLabels[row.priority] || '站内笔友',
-      })),
-    });
   });
 
   app.post('/wf/api/projects/:id/worldbook', requireAuth, (_req, res) => {

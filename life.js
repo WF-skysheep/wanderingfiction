@@ -392,12 +392,6 @@ window.WF_WORKSPACE.register(function createLife() {
     return (state.day ? state.day.items : []).find((item) => item.id === itemId) || null;
   }
 
-  function autoTriggerLabel(trigger) {
-    if (trigger === 'novel_publish') return '联动小说';
-    if (trigger === 'practice_grade') return '联动练笔';
-    return '';
-  }
-
   function dailyNodeFromItem(item) {
     return {
       id: item.nodeId,
@@ -412,7 +406,6 @@ window.WF_WORKSPACE.register(function createLife() {
       repeat: item.repeat,
       isRoutine: item.repeat === 'daily',
       routineUntil: item.routineUntil || null,
-      autoTrigger: item.autoTrigger || '',
       status: item.status || 'active',
       childCount: 0,
     };
@@ -1010,7 +1003,6 @@ window.WF_WORKSPACE.register(function createLife() {
     const extraMeta = [
       showTrackTag ? TRACK_LABELS[item.track] : '',
       repeatLabel,
-      autoTriggerLabel(item.autoTrigger),
       ...item.path,
     ].filter(Boolean).map(escapeHtml).join(' · ');
     const metaHtml = [carriedHtml, extraMeta].filter(Boolean).join(' · ');
@@ -1349,10 +1341,8 @@ window.WF_WORKSPACE.register(function createLife() {
       : `<button class="task-check" type="button" aria-pressed="${done}"
           aria-label="${done ? '撤销完成' : '直接完成'}：${escapeHtml(task.title)}"
           data-action="${done ? 'reopen-node' : 'complete-node'}" data-id="${task.id}">✓</button>`;
-    const triggerTag = autoTriggerLabel(task.autoTrigger);
     const chips = [
       repeat ? (task.isRoutine ? '<span class="chip">每日固定</span>' : '<span class="chip">可重复</span>') : '',
-      triggerTag ? `<span class="chip">${triggerTag}</span>` : '',
     ].join('');
     const scheduleControl = !done
       ? (scheduled.has(task.id)
@@ -2646,8 +2636,6 @@ window.WF_WORKSPACE.register(function createLife() {
     }
     el('nodeRoutineField').classList.toggle('hidden', isWrap || isDaily || !(isTask && el('nodeRepeat').value === 'daily'));
     el('nodeRoutine').disabled = modal.statusLocked;
-    el('nodeAutoTriggerField').classList.toggle('hidden', isWrap || !isTask);
-    el('nodeAutoTrigger').disabled = !isTask || modal.statusLocked;
 
     el('nodePointsLabel').textContent = `积分（${TRACK_LABELS[track]}）`;
     if (!isOngoingSel && !modal.pointsTouched) {
@@ -2740,7 +2728,6 @@ window.WF_WORKSPACE.register(function createLife() {
           : 10;
     el('nodeRepeat').value = node ? node.repeat : initialRepeat;
     el('nodeRoutine').checked = node ? node.isRoutine : false;
-    el('nodeAutoTrigger').value = node && node.kind === 'task' ? (node.autoTrigger || '') : '';
 
     if (!modal.lockParent) {
       el('nodeTrack').innerHTML = TREE_TRACKS.map((item) =>
@@ -2762,10 +2749,9 @@ window.WF_WORKSPACE.register(function createLife() {
       kind: kind === 'task' ? 'task' : 'goal',
       isOngoing: kind === 'ongoing',
       repeat: kind === 'task' ? el('nodeRepeat').value : 'once',
-      autoTrigger: kind === 'task' ? el('nodeAutoTrigger').value : '',
     };
     if (node.track !== 'daily') values.isRoutine = values.repeat === 'daily' && el('nodeRoutine').checked;
-    return Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== (node[key] ?? '')));
+    return Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== node[key]));
   }
 
   const nodeStructure = ['track', 'parentId', 'kind', 'status', 'repeat', 'isRoutine', 'isOngoing', 'routineUntil'];
@@ -2813,7 +2799,6 @@ window.WF_WORKSPACE.register(function createLife() {
         if (edits.points !== undefined) el('nodePoints').value = edits.points;
         if (edits.repeat) el('nodeRepeat').value = edits.repeat;
         if (edits.isRoutine !== undefined) el('nodeRoutine').checked = edits.isRoutine;
-        if (edits.autoTrigger !== undefined) el('nodeAutoTrigger').value = edits.autoTrigger;
         syncNodeForm();
       }
       if (keep) toast('请核对后再保存');
@@ -2851,7 +2836,6 @@ window.WF_WORKSPACE.register(function createLife() {
       isOngoing,
       points: isOngoing ? 0 : el('nodePoints').value,
       repeat: el('nodeRepeat').value,
-      autoTrigger: kind === 'task' ? el('nodeAutoTrigger').value : '',
     };
     const { track, parentId } = currentPlacement();
     const isDaily = track === 'daily';
@@ -2884,7 +2868,6 @@ window.WF_WORKSPACE.register(function createLife() {
           description: payload.description,
           points: payload.points,
           repeat: payload.repeat,
-          autoTrigger: payload.autoTrigger,
         });
         toast(`已加入 ${shortDate(modal.date)} 日常`);
       } else {
