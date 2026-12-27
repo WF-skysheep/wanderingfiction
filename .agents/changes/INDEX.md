@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-28 01:33 | `db` | `committed-local` | 清除 A 股模拟盘的账户、日志、简报与新闻四张专表和索引，旧库恢复时自动清理 | [2026-12-28-0133-purge-retired-simulator-data.md](./2026-12-28-0133-purge-retired-simulator-data.md) |
+| 2026-12-28 01:33 | `db` | `deployed-aliyun` | 清除 A 股模拟盘的账户、日志、简报与新闻四张专表和索引，旧库恢复时自动清理 | [2026-12-28-0133-purge-retired-simulator-data.md](./2026-12-28-0133-purge-retired-simulator-data.md) |
 | 2026-12-28 01:26 | `fullstack` | `deployed-aliyun` | 彻底移除 A 股模拟盘、日志与简报页面、交易接口和后台定时任务，保留历史数据 | [2026-12-28-0126-remove-a-share-simulator.md](./2026-12-28-0126-remove-a-share-simulator.md) |
 | 2026-12-23 21:12 | `fullstack` | `deployed-aliyun` | 按用户要求回退 P0 留存闭环改动（revert 16a4220），全站前后端与静态缓存号恢复至 dad4aed 版本并已上线阿里云 | [2026-12-23-2112-revert-p0-retention-release.md](./2026-12-23-2112-revert-p0-retention-release.md) |
 | 2026-12-23 17:26 | `fullstack` | `deployed-aliyun` | 上线 P0 留存闭环：邮件合并回访与每周流浪信笺、递笔邀棒与交接便签、写作练笔自动联动人生清单、云端阅读进度同步与段落击节 | [2026-12-23-1726-p0-retention-email-handoff-life-sync-reading-applause.md](./2026-12-23-1726-p0-retention-email-handoff-life-sync-reading-applause.md) |
