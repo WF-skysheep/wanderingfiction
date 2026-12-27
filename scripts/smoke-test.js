@@ -182,6 +182,36 @@ async function main() {
   }
   legacyDb.close();
 
+  const legacyTradeDb = openDatabase(path.join(tmpDir, 'wf-legacy-trade.db'));
+  legacyTradeDb.pragma('secure_delete = FAST');
+  legacyTradeDb.exec(`
+    CREATE TABLE trade_sim_accounts (key TEXT PRIMARY KEY);
+    CREATE TABLE trade_journal_days (data TEXT);
+    CREATE TABLE trade_market_briefs (data TEXT);
+    CREATE TABLE trade_report_news (date TEXT, data TEXT);
+    CREATE INDEX trade_report_news_date ON trade_report_news(date);
+    INSERT INTO trade_sim_accounts VALUES ('test');
+    INSERT INTO trade_journal_days VALUES ('journal');
+    INSERT INTO trade_market_briefs VALUES ('brief');
+    INSERT INTO trade_report_news VALUES ('2026-12-01', 'news');
+    CREATE TABLE trade_unrelated (data TEXT);
+    INSERT INTO trade_unrelated VALUES ('keep');
+    ANALYZE;
+  `);
+  for (let pass = 0; pass < 2; pass++) {
+    runMigrations(legacyTradeDb);
+    assert.deepEqual(legacyTradeDb.prepare(
+      "SELECT name FROM sqlite_master WHERE tbl_name GLOB 'trade_*'"
+    ).pluck().all(), ['trade_unrelated']);
+    assert.equal(legacyTradeDb.prepare('SELECT data FROM trade_unrelated').pluck().get(), 'keep');
+    assert.equal(legacyTradeDb.prepare(
+      "SELECT COUNT(*) FROM sqlite_stat1 WHERE tbl GLOB 'trade_*' AND tbl <> 'trade_unrelated'"
+    ).pluck().get(), 0);
+    assert.equal(legacyTradeDb.pragma('secure_delete', { simple: true }), 2);
+    assert.deepEqual(legacyTradeDb.pragma('foreign_key_check'), []);
+  }
+  legacyTradeDb.close();
+
   const legacyOutlineDb = openDatabase(path.join(tmpDir, 'wf-legacy-outline.db'));
   legacyOutlineDb.exec(`
     CREATE TABLE users (

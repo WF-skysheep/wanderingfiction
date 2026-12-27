@@ -71,6 +71,7 @@ function runMigrations(db) {
   ensureEmailAuthTables(db);
   ensurePracticeAndPerksTables(db);
   ensureOperationalIndexes(db);
+  dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
     DELETE FROM project_feedback_supports;
@@ -78,6 +79,19 @@ function runMigrations(db) {
     DELETE FROM messages WHERE kind = 'feedback';
   `);
   backfillHistoricalWritingAwards(db);
+}
+
+function dropRetiredTradeTables(db) {
+  // Restoring an older database can bring back the simulator's private tables.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name GLOB 'trade_*'").get()) return;
+  const sql = fs.readFileSync(path.join(__dirname, 'migrations', '003_retire_trade.sql'), 'utf8');
+  const previous = db.pragma('secure_delete', { simple: true });
+  try {
+    db.pragma('secure_delete = ON');
+    db.transaction(() => db.exec(sql)).immediate();
+  } finally {
+    db.pragma(`secure_delete = ${previous === 2 ? 'FAST' : previous}`);
+  }
 }
 
 function ensureCreatorCommunityTables(db) {
