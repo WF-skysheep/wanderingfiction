@@ -28,6 +28,11 @@ async function main() {
       await delay(50);
     }
     assert.ok(ready, 'test API did not start');
+    // These routes were mounted by server.js, outside createApp. Check the real entry point.
+    for (const [method, route] of [['GET', '/trade/api/briefs'], ['POST', '/trade/api/state'], ['POST', '/trade/api/order']]) {
+      const response = await fetch(base + route, { method });
+      assert.equal(response.status, 404, `${method} ${route} should stay offline`);
+    }
     for (const [model, cached] of [['chat', false], ['reasoner', false], ['deepseek-chat', true], ['deepseek-reasoner', true]]) {
       const response = await fetch(base + '/api/city-intro', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ city: '上海', model }) });
       assert.equal(response.status, 200);

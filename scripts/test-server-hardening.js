@@ -11,10 +11,6 @@ const { parseInteger, beijingDateKey } = require('../aliyun-backend/wf-shared');
 const { clientIp } = require('../aliyun-backend/rate-limit');
 const { getSiteKnowledge, decodeEntities } = require('../aliyun-backend/site-knowledge');
 const { extractOpenAIResponseText } = require('../aliyun-backend/ai-provider');
-const engine = require('../aliyun-backend/trade-engine');
-const market = require('../aliyun-backend/trade-market');
-const { closures, official } = require('../aliyun-backend/trade-news');
-const { createJournal } = require('../aliyun-backend/trade-journal');
 
 async function listen(app) {
   return new Promise((resolve, reject) => {
@@ -130,169 +126,6 @@ async function run() {
   );
   assert.equal(extractOpenAIResponseText({ output_text: '直接文本' }), '直接文本');
 
-  // 5. Trade engine & parser invariants
-  {
-    const account = engine.newAccount();
-    account.cash = 100_001;
-    account.lots.sh600036 = [{ date: '2026-12-01', shares: 100, cost: 30_000 }];
-    // Resting buy freezes exact 100,001 cents (99,500 + 500 commission + 1 transfer fee -> availableCash = 0)
-    account.orders.push({
-      id: 'a'.repeat(32),
-      symbol: 'sz000001',
-      name: '平安银行',
-      side: 'buy',
-      type: 'limit',
-      qty: 100,
-      limit: 995,
-      date: '2026-12-02',
-      time: '10:00:00',
-      status: engine.OPEN,
-      filled: 0,
-      value: 0,
-      fees: 0,
-    });
-    const quote = {
-      symbol: 'sh600036',
-      name: '招商银行',
-      board: '主板',
-      stock: true,
-      price: 300,
-      prev: 300,
-      open: 300,
-      upper: 330,
-      lower: 270,
-      bids: [[300, 1]],
-      asks: [[301, 1000]],
-      date: '2026-12-02',
-      time: '10:05:00',
-      tick: '20261202100500',
-    };
-    const stamp = { date: '2026-12-02', time: '10:05:00', hhmm: 1005, now: Date.now() };
-    engine.place(account, { id: 'b'.repeat(32), side: 'sell', type: 'limit', qty: 100, price: 300 }, quote, stamp, false);
-    const pub = engine.publicAccount(account, '2026-12-02');
-    assert.ok(pub.cash >= 0, `cash must never go negative, got ${pub.cash}`);
-    assert.ok(pub.available >= 0, `available cash must never violate resting buy fundsHeld, got ${pub.available}`);
-  }
-
-  {
-    // 40-stock cap counts resting buy orders
-    const account = engine.newAccount();
-    account.cash = 100_000_000;
-    for (let i = 0; i < 40; i++) {
-      const sym = `sh600${String(i).padStart(3, '0')}`;
-      account.orders.push({
-        id: String(i).padStart(32, '0'),
-        symbol: sym,
-        name: sym,
-        side: 'buy',
-        type: 'limit',
-        qty: 100,
-        limit: 1000,
-        date: '2026-12-02',
-        time: '10:00:00',
-        status: engine.OPEN,
-        filled: 0,
-        value: 0,
-        fees: 0,
-      });
-    }
-    // Keep open count below 30 by converting 20 into held lots + 20 resting buys = 40 distinct symbols
-    account.orders.splice(0, 20);
-    for (let i = 0; i < 20; i++) {
-      account.lots[`sh600${String(i).padStart(3, '0')}`] = [{ date: '2026-12-01', shares: 100, cost: 100_000 }];
-    }
-    const quote41 = {
-      symbol: 'sh600999',
-      name: '测试41',
-      board: '主板',
-      stock: true,
-      price: 1000,
-      prev: 1000,
-      open: 1000,
-      upper: 1100,
-      lower: 900,
-      bids: [[999, 1000]],
-      asks: [[1001, 1000]],
-      date: '2026-12-02',
-      time: '10:05:00',
-      tick: '20261202100500',
-    };
-    assert.throws(
-      () => engine.place(account, { id: 'c'.repeat(32), side: 'buy', type: 'limit', qty: 100, price: 998 }, quote41, { date: '2026-12-02', time: '10:05:00', hhmm: 1005 }, false),
-      /40/
-    );
-  }
-
-  // parseQuote rejects 00000000000000 timestamp; parseMinutes rejects non-4-digit labels
-  const fakeParts = new Array(65).fill('');
-  fakeParts[1] = '测试股';
-  fakeParts[2] = '600036';
-  fakeParts[3] = '35.00';
-  fakeParts[30] = '00000000000000';
-  fakeParts[61] = 'GP-A';
-  assert.equal(market.parseQuote('sh600036', fakeParts), null);
-  assert.deepEqual(market.parseMinutes(['abc 10.00 100 1000', '930 10.00 100 1000', '0930 10.00 100 1000'], 100).length, 1);
-
-  // trade-news cross-year holiday parsing & malformed href survival
-  const holidayHtml = '<strong>2026年休市安排</strong><table><tr><td>12月30日（周三）至1月2日（周六）休市</td></tr></table>';
-  assert.deepEqual(closures(holidayHtml, '2026'), [['2026-12-30', '2027-01-02']]);
-  const officialHtml = `
-    <li><a href="http://[::1">坏链接公告</a> 2026-12-02</li>
-    <li><a href="/news/valid.html">正常流动性公告</a> 2026-12-02</li>
-  `;
-  const parsedOfficial = official({ name: '测试源', category: '流动性', url: 'https://www.pbc.gov.cn/index.html' }, officialHtml);
-  assert.equal(parsedOfficial.length, 1);
-  assert.equal(parsedOfficial[0].title, '正常流动性公告');
-
-  // trade-journal closeLive ignores dormant zero-position accounts & review defers when index/fill price lags
-  {
-    const jDb = openDatabase(path.join(tmpDir, 'journal.db'));
-    jDb.exec(`CREATE TABLE trade_sim_accounts (
-      key TEXT NOT NULL, mode TEXT NOT NULL, data TEXT NOT NULL,
-      pending INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0,
-      PRIMARY KEY (key, mode)
-    );`);
-    const dormantAccount = {
-      cash: 1_000_000,
-      lots: {},
-      orders: [{ id: '1'.repeat(32), symbol: 'sh600036', date: '2026-11-01', time: '10:00:00', status: 'filled', side: 'buy', qty: 100, filled: 100 }],
-      fills: [],
-      liquidity: {},
-      cursor: null,
-    };
-    const holderAccount = {
-      cash: 500_000,
-      lots: { sh600036: [{ date: '2026-11-01', shares: 100, cost: 350_000 }] },
-      orders: [],
-      fills: [],
-      liquidity: {},
-      cursor: null,
-    };
-    jDb.prepare("INSERT INTO trade_sim_accounts (key, mode, data, pending) VALUES (?, 'live', ?, 0)").run('dormant', JSON.stringify(dormantAccount));
-    jDb.prepare("INSERT INTO trade_sim_accounts (key, mode, data, pending) VALUES (?, 'live', ?, 0)").run('holder', JSON.stringify(holderAccount));
-
-    const laggingFeed = {
-      async daily() {
-        return [{ date: '2026-12-01', open: 3400, close: 3500, high: 3550, low: 3380, volume: 100000 }];
-      },
-    };
-    const journal = createJournal(jDb, laggingFeed);
-    journal.closeLive('2026-12-02', true);
-    assert.equal(jDb.prepare("SELECT COUNT(*) AS c FROM trade_journal_days WHERE key='dormant' AND date='2026-12-02'").get().c, 0);
-    assert.equal(jDb.prepare("SELECT COUNT(*) AS c FROM trade_journal_days WHERE key='holder' AND date='2026-12-02'").get().c, 1);
-
-    await journal.review();
-    const rowAfterLag = jDb.prepare("SELECT reviewed, retry_count, next_retry_at FROM trade_journal_days WHERE key='holder' AND date='2026-12-02'").get();
-    assert.equal(rowAfterLag.reviewed, 0, 'review must not finalize when MARKET_INDEX daily close for date is not yet published');
-    assert.equal(rowAfterLag.retry_count, 1);
-    assert.ok(rowAfterLag.next_retry_at > Date.now());
-
-    // EXPLAIN QUERY PLAN on trade_journal_days review queue
-    const plan = jDb.prepare('EXPLAIN QUERY PLAN SELECT key,mode,run,date,data,retry_count FROM trade_journal_days WHERE ready=1 AND reviewed=0 AND next_retry_at<=? ORDER BY date DESC LIMIT 80').all(Date.now());
-    assert.ok(plan.some((p) => String(p.detail).includes('trade_journal_review_queue')), `expected trade_journal_review_queue index: ${JSON.stringify(plan)}`);
-    jDb.close();
-  }
-
   // HTTP server integration hardening tests
   let aiDraftCalls = 0;
   let aiOpeningCalls = 0;
@@ -331,7 +164,7 @@ async function run() {
   const { server, baseUrl } = await listen(app);
 
   try {
-    // 6. Auth P0 & validation hardening
+    // 5. Auth P0 & validation hardening
     const adminCandidate = await registerAndLogin(baseUrl, 'admin', 'secret123');
     assert.equal(adminCandidate.roleOnRegister, 'user', 'public registration of admin must never grant admin role');
     assert.equal(adminCandidate.user.role, 'user');
@@ -379,7 +212,7 @@ async function run() {
     });
     assert.equal(ghostLogin.response.status, 401);
 
-    // 7. CSRF & Cache-Control & Android compatibility
+    // 6. CSRF & Cache-Control & Android compatibility
     assert.equal(adminMe.response.headers.get('cache-control'), 'no-store');
     assert.equal(
       (await request(baseUrl, '/wf/api/auth/logout', {
@@ -447,7 +280,7 @@ async function run() {
     });
     assert.equal(androidStyleDelete.response.status, 200);
 
-    // 8. Assistant currentTitle server-resolution & non-caching of fallback
+    // 7. Assistant currentTitle server-resolution & non-caching of fallback
     const ask1 = await request(baseUrl, '/wf/api/assistant/chat', {
       method: 'POST',
       body: {
@@ -473,7 +306,7 @@ async function run() {
     assert.equal(askFallback2.data.cached, false, 'fallback responses must never be cached');
     assert.equal(assistantCalls, 3);
 
-    // 9. POST /wf/api/projects with edited AI draft does NOT re-call AI, and writes effective_chars
+    // 8. POST /wf/api/projects with edited AI draft does NOT re-call AI, and writes effective_chars
     const projRes = await request(baseUrl, '/wf/api/projects', {
       method: 'POST',
       headers: { Cookie: alice.cookie },
@@ -508,7 +341,7 @@ async function run() {
       body: { content: '波涛在甲板下发出回声。'.repeat(50) }, // 550 effective chars -> unlocks words_500
     })).response.status, 200);
 
-    // 10. Non-admin creator cannot delete multi-author project
+    // 9. Non-admin creator cannot delete multi-author project
     assert.equal(
       (await request(baseUrl, `/wf/api/projects/${projectId}`, {
         method: 'DELETE',
@@ -517,7 +350,7 @@ async function run() {
       409
     );
 
-    // 11. Worldbook write/delete/attach/proposal routes are retired (410) & archive is strictly owner-only (403 for others)
+    // 10. Worldbook write/delete/attach/proposal routes are retired (410) & archive is strictly owner-only (403 for others)
     const wbId = 'hardening-legacy-wb';
     const entryId = 'hardening-legacy-entry';
     const seedTs = '2026-12-06 01:00:00';
@@ -597,7 +430,7 @@ async function run() {
     assert.equal(afterDelProj.response.status, 200);
     assert.ok(afterDelProj.data.project.legacyWorldbookNote.includes('删除账号前应先固化到项目'));
 
-    // 12. GET /writing-awards/me and GET /community/creators/:id are strictly read-only (do NOT swallow unlock notifications)
+    // 11. GET /writing-awards/me and GET /community/creators/:id are strictly read-only (do NOT swallow unlock notifications)
     const carol = await registerAndLogin(baseUrl, 'carol_h');
     db.prepare(
       'INSERT INTO continuations (id, project_id, author_id, content, effective_chars, seq, created_at) VALUES (?, ?, ?, ?, ?, 99, ?)'
@@ -617,7 +450,7 @@ async function run() {
       'GET /community/creators/:id must not mutate creator_writing_awards'
     );
 
-    // 13. POST /draft cannot resurrect expired writer lock
+    // 12. POST /draft cannot resurrect expired writer lock
     assert.equal((await request(baseUrl, `/wf/api/projects/${projectId}/claim`, { method: 'POST', headers: { Cookie: alice.cookie } })).response.status, 200);
     db.prepare("UPDATE projects SET claimed_at = '2020-01-01 00:00:00' WHERE id = ?").run(projectId);
     const staleDraft = await request(baseUrl, `/wf/api/projects/${projectId}/draft`, {
@@ -627,7 +460,7 @@ async function run() {
     });
     assert.equal(staleDraft.response.status, 409, 'draft save must release expired lock and reject with 409');
 
-    // 14. Project completion idempotency
+    // 13. Project completion idempotency
     const complete1 = await request(baseUrl, `/wf/api/projects/${projectId}/complete`, {
       method: 'POST',
       headers: { Cookie: alice.cookie },
@@ -642,7 +475,7 @@ async function run() {
     assert.equal(complete2.data.alreadyCompleted, true);
     assert.equal(db.prepare('SELECT COUNT(*) AS c FROM messages').get().c, msgCountAfterFirstComplete, 'duplicate complete must not spam notifications');
 
-    // 15. PACA score drop clears stale claimed award timestamp
+    // 14. PACA score drop clears stale claimed award timestamp
     const pacaDate = beijingDateKey();
     const setAwards = await request(baseUrl, `/wf/api/paca/days/${pacaDate}/awards`, {
       method: 'POST',
@@ -677,7 +510,7 @@ async function run() {
     const pacaDayRow = db.prepare('SELECT claimed_80_at FROM paca_days WHERE owner_id = ? AND plan_date = ?').get(alice.user.id, pacaDate);
     assert.equal(pacaDayRow.claimed_80_at, null, 'lowering PACA score below threshold must clear stale claimed_80_at');
 
-    // 16. EXPLAIN QUERY PLAN checks for key optimized queries
+    // 15. EXPLAIN QUERY PLAN checks for key optimized queries
     const summaryPlan = db.prepare(`EXPLAIN QUERY PLAN
       WITH paged AS (
         SELECT p.id, p.is_pinned, p.pinned_at, p.updated_at
@@ -705,7 +538,7 @@ async function run() {
       `paca archive should use idx_paca_days_owner_date: ${JSON.stringify(pacaPlan)}`
     );
 
-    // 17. Backup script verification (with quick_check)
+    // 16. Backup script verification (with quick_check)
     const backupDir = path.join(tmpDir, 'backups');
     const backupOut = execFileSync(process.execPath, [path.resolve(__dirname, '../aliyun-backend/backup-db.js')], {
       env: { ...process.env, WF_DB_PATH: dbPath, WF_BACKUP_DIR: backupDir, WF_ENV_FILE: path.join(tmpDir, 'unused.env') },

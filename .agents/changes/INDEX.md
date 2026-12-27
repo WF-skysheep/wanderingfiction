@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 01:26 | `fullstack` | `committed-local` | 彻底移除 A 股模拟盘、日志与简报页面、交易接口和后台定时任务，保留历史数据 | [2026-12-28-0126-remove-a-share-simulator.md](./2026-12-28-0126-remove-a-share-simulator.md) |
 | 2026-12-23 21:12 | `fullstack` | `deployed-aliyun` | 按用户要求回退 P0 留存闭环改动（revert 16a4220），全站前后端与静态缓存号恢复至 dad4aed 版本并已上线阿里云 | [2026-12-23-2112-revert-p0-retention-release.md](./2026-12-23-2112-revert-p0-retention-release.md) |
 | 2026-12-23 17:26 | `fullstack` | `deployed-aliyun` | 上线 P0 留存闭环：邮件合并回访与每周流浪信笺、递笔邀棒与交接便签、写作练笔自动联动人生清单、云端阅读进度同步与段落击节 | [2026-12-23-1726-p0-retention-email-handoff-life-sync-reading-applause.md](./2026-12-23-1726-p0-retention-email-handoff-life-sync-reading-applause.md) |
 | 2026-12-22 17:04 | `android` | `deployed-aliyun` | Android 1.1.31 修复绑定后返回、账号切换与草稿隔离，清理 20 条告警并补齐单元和设备回归，稳定小说浏览器测试 | [2026-12-22-1704-android-session-regression-1131.md](./2026-12-22-1704-android-session-regression-1131.md) |

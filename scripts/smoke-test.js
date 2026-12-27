@@ -64,8 +64,6 @@ async function main() {
     assert.ok(html.includes('src="./site-config.js?v=8"'), `${fileName} 跳到正文脚本缓存号不一致`);
     assert.ok(html.includes('site-assistant.css') && html.includes('src="./site-assistant.js?v=reply3"'), `${fileName} 助手页面标题脚本版本不一致`);
     assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
-    assert.ok(html.includes('site-tokens.css'), `${fileName} 缺少全站设计令牌`);
-    assert.ok(html.includes('site-ui.css'), `${fileName} 缺少统一界面样式`);
     assert.ok(html.includes('src="./site-notices.js?v=entry14"'), `${fileName} 账号恢复脚本缓存号不一致`);
     assert.ok(html.includes('src="./site-notice-targets.js?v=1"') &&
       html.indexOf('site-notice-targets.js') < html.indexOf('site-notices.js'), `${fileName} 通知定位脚本顺序不一致`);
@@ -82,8 +80,6 @@ async function main() {
     }
     assert.doesNotMatch(html, /site-(?:flow|theme|art)\.(?:css|js)/, `${fileName} 加载了后续版本的界面资源`);
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:library\.html|keeper\.html|tavern-login\.html|www\.wanderingfiction\.xyz)/, `${fileName} 包含已下线功能的入口`);
-    assert.doesNotMatch(html, /href\s*=\s*["'][^"']*(?:^|\/)trade(?:\/|["'])/i, `${fileName} 不应包含 A 股模拟盘可见入口`);
-    assert.doesNotMatch(html, /A\s*股模拟盘/, `${fileName} 不应展示 A 股模拟盘入口文案`);
     assert.doesNotMatch(html, /href\s*=\s*["'][^"']*worldbook\.html/i, `${fileName} 不应包含流浪世界书公开入口`);
     assert.doesNotMatch(html, /流浪世界书/, `${fileName} 不应展示流浪世界书公开入口文案`);
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
@@ -119,7 +115,6 @@ async function main() {
   assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry14"'), '归档页账号恢复脚本缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-notice-targets.js?v=1"'), '归档页缺少通知定位脚本');
   assert.ok(archiveHtml.includes('name="robots" content="noindex, nofollow"'), 'worldbook.html 归档页缺少防收录 meta');
-  assert.ok(archiveHtml.includes('site-tokens.css'), 'worldbook.html 缺少全站设计令牌');
   assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');
   assert.doesNotMatch(archiveHtml, /<nav class="home-nav"[\s\S]*?worldbook\.html[\s\S]*?<\/nav>/i, 'worldbook.html 顶部导航不应再列出流浪世界书');
   const siteKnowledge = getSiteKnowledge(siteRoot, { forceRefresh: true });
@@ -135,33 +130,23 @@ async function main() {
     assert.ok(bytes.length < maxBytes, `${name} 超出首屏体积预算`);
   }
   assert.ok(fs.statSync(path.join(siteRoot, 'site-ui.css')).size < 8 * 1024);
-  // 全站唯一令牌源：trade 子站也必须加载
   const tokenSheet = fs.readFileSync(path.join(siteRoot, 'site-tokens.css'), 'utf8');
   assert.ok(tokenSheet.includes('--wf-primary:'), '令牌源缺少主强调色定义');
-  for (const tradePage of ['trade/index.html', 'trade/reports.html']) {
-    const tradeHtml = fs.readFileSync(path.join(siteRoot, tradePage), 'utf8');
-    assert.ok(tradeHtml.includes('site-tokens.css'), `${tradePage} 缺少全站设计令牌`);
-    assert.ok(tradeHtml.includes('data-wf-page="trade"'), `${tradePage} 缺少页面界面标识`);
-    assert.ok(tradeHtml.includes('id="main"'), `${tradePage} 缺少 main 地标`);
-    assert.ok(tradeHtml.includes('class="skip-link"'), `${tradePage} 缺少跳转正文链接`);
-    assert.ok(tradeHtml.includes('meta name="description"'), `${tradePage} 缺少页面描述`);
-    assert.ok(tradeHtml.includes('name="robots" content="noindex, nofollow"'), `${tradePage} 缺少防收录 meta`);
-    const tradeNavMatch = tradeHtml.match(/<nav class="home-nav trade-nav"[\s\S]*?<\/nav>/);
-    assert.ok(tradeNavMatch, `${tradePage} 缺少主站导航栏`);
-    assert.doesNotMatch(tradeNavMatch[0], /A\s*股模拟盘/, `${tradePage} 主站导航栏不应列出 A 股模拟盘`);
-    assert.doesNotMatch(tradeNavMatch[0], /流浪世界书|worldbook\.html/i, `${tradePage} 主站导航栏不应列出流浪世界书`);
-  }
-  // 所有落地页共用同一份动效；PACA 旧址直接跳转，无可见页面。
-  for (const page of [...mainPages, 'worldbook.html', 'trade/index.html', 'trade/reports.html']) {
+  assert.ok(!fs.existsSync(path.join(siteRoot, 'trade')), '已下线的模拟盘目录不应重新发布');
+  // PACA 旧址只跳转到清单，其余页面共用同一版基础样式。
+  for (const page of [...mainPages, 'worldbook.html']) {
     const html = fs.readFileSync(path.join(siteRoot, page), 'utf8');
-    const prefix = page.startsWith('trade/') ? '../' : './';
-    assert.equal(html.match(/site-motion\.css/g)?.length, 1, `${page} 需要一份公共动效`);
-    assert.ok(html.includes(`href="${prefix}site-motion.css?v=20261218-flow1"`), `${page} 动效路径或缓存版本不一致`);
+    assert.doesNotMatch(html, /(?:href|src)\s*=\s*["'](?:[^"']*\/)?trade(?:[/?#"'\s])/i, `${page} 不应引用模拟盘`);
+    assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
+    for (const sheet of ['site-tokens', 'site-ui', 'site-motion']) {
+      assert.equal(html.split(sheet + '.css').length, 2, `${page} 应加载一份 ${sheet}.css`);
+      assert.ok(html.includes(`href="./${sheet}.css?v=20261228-main1"`), `${page} 的 ${sheet}.css 路径或缓存版本不一致`);
+    }
   }
   // 断点收敛：全站仅保留 660 / 720 / 940 / 1160 四档
   const styleFiles = [
     'site-ui.css', 'site-motion.css', 'site-writing.css', 'home.css', 'wf.css', 'worldbook.css', 'life.css', 'practice.css',
-    'site-assistant.css', 'trade/trade.css', 'trade/reports.css',
+    'site-assistant.css',
   ];
   const allowedBreakpoints = new Set(['660', '720', '940', '1160']);
   for (const styleFile of styleFiles) {

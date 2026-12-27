@@ -1,4 +1,4 @@
-/* 沿用小说页的两层入场。只动稳定容器，不给列表行、行情或消息刷新挂动画。 */
+/* 沿用小说页的两层入场。只动稳定容器，不给列表行或消息刷新挂动画。 */
 @keyframes wfPageIn {
   from { opacity: .96; transform: translateY(var(--wf-page-rise)); }
   to { opacity: 1; transform: none; }
@@ -40,9 +40,8 @@
 
   body[data-wf-page] :where(
     .writing-banner, .writing-page-banner, .card, .auth-gate,
-    .award-strip, .creator-workspace, #appShell, .tab-panel, .research-view
-  ),
-  body[data-wf-page="trade"] .workspace .panel {
+    .award-strip, .creator-workspace, #appShell, .tab-panel
+  ) {
     animation: wfCardUp var(--wf-entry-time) ease-out;
   }
 
@@ -67,7 +66,7 @@
   }
 
   /* 使用独立的 translate，不覆盖已有的图标定位或旋转。 */
-  body[data-wf-page] :is(button, .btn, .home-brand, .home-nav a, .home-action, .home-button, .research-link):not(:where(.heatmap-cell, .project-brief)) {
+  body[data-wf-page] :is(button, .btn, .home-brand, .home-nav a, .home-action, .home-button):not(:where(.heatmap-cell, .project-brief)) {
     transition:
       translate var(--wf-dur-fast) var(--wf-ease),
       background-color var(--wf-dur-base) ease,
@@ -77,12 +76,12 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    body[data-wf-page] :is(button, .btn, .home-button, .home-action, .research-link):hover:not(:disabled, [aria-disabled="true"], .heatmap-cell, .project-brief) {
+    body[data-wf-page] :is(button, .btn, .home-button, .home-action):hover:not(:disabled, [aria-disabled="true"], .heatmap-cell, .project-brief) {
       translate: 0 -1px;
     }
   }
 
-  body[data-wf-page] :is(button, .btn, .home-brand, .home-nav a, .home-action, .home-button, .research-link):active:not(:disabled, [aria-disabled="true"], .heatmap-cell, .project-brief) {
+  body[data-wf-page] :is(button, .btn, .home-brand, .home-nav a, .home-action, .home-button):active:not(:disabled, [aria-disabled="true"], .heatmap-cell, .project-brief) {
     translate: 0 1px;
     transition-duration: 80ms;
   }

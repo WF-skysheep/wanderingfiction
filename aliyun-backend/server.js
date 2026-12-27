@@ -13,7 +13,6 @@ const {
   resolveDeepSeekReasoningEffort,
 } = require('./ai-provider');
 const { createRateLimiter } = require('./rate-limit');
-const { createTradeRouter } = require('./trade-app');
 
 const PORT = Number(process.env.PORT || process.env.ALIYUN_API_PORT || 8788);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -66,12 +65,8 @@ const app = createApp({
   siteRoot: process.env.WF_SITE_ROOT || path.resolve(__dirname, '..'),
 });
 
-
 // 城市介绍无需登录却会消耗上游 API 额度，按 IP 限流防刷。
 const cityIntroLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20, message: '请求过于频繁，请稍后再试' });
-
-const tradeRouter = createTradeRouter({ db });
-app.use('/trade/api', tradeRouter);
 
 app.get('/health', (_req, res) => {
   try {
@@ -179,11 +174,6 @@ function gracefulShutdown(signal, exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[ALIYUN BACKEND] received ${signal}, shutting down...`);
-  try {
-    tradeRouter.stop?.();
-  } catch (err) {
-    console.error('[ALIYUN BACKEND] tradeRouter.stop failed:', err);
-  }
   const forceCloseTimer = setTimeout(() => {
     if (typeof server.closeAllConnections === 'function') {
       server.closeAllConnections();

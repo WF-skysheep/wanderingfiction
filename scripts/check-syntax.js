@@ -12,11 +12,10 @@ const JS_DIRECTORIES = [
   'aliyun-backend',
   'aliyun-backend/routes',
   'aliyun-backend/deploy',
-  'trade',
   'scripts',
   '.agents/skills/agent-change-log/scripts',
 ];
-const HTML_DIRECTORIES = ['.', 'trade'];
+const HTML_DIRECTORIES = ['.'];
 const EXTENSIONS = new Set(['.js', '.cjs', '.mjs']);
 
 function collectFiles(dirs, predicate) {

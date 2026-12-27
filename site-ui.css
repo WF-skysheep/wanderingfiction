@@ -23,7 +23,7 @@
   color: #fff8f0;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) {
+:root body[data-wf-page] {
   color: var(--wf-ui-text);
   background-color: var(--wf-ui-bg);
   font-family: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -56,16 +56,16 @@ body[data-wf-page]:not([data-wf-page="trade"]) {
 }
 
 /* 旧版残留伪元素，内容为空，直接隐藏即可，无需 !important */
-body[data-wf-page]:not([data-wf-page="trade"])::after {
+:root body[data-wf-page]::after {
   display: none;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn, input, select, textarea) {
+:root body[data-wf-page] :where(button, .btn, input, select, textarea) {
   font: inherit;
   letter-spacing: 0;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
+:root body[data-wf-page] :where(button, .btn) {
   min-height: 36px;
   border-radius: var(--wf-radius-sm);
   padding: 8px 13px;
@@ -73,17 +73,17 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
   line-height: 1.2;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(input, select, textarea) {
+:root body[data-wf-page] :where(input, select, textarea) {
   border-radius: var(--wf-radius-sm);
   border-color: var(--wf-ui-border-strong);
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn, input, select, textarea):focus-visible {
+:root body[data-wf-page] :where(button, .btn, input, select, textarea):focus-visible {
   outline: 2px solid var(--wf-ui-primary-ink);
   outline-offset: 2px;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(
+:root body[data-wf-page] :where(
   .top-strip,
   .strip-col,
   .tile,
@@ -106,14 +106,14 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
   backdrop-filter: none;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(.brand h1, .hero h1, .top h1, h1.title) {
+:root body[data-wf-page] :where(.brand h1, .hero h1, .top h1, h1.title) {
   margin-bottom: 6px;
   font-family: "Songti SC", "Noto Serif SC", "STSong", Georgia, "Source Han Serif SC", "Noto Serif CJK SC", "SimSun", "NSimSun", serif;
   font-size: 28px;
   line-height: 1.15;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(.eyebrow, .kicker, .module-kicker) {
+:root body[data-wf-page] :where(.eyebrow, .kicker, .module-kicker) {
   color: var(--wf-ui-gold);
   font-size: 11px;
   font-weight: 700;
@@ -121,22 +121,22 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(.eyebrow, .kicker, .module
   text-transform: uppercase;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(.muted, .desc, .meta) {
+:root body[data-wf-page] :where(.muted, .desc, .meta) {
   color: var(--wf-ui-muted);
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(.icon-button, .wf-icon-button) {
+:root body[data-wf-page] :where(.icon-button, .wf-icon-button) {
   width: 36px;
   min-width: 36px;
   height: 36px;
   padding: 0;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) .tile .btn {
+:root body[data-wf-page] .tile .btn {
   border-radius: var(--wf-radius-sm);
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
+:root body[data-wf-page] .wfai-icon-button {
   width: 34px;
   min-width: 34px;
   height: 34px;
@@ -146,18 +146,18 @@ body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
   font-size: 20px;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) .wfai-input,
-body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
+:root body[data-wf-page] .wfai-input,
+:root body[data-wf-page] .wfai-send {
   border-radius: var(--wf-radius-sm);
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
+:root body[data-wf-page] .wfai-send {
   min-height: 42px;
   padding: 0;
   font-size: 20px;
 }
 
-body[data-wf-page]:not([data-wf-page="trade"]) :where(
+:root body[data-wf-page] :where(
   .tile,
   .book-item,
   .project-brief,
@@ -172,31 +172,31 @@ body[data-wf-page]:not([data-wf-page="trade"]) :where(
 }
 
 @media (max-width: 660px) {
-  /* 移动端触控目标统一不低于 44px（与导航、trade 子站一致） */
-  body[data-wf-page]:not([data-wf-page="trade"]) :where(button, .btn) {
+  /* 移动端触控目标统一不低于 44px */
+  :root body[data-wf-page] :where(button, .btn) {
     min-height: 44px;
   }
 
-  body[data-wf-page]:not([data-wf-page="trade"]) :where(.icon-button, .wf-icon-button) {
+  :root body[data-wf-page] :where(.icon-button, .wf-icon-button) {
     width: 44px;
     min-width: 44px;
     height: 44px;
   }
 
   /* AI 助手面板内控件：移动端触控目标统一到 44px */
-  body[data-wf-page]:not([data-wf-page="trade"]) .wfai-icon-button {
+  :root body[data-wf-page] .wfai-icon-button {
     width: 44px;
     min-width: 44px;
     height: 44px;
     min-height: 44px;
   }
 
-  body[data-wf-page]:not([data-wf-page="trade"]) .wfai-send {
+  :root body[data-wf-page] .wfai-send {
     min-height: 44px;
     width: 44px;
   }
 
-  body[data-wf-page]:not([data-wf-page="trade"]) :where(.brand h1, .hero h1, .top h1, h1.title) {
+  :root body[data-wf-page] :where(.brand h1, .hero h1, .top h1, h1.title) {
     font-size: 26px;
   }
 }

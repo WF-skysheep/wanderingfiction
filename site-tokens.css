@@ -101,15 +101,9 @@
   --wf-paca-check-soft:  rgba(220, 118, 147, 0.14);
   --wf-paca-award:       #dfb560;
   --wf-paca-award-soft:  rgba(223, 181, 96, 0.14);
-
-  /* ── A 股涨跌习惯色（领域契约，红涨绿跌，不可统一为全站朱砂） ── */
-  --wf-market-rise:      #f25c62;
-  --wf-market-rise-soft: rgba(242, 92, 98, 0.16);
-  --wf-market-fall:      #29c78f;
-  --wf-market-fall-soft: rgba(41, 199, 143, 0.15);
 }
 
-/* 主站的两套阅读配色。账盘和其它未声明阅读配色的页面继续沿用默认值。 */
+/* 未声明阅读配色的页面沿用默认值。 */
 :root[data-appearance] {
   --wf-bg: #101216;
   --wf-bg-elevated: #14171b;
