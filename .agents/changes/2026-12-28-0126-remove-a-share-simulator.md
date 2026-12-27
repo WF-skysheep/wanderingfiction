@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-28 01:26:38 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "0ce05c2"
 summary: "彻底移除 A 股模拟盘、日志与简报页面、交易接口和后台定时任务，保留历史数据"
 files_changed:
@@ -62,7 +62,9 @@ files_changed:
 
 - `git diff HEAD --check`、`npm run check`（63 个 JS 文件、2 段内联脚本）、`npm test`（14 组）、`npm run test:ui`（6 组）全部通过。
 - 隔离空库启动 `server.js`，逐一核对 13 个原接口均返回 404，未创建 `trade_*` 表或索引，正常退出。
-- 当前为 `committed-local`，基于 `0ce05c2`。先推送 GitHub main，再按清单发布至阿里云并记录验收。
+- `deployed-aliyun`。代码提交 `99cda74` 已先推送 GitHub 并核对 `origin/main`，再将该提交中的 16 个修改文件发至 `39.97.40.93:/var/www/wanderingfiction`，移出 15 个退役文件并重载 PM2 的 `wanderingfiction-api`。原进程已退出，新进程健康。上线前核实服务器文件来源，旧 README 和后端回归脚本分别对应 `381a1ad` 与 `156af3a`，原服务器无 `scripts/test-site-ui.js`。上线后 SHA-256 全部匹配，`trade/` 和退役文件均已移出站点。回滚文件存于 `/home/tianyang/backups/wf-retire-99cda74.KecDQJFY/before`，无数据库副本。
+- 公网 40 项核对全部通过。原 `/trade`、`/trade/`、两个 HTML、六个带版本的 JS/CSS、www 旧址及 `api.wanderingfiction.xyz/trade/api/` 下原 13 个接口均为 404。首页、五个主站页面及旧 PACA 跳转页、三份新版 CSS 与 Git 一致。两处健康检查正常，助手索引仍为 4 页。发布前后只读核对三表行数一致，保留 81 条历史简报。
+- Chrome 使用现有真实登录会话只读检查首页主导航、小说页和账号菜单，原模拟盘收藏地址显示 404。未操作作品或评论，未产生测试内容。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
