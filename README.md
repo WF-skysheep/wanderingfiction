@@ -1,5 +1,11 @@
 # WanderingFiction
 
+[WF 品牌构建路径 · v1.0](./docs/brand/wf-roadmap-v1.md)
+
+WF 以流浪小说为核心，给每个人留下用自己的方式理解和使用 WF 的空间。
+
+## 技术概览
+
 静态前端页面 + 阿里云 Node/SQLite 后端。
 
 ## 项目结构

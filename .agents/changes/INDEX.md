@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 02:08 | `tooling` | `committed-local` | 保存《WF 品牌构建路径》v1.0 完整讨论原文，在 README 顶部提供固定入口，仅更新仓库文档 | [2026-12-28-0208-wf-brand-roadmap-v1.md](./2026-12-28-0208-wf-brand-roadmap-v1.md) |
 | 2026-12-28 01:33 | `db` | `deployed-aliyun` | 清除 A 股模拟盘的账户、日志、简报与新闻四张专表和索引，旧库恢复时自动清理 | [2026-12-28-0133-purge-retired-simulator-data.md](./2026-12-28-0133-purge-retired-simulator-data.md) |
 | 2026-12-28 01:26 | `fullstack` | `deployed-aliyun` | 彻底移除 A 股模拟盘、日志与简报页面、交易接口和后台定时任务，保留历史数据 | [2026-12-28-0126-remove-a-share-simulator.md](./2026-12-28-0126-remove-a-share-simulator.md) |
 | 2026-12-23 21:12 | `fullstack` | `deployed-aliyun` | 按用户要求回退 P0 留存闭环改动（revert 16a4220），全站前后端与静态缓存号恢复至 dad4aed 版本并已上线阿里云 | [2026-12-23-2112-revert-p0-retention-release.md](./2026-12-23-2112-revert-p0-retention-release.md) |
