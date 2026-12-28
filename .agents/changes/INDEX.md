@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 18:34 | `fullstack` | `committed-local` | 无用之物增加本机暂存、草稿找回与空页征集票根 | [2026-12-28-1834-wf-things-recovery.md](./2026-12-28-1834-wf-things-recovery.md) |
 | 2026-12-28 18:21 | `fullstack` | `committed-local` | 收起书架查找和筛选，保留短句与常用入口 | [2026-12-28-1821-wf-quiet-shelf.md](./2026-12-28-1821-wf-quiet-shelf.md) |
 | 2026-12-28 18:15 | `deploy` | `deployed-aliyun` | 上线独立阅读页与首期开篇保留，验收真实账号授权和撤回 | [2026-12-28-1815-wf-opening-live.md](./2026-12-28-1815-wf-opening-live.md) |
 | 2026-12-28 18:12 | `fullstack` | `committed-local` | 保留可撤回的第一期开篇，公开链接只显示获授权的内容 | [2026-12-28-1812-wf-retain-first-opening.md](./2026-12-28-1812-wf-retain-first-opening.md) |

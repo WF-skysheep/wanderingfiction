@@ -33,7 +33,7 @@ async function fixture(t) {
     assert.equal(res.headers.get('cache-control'), 'no-store');
     assert.equal(res.status, status, path);
     if (path === '/auth/login') return res.headers.get('set-cookie').split(';')[0];
-    if (path.endsWith('/photo') && status === 200) {
+    if (path.split('?')[0].endsWith('/photo') && status === 200) {
       assert.equal(res.headers.get('content-type'), 'image/jpeg');
       assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
       return Buffer.from(await res.arrayBuffer());
@@ -101,6 +101,8 @@ test('无用之物 · 私稿、发表、撤回与删除只接受作者确认过�
   assert.equal(saved.story, '没有搬家。\n只是想收起来。');
   assert.deepEqual((await request('/things', author, edit)).item, saved);
   assert.deepEqual(await request(path + '/photo', author), photo, '编辑文字保留照片');
+  await request(path + '/photo?v=' + encodeURIComponent(draft.updatedAt), author, null, 404);
+  assert.deepEqual(await request(path + '/photo?v=' + encodeURIComponent(saved.updatedAt), author), photo);
   await request('/things', author, { id, updatedAt: draft.updatedAt, label: saved.label }, 409);
   await request('/things', author, { ...edit, story: '旧稿' }, 409);
   await act('publish', author, draft, 409);
@@ -115,6 +117,8 @@ test('无用之物 · 私稿、发表、撤回与删除只接受作者确认过�
   assert.deepEqual(await request('/things?scope=mine', other), empty);
   assert.deepEqual(await request('/things?scope=drafts', author), empty);
   assert.deepEqual(await request(path + '/photo'), photo);
+  await request(path + '/photo?v=' + encodeURIComponent(saved.updatedAt), null, null, 404);
+  assert.deepEqual(await request(path + '/photo?v=' + encodeURIComponent(live.updatedAt)), photo);
   await request('/things', author, { id, updatedAt: live.updatedAt, label: '不能直接改' }, 409);
   await act('remove', author, live, 409);
   await act('withdraw', other, live, 404);

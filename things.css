@@ -16,8 +16,7 @@
   display:flex;align-items:center;gap:12px;justify-content:space-between
 }
 .thing-heading{padding:clamp(38px,6vw,76px) 0 clamp(28px,4vw,54px)}
-.thing-heading h1{font:850 clamp(38px,5.4vw,74px)/1.18 var(--cf-sans);letter-spacing:-.04em;margin:0 0 14px}
-.thing-heading p{font:400 clamp(16px,1.7vw,21px)/1.7 var(--cf-serif);margin:0}
+.thing-heading h1{font:850 clamp(38px,5.4vw,74px)/1.18 var(--cf-sans);letter-spacing:-.04em;margin:0}
 .thing-heading .action span{font-size:20px;font-weight:350}
 .thing-nav{justify-content:flex-start;gap:clamp(22px,3vw,43px);border-bottom:1px solid var(--cf-line);color:var(--cf-muted)}
 .thing-nav a{display:flex;align-items:center}
@@ -25,6 +24,38 @@
 #thingStatus:not(:empty),.thing-dialog p{font:400 14px/1.65 var(--cf-sans);color:var(--cf-muted);margin:18px 0}
 #thingStatus:empty,.thing-dialog p:empty{display:none}
 #thingStatus button{margin-left:1em}
+#collection:empty{display:none}
+#emptyInvitation{
+  display:flex;align-items:center;justify-content:center;gap:clamp(56px,9vw,128px);
+  padding:clamp(72px,13svh,150px) 0;border-bottom:1px solid var(--cf-line)
+}
+#emptyInvitation p{margin:0 0 18px;font:780 clamp(32px,4.5vw,58px)/1.3 var(--cf-sans);letter-spacing:-.025em}
+#emptyInvitation small{font:400 16px/1.8 var(--cf-serif);color:var(--cf-muted)}
+.old-ticket{position:relative;width:min(33%,330px);transform:rotate(-12deg);filter:drop-shadow(0 8px 7px #40312a12)}
+.old-ticket svg{display:block;width:100%;height:auto}
+.old-ticket .cf-comma{position:absolute;left:82.8%;top:34%;width:10.5%;height:32%;background:#b53b20}
+@media(max-width:650px) and (orientation:portrait){
+  #emptyInvitation{flex-direction:column;gap:40px;padding:clamp(42px,8svh,76px) 0}
+  #emptyInvitation p{margin-bottom:12px;font-size:clamp(32px,8.4vw,46px)}
+  .old-ticket{width:min(62%,255px)}
+}
+@media(orientation:landscape) and (max-height:500px){
+  #emptyInvitation{padding-block:32px}
+  .thing-heading{padding-block:16px}
+  #emptyInvitation p{font-size:26px;margin-bottom:6px}
+}
+#deviceDrafts{margin:24px 0 0}
+#deviceHeading{font:500 14px/1.6 var(--cf-sans);color:var(--cf-muted);margin:0 0 4px}
+:root body[data-wf-page=things] #deviceDrafts button{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-height:48px;
+  text-align:left;border-bottom:1px solid var(--cf-line)
+}
+#deviceDrafts button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 17px/1.6 var(--cf-serif)}
+#deviceDrafts button small{font:400 12px/1.5 var(--cf-sans);color:var(--cf-muted);flex-shrink:0}
+#localState:not(:empty){display:block;margin-top:14px;font:400 13px/1.5 var(--cf-sans);color:var(--cf-muted)}
+#localState[data-error]{color:var(--cf-comma-ink)}
+#localState:empty,#thingEditor.wf-focused #localState:not([data-error]),#thingEditor:has(#confirmation:not([hidden])) #localState:not([data-error]){display:none}
+:root body[data-wf-page=things] #editorNote button{color:var(--cf-comma-ink)}
 #collection{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px clamp(18px,3vw,40px);margin:34px 0}
 #collection .thing{
   display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;
@@ -105,9 +136,7 @@ body:has(.thing-dialog[open]){overflow:hidden}
 @media(max-width:580px){
   .things{width:88vw}
   #collection{grid-template-columns:1fr;gap:20px;margin-top:24px}
-  .thing-heading h1{margin-bottom:8px}
   #newThing,#thingEditor .action{font-size:14px;padding:0 12px;gap:6px}
-  .thing-heading p{font-size:15px}
   #collection .piece:not(:has(.object,img)){padding-block:16px}
   #editActions,#confirmation{gap:12px}
   #editActions button,#confirmation button{font-size:14px}
@@ -122,9 +151,7 @@ body:has(.thing-dialog[open]){overflow:hidden}
 #closeThing,#closeDetail{flex:none}
 @media(max-width:440px){
   .thing-heading{display:grid;grid-template-columns:1fr auto;gap:9px 8px}
-  .thing-heading>div{display:contents}
-  .thing-heading h1{margin:0;grid-row:1}
-  .thing-heading p{grid-row:2;grid-column:1/-1}
+  .thing-heading h1{font-size:clamp(32px,9.4vw,38px)}
   #newThing{grid-row:1;grid-column:2}
 }
 @media(max-height:650px){

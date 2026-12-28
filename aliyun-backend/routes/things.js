@@ -137,12 +137,13 @@ function registerThingRoutes(app, ctx) {
     requireAuth(req, res, list);
   });
 
-  const photoById = db.prepare(`SELECT photo FROM things WHERE id = ? AND photo IS NOT NULL
+  const photoById = db.prepare(`SELECT photo, updated_at FROM things WHERE id = ? AND photo IS NOT NULL
     AND (published = 1 OR owner_id = ?)`);
   app.get(base + '/:id/photo', (req, res) => {
     const viewer = req.user && !needsEmailBinding(req.user) ? req.user.id : null;
     const row = photoById.get(req.params.id, viewer);
-    if (!row) return fail(res, 404, '找不到这张照片');
+    // A restored draft must never show another revision's photo with old text.
+    if (!row || (req.query.v !== undefined && req.query.v !== row.updated_at)) return fail(res, 404, '找不到这张照片');
     res.vary('Cookie');
     res.set('Cross-Origin-Resource-Policy', 'same-site');
     res.type('image/jpeg').end(row.photo);

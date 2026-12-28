@@ -73,6 +73,11 @@ async function main() {
       assert.ok(html.includes('src="./site-workspace.js?v=2"'), `${fileName} 缺少工作区登录入口`);
       assert.doesNotMatch(html, /<script[^>]*\ssrc="\.\/(?:practice|life|site-practice-[a-z-]+)\.js\?/, '访客不应提前加载工作区');
     }
+    if (fileName === 'things.html') {
+      assert.ok(html.includes('href="./things.css?v=2"') && html.includes('src="./things.js?v=2"') &&
+        html.includes('src="./site-thing-drafts.js?v=1"') &&
+        html.indexOf('site-thing-drafts.js') < html.indexOf('things.js'), '无用之物先加载本机暂存模块');
+    }
     if (fileName === 'practice.html') {
       assert.ok(html.includes('data-src="./practice.js?v=20"') && html.includes('href="./practice.css?v=20"') && html.includes('id="workbench" data-tab-anchor'),
         '练笔题首定位与分区导航配套升级');

@@ -25,7 +25,7 @@
   <script defer src="./site-notice-targets.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry15"></script>
   <link rel="stylesheet" href="./site-focus.css?v=1">
-  <link rel="stylesheet" href="./things.css?v=1">
+  <link rel="stylesheet" href="./things.css?v=2">
 </head>
 <body data-wf-page="things">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -58,10 +58,7 @@
   </header>
   <main id="main" class="things">
     <div class="thing-heading">
-      <div>
-        <h1>无用之物</h1>
-        <p>没什么用，却舍不得丢。</p>
-      </div>
+      <h1>无用之物</h1>
       <button id="newThing" class="action" type="button">留下一件 <span aria-hidden="true">＋</span></button>
     </div>
     <nav class="thing-nav" aria-label="无用之物">
@@ -70,6 +67,37 @@
       <a href="#drafts" data-scope="drafts">私人草稿</a>
     </nav>
     <p id="thingStatus" role="status"></p>
+    <section id="emptyInvitation" hidden aria-label="征集第一件物件">
+      <div class="old-ticket" aria-hidden="true">
+        <svg viewBox="0 0 360 158" fill="none">
+          <defs>
+            <pattern id="ticketFibers" width="5" height="4" patternUnits="userSpaceOnUse">
+              <path d="M1 .5h.8M3 2.5h1.3" stroke="#594730" stroke-width=".6" opacity=".15"/>
+            </pattern>
+            <path id="ticketStock" d="M1 1H268a8 8 0 0 0 16 0h75V69a10 10 0 0 0 0 20v68h-75a8 8 0 0 0-16 0H1V89a10 10 0 0 0 0-20Z"/>
+          </defs>
+          <use href="#ticketStock" fill="#eae0ca" stroke="#cabea5"/>
+          <use href="#ticketStock" fill="url(#ticketFibers)"/>
+          <g stroke="#425349">
+            <path d="M18 16h240v126H18Z" stroke-width="2"/>
+            <path d="M22 20h232v118H22ZM23 51h231M23 115h231"/>
+            <path d="M276 13v132" stroke-dasharray="2 4"/>
+            <path d="M40 35h116m-116 91h57m18 0h40m25-91h56" stroke-width="3"/>
+            <path d="M78 82h119m-11-10 11 10-11 10" stroke-width="2.3"/>
+            <circle cx="56" cy="82" r="10" stroke-width="3"/>
+            <circle cx="220" cy="82" r="10" fill="#425349"/>
+            <path d="M190 126h46" stroke-width="10" stroke-dasharray="2 2 1 2 4 3 1 1"/>
+            <path d="M297 23h41m-41 112h41M297 28h41m-41 102h41"/>
+          </g>
+        </svg>
+        <i class="cf-comma"></i>
+      </div>
+      <div><p>没什么用，<br>却舍不得丢。</p><small>一张照片，或一句话。</small></div>
+    </section>
+    <section id="deviceDrafts" hidden aria-labelledby="deviceHeading">
+      <h2 id="deviceHeading">本机暂存</h2>
+      <div></div>
+    </section>
     <div id="collection"></div>
     <button type="button" id="moreThings" hidden>再看一些 ↓</button>
     <footer><a href="./home.html">←　站内主页</a><i aria-hidden="true" class="cf-seal"></i></footer>
@@ -86,6 +114,7 @@
       <label>它的故事<span>选填</span><textarea id="thingStory" rows="4" maxlength="5000" placeholder="愿意的话，写下它的来历。"></textarea></label>
       <label>署名<input id="thingByline" maxlength="24" placeholder="留空则匿名" autocomplete="off"></label>
     </div>
+    <small id="localState"></small>
     <p id="editorNote" role="status"></p>
     <footer id="editActions">
       <button id="removeThing" type="button" hidden>删除草稿</button>
@@ -96,6 +125,7 @@
       <button type="button" id="cancelAction">返回编辑</button>
       <button type="button" class="action" id="confirmPublish" hidden>确认公开</button>
       <button type="button" class="action" id="confirmRemove" hidden>确认删除</button>
+      <button type="button" class="action" id="confirmDiscard" hidden>放弃修改</button>
     </footer>
   </dialog>
   <dialog id="thingDetail" class="thing-dialog" aria-label="查看记录">
@@ -106,6 +136,7 @@
   </dialog>
   <script defer src="./comma-shell.js?v=5"></script>
   <script defer src="./site-focus.js?v=2"></script>
-  <script defer src="./things.js?v=1"></script>
+  <script defer src="./site-thing-drafts.js?v=1"></script>
+  <script defer src="./things.js?v=2"></script>
 </body>
 </html>
