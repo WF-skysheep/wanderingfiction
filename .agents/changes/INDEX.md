@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-29 00:29 | `fullstack` | `committed-local` | 流浪小说独立四分区，创作与生活各收三项并合并重复入口 | [2026-12-29-0029-wf-novel-first-preview.md](./2026-12-29-0029-wf-novel-first-preview.md) |
 | 2026-12-28 23:53 | `fullstack` | `committed-local` | 合并找书入口，访客与登录作者共用作品大厅 | [2026-12-28-2353-wf-single-hall-preview.md](./2026-12-28-2353-wf-single-hall-preview.md) |
 | 2026-12-28 23:44 | `fullstack` | `committed-local` | 恢复独立编辑精选与三栏站内主页，展示接力近况和上次读写进度 | [2026-12-28-2344-wf-editorial-hub-preview.md](./2026-12-28-2344-wf-editorial-hub-preview.md) |
 | 2026-12-28 22:02 | `fullstack` | `committed-local` | 本机体验版合并编辑精选和主页，分开阅读与接力，写作和书房接续上次进度 | [2026-12-28-2202-wf-story-first-preview.md](./2026-12-28-2202-wf-story-first-preview.md) |

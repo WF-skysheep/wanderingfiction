@@ -48,7 +48,8 @@
   function reset() {
     generation++;
     get('returning').replaceChildren();
-    get('returning').hidden = true;
+    syncProgress();
+    get('privateWriting').querySelector('small').textContent = '本机私稿';
     for (const link of document.querySelectorAll('[data-signed]')) link.hidden = true;
     for (const link of document.querySelectorAll('[data-target]')) link.href = './wf.html?next=' + encode(link.dataset.target);
     signIn.hidden = false;
@@ -65,40 +66,60 @@
     return link;
   }
 
-  // One personal next step and, when relevant, a reply. Never fetch draft text here.
+  // One return action. Reuse an existing reader link or the featured work's
+  // button when possible, keeping the public reader separate from private drafts.
+  function syncProgress() {
+    const place = get('returning');
+    const current = place.firstElementChild;
+    const reading = current?.dataset.reading;
+    const writing = current?.dataset.writing;
+    const join = get('joinRelay');
+    let merged = false;
+    for (const book of document.querySelectorAll('#readFeature[href], #passage[href], #newBooks a')) {
+      const href = book.getAttribute('href').replace(/&resume=1$/, '');
+      book.setAttribute('href', reading === href ? current.getAttribute('href') : href);
+      if (reading === href) merged = true;
+      if (book.id === 'readFeature' && !join.hidden) {
+        const resume = writing === href;
+        join.href = resume ? current.href : join.dataset.original;
+        join.textContent = resume ? current.firstElementChild.textContent : join.dataset.label;
+        if (resume) merged = true;
+      }
+      if (book.parentElement.id === 'newBooks') book.hidden = writing === href;
+    }
+    get('shelfPreview').hidden = !get('newBooks').querySelector('a:not([hidden])');
+    place.hidden = !current || merged;
+  }
+
+  // The bell and the activity tab already cover notifications.
   async function welcome(member) {
     const owner = site.currentAccount();
     const id = ++generation;
     const place = get('returning');
     const draft = manuscripts(owner).find(x => x.kind === 'book');
     const last = readings(owner).find(x => !x.atEnd);
-    const recent = last && (!draft || last.updatedAt > draft.updatedAt)
-      ? returnLink('接着读', last.title, resumeUrl(last))
-      : draft && returnLink('接着写', draft.title, './studio.html?id=' + encode(draft.id));
-    const show = (...links) => {
-      if (id !== generation || site.currentAccount() !== owner) return;
-      place.replaceChildren(...links.filter(Boolean));
-      place.hidden = !place.childElementCount;
-    };
-    show(recent);
+    get('privateWriting').querySelector('small').textContent = draft ? '接着写' : '本机私稿';
+    const recent = last && returnLink('接着读', last.title, resumeUrl(last));
+    if (recent) recent.dataset.reading = storyUrl(last);
+    place.replaceChildren(...(recent ? [recent] : []));
+    syncProgress();
     if (!member) return;
-    const [work, news] = await Promise.allSettled([
-      read('creator/workspace?view=drafts', true),
-      read('messages?limit=12', true),
-    ]);
-    if (id !== generation || owner !== site.currentAccount()) return;
-    const space = work.value?.workspace;
-    const pen = space?.drafts?.find(x => x.writing === 1);
-    const start = space?.openingDraft;
-    const saved = space?.drafts?.[0];
-    const current = pen ? returnLink('继续执笔', pen.projectName, projectUrl(pen.projectId) + '&resume=1')
-      : recent || (start ? returnLink('接着写', start.title || '未命名开篇', './wf.html?openOpening=1')
-        : saved && returnLink('取回续写', saved.projectName, projectUrl(saved.projectId) + '&draft=1'));
-    const reply = news.value?.messages?.find(x => x.kind === 'continuation' && x.projectId && x.projectName &&
-      x.projectId !== pen?.projectId);
-    const notice = reply && returnLink(reply.isRead ? '接力动态' : '新一笔', reply.content,
-      projectUrl(reply.projectId) + '&from=notice');
-    show(current, notice);
+    const work = await read('creator/workspace?view=drafts', true).catch(() => null);
+    if (id !== generation || site.currentAccount() !== owner || !work?.workspace) return;
+    const space = work.workspace;
+    const pen = space.drafts?.find(x => x.writing === 1);
+    const start = space.openingDraft;
+    const saved = space.drafts?.[0];
+    if (pen || (!recent && !start && saved)) {
+      const story = pen || saved;
+      const url = projectUrl(story.projectId) + (pen ? '&resume=1' : '&draft=1');
+      const link = returnLink(pen ? '继续执笔' : '取回续写', story.projectName, url);
+      link.dataset.writing = storyUrl({ id:story.projectId });
+      place.replaceChildren(link);
+    } else if (!recent && start) {
+      place.replaceChildren(returnLink('接着写', start.title || '未命名开篇', './wf.html?openOpening=1'));
+    }
+    syncProgress();
   }
   window.addEventListener('wf-session', ({ detail }) => {
     const member = detail.loggedIn && !detail.emailBindRequired;
@@ -141,6 +162,8 @@
     const join = get('joinRelay');
     join.href = projectUrl(item.id) + '&from=edition';
     join.textContent = ongoing && !item.available ? '进入作品' : item.openingOnly ? '去站内读后续' : '前往续写';
+    join.dataset.original = join.getAttribute('href');
+    join.dataset.label = join.textContent;
     join.hidden = !ongoing && !item.openingOnly;
     get('feature').hidden = false;
   }
@@ -172,39 +195,18 @@
       return link;
     });
     get('newBooks').replaceChildren(...links);
-    get('shelfPreview').hidden = !links.length;
-  }
-
-  function drawThing(item) {
-    const art = get('objectArt');
-    if (item.photo) {
-      const img = node('img');
-      img.src = site.getApiBases()[0] + '/wf/api/things/' + encode(item.id) + '/photo?v=' + encode(item.updatedAt);
-      img.alt = '';
-      img.loading = 'lazy';
-      img.onerror = () => img.remove();
-      art.append(img);
-    } else if (item.sample && item.id === 'demo-ticket') {
-      const ticket = node('div');
-      ticket.className = 'ticket';
-      ticket.append(node('b','渡　船　票'), node('span','江北码头　→　南岸'), node('small','单程　　No. 0128'));
-      art.append(ticket);
-    }
-    get('objectTitle').textContent = item.label;
-    get('objectLine').textContent = item.story;
-    get('objectByline').textContent = [item.byline, item.sample && '样例'].filter(Boolean).join(' · ');
-    get('things').hidden = false;
+    syncProgress();
   }
 
   let frontId = 0;
   function clearFront() {
     frontId++;
-    for (const key of ['feature','encounter','things','shelfPreview','passageError','frontStatus']) get(key).hidden = true;
+    for (const key of ['feature','encounter','shelfPreview','passageError','frontStatus']) get(key).hidden = true;
     for (const key of ['readFeature','joinRelay','passage']) get(key).removeAttribute('href');
-    for (const key of ['featureTitle','extract','series','newBooks','objectArt','objectTitle',
-      'objectLine','objectByline','sentence','source']) get(key).replaceChildren();
+    for (const key of ['featureTitle','extract','series','newBooks','sentence','source']) get(key).replaceChildren();
     get('shuffle').onclick = null;
     get('keyArt').removeAttribute('src');
+    syncProgress();
   }
   async function encounter(id, stories, last = '') {
     const button = get('shuffle');
@@ -224,6 +226,7 @@
       if (!item) {
         get('passage').removeAttribute('href');
         get('sentence').textContent = get('source').textContent = '';
+        drawShelf(stories);
         return;
       }
       get('passageTitle').textContent = item.available ? '等人接笔' : '偶遇一段';
@@ -245,10 +248,6 @@
     clearFront();
     const id = frontId;
     const status = get('frontStatus');
-    read('things?page=1').then(({items}) => {
-      const item = items?.find(x => x.label);
-      if (id === frontId && item) drawThing(item);
-    }).catch(() => {});
     try {
       const { stories } = await read('public/stories?activity=1');
       if (id !== frontId) return;

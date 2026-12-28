@@ -43,10 +43,10 @@
     category('drafts').removeAttribute('data-member');
     category('recent').removeAttribute('data-member');
     category('local').remove();
-    tabs.append(category('recent'), category('marks'), category('mine'), category('saved'));
-    dialog.querySelector('[data-for="local"]').dataset.for = 'drafts';
-    dialog.querySelector('[data-guest]').textContent = '登录查看站内草稿';
-    dialog.querySelector('[href="things.html#drafts"]').remove();
+    category('mine').remove();
+    category('saved').remove();
+    tabs.append(category('recent'), category('marks'));
+    dialog.querySelector('.cf-more').remove();
     dialog.hidden = true;
     document.getElementById('studyDesk').append(dialog);
   } else if (!journey) document.body.append(dialog);
@@ -372,7 +372,6 @@
       needsBinding = !!detail.emailBindRequired;
       const active = study.querySelector('[aria-pressed="true"]');
       for (const item of dialog.querySelectorAll('[data-member]')) item.hidden = !member();
-      dialog.querySelector('[data-guest]').hidden = member() || needsBinding;
       document.getElementById('waiting').hidden = true;
       dialog.hidden = false;
       showList(active && !active.hidden ? active.dataset.list : 'drafts');

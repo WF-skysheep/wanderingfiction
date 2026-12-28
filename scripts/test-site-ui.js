@@ -503,7 +503,8 @@ async function exercise(today, admin) {
   check(visible('#communityWorksPanel') && !visible('#communityProfilePanel'), '作品和资料分别显示');
   check(!calls('community/profile') && !calls('writing-awards/me'), '查看作品无需读取资料和勋章');
   if (!q('#communityMyProjects').childElementCount) {
-    check(visible('#myWorksStart') && !visible('#moreMyWorks'), '无作品时可以直接写开篇');
+    check(!q('#myWorksStart, #plazaStartOpening') && !visible('#moreMyWorks') &&
+      q('#myWorksStatus').textContent.includes('作品大厅'), '空列表不重复摆放写新开篇入口');
   }
   await fetch('/fail-once/profile', { method: 'POST' });
   q('#btnCommunity').click();
@@ -1365,10 +1366,12 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   // Keep the production-template tests below, and exercise the local preview with
   // the same released project, account boundary and browser. No real preview data.
-  const preview = async (name, ready) => {
+  const preview = async (name, ready, guest = true) => {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/preview-' + name; });
-    await until(() => visible(ready) && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest',
-      '访客可以直接进入体验版 ' + name);
+    await until(() => {
+      const owner = frame.contentWindow.WF_SITE_CONFIG?.currentAccount();
+      return visible(ready) && owner && (owner === 'guest') === guest;
+    }, '可以直接进入体验版 ' + name);
     await checkCommaTypeface(name);
   };
   await preview('home', '#joinRelay');
@@ -1378,31 +1381,81 @@ async function exercise(today, admin) {
   check(q('.journey-nav [aria-current]').textContent === '主页' &&
     q('.home-brand').href === location.origin + '/' && !visible('#study') && !calls('creator/workspace'),
     '主页和精选分开，访客无需查站内稿件');
-  const routes = [...doc().querySelectorAll('.route-list a')];
+  const routes = [...doc().querySelectorAll('.novel-links a, .route-list a')];
+  const divisions = ['作品大厅','接力广场','追更动态','我的作品'];
+  const categories = [...doc().querySelectorAll('.routes section')];
+  check(q('#novelTitle').textContent === '流浪小说' && q('.serial .novel-links').childElementCount === 4 &&
+    routes.slice(0,4).every((link, i) => link.textContent === divisions[i]) &&
+    categories.map(section => section.querySelector('h2').textContent).join('|') === '创作|生活' &&
+    categories.every(section => section.querySelectorAll('.route-list a').length === 3),
+    '流浪小说独立四区，创作和生活各三个入口');
   check(routes.map(a => a.getAttribute('href').slice(2)).join('|') === [
-    'wf.html?openOpening=1', 'studio.html?resume=book', 'wf.html?next=practice.html%23write',
-    'wf.html', 'things.html', 'wf.html?next=life.html%23day', 'studio.html?resume=journal', 'studio.html?resume=note',
-  ].join('|'), '三栏中每个入口都直达对应页面或保留登录目标');
+    'wf.html', 'wf.html?login=1#plaza', 'wf.html?login=1#activity', 'wf.html?login=1#works',
+    'studio.html?resume=book', 'wf.html?next=practice.html%23write', 'studio.html?resume=note',
+    'wf.html?next=life.html%23day', 'studio.html?resume=journal', 'things.html',
+  ].join('|'), '四分区和两主题均直达或保留登录目标');
+  const homeLinks = [...doc().querySelectorAll('a[href]')].filter(a => a.offsetHeight).map(a => a.href);
+  check(new Set(homeLinks).size === homeLinks.length && !q('#thingCard,#shelfPreview .rubric a') &&
+    !calls('things'), '主页没有重复的栏目链接或独立征集卡');
   for (const width of [320, 390, 610, 741, 960, 1280]) {
     frame.width = width;
     await until(() => frame.contentWindow.innerWidth === width, '等待体验版窗口调整');
-    check(doc().documentElement.scrollWidth <= width && routes.every(a => a.offsetHeight >= 44),
-      width + 'px 体验版主页无横滚，八个入口都能点到');
-    if (width === 390) check(q('#lifeTitle').getBoundingClientRect().bottom < 740, '手机首屏可见三个栏目');
+    check(doc().documentElement.scrollWidth <= width && routes.every(a => a.offsetHeight >= 44 &&
+      a.scrollWidth <= a.clientWidth), width + 'px 主页无横滚、入口无裁切');
+    if (width === 390) check(q('#lifeTitle').getBoundingClientRect().bottom < 740, '手机首屏可见四分区和两主题');
   }
   check(!visible('#passage') && !visible('#newBooks'), '唯一的公开故事不在主页重复展示');
-  check(routes.length === 8 && q('#meet .route-list a').textContent.includes('作品大厅') &&
-    !doc().querySelector('a[href="./shelf.html"]') && q('#shelfPreview .rubric a').href === q('#meet .route-list a').href,
-    '主页只有一个找书目的地，全部故事也指向作品大厅');
-  q('#meet .route-list a').click();
+  check(!doc().querySelector('a[href="./shelf.html"],a[href*="openOpening"]'), '主页只从作品大厅进入找书和写新开篇');
+  routes[0].click();
   await until(() => visible('#hallLogin') && visible('.plates a'), '访客进作品大厅直接浏览');
   check(doc().URL.endsWith('/wf.html') && q('#cfStories').textContent === '作品大厅' &&
     !visible('#loginForm') && !calls('projects') && !calls('creator/workspace') && calls('public/stories') === 1,
     '访客大厅只取公开作品，不加载登录工作台');
+  frame.width = 320;
+  await until(() => frame.contentWindow.innerWidth === 320, '大厅缩至窄屏');
+  check(visible('#hallOpening') && q('#hallOpening').href.endsWith('/wf.html?openOpening=1') &&
+    doc().documentElement.scrollWidth <= 320, '访客大厅可直接写新开篇');
   q('#hallLogin').click();
   await until(() => visible('#loginForm'), '大厅保留主动登录');
   check(q('#loginDestination a').href === location.origin + '/wf.html', '登录页也可回大厅免登录读故事');
+  frame.width = 390;
+  for (const [i, tab] of ['plaza','activity','works'].entries()) {
+    await preview('home', '#joinRelay');
+    q('.novel-links a[href$="#' + tab + '"]').click();
+    await until(() => visible('#loginForm') && doc().URL.endsWith('/wf.html?login=1#' + tab), '主页直达' + tab);
+    check(q('#loginDestination').textContent === '登录或注册后进入' + divisions[i+1], '登录页标明' + tab);
+  }
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginForm').requestSubmit();
+  await until(() => visible('#communityWorksPanel') && q('#btnMyWorks').getAttribute('aria-selected') === 'true',
+    '从我的作品登录回到原分区');
+  check(doc().URL.endsWith('/wf.html#works'), '登录后清除登录提示参数并保留分区');
+  for (const [hash, panel] of [['activity', '#communityActivityPanel'], ['plaza','#communityPlazaPanel']]) {
+    await load('wf.html?login=1#' + hash, panel);
+    check(doc().URL.endsWith('/wf.html#' + hash) && !visible('#loginForm'), '已有登录直达' + hash);
+  }
+  await preview('home', '#joinRelay', false);
+  await until(() => calls('creator/workspace'), '主页只载入一次当前写作进度');
+  check(calls('creator/workspace') === 1 && !calls('messages') && q('#returning').childElementCount <= 1, '主页不重复展示消息中心的通知');
+  check(q('[data-target="practice.html#write"]').href.endsWith('/practice.html#write') &&
+    q('[data-target="life.html#day"]').href.endsWith('/life.html#day') && !visible('[data-sign-in]'),
+    '登录后直接去练笔与清单');
+  await preview('study', '.desk-side [href="./practice.html#history"]', false);
+  check([...doc().querySelectorAll('#studyDesk .cf-choices button')].map(el => el.textContent).join('|') === '在写|读过|收藏' &&
+    !q('#studyDesk .cf-more, #study a[href*="#activity"], #study a[href*="#works"]') &&
+    q('.desk-side').querySelectorAll('a').length === 4, '书房三项与档案独立，作品与追更只归流浪小说');
+  await post('auth/logout', {});
   frame.width = 320;
+  const guestHistory = 'wf_public_recent_v1:guest';
+  const savedHistory = localStorage.getItem(guestHistory);
+  localStorage.setItem(guestHistory, JSON.stringify([{ id:edition.projectId, title:'读到车站',
+    position:'1-1', updatedAt:Date.now(), atEnd:false }]));
+  await preview('home', '#joinRelay');
+  check(q('#readFeature').href.endsWith(publicPath + '&resume=1') && !visible('#returning'),
+    '上次读到的故事已在主页展示时合并续读入口');
+  if (savedHistory === null) localStorage.removeItem(guestHistory);
+  else localStorage.setItem(guestHistory, savedHistory);
   await preview('study', '#studyDesk .cf-choices');
   check(!visible('#front') && !calls('public/stories') && q('.journey-nav [aria-current]').textContent === '书房' &&
     doc().documentElement.scrollWidth <= 320 && visible('.new-book'), '书房有单独的目录，保持小屏可用');

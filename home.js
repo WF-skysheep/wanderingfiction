@@ -30,6 +30,7 @@
   }
   if (guestHall) {
     if (openMemberTab()) return;
+    byId('hallOpening').hidden = false;
     window.addEventListener('hashchange', openMemberTab);
     window.addEventListener('wf-session', ({ detail }) => {
       if (detail.loggedIn && !currentId()) location.reload();

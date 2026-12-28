@@ -617,9 +617,7 @@ function renderCreatorWorkspace() {
   const preferLocal = local && (!workspace || (local.needsSync !== false &&
     (openingConflict || !opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))));
   const hasOpening = preferLocal ? openingDraftHasContent(local) : !!opening;
-  for (const button of [el('openComposerBtn'), el('myWorksStart'), el('plazaStartOpening')]) {
-    if (button) button.textContent = hasOpening ? '继续开篇' : '写新开篇';
-  }
+  el('openComposerBtn').textContent = hasOpening ? '继续开篇' : '写新开篇';
   el('creatorWorkspace').classList.toggle('hidden', !activeWriting.length);
   root.innerHTML = activeWriting.map((item) => `
     <article class="workspace-item">
@@ -3831,20 +3829,7 @@ function renderCommunityPlaza() {
   if (openRoot) {
     openRoot.innerHTML = communityOpenRelays.length
       ? communityOpenRelays.map(openRelayCardHtml).join('')
-      : `
-        <div class="community-empty">
-          <p>暂时没有可接笔的作品。</p>
-          <button type="button" class="soft" id="plazaStartOpening">写新开篇</button>
-        </div>
-      `;
-    const startBtn = el('plazaStartOpening');
-    if (startBtn) {
-      startBtn.textContent = el('openComposerBtn').textContent;
-      startBtn.onclick = () => {
-        closeCommunity();
-        openComposer();
-      };
-    }
+      : '<div class="community-empty"><p>暂时没有可接笔的作品。</p></div>';
     bindCommunityActions(openRoot);
   }
   const recentRoot = el('communityRecentRelays');
@@ -4155,8 +4140,7 @@ async function loadMyWorks(append = false) {
     const count = myWorkIds.size;
     el('myWorksTitle').textContent = count
       ? `${result.hasMore ? '已显示' : '共'} ${count} 部作品` : '还没有作品';
-    el('myWorksStart').hidden = count > 0;
-    if (!count) status.textContent = '发布开篇或续写后，作品会出现在这里。';
+    if (!count) status.textContent = '在作品大厅写开篇，或去接力广场续写。';
     if (append && document.activeElement === more) {
       const target = first || (result.hasMore ? null : root.lastElementChild);
       target?.focus({ preventScroll: true });
@@ -4178,10 +4162,6 @@ async function loadMyWorks(append = false) {
 el('moreMyWorks').onclick = (event) => {
   event.currentTarget.focus({ preventScroll: true });
   loadMyWorks(true);
-};
-el('myWorksStart').onclick = () => {
-  closeCommunity();
-  openComposer();
 };
 
 // ---------- 个人资料与勋章 ----------
@@ -6755,8 +6735,12 @@ if (authDestination) {
   // Keep the URL intact across sign-in, registration and email binding.
   const entry = new URLSearchParams(location.search);
   const destination = el('loginDestination');
+  const requestedTab = Array.from(document.querySelectorAll('#mainNav [data-community-tab]'))
+    .find(tab => tab.dataset.communityTab === location.hash.slice(1));
   if (entry.get('project') && entry.get('from') === 'edition') {
     destination.textContent = '登录或注册后进入作品详情';
+  } else if (entry.get('login') === '1' && requestedTab) {
+    destination.textContent = '登录或注册后进入' + requestedTab.querySelector('span').textContent;
   } else {
     if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
     else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
