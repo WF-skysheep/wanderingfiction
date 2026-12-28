@@ -24,6 +24,7 @@ function registerWritingAdminRoutes(app, ctx) {
     writingWriteLimiter,
     writingDraftSnapshot,
     writingDraftConflict,
+    releaseWritingPen,
     saveWritingDraft,
     deleteWritingDraft,
     notifyUser,
@@ -255,6 +256,11 @@ function registerWritingAdminRoutes(app, ctx) {
 
     const preference = readingChoice(req.body?.readingChoice);
     if (req.body?.readingChoice !== undefined && !preference) return fail(res, 400, '请检查公开阅读选择和笔名');
+    const release = req.body?.release;
+    if (release !== undefined && typeof release !== 'boolean') return fail(res, 400, '请确认是否让笔');
+    if (release && (!content.trim() || !preference || typeof req.body?.ifVersion !== 'string')) {
+      return fail(res, 400, '存稿并让笔前请先核对账号草稿');
+    }
     const draftTx = db.transaction(() => {
       releaseExpiredWriterLocks(req.params.id, { force: true });
       const project = db
@@ -269,13 +275,17 @@ function registerWritingAdminRoutes(app, ctx) {
       if (conflict) return { conflict };
       if (!content.trim()) deleteWritingDraft(req.user.id, 'continuation', project.id);
       else saveWritingDraft({ ownerId: req.user.id, type: 'continuation', projectId: project.id, content, readingChoice: preference });
-      return { ok: true, ...writingDraftSnapshot(req.user.id, project) };
+      if (release) {
+        releaseWritingPen(project.id, req.user.id);
+        project.lock_version++;
+      }
+      return { ok: true, ...(release ? { released: true } : {}), ...writingDraftSnapshot(req.user.id, project) };
     });
 
     const result = draftTx.immediate();
     if (result.conflict) return res.status(409).json(result.conflict);
     if (!result.ok) return fail(res, result.code, result.error);
-    return res.json(result);
+    return res.set('Cache-Control', 'no-store').json(result);
   });
 
   app.delete('/wf/api/projects/:id/draft', requireAuth, (req, res) => {

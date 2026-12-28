@@ -198,6 +198,15 @@ async function bootstrap() {
       requestedProjectId === state.selectedProjectId && state.detail?.id === requestedProjectId &&
       !document.querySelector('dialog[open]')) {
     if (params.get('read') === '1') return openReader(requestedProjectId, state.detail);
+    if (params.get('draft') === '1') {
+      const panel = el('projectDetail').querySelector('.saved-relay');
+      if (panel) {
+        panel.open = true;
+        panel.querySelector('summary').focus({ preventScroll: true });
+        panel.scrollIntoView({ block: 'center' });
+      } else if (state.detail.currentWriterId !== state.user?.id) toast('当前没有可取回的草稿');
+      return;
+    }
     if (params.get('resume') === '1' && state.detail.currentWriterId === state.user?.id) {
       // 始终走已有编辑器的草稿和冲突处理。过期的书房链接只能查看作品，不会接笔。
       const write = el('projectDetail').querySelector('.js-focus-write:enabled');
@@ -330,7 +339,7 @@ async function selectProjectById(projectId) {
 function consumeStoryEntry() {
   const url = new URL(location.href);
   const params = new URLSearchParams(url.search);
-  for (const key of ['openOpening', 'read', 'resume']) {
+  for (const key of ['openOpening', 'read', 'resume', 'draft']) {
     if (params.get(key) === '1') url.searchParams.delete(key);
   }
   if (url.href !== location.href) {
@@ -1328,13 +1337,11 @@ function renderProjectDetail(p) {
 
   let penBanner = '';
   if (canWrite) {
-    penBanner = lockDeadline
-      ? `<p class="pen-banner">你正在执笔至 ${escapeHtml(lockDeadline)}。${timeoutHours} 小时无编辑将自动释放，按同步时间计算。草稿仅自己可见。</p>`
-      : `<p class="pen-banner">你正在执笔，${timeoutHours} 小时未同步新稿会让出笔。草稿仅自己可见，发布后站内署名。</p>`;
+    const until = lockDeadline ? escapeHtml(lockDeadline) + ' 前同步可延时' : timeoutHours + ' 小时未同步会让笔';
+    penBanner = `<p class="pen-banner" title="${timeoutHours} 小时无编辑将自动释放，按上次同步时间计算">草稿仅你可见 · ${until}</p>`;
   } else if (p.status === 'in_progress' && p.currentWriterId) {
-    penBanner = lockDeadline
-      ? `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（若无更新最晚 ${escapeHtml(lockDeadline)} 自动释放）。</p>`
-      : `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（超时无编辑将自动释放）。</p>`;
+    const until = lockDeadline ? ' · 若无更新，' + escapeHtml(lockDeadline) + ' 让笔' : '';
+    penBanner = `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔${until}</p>`;
   }
   const activeBoost = p.activeBoost || null;
   const boostCooldownUntil = p.boostCooldownUntil || '';
@@ -1429,7 +1436,7 @@ function renderProjectDetail(p) {
               </div>
               <div class="row continuation-buttons">
                 <button class="js-submit" type="button">发布续写</button>
-                <button class="ghost js-release-write" type="button">只移交续写权</button>
+                <button class="ghost js-release-write" type="button" title="不发表，把笔留给下一位">只让笔</button>
               </div>
             </div>
           </div>
@@ -1866,10 +1873,6 @@ function bindProjectActions(pid) {
       });
     }
 
-    function hasContinuationDraft(draft) {
-      return Boolean(draft?.content);
-    }
-
     function readCursor() {
       return { start: contentEl.selectionStart, end: contentEl.selectionEnd, direction: contentEl.selectionDirection,
         top: contentEl.scrollTop, width: contentEl.clientWidth };
@@ -2124,6 +2127,7 @@ function bindProjectActions(pid) {
       if (!wordCountEl || !contentEl) return;
       const n = countEffectiveChars(contentEl.value);
       wordCountEl.firstChild.textContent = n + ' / 12000 字';
+      card.querySelector('.js-release-write').textContent = contentEl.value.trim() ? '存稿并让笔' : '只让笔';
       wordCountEl.classList.toggle('warn', n > 10000 && n <= 12000);
       wordCountEl.classList.toggle('over', n > 12000);
     }
@@ -2261,11 +2265,18 @@ function bindProjectActions(pid) {
         toast('请先重试读取账号草稿，确认后再提交或移交', true);
         return;
       }
-      if (releaseOnly && hasContinuationDraft(draft)) {
-        toast('请先清空正文，再移交续写权', true);
+      const keepDraft = releaseOnly && Boolean(content.trim());
+      if (releaseOnly && pendingDraft?.publishId) {
+        toast('上次发表尚未确认，请先重新打开作品核对', true);
         return;
       }
-      setButtonBusy(submitBtn, true, '正在提交…');
+      if (keepDraft && typeof baseVersion !== 'string') {
+        toast('尚未核对账号草稿，请重新打开作品再让笔', true);
+        return;
+      }
+      const action = releaseOnly ? releaseBtn : submitBtn;
+      action.dataset.idleText = action.textContent;
+      setButtonBusy(action, true, keepDraft ? '正在存稿…' : releaseOnly ? '正在让笔…' : '正在提交…');
       enableContinuationEditing(false);
       try {
         draftSubmitted = true;
@@ -2275,21 +2286,32 @@ function bindProjectActions(pid) {
           draftSubmitted = false;
           return;
         }
-        const contRes = releaseOnly
-          ? await api('/projects/' + pid + '/continue', { method: 'POST',
-            body: { content, ...versionFields(), clearDraft: pendingDraft && baseVersion !== undefined ? true : undefined } })
-          : await publishContinuation(draft);
+        let contRes;
+        if (keepDraft) {
+          // Do not send any manuscript to /continue when the intent is to hand off privately.
+          contRes = await api('/projects/' + pid + '/draft', { method: 'POST', signal: AbortSignal.timeout(20000),
+            body: { content, readingChoice: draft.readingChoice, ifVersion: baseVersion, release: true } });
+          if (!contRes.released || !sameDraft(contRes.draft, draft)) throw new Error('未确认存稿并让笔，请重新打开作品核对');
+        } else if (releaseOnly) {
+          contRes = await api('/projects/' + pid + '/continue', { method: 'POST',
+            body: { content: '', ...versionFields(), clearDraft: pendingDraft && baseVersion !== undefined ? true : undefined } });
+        } else contRes = await publishContinuation(draft);
         if (!contRes) {
           draftSubmitted = false;
           return;
         }
         const saved = readContinuationDraft();
-        if (saved && sameDraft(saved, draft) && saved.publishId === pendingDraft?.publishId) storeContinuationDraft(null);
+        if (!saved || (sameDraft(saved, draft) && saved.publishId === pendingDraft?.publishId)) {
+          storeContinuationDraft(keepDraft ? normalizedContinuationDraft({
+            ...contRes.draft, baseVersion: contRes.version, cursor: draft.cursor,
+          }) : null);
+        }
+        pendingDraft = null;
         writingDialog.close();
         if (Array.isArray(contRes?.newlyUnlockedAwards) && contRes.newlyUnlockedAwards.length) {
           announceUnlockedAwards(contRes.newlyUnlockedAwards);
         } else {
-          toast(releaseOnly ? '已移交续写权' : '续写已提交，续写权已移交');
+          toast(keepDraft ? '已让笔，私稿在「我的书房 → 草稿」' : releaseOnly ? '已让笔' : '续写已发布，已让笔');
         }
         if (!releaseOnly) detailGroup = { id: pid, start: Number.MAX_SAFE_INTEGER };
         refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
@@ -2303,7 +2325,7 @@ function bindProjectActions(pid) {
         toast(userErrorMessage(e), true);
       } finally {
         if (!draftSubmitted) {
-          setButtonBusy(submitBtn, false);
+          setButtonBusy(action, false);
           enableContinuationEditing(!draftConflict);
         }
       }

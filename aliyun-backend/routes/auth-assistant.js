@@ -668,7 +668,7 @@ function registerAuthAssistantRoutes(app, ctx) {
 
   app.get('/wf/api/creator/workspace', requireAuth, (req, res) => {
     cleanMessageData(db);
-    return res.json({ workspace: getCreatorWorkspace(req.user, req.query.view === 'lobby') });
+    return res.set('Cache-Control', 'no-store').json({ workspace: getCreatorWorkspace(req.user, req.query.view) });
   });
 
   app.get('/wf/api/flow/summary', requireAuth, (req, res) => {

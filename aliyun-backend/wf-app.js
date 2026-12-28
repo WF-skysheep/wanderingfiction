@@ -2303,6 +2303,14 @@ function createApp({
      WHERE id = ? AND current_writer_id = ? AND status = 'in_progress'`
   );
 
+  // Called inside the same immediate transaction as the write. A failed
+  // handoff must roll back the write as well.
+  function releaseWritingPen(projectId, ownerId, at = nowIso()) {
+    if (releaseLockUpdateStmt.run(at, projectId, ownerId).changes !== 1) {
+      throw new Error('未能移交续写权');
+    }
+  }
+
   function expiredSince(row, nowMs) {
     const activeAt = row.draft_updated_at && beijingEpochMs(row.draft_updated_at) > beijingEpochMs(row.claimed_at || row.updated_at)
       ? row.draft_updated_at
@@ -2396,11 +2404,24 @@ function createApp({
     };
   }
 
-  function getCreatorWorkspace(user, lobbyOnly = false) {
+  function getCreatorWorkspace(user, view = '') {
     releaseExpiredWriterLocks();
+    if (view === 'drafts') {
+      // The desk needs a private index, never the manuscript or its byline.
+      const openingDraft = db.prepare(`SELECT title FROM writing_drafts
+        WHERE owner_id = ? AND draft_type = 'opening' AND project_id IS NULL`).get(user.id);
+      const drafts = db.prepare(`SELECT p.id AS projectId, p.name AS projectName,
+          p.current_writer_id IS ? AND p.status = 'in_progress' AS writing,
+          effective_char_count(COALESCE(d.content, '')) AS chars
+        FROM projects p LEFT JOIN writing_drafts d ON d.project_id = p.id
+          AND d.draft_type = 'continuation' AND d.owner_id = ?
+        WHERE (p.current_writer_id = ? AND p.status = 'in_progress') OR d.id IS NOT NULL
+        ORDER BY COALESCE(d.updated_at, p.updated_at) DESC, p.id`).all(user.id, user.id, user.id);
+      return { openingDraft: openingDraft || null, drafts };
+    }
     // The default response is shared with the private desk and existing clients.
     // In the lobby only read the titles needed to reopen each draft.
-    if (lobbyOnly) {
+    if (view === 'lobby') {
       const opening = db.prepare(`SELECT updated_at FROM writing_drafts
         WHERE owner_id = ? AND draft_type = 'opening' AND project_id IS NULL`).get(user.id);
       const activeWriting = db.prepare(`SELECT p.id AS projectId, p.name AS projectName
@@ -2700,9 +2721,7 @@ function createApp({
     }
     if (safe || (clearDraft && ifVersion !== undefined)) deleteWritingDraft(userId, 'continuation', projectId);
 
-    db.prepare(
-      'UPDATE projects SET current_writer_id = NULL, claimed_at = NULL, lock_version = lock_version + 1, updated_at = ? WHERE id = ? AND current_writer_id = ?'
-    ).run(t, projectId, userId);
+    releaseWritingPen(projectId, userId, t);
     return {
       ok: true,
       added: Boolean(safe),
@@ -2824,6 +2843,7 @@ function createApp({
     requireAdmin,
     writingDraftSnapshot,
     writingDraftConflict,
+    releaseWritingPen,
     mapWritingDraft,
     getWritingDraft,
     saveWritingDraft,

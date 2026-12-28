@@ -234,16 +234,20 @@
     try {
       if (kind === 'drafts') {
         const [stories, practice] = await Promise.allSettled([
-          read('creator/workspace'), read('practice/history?scope=pending&summary=1&limit=12'),
+          read('creator/workspace?view=drafts'), read('practice/history?scope=pending&summary=1&limit=12'),
         ]);
         if (!current()) return;
         partial = stories.status === 'rejected' || practice.status === 'rejected';
         const workspace = stories.value?.workspace;
         const opening = workspace?.openingDraft;
-        for (const story of workspace?.activeWriting || []) {
-          rows.push(shelfRow(story.projectName, story.draftPreview || '正在接笔', '继续接力', writeUrl(story.projectId)));
+        for (const story of workspace?.drafts || workspace?.activeWriting || []) {
+          const active = story.writing !== 0;
+          const label = active ? '正在执笔' : '续写草稿';
+          rows.push(shelfRow(story.projectName, story.chars ? label + ' · ' + story.chars + ' 字' : label,
+            active ? '接着写' : '取回', active ? writeUrl(story.projectId)
+              : 'wf.html?project=' + encodeURIComponent(story.projectId) + '&draft=1'));
         }
-        if (opening) rows.push(shelfRow(opening.title || '未命名开篇', opening.preview || '开篇草稿', '接着写', 'wf.html?openOpening=1'));
+        if (opening) rows.push(shelfRow(opening.title || '未命名开篇', '开篇草稿', '接着写', 'wf.html?openOpening=1'));
         for (const prompt of practice.value?.items || []) {
           rows.push(shelfRow(prompt.title, '练笔 · ' + prompt.skillLabel, '继续练习',
             'practice.html?prompt=' + encodeURIComponent(prompt.id) + '#write'));

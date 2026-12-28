@@ -1742,6 +1742,37 @@ async function exercise(today, admin) {
   q('.js-claim').click();
   await until(canEdit, '可以再次接笔');
   check(!q('.js-content').value && q('.js-allow-public').checked && q('.js-relay-byline').value === '匿名', '沿用上一笔署名且无旧稿');
+  check(q('.js-release-write').textContent === '只让笔', '空白时可以直接让笔');
+  q('.js-content').value = '暂不发表，先留在书房。';
+  q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
+  check(q('.js-release-write').textContent === '存稿并让笔', '有正文时按钮同步切换为私人存稿');
+  q('.js-allow-public').click();
+  q('.js-release-write').click();
+  await until(() => visible('.js-claim') && visible('.js-recover-draft'), '自动保存前也可安全存稿并让笔');
+  check((await opening()).lines.length === 3 && JSON.parse(localStorage.getItem(localKey)).readingChoice.approve === false,
+    '让笔没有发布，保留不公开的选择');
+  localStorage.removeItem(localKey);
+  await new Promise(resolve => { frame.onload = resolve; frame.src = '/home.html'; });
+  await until(() => visible('#main [data-desk="drafts"]'), '主页有草稿入口');
+  await until(() => frame.contentWindow.WF_SITE_CONFIG.currentAccount() && frame.contentWindow.WF_SITE_CONFIG.currentAccount() !== 'guest', '我的书房已登录');
+  q('#main [data-desk="drafts"]').click();
+  const takeBack = '.cf-pages a[href*="wf-xhs-01&draft=1"]';
+  await until(() => visible(takeBack), '书房能找到已让笔的私人续写');
+  check(!q('.cf-pages').textContent.includes('暂不发表') && q(takeBack).textContent.includes('取回'), '列表不显示草稿原文');
+  q(takeBack).click();
+  await until(() => visible('.saved-relay[open] textarea'), '直接打开我的草稿');
+  check(visible('.js-claim') && q('.saved-relay textarea').value === '暂不发表，先留在书房。' &&
+    !doc().URL.includes('draft='), '取回账号稿不自动接笔，地址不重复触发取回');
+  q('.js-claim').click();
+  await until(canEdit, '可重新接笔');
+  check(!q('.js-allow-public').checked && q('.js-content').value === '暂不发表，先留在书房。', '先前的私稿和选择均已恢复');
+  q('.js-content').value = '';
+  q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
+  q('.js-release-write').click();
+  await until(() => visible('.js-claim') && !visible('.js-recover-draft'), '清空后只让笔，原稿按版本删除');
+  q('.js-claim').click();
+  await until(canEdit, '让笔后可再接笔');
+  check(q('.js-allow-public').checked && !q('.js-content').value, '清除的原稿不在下一轮出现');
   q('.js-allow-public').click();
   q('.js-content').value = '测试续写不能公开。';
   q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));

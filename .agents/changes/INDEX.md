@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 20:01 | `fullstack` | `committed-local` | 续写可存稿并让笔，书房直接取回私人稿件 | [2026-12-28-2001-wf-draft-handoff.md](./2026-12-28-2001-wf-draft-handoff.md) |
 | 2026-12-28 19:51 | `fullstack` | `committed-local` | 短屏完整展示第一期开篇与输入框，长文按需提供试写跳转 | [2026-12-28-1951-wf-first-screen.md](./2026-12-28-1951-wf-first-screen.md) |
 | 2026-12-28 19:46 | `deploy` | `deployed-aliyun` | 上线反馈与申诉及本机稿保护，真实账号验证未提交表单和原稿状态 | [2026-12-28-1946-wf-private-support-live.md](./2026-12-28-1946-wf-private-support-live.md) |
 | 2026-12-28 19:44 | `fullstack` | `committed-local` | 新增本人和管理员可见的申诉与复核页，按记录给出处理依据 | [2026-12-28-1944-wf-private-support.md](./2026-12-28-1944-wf-private-support.md) |

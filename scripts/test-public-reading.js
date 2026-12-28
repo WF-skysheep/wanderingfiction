@@ -633,6 +633,44 @@ test('单独保留首期只公开第一笔，续写、局部同意、搜索、�
   db.exec('ROLLBACK TO overdue; RELEASE overdue');
   assert.equal((await request(route + '/draft', owner)).draft, null);
   assert.doesNotMatch(JSON.stringify(await request(url + '?trial=1')), /只写给自己/);
+  db.exec('SAVEPOINT handoff');
+  const draftPath = route + '/draft';
+  const privateText = '这段私稿，\n  先放在这里。';
+  const release = { content: privateText, release: true, readingChoice: { approve: true, byline: '私稿笔名' },
+    ifVersion: (await request(draftPath, other)).version };
+  const desk = async who => (await request('creator/workspace?view=drafts', who)).workspace.drafts;
+  assert.equal((await desk(other))[0].writing, 1);
+  for (const bad of [{ content: ' \n' }, { readingChoice: null }, { release: 'true' }, { ifVersion: undefined }]) {
+    await request(draftPath, other, { ...release, ...bad }, 400);
+  }
+  await request(draftPath, owner, release, 409);
+  await request(draftPath, other, { ...release, ifVersion: 'stale' }, 409);
+  assert.equal(holder(), stillHolding);
+  assert.equal((await request(draftPath, other)).draft.content, trial.content);
+  const kept = await request(draftPath, other, release);
+  assert.equal(kept.released, true);
+  assert.equal(holder(), null);
+  assert.equal(kept.draft.content, privateText);
+  assert.deepEqual(kept.draft.readingChoice, release.readingChoice);
+  assert.equal(kept.version, (await request(draftPath, other)).version);
+  assert.equal(Number(kept.version.split(':')[0]), Number(release.ifVersion.split(':')[0]) + 1);
+  assert.deepEqual(await desk(other), [{ projectId: id, projectName: article.name,
+    writing: 0, chars: privateText.replace(/\s/g, '').length }]);
+  assert.deepEqual(await desk(owner), []);
+  assert.deepEqual((await request(url)).lines, before.lines);
+  assert.equal((await request(pen, owner)).state, 'open');
+  await request(route + '/claim', owner, {});
+  await request(draftPath, other, release, 409);
+  assert.equal((await request(draftPath, owner)).draft, null);
+  assert.doesNotMatch(JSON.stringify(await request(route, owner)), /这段私稿|私稿笔名/);
+  assert.deepEqual((await request(url)).lines, before.lines);
+  await request(route + '/continue', owner, { content: '' });
+  await request(route + '/claim', other, {});
+  await request(draftPath, other, release, 409);
+  assert.equal(holder(), stillHolding, '旧请求不能让出下一轮的笔');
+  assert.equal((await request(draftPath, other)).draft.content, privateText);
+  assert.equal(db.prepare('SELECT count(*) FROM public_reading_line_grants').pluck().get(), 1);
+  db.exec('ROLLBACK TO handoff; RELEASE handoff');
   await request(route + '/continue', other, { content: '' });
   assert.equal((await request(launch, other, { ...trial, content: '不覆盖。' }, 409)).code, 'KEEP_DRAFT');
   assert.equal(holder(), null, '原稿有冲突时不占笔');
