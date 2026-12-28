@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 18:15 | `deploy` | `deployed-aliyun` | 上线独立阅读页与首期开篇保留，验收真实账号授权和撤回 | [2026-12-28-1815-wf-opening-live.md](./2026-12-28-1815-wf-opening-live.md) |
 | 2026-12-28 18:12 | `fullstack` | `committed-local` | 保留可撤回的第一期开篇，公开链接只显示获授权的内容 | [2026-12-28-1812-wf-retain-first-opening.md](./2026-12-28-1812-wf-retain-first-opening.md) |
 | 2026-12-28 18:04 | `fullstack` | `committed-local` | 公开全文单独成页，保留返回位置，按需展开目录和接笔规则 | [2026-12-28-1804-wf-clear-reader.md](./2026-12-28-1804-wf-clear-reader.md) |
 | 2026-12-28 17:53 | `deploy` | `deployed-aliyun` | 发布精简大厅和主页，线上实测恢复草稿及页内删除并核对清理结果 | [2026-12-28-1753-wf-quiet-lobby-live.md](./2026-12-28-1753-wf-quiet-lobby-live.md) |
