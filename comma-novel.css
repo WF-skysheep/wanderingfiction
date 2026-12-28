@@ -5,6 +5,7 @@ body[data-wf-page="novel"] {
 }
 /* Keep room below the last row when a manuscript is replaced after writing. */
 body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-inset-bottom)); }
+#main .hero #whoami:empty { display: none; }
 #appArea :is(#projectsPanel, #projectDetailPanel, #adminPanel),
 #appArea #communitySections :is(.community-plaza-section, .community-activity-section, #communityWorksPanel) {
   padding-inline: 0;
@@ -51,7 +52,7 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
   padding-inline: 0;
 }
 #creatorWorkspace .workspace-item h3 { font: 650 18px/1.5 var(--cf-serif); }
-#creatorWorkspace .workspace-item p { color: var(--cf-muted); }
+#creatorWorkspace #creatorWorkspaceTitle { font: 500 14px/52px var(--cf-sans); color: var(--cf-muted); }
 #creatorWorkspace .workspace-item button, #projectsPanel #openComposerBtn,
 #projectDetail .story-primary button, #openingFields #createProject,
 .continuation-dialog .js-submit, #communityWorksPanel #myWorksStart {
@@ -81,6 +82,22 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 #recentRead button:hover { background: var(--story-rouge); }
 
 /* 书架是一列目录。保留原有展开、搜索、筛选和定位行为。 */
+#appArea:not(.shelf-expanded) #lobbyTools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+}
+#appArea:not(.shelf-expanded) .lobby-filters { grid-column: 1 / -1; }
+#projectsPanel #openComposerBtn { font-size: 14px; padding-inline: 10px; }
+#projectSearchForm { min-width: 0; }
+#projectSearchForm #projectSearch:placeholder-shown { padding-inline-end: 4px; }
+#projectBriefList .pin-mark { width: .6em; height: .77em; margin-inline-end: .36em; }
+#projectsPanel > #openComposerBtn { display: block; margin-inline-start: auto; }
+@media (max-width: 380px), (min-width: 980px) and (max-width: 1150px) {
+  #lobbyTools #projectSearchForm svg { left: 2px; }
+  #lobbyTools #projectSearch { padding-inline-start: 24px; }
+}
 #lobbyTools #projectSearch, #readerToc #readerSearch, #adminPanel #adminSearch {
   background: transparent;
   border: 0;
@@ -196,7 +213,8 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 #projectDetail .project-byline p { color: var(--cf-muted); }
 #appArea .creator-link { color: var(--cf-ink); text-decoration-color: var(--cf-line); }
 #appArea .creator-link:hover { color: var(--cf-red); }
-#projectDetail .project-reading-actions { margin-block: clamp(15px, 2vw, 26px); }
+#projectDetail .project-reading-actions { margin-block: 14px 18px; }
+#projectDetail .pen-rules + .project-reading-actions { margin-top: 2px; }
 #loginDestination a, #projectDetail .public-reading a {
   color: var(--cf-red);
   text-underline-offset: .24em;
@@ -207,7 +225,15 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
   font: 400 13px/1.75 var(--cf-sans);
 }
 #openingFields .pen-rules { margin: 10px 0 0; }
-#projectDetail .pen-rules { margin: 12px 0 0; }
+#projectDetail .pen-rules { margin: 3px 0 0; }
+#projectDetail .pen-rules summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 10px;
+  min-height: 44px;
+}
+#projectDetail .pen-rules summary:is(:hover,:focus-visible) { color: var(--cf-red); }
+#projectDetail #penRules { border-left: 1px solid var(--cf-line); margin: 0 0 14px; padding-left: 12px; }
 #projectDetail .source-credit { color: var(--cf-muted); }
 #projectDetail .public-reading {
   display: flex;
@@ -351,17 +377,39 @@ html:is([data-appearance="night"], [data-appearance="pine"], [data-appearance="i
 }
 
 /* 评论与修订、协作、作者资料和管理台 */
-body[data-wf-page="novel"] :is(.modal-mask .modal, #adminMessageDialog, .revision-modal, #continuationCommentsModal) {
+body[data-wf-page="novel"] :is(.modal-mask .modal, #adminMessageDialog, .revision-modal, #continuationCommentsModal, #storyConfirm) {
   color: var(--cf-ink);
   background: var(--cf-paper);
   border: 1px solid var(--cf-line);
   border-radius: 3px;
   box-shadow: 0 15px 75px rgb(0 0 0 / 14%);
 }
-body[data-wf-page="novel"] :is(.modal-mask, #adminMessageDialog, .revision-modal, #continuationCommentsModal, #readerToc)::backdrop {
+body[data-wf-page="novel"] :is(.modal-mask, #adminMessageDialog, .revision-modal, #continuationCommentsModal, #readerToc, #storyConfirm)::backdrop {
   background: rgb(18 16 13 / 38%);
   backdrop-filter: blur(3px);
 }
+#storyConfirm {
+  width: min(398px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: clamp(18px, 4vw, 28px);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+#storyConfirm h2 { margin: 0; font: 700 21px/1.45 var(--cf-sans); }
+#storyConfirm blockquote {
+  margin: 16px 0;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--cf-line);
+  font: 400 16px/1.8 var(--cf-serif);
+}
+#storyConfirm p { color: var(--cf-muted); margin: 12px 0 22px; font: 400 14px/1.7 var(--cf-sans); }
+#storyConfirm form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+#storyConfirm button { min-width: 76px; min-height: 44px; border-radius: 2px; box-shadow: none; }
+#storyConfirm button.ghost { background: none; color: var(--cf-ink); border: 1px solid var(--cf-line); }
+#storyConfirm #storyConfirmAccept { color: var(--cf-paper); background: var(--cf-red); border: 1px solid var(--cf-red); }
+#storyConfirm button:focus-visible { outline: 2px solid var(--cf-ink); outline-offset: 3px; }
+#communityModal #communityMeta:empty { display: none; }
+#profileForm #profileAccount { overflow-wrap: anywhere; font: 500 14px/1.6 var(--cf-sans); }
 body[data-wf-page="novel"] .collaboration-head {
   border-color: var(--cf-line);
   background: var(--cf-paper);
@@ -440,8 +488,17 @@ body[data-wf-page="novel"] .revision-snapshot { font: 400 17px/1.86 var(--cf-ser
   border: 1px solid transparent;
   border-radius: 0;
 }
-#writingAwardStrip .award-strip-metrics { color: var(--cf-muted); }
-#writingAwardStrip .award-strip-sep { color: var(--cf-line); }
+#writingAwardStrip .award-strip-metrics {
+  color: var(--cf-muted);
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: clamp(8px, 2vw, 24px);
+}
+#writingAwardStrip .award-strip-stat { white-space: nowrap; }
+@container writing-awards (max-width: 346px) {
+  #writingAwardStrip .award-strip-stat + .award-strip-stat { display: none; }
+}
 #writingAwardStrip .js-open-awards {
   color: var(--cf-ink);
   background: none;
@@ -449,12 +506,12 @@ body[data-wf-page="novel"] .revision-snapshot { font: 400 17px/1.86 var(--cf-ser
   box-shadow: none;
 }
 #writingAwardStrip .js-open-awards:hover { color: var(--cf-red); background: none; }
-:is(#writingAwardStrip, #awardsWall) .award-progress-track {
+#awardsWall .award-progress-track {
   height: 2px;
   border-radius: 0;
   background: var(--cf-line);
 }
-:is(#writingAwardStrip, #awardsWall) .award-progress-fill { background: var(--cf-red); border-radius: 0; }
+#awardsWall .award-progress-fill { background: var(--cf-red); border-radius: 0; }
 body[data-wf-page="novel"] .award-pill {
   color: var(--cf-muted);
   border: 1px solid var(--cf-line);

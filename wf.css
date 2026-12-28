@@ -130,11 +130,7 @@ body {
     font-size: 12px;
     line-height: 1.4;
   }
-  #writingAwardStrip .award-strip-sep { display: none; }
   #writingAwardStrip .award-strip-stat { white-space: nowrap; }
-  #writingAwardStrip .award-strip-next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #writingAwardStrip .award-strip-progress { flex-wrap: nowrap; gap: 8px; }
-  #writingAwardStrip .award-progress-track { flex: 1 1 auto; min-width: 64px; height: 4px; }
   #writingAwardStrip .js-open-awards {
     flex: none;
     align-self: stretch;
@@ -154,7 +150,6 @@ body {
     grid-template-columns: auto auto;
     gap: 1px 10px;
   }
-  #writingAwardStrip .award-strip-progress { display: none; }
 }
 @media (max-width: 720px), (max-height: 500px) {
   #main:has(#appArea:not(.hidden)) .hero-top { gap: 6px; }
@@ -180,9 +175,6 @@ body {
     line-height: 1.45;
   }
   #writingAwardStrip .award-strip-stat { overflow-wrap: anywhere; text-wrap: balance; }
-  #writingAwardStrip .award-strip-sep { display: none; }
-  #writingAwardStrip .award-strip-next { display: none; }
-  #writingAwardStrip .award-strip-progress { display: none; }
   #writingAwardStrip .js-open-awards {
     align-self: stretch;
     min-height: 44px;
@@ -376,96 +368,34 @@ button[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; box-shad
   .story-entry #projectDetailPanel { min-height: 44vh; }
 }
 
+/* 草稿正文只在私人书房与编辑器中显示。大厅每篇一行。 */
 .creator-workspace {
   grid-column: 1 / -1;
   min-width: 0;
-  padding: 16px 0 18px;
-  border-top: 1px solid var(--wf-border);
-  border-bottom: 1px solid var(--wf-border);
-}
-.creator-workspace h2 {
-  margin: 0 0 12px;
-  font-size: 18px;
-  color: var(--wf-text);
-}
-.workspace-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
 }
+.creator-workspace h2 { margin: 0; }
+#creatorWorkspaceContent { display: grid; min-width: 0; }
 .workspace-item {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 14px;
-  border: 1px solid var(--wf-border);
-  border-top: 2px solid var(--wf-gold);
-  border-radius: var(--wf-radius-md);
-  background: var(--surface);
-  transition: border-color 160ms ease, background-color 160ms ease;
-}
-.workspace-item:hover {
-  border-color: rgba(207, 169, 104, 0.36);
-  background: var(--wf-surface);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding-block: 4px;
 }
 .workspace-item h3 {
-  max-width: 100%;
-  margin: 0 0 6px;
-  font-size: 15px;
-  color: var(--wf-text);
-  overflow-wrap: anywhere;
-}
-.workspace-item p {
-  max-width: 100%;
-  margin: 0 0 10px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-.workspace-item > button,
-.workspace-item > .btn {
-  margin-top: auto;
-}
-.workspace-preview {
-  display: -webkit-box;
+  margin: 0;
+  white-space: nowrap;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-overflow: ellipsis;
 }
-/* 一条草稿排成一行。标题可能很长，给继续写作按钮单独保留空间。 */
-@media (min-width: 980px) {
-  #creatorWorkspace {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
-    padding: 0;
-    border: 0;
-  }
-  #creatorWorkspace h2 { margin: 0; line-height: 56px; }
-  #creatorWorkspaceContent { grid-template-columns: 1fr; gap: 8px; }
-  #creatorWorkspace .workspace-item {
-    display: grid;
-    grid-template-columns: minmax(0, max-content) minmax(20%, 1fr) auto;
-    align-items: center;
-    gap: 14px;
-    min-width: 0;
-    border: 1px solid var(--wf-border);
-    border-radius: var(--wf-radius-md);
-    padding: 5px 12px 5px 16px;
-    background: var(--wf-panel);
-    box-shadow: none;
-  }
-  #creatorWorkspace .workspace-item :is(h3, p) {
-    display: block;
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  #creatorWorkspace .workspace-item p { color: var(--wf-muted); font-size: 14px; }
-  #creatorWorkspace .workspace-item > button { grid-column: 3; min-height: 44px; margin-top: 0; }
+#creatorWorkspace .workspace-item > button { min-height: 44px; }
+@media (max-width: 720px) {
+  .creator-workspace { grid-template-columns: minmax(0, 1fr); }
+  .creator-workspace h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
 .card {
@@ -730,14 +660,6 @@ input:focus, select:focus, textarea:focus {
 }
 .meta { color: var(--wf-muted); font-size: 12px; }
 
-.lobby-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.lobby-heading h2 { margin: 0; }
 #openComposerBtn { width: auto; margin: 0; padding-inline: 12px; font-weight: 600; box-shadow: none; }
 #openComposerBtn, #returnProjectList, #resetLobby, #loadMoreProjectsBtn { min-height: 44px; }
 #recentRead:not([hidden]) {
@@ -1291,23 +1213,6 @@ input:focus, select:focus, textarea:focus {
   color: var(--wf-text);
   font-weight: 700;
 }
-.award-strip-sep {
-  color: rgba(207, 169, 104, 0.45);
-}
-.award-strip-progress {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-}
-.award-strip-progress .award-progress-track {
-  flex: 1 1 160px;
-  max-width: 300px;
-}
-.award-strip-next {
-  font-size: 12px;
-  color: var(--wf-muted);
-}
 .award-progress-track {
   height: 5px;
   border-radius: 999px;
@@ -1498,11 +1403,6 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--wf-border);
   border-radius: var(--wf-radius-sm);
   background: var(--wf-surface);
-}
-@media (max-width: 660px) {
-  .award-strip-progress .award-progress-track {
-    max-width: none;
-  }
 }
 .hidden { display: none !important; }
 

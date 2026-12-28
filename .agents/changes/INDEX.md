@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 17:50 | `fullstack` | `committed-local` | 精简主页与作品大厅，草稿不预览，删除和完结改用页内确认 | [2026-12-28-1750-wf-quiet-lobby.md](./2026-12-28-1750-wf-quiet-lobby.md) |
 | 2026-12-28 17:33 | `deploy` | `deployed-aliyun` | 新版整站已发布阿里云，原刊《正好相反》首期置顶与真实登录验收 | [2026-12-28-1733-wf-first-issue-release.md](./2026-12-28-1733-wf-first-issue-release.md) |
 | 2026-12-28 17:25 | `fullstack` | `committed-local` | 小红书第一期接力支持整站置顶和公开阅读，准备发布整站新版 | [2026-12-28-1725-wf-first-issue.md](./2026-12-28-1725-wf-first-issue.md) |
 | 2026-12-28 17:13 | `fullstack` | `committed-local` | 私稿支持携带版本的完整备份、导入副本和跨章查找 | [2026-12-28-1713-wf-studio-archive.md](./2026-12-28-1713-wf-studio-archive.md) |

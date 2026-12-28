@@ -29,9 +29,10 @@
 
   const invitation = byId('spotlight');
   const art = invitation.querySelector('img');
-  let editionRequest = 0;
+  let editionRequest = 0, featuredId = '';
   function clearIssue() {
     editionRequest++;
+    featuredId = '';
     invitation.hidden = art.hidden = true;
     invitation.removeAttribute('href');
     art.removeAttribute('src');
@@ -59,12 +60,15 @@
         art.src = './photos/issue-01-key.webp?v=1';
         art.hidden = false;
       }
+      featuredId = story.id;
       invitation.hidden = false;
     } catch { /* Public navigation remains available without a featured post. */ }
+    finally {
+      if (ticket === editionRequest) readPassage();
+    }
   }
   window.addEventListener('pagehide', clearIssue);
   window.addEventListener('pageshow', event => { if (event.persisted) showIssue(); });
-  showIssue();
 
   // An optional passage should never block navigation or stay on a restored page.
   const fragment = byId('fragment');
@@ -89,6 +93,7 @@
     mode = filter;
     for (const button of modes) button.setAttribute('aria-pressed', String(button.dataset.passage === filter));
     const params = new URLSearchParams({ filter, except: last });
+    if (featuredId) params.set('omit', featuredId);
     shuffle.disabled = true;
     status.textContent = '正在翻阅…';
     try {
@@ -99,7 +104,7 @@
       const { story, hasMore } = await response.json();
       if (request !== generation) return;
       shuffle.hidden = !hasMore;
-      if (!story) {
+      if (!story || story.id === featuredId) {
         status.textContent = mode === 'open' ? '暂时没有空着的下一笔。' : '暂时没有公开的故事。';
         return;
       }
@@ -120,7 +125,6 @@
   }
   for (const button of modes) button.onclick = () => readPassage(button.dataset.passage);
   shuffle.onclick = () => readPassage();
-  window.addEventListener('pagehide', () => { clearPassage(); fragment.hidden = true; last = ''; });
-  window.addEventListener('pageshow', event => { if (event.persisted) readPassage(); });
-  readPassage();
+  window.addEventListener('pagehide', () => { clearPassage(); fragment.hidden = true; last = ''; mode = 'all'; });
+  showIssue();
 })();

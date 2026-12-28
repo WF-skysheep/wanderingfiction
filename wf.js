@@ -440,11 +440,6 @@ function renderWritingAwardStrip(summary) {
     strip.innerHTML = '';
     return;
   }
-  const nextWord = summary.nextWordAward;
-  const pct = nextWord ? Math.max(0, Math.min(100, Number(nextWord.progressPct || 0))) : 100;
-  const nextHint = nextWord
-    ? `距离「${escapeHtml(nextWord.title)}」(${formatWordNumber(nextWord.threshold)} 字) 还差 ${formatWordNumber(nextWord.remaining)} 字`
-    : '已达成最高字数荣誉「半百传世」';
   strip.classList.remove('hidden');
   // 资料和勋章会在对话框中刷新。保留原生 dialog 记住的触发按钮，不中途换掉节点。
   if (!strip.querySelector('.js-open-awards')) {
@@ -461,19 +456,8 @@ function renderWritingAwardStrip(summary) {
     `写作勋章${summary.equippedAward ? awardPillHtml(summary.equippedAward) : ''}`;
   strip.querySelector('.award-strip-main').innerHTML = `
     <div class="award-strip-metrics">
-      <span class="award-strip-stat" title="累计有效字数">累计 <strong>${formatWordNumber(summary.totalWords)}</strong> 字</span>
-      <span class="award-strip-sep" aria-hidden="true">·</span>
       <span class="award-strip-stat">今日 <strong>${formatWordNumber(summary.todayWords)}</strong> 字</span>
-      <span class="award-strip-sep" aria-hidden="true">·</span>
-      <span class="award-strip-stat">连更 <strong>${Number(summary.currentStreak || 0)}</strong> 天</span>
-      <span class="award-strip-sep" aria-hidden="true">·</span>
-      <span class="award-strip-stat">勋章 <strong>${Number(summary.unlockedCount || 0)} / ${Number(summary.totalCount || 16)}</strong></span>
-    </div>
-    <div class="award-strip-progress">
-      <div class="award-progress-track" aria-hidden="true">
-        <div class="award-progress-fill" style="width:${pct}%"></div>
-      </div>
-      <span class="award-strip-next">${nextHint}</span>
+      <span class="award-strip-stat">累计 <strong>${formatWordNumber(summary.totalWords)}</strong> 字</span>
     </div>
   `;
 }
@@ -542,6 +526,8 @@ function renderWritingAwardsWall(data) {
     <div><span>最长<span class="stat-detail">连更</span></span><strong>${formatWordNumber(summary.longestStreak)} 天</strong></div>`;
   el('currentAward').innerHTML = summary.equippedAward
     ? '当前称号 ' + awardPillHtml(summary.equippedAward) : '暂未佩戴写作称号';
+  const next = summary.nextWordAward;
+  if (next) el('currentAward').append(` · 距「${next.title}」还差 ${formatWordNumber(next.remaining)} 字`);
   for (const tab of awardTracks) {
     const items = awards.filter(item => item.track === tab.dataset.awardTrack);
     const count = items.filter(item => item.unlocked).length;
@@ -613,37 +599,22 @@ function renderCreatorWorkspace() {
   const workspace = state.workspace;
   renderWritingAwardStrip(workspace?.writingAwards || null);
   const root = el('creatorWorkspaceContent');
-  const activeWriting = (workspace?.activeWriting || []).map(item => {
-    try {
-      const draft = JSON.parse(localStorage.getItem('wf_draft_' + state.user.id + '_' + item.projectId));
-      if (draft?.pendingSync && typeof draft.content === 'string') {
-        return { ...item, draftPreview: draft.content.trim().replace(/\s+/g, ' ').slice(0, 90) };
-      }
-    } catch { /* Fall back to the last synced preview. */ }
-    return item;
-  });
-  let opening = workspace?.openingDraft;
+  const activeWriting = workspace?.activeWriting || [];
+  const opening = workspace?.openingDraft;
   const local = pendingOpeningDraft || readOpeningDraft(false);
-  if (local && local.needsSync !== false && (openingConflict || !opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))) {
-    opening = openingDraftHasContent(local) ? {
-      title: local.title || local.manualTitle || local.aiTitle,
-      preview: (local.content || local.manualContent || local.aiContent || '').slice(0, 90),
-    } : null;
+  const preferLocal = local && (!workspace || (local.needsSync !== false &&
+    (openingConflict || !opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))));
+  const hasOpening = preferLocal ? openingDraftHasContent(local) : !!opening;
+  for (const button of [el('openComposerBtn'), el('myWorksStart'), el('plazaStartOpening')]) {
+    if (button) button.textContent = hasOpening ? '继续开篇' : '写新开篇';
   }
-  el('creatorWorkspace').classList.toggle('hidden', !activeWriting.length && !opening);
+  el('creatorWorkspace').classList.toggle('hidden', !activeWriting.length);
   root.innerHTML = activeWriting.map((item) => `
     <article class="workspace-item">
-      <h3>继续《${escapeHtml(item.projectName)}》</h3>
-      ${item.draftPreview ? `<p class="workspace-preview">${escapeHtml(item.draftPreview)}</p>` : ''}
+      <h3>${escapeHtml(item.projectName)}</h3>
       <button type="button" data-workspace-writing="${escapeHtml(item.projectId)}">接着写</button>
     </article>
-  `).join('') + (opening ? `
-    <article class="workspace-item">
-      <h3>${escapeHtml(opening.title || '未命名开篇')}</h3>
-      ${opening.preview ? `<p class="workspace-preview">${escapeHtml(opening.preview)}</p>` : ''}
-      <button type="button" data-workspace-opening>继续开篇</button>
-    </article>
-  ` : '');
+  `).join('');
   bindCreatorWorkspaceActions(root);
 }
 
@@ -652,7 +623,7 @@ async function refreshCreatorWorkspace() {
   const requestId = ++state.workspaceRequest;
   const revision = awardRevision;
   try {
-    const data = await api('/creator/workspace');
+    const data = await api('/creator/workspace?view=lobby');
     if (requestId !== state.workspaceRequest) return;
     state.workspace = data.workspace || null;
     if (state.workspace && revision !== awardRevision && writingAwardsData) state.workspace.writingAwards = writingAwardsData.summary;
@@ -676,10 +647,6 @@ function bindCreatorWorkspaceActions(root) {
       await selectProjectById(projectId);
     };
   });
-  root.querySelectorAll('[data-workspace-opening]').forEach((button) => {
-    button.onclick = openComposer;
-  });
-
 }
 
 const PROJECT_SUMMARY_PAGE_SIZE = 50;
@@ -711,8 +678,14 @@ function syncLoadMoreProjectsButton() {
   btn.setAttribute('aria-expanded', String(lobbyExpanded));
   el('appArea').classList.toggle('shelf-expanded', lobbyExpanded);
   // 共用一个按钮，展开后留在搜索旁。不要在每次选书时重挂节点。
-  if (lobbyExpanded && btn.parentElement !== el('lobbyTools')) el('lobbyTools').append(btn);
-  if (!lobbyExpanded && btn.parentElement !== el('lobbyShelf')) el('lobbyShelf').append(btn);
+  if (lobbyExpanded && btn.parentElement !== el('lobbyTools')) {
+    el('lobbyShelf').before(el('openComposerBtn'));
+    el('lobbyTools').append(btn);
+  }
+  if (!lobbyExpanded && btn.parentElement !== el('lobbyShelf')) {
+    el('projectSearchForm').after(el('openComposerBtn'));
+    el('lobbyShelf').append(btn);
+  }
   btn.textContent = lobbyExpanded ? '收起项目' : '展开全部项目';
 }
 
@@ -738,7 +711,7 @@ function syncLobbyStatus() {
   else if (state.projectsLoadingMore) status.textContent = '正在加载其余作品，已显示的作品可以打开。';
   else if (!count) {
     const empty = {
-      all: ['还没有作品', '点「写新开篇」，从第一段开始。'],
+      all: ['还没有作品', '写下第一段吧。'],
       open: ['暂时没有可接力的作品', '先读读其他作品，稍后再来看看。'],
       subscribed: ['还没有追更作品', '在作品详情中点「追更作品」，就能在这里找到它。'],
       mine: ['还没有参与创作的作品', '这里会显示你发起或续写过的作品。'],
@@ -1005,7 +978,7 @@ function projectBriefMarkup(p) {
   return `
     ${lobbyExpanded ? bookSpine(p.name) : ''}
     ${p.activeBoost ? '<span class="boost-badge project-brief-boost">限时置顶</span>' : ''}
-    <span class="project-brief-name${wrap ? ' long-title' : ''}">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</span>
+    <span class="project-brief-name${wrap ? ' long-title' : ''}">${p.isPinned ? '<span class="cf-comma pin-mark" role="img" aria-label="置顶"></span>' : ''}${escapeHtml(p.name)}</span>
     <span class="project-brief-info">
       ${lobbyQuery || lobbyExpanded ? `<span class="project-brief-byline"><span>创建者 · </span>${escapeHtml(p.creatorName || '已删除用户')}</span>` : ''}
       <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
@@ -1357,22 +1330,25 @@ function renderProjectDetail(p) {
   return `
   <article class="project" data-id="${p.id}">
     <div class="project-head">
-      <h3 class="project-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</h3>
+      <h3 class="project-name">${escapeHtml(p.name)}</h3>
       ${storyVignette(p.name)}
       <span class="badge">${p.status === 'completed' ? '已完成' : '进行中'}</span>
     </div>
     <div class="project-byline">
-      <p class="meta">${creatorLabel} 创建于 ${fmtTime(p.createdAt).slice(0, 10)}</p>
-      <p class="stats-line"><span>共 ${st.segs} 段 · 约 ${st.chars.toLocaleString('zh-CN')} 字</span> <span>${st.authors} 位作者参与 · <span class="subscriber-count">${Number(p.subscriberCount || 0)}</span> 人追更</span></p>
+      <p class="meta">${creatorLabel} 开篇</p>
+      <p class="stats-line"><span>${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span><span>${st.authors} 位作者 · <span class="subscriber-count">${Number(p.subscriberCount || 0)}</span> 人追更</span></p>
     </div>
     ${renderLegacyWorldbookNote(p)}
     ${penBanner}
     ${boostBanner}
-    ${canClaim ? `<p class="pen-rules" id="penRules">一次一人，${timeoutHours} 小时未同步新稿会让出笔。草稿仅自己可见，发布后按用户名署名，站内成员可读。</p>` : ''}
+    ${canClaim ? `<details class="pen-rules">
+      <summary id="penLimit">接笔规则 · ${timeoutHours} 小时未同步会让笔</summary>
+      <p id="penRules">每次一人执笔。草稿仅自己可见，发布后按用户名署名，站内成员可读。</p>
+    </details>` : ''}
 
     <div class="project-reading-actions" role="toolbar" aria-label="作品操作">
       <div class="story-primary">
-        ${canWrite || canClaim ? `<button type="button" class="${canWrite ? 'js-focus-write' : 'js-claim'}"${canClaim ? ' aria-describedby="penRules"' : ''}>${projectIcon('pen')}<span class="action-label">${canWrite ? '继续写作' : '接力续写'}</span></button>` : ''}
+        ${canWrite || canClaim ? `<button type="button" class="${canWrite ? 'js-focus-write' : 'js-claim'}"${canClaim ? ' aria-describedby="penLimit penRules"' : ''}>${projectIcon('pen')}<span class="action-label">${canWrite ? '继续写作' : '接力续写'}</span></button>` : ''}
         <button type="button" class="js-reader" aria-haspopup="dialog" aria-controls="readerMask">${projectIcon('book')}<span class="action-label">${readerActionLabel(p)}</span></button>
       </div>
       <div class="story-tools">
@@ -1553,8 +1529,8 @@ function renderLineGroup(container, p, requested) {
       const i = Number(button.closest('.line').dataset.segmentIndex);
       const line = lines[i];
       if (!line || button.disabled || line.id !== button.dataset.lineId) return;
-      const preview = String(line.content || '').trim().replace(/\s+/g, ' ').slice(0, 56);
-      if (!confirm(`确认删除《${p.name}》第 ${i + 1} 段？\n\n${preview}\n\n该段正文、评论和版本历史都会删除，无法撤销。`)) return;
+      if (!await confirmStoryAction(button, `删除《${p.name}》第 ${i + 1} 段？`,
+        '该段正文、评论和版本历史都会删除，无法撤销。', '删除段落', line.content)) return;
       button.disabled = true;
       try {
         await api('/continuations/' + encodeURIComponent(line.id), { method: 'DELETE' });
@@ -1594,12 +1570,51 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('online', () => retryVisibleContinuationDraft?.());
 
-function confirmStoryChange(name, writer, remove = false) {
+// Keep confirmations in the page, including when another dialog is already open.
+// Only the still-present control and original session can act on the answer.
+function confirmStoryAction(button, title, message, action, excerpt = '') {
+  const dialog = el('storyConfirm');
+  const owner = state.user?.id;
+  if (!owner || dialog.open || dialog.onclose || !button.isConnected || button.disabled) return false;
+  const parent = button.closest('dialog');
+  const preview = el('storyConfirmPreview');
+  const text = Array.from(String(excerpt || '').trim().replace(/\s+/g, ' '));
+  preview.textContent = text.slice(0, 80).join('') + (text.length > 80 ? '…' : '');
+  preview.hidden = !text.length;
+  el('storyConfirmTitle').textContent = title;
+  el('storyConfirmText').textContent = message;
+  el('storyConfirmAccept').textContent = action;
+  dialog.returnValue = 'cancel';
+  return new Promise(resolve => {
+    const cancel = event => {
+      // A close event can be delivered after the same parent reopened on a new paragraph.
+      if (event.target === parent && parent.open) return;
+      dialog.returnValue = 'cancel';
+      dialog.close();
+    };
+    dialog.onclose = () => {
+      dialog.onclose = null;
+      window.removeEventListener('wf-account-check', cancel);
+      window.removeEventListener('pagehide', cancel);
+      parent?.removeEventListener('close', cancel);
+      el('storyConfirmTitle').textContent = preview.textContent = el('storyConfirmText').textContent = '';
+      resolve(dialog.returnValue === 'accept' && owner === state.user?.id &&
+        !state.emailBindRequired && button.isConnected && !button.disabled && (!parent || parent.open));
+    };
+    window.addEventListener('wf-account-check', cancel);
+    window.addEventListener('pagehide', cancel);
+    parent?.addEventListener('close', cancel);
+    dialog.showModal();
+  });
+}
+
+function confirmStoryChange(button, name, writer, remove = false) {
   const active = writer ? `${writer} 正在执笔。` : '';
   const warning = remove
     ? '所有段落和关联的账号草稿都会删除，无法撤销。'
     : '完结后将停止接力，已保存的草稿仅本人可取回。只有管理员能重新开放。';
-  return confirm(`确认${remove ? '删除' : '完结'}《${name}》？\n${active}${warning}`);
+  return confirmStoryAction(button, `${remove ? '删除' : '完结'}《${name}》？`, active + warning,
+    remove ? '删除作品' : '确认完结');
 }
 
 function bindSavedRelay(card, project) {
@@ -1828,17 +1843,6 @@ function bindProjectActions(pid) {
       restoreCursor();
     }
 
-    function updateWorkspacePreview(content) {
-      if (!card.isConnected || state.user?.id !== draftOwnerId) return;
-      const item = state.workspace?.activeWriting?.find(item => item.projectId === pid);
-      if (!item) return;
-      const preview = content.trim().replace(/\s+/g, ' ').slice(0, 90);
-      if (item.draftPreview === preview) return;
-      item.draftPreview = preview;
-      // 首次存稿会在正文上方新增预览，返回作品时保持原阅读位置。
-      keepStoryDuringLobbyUpdate(renderCreatorWorkspace);
-    }
-
     function readContinuationDraft() {
       try {
         let raw = localStorage.getItem(draftKey);
@@ -1959,7 +1963,6 @@ function bindProjectActions(pid) {
             ? normalizedContinuationDraft({ ...data.draft, baseVersion, cursor: draft.cursor }) : null);
         }
         setContinuationDraftTip(data.draft ? '已同步到账号' : '账号草稿已清除');
-        if (!writingDialog.open) updateWorkspacePreview(draft.content);
       }).catch((error) => {
         if (draftSubmitted || pendingDraft !== draft) return;
         retryDraftBtn.hidden = false;
@@ -2112,7 +2115,6 @@ function bindProjectActions(pid) {
       });
       writingDialog.addEventListener('close', () => {
         if (draftSubmitted) return;
-        if (draftReady || draftConflict) updateWorkspacePreview(contentEl.value);
         if (pendingDraft) syncContinuationDraft();
       });
       if (state.focusWriteAfterRender === pid) {
@@ -2230,7 +2232,8 @@ function bindProjectActions(pid) {
     if (releaseBtn) releaseBtn.onclick = () => submitContinuation(true);
 
     async function finishStory(button, remove) {
-      if (!confirmStoryChange(currentProject.name, currentProject.currentWriterName, remove)) return;
+      if (!await confirmStoryChange(button, currentProject.name, currentProject.currentWriterName, remove) ||
+          state.selectedProjectId !== pid) return;
       setButtonBusy(button, true, remove ? '正在删除…' : '正在完结…');
       try {
         const body = { ifLockVersion: currentProject.lockVersion };
@@ -2620,7 +2623,9 @@ function renderComments(view, tree, count) {
 const deletingComments = new Set();
 async function deleteThreadComment(pid, cid, button, status) {
   const path = continuationPath(pid, cid) + '/comments/' + encodeURIComponent(button.dataset.commentDelete);
-  if (deletingComments.has(path) || !confirm('删除这条评论？已有回复会保留。')) return;
+  const preview = button.closest('[data-comment-id]')?.querySelector(':scope > p')?.textContent;
+  if (deletingComments.has(path) || !await confirmStoryAction(button,
+    '删除这条评论？', '已有回复会保留。', '删除评论', preview)) return;
   deletingComments.add(path);
   button.disabled = true;
   try {
@@ -2952,9 +2957,10 @@ el('keepRevision').onclick = () => {
   updateRevisionEditor(view, '请核对正文，点击保存修订后才会发布');
   el('revisionContent').focus();
 };
-el('discardRevision').onclick = el('useLatestRevision').onclick = () => {
+el('discardRevision').onclick = el('useLatestRevision').onclick = async event => {
   const view = revisionView;
-  if (!view?.draftKey || view.saving || !confirm('放弃本次未发布的正文和修改说明，恢复已发布的版本？')) return;
+  if (!view?.draftKey || view.saving || !await confirmStoryAction(event.currentTarget,
+    '放弃本次修订？', '未发布的正文和修改说明会丢失。', '恢复发布版本') || !currentRevision(view)) return;
   view.base = view.data.revisionCount;
   el('revisionContent').value = view.data.currentContent;
   el('revisionNote').value = '';
@@ -3394,7 +3400,7 @@ el('adminResults').onclick = async event => {
     return;
   }
   if (key === 'revoke-boost') {
-    if (!confirm(`确认撤回《${row.name}》的限时置顶？`)) return;
+    if (!await confirmStoryAction(button, `撤回《${row.name}》的限时置顶？`, '将结束本次助力。', '撤回置顶')) return;
     adminList.busy = true;
     setButtonBusy(button, true, '处理中…');
     try {
@@ -3413,9 +3419,10 @@ el('adminResults').onclick = async event => {
   const target = view === 'users' ? `账号“${row.username}”` : `《${row.name}》`;
   const closingStory = key === 'complete' || key === 'del-project';
   if (closingStory) {
-    if (!confirmStoryChange(row.name, row.writer_name, command.remove)) return;
-  } else if (command.remove && !confirm(`确认删除${target}？此操作无法撤销。`)) return;
-  if (key === 'release-writer' && !confirm(`确认释放${target}的续写权？系统会通知当前执笔人。`)) return;
+    if (!await confirmStoryChange(button, row.name, row.writer_name, command.remove)) return;
+  } else if (command.remove && !await confirmStoryAction(button, `删除${target}？`, '此操作无法撤销。', '确认删除')) return;
+  if (key === 'release-writer' && !await confirmStoryAction(button, `释放${target}的续写权？`,
+    '系统会通知当前执笔人。', '释放续写权')) return;
   adminList.busy = true;
   setButtonBusy(button, true, '处理中…');
   try {
@@ -3711,12 +3718,13 @@ function renderCommunityPlaza() {
       ? communityOpenRelays.map(openRelayCardHtml).join('')
       : `
         <div class="community-empty">
-          <p>暂时没有空笔待续的作品，去写个新开篇吧。</p>
+          <p>暂时没有可接笔的作品。</p>
           <button type="button" class="soft" id="plazaStartOpening">写新开篇</button>
         </div>
       `;
     const startBtn = el('plazaStartOpening');
     if (startBtn) {
+      startBtn.textContent = el('openComposerBtn').textContent;
       startBtn.onclick = () => {
         closeCommunity();
         openComposer();
@@ -4033,7 +4041,7 @@ async function loadMyWorks(append = false) {
     el('myWorksTitle').textContent = count
       ? `${result.hasMore ? '已显示' : '共'} ${count} 部作品` : '还没有作品';
     el('myWorksStart').hidden = count > 0;
-    if (!count) status.textContent = '写下故事的开头，或去接力广场续写一段。发布后，作品就会出现在这里。';
+    if (!count) status.textContent = '发布开篇或续写后，作品会出现在这里。';
     if (append && document.activeElement === more) {
       const target = first || (result.hasMore ? null : root.lastElementChild);
       target?.focus({ preventScroll: true });
@@ -4443,7 +4451,9 @@ function openProfileSection(id) {
   el('communityCreatorDetail').classList.add('hidden');
   el('communityProfilePanel').classList.remove('hidden');
   el('communityTitle').textContent = '个人资料';
-  el('communityMeta').textContent = '编辑笔名与签名，查看写作勋章';
+  const user = state.user;
+  el('communityMeta').textContent = '';
+  el('profileAccount').textContent = [user?.username, user?.emailBound && user.emailMasked].filter(Boolean).join(' · ') || '我的资料';
   showProfilePanel(direct);
   showOverlay('communityModal', direct ? 'awardsTitle' : 'communityTitle');
   el('communityProfilePanel').parentElement.scrollTop = 0;
@@ -4603,7 +4613,10 @@ function renderCollaborationTeam() {
   });
   root.querySelectorAll('.js-remove-team-member').forEach((button) => {
     button.onclick = async () => {
-      if (!confirm('确认将这位创作者移出团队？公开接力与已有署名不会受影响。')) return;
+      const name = button.closest('.team-member').querySelector('.js-team-creator').textContent;
+      const projectId = collaborationProjectId;
+      if (!await confirmStoryAction(button, `将「${name}」移出团队？`, '公开接力与已有署名不会受影响。', '移出团队') ||
+          projectId !== collaborationProjectId) return;
       setButtonBusy(button, true, '移除中...');
       try {
         await api(
@@ -5940,7 +5953,7 @@ function scheduleOpeningDraft() {
   pendingOpeningDraft = draft;
   const stored = writeOpeningRecord(pendingOpeningDraft);
   setOpeningDraftTip(openingAccountReadFailed
-    ? stored ? '仅存本机，在此浏览器重开「写新开篇」找回' : '未保存，请保留此页并复制正文'
+    ? stored ? '仅存本机，请用此浏览器继续开篇' : '未保存，请保留此页并复制正文'
     : stored ? '已保存在本机' : '本机存储不可用，等待账号同步');
   openingCloudTimer = setTimeout(syncOpeningDraft, 1200);
 }
@@ -6003,7 +6016,7 @@ function syncOpeningDraft() {
         }
         const saved = readOpeningDraft(false);
         const retained = openingDraftEpoch(saved) > openingDraftEpoch(pendingOpeningDraft) || writeOpeningRecord(pendingOpeningDraft);
-        setOpeningDraftTip(retained ? '仅存本机，在此浏览器重开「写新开篇」找回' : '未保存，请保留此页并复制正文');
+        setOpeningDraftTip(retained ? '仅存本机，请用此浏览器继续开篇' : '未保存，请保留此页并复制正文');
         el('retryOpeningDraft').textContent = '重试同步';
         el('retryOpeningDraft').hidden = false;
         return;
@@ -6339,14 +6352,7 @@ const EMAIL_PANELS = {
 function renderWhoami() {
   const node = el('whoami');
   if (!node) return;
-  const user = state.user;
-  if (!user) {
-    node.textContent = '未登录';
-    return;
-  }
-  node.textContent = user.emailBound && user.emailMasked
-    ? `当前用户：${user.username} · 已绑定 ${user.emailMasked}`
-    : `当前用户：${user.username}`;
+  node.textContent = state.user ? '' : '未登录';
 }
 
 function applyAuthConfig() {

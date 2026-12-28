@@ -8,7 +8,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=64','wf.js?v=78','comma-shell.css?v=5','comma-novel.css?v=2']) {
+for (const asset of ['wf.css?v=65','wf.js?v=79','comma-shell.css?v=5','comma-novel.css?v=3']) {
   assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 }
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
@@ -80,6 +80,15 @@ async function browserTest() {
     return {};
   };
   const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const answer = async (accept = true) => {
+    const dialog = el('storyConfirm');
+    ok(dialog.open && document.activeElement.value === 'cancel', 'safe default for an in-page confirmation');
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, {once: true}));
+    dialog.querySelector(accept ? '#storyConfirmAccept' : '[value="cancel"]').click();
+    await closed;
+    await tick();
+    ok(!dialog.open && !el('storyConfirmPreview').textContent, 'closed confirmation drops the private excerpt');
+  };
   const loneProject = {...p, id:'fresh', continuations:['grid','small'].map(id => ({...p.continuations[0],id}))};
   threads.grid = ['A','B','C'].flatMap(id => [id,id+'1',id+'2',id+'3'].map((key,i) =>
     ({id:key,parentId:i ? id : null,createdAt:i ? '2026-12-03 23:15:09' : '2026-12-02 09:31:54',authorName:'读者',content:'【'+key+'】'})));
@@ -348,11 +357,9 @@ async function browserTest() {
     eq(section.querySelector('.js-comment-line').dataset.seq,'11','absolute segment numbering after group change');
     section.querySelector('[data-group-target]').click();
     eq(section.querySelector('.js-del-line').dataset.lineId,'line-20','owner can only delete the final segment');
-    const originalConfirm = window.confirm;
-    let warning = '';
-    window.confirm = text => { warning = text; return false; };
     section.querySelector('.js-del-line').click();
-    window.confirm = originalConfirm;
+    const warning = el('storyConfirm').textContent;
+    await answer(false);
     ok(warning.includes('第 21 段') && warning.includes('原文21') && !deletes.length,'confirm exact text before deletion');
     openReader(long.id);
     toc();
@@ -443,10 +450,16 @@ async function browserTest() {
   ok(replyCard.querySelector('blockquote')?.textContent.includes('<b>亮点</b>'), 'reply identifies its parent text, not just an author');
   const ownDelete = node => node.querySelector('[data-comment-delete="own"]');
   ok(ownDelete(modalList) && !modalList.querySelector('[data-comment-delete="root"]'), 'only own comment has delete even for an admin');
-  let confirmCount = 0, approve = false;
-  window.confirm = () => {confirmCount++; return approve;};
-  ownDelete(modalList).click(); await tick(); eq([confirmCount,deletes.length],[1,0],'cancel before deletion');
-  approve = true; fail = true; ownDelete(modalList).click(); await tick();
+  ownDelete(modalList).click();
+  eq(el('storyConfirmPreview').textContent, '我写的旧评', 'preview only the targeted comment');
+  await answer(false);
+  ok(el('continuationCommentsModal').open && !deletes.length, 'cancel inside a thread without dismissing the discussion');
+  ownDelete(modalList).click();
+  const guardClosed = new Promise(resolve => el('storyConfirm').addEventListener('close', resolve, {once: true}));
+  window.dispatchEvent(new Event('wf-account-check'));
+  await guardClosed;
+  ok(!el('storyConfirm').open && !deletes.length, 'account change cancels a pending deletion');
+  fail = true; ownDelete(modalList).click(); await answer();
   ok(el('continuationCommentsStatus').textContent.includes('暂时无法删除') && !ownDelete(modalList).disabled, 'failed delete remains retryable');
   fail = false;
   el('continuationCommentsModal').close();
@@ -462,7 +475,7 @@ async function browserTest() {
   };
   const staleRead = openComments('p','a');
   el('continuationCommentsModal').close();
-  ownDelete(panel(card)).click(); await tick();
+  ownDelete(panel(card)).click(); await answer();
   finishOldRead(); await staleRead; api = liveApi;
   eq(deletes,Array(2).fill('/projects/p/continuations/a/comments/own'), 'scoped DELETE');
   {
@@ -474,7 +487,7 @@ async function browserTest() {
   toggle(card).click();
   card.querySelector('.js-comment-line').click(); await tick();
   modalList.querySelector('[data-thread-toggle]').click();
-  modalList.querySelector('[data-comment-delete="new2"]').click(); await tick();
+  modalList.querySelector('[data-comment-delete="new2"]').click(); await answer();
   ok(!previews(card).some(row => row.textContent.includes('答复')) && panel(card).textContent.includes('4 条评论'), 'deleting a reply only changes the live count');
   fail = true; await send('草稿');
   eq(el('continuationCommentContent').value, '草稿', 'failed POST keeps draft');
@@ -582,12 +595,12 @@ async function browserTest() {
   eq(posts.at(-1)[1],{content:'三级回复',parentId:'L3'},'reply to an already nested comment');
   ok(visible(row(modalList,added)) && visible(row(modalList,'deep12')), 'POST preserves expanded modal groups');
   ok(visible(row(detailTree,'L3')) && !visible(row(detailTree,'deep0')) && !visible(row(detailTree,'R3')), 'POST preserves independent detail choices');
-  modalList.querySelector('[data-comment-delete="L3"]').click(); await tick();
+  modalList.querySelector('[data-comment-delete="L3"]').click(); await answer();
   ok(!row(modalList,'L3') && visible(row(modalList,'deep12')) && visible(row(modalList,added)), 'DELETE retains descendants and expanded tombstone group');
   ok(visible(group(detailTree,'L3')) && !visible(row(detailTree,'R3')), 'DELETE preserves detail choices');
   ok(row(modalList,added).closest('article').querySelector('blockquote').textContent.includes('评论已删除'), 'nested reply quotes the tombstone');
   ok(!detailTree.innerText.includes('三级回复'), 'deep replies stay hidden until the selected branch is expanded');
-  modalList.querySelector('[data-comment-delete="short"]').click(); await tick();
+  modalList.querySelector('[data-comment-delete="short"]').click(); await answer();
   {
     const tree = detailTree;
     tree.querySelector('[data-thread-toggle]').click();
@@ -617,7 +630,7 @@ async function browserTest() {
   await send('第一条评论');
   ok(!zeroPanel.hidden && zeroPanel.textContent.includes('1 条评论') && zeroPanel.innerText.includes('第一条评论'), 'posting first comment reveals discussion with count');
   const firstId = threads.zero[0].id;
-  el('continuationComments').querySelector(`[data-comment-delete="${firstId}"]`).click(); await tick();
+  el('continuationComments').querySelector(`[data-comment-delete="${firstId}"]`).click(); await answer();
   ok(zeroPanel.hidden && !zeroLine.textContent.includes('0 条评论'), 'deleting last comment hides discussion and removes zero count');
   el('continuationCommentsModal').close();
   eq(countEffectiveChars('　第一 行\n第二行\t！ '), 7, 'effective char count ignores all whitespace');

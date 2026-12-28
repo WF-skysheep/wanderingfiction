@@ -100,8 +100,8 @@ async function main() {
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
-  assert.ok(novelHtml.includes('href="./wf.css?v=64"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=78"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('href="./wf.css?v=65"'), '小说工作台样式需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=79"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
   assert.ok(homeHtml.includes('src="./home.js?v=4"'), '公开阅读与书架需明确脚本版本');
   assert.ok(homeHtml.includes('id="openBook"') && homeHtml.includes('id="meet"') && homeHtml.includes('site-focus.js?v=2'));
@@ -774,6 +774,11 @@ async function main() {
     );
     assert.equal(result.data.workspace.activeWriting.length, 0);
     assert.equal(result.data.workspace.todayPaca.totals.taskCount, 0);
+    const openingLobby = await request(baseUrl, '/wf/api/creator/workspace?view=lobby', { headers: { Cookie: cookie } });
+    assert.deepEqual(Object.keys(openingLobby.data.workspace).sort(), ['activeWriting', 'openingDraft', 'writingAwards']);
+    assert.deepEqual(openingLobby.data.workspace.openingDraft, {
+      updatedAtEpochMs: result.data.workspace.openingDraft.updatedAtEpochMs,
+    });
 
     result = await request(baseUrl, '/wf/api/flow/summary', {
       headers: { Cookie: cookie },
@@ -961,6 +966,9 @@ async function main() {
     assert.equal(result.data.workspace.activeWriting[0].projectId, projectId);
     assert.equal(result.data.workspace.activeWriting[0].draftCharacterCount, 10);
     assert.equal(result.data.workspace.activeWriting[0].draftPreview, '一段跨设备续写草稿。');
+    const writingLobby = await request(baseUrl, '/wf/api/creator/workspace?view=lobby', { headers: { Cookie: cookie } });
+    assert.deepEqual(writingLobby.data.workspace.activeWriting,
+      [{ projectId, projectName: result.data.workspace.activeWriting[0].projectName }]);
     assert.equal(
       Object.prototype.hasOwnProperty.call(result.data.workspace.activeWriting[0], 'content'),
       false

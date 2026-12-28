@@ -110,6 +110,7 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const encounter = db.prepare(`
     WITH choice AS (
       SELECT *, COUNT(*) OVER () AS total FROM (${matching})
+      WHERE id <> @omit
       ORDER BY (id = @except), random() LIMIT 1
     )
     SELECT p.id, p.title, p.status, p.available, p.featured, p.total,
@@ -121,11 +122,13 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       ELSE 1 END`);
   app.get('/wf/api/public/encounter', (req, res) => {
     const criteria = selection(req.query);
-    const { except = '' } = req.query;
-    if (!criteria || typeof except !== 'string' || !/^[\w-]{0,128}$/.test(except)) {
+    // Omit a work already on the page. "except" only avoids an immediate repeat
+    // when shuffling and can still return the sole matching work.
+    const { except = '', omit = '' } = req.query;
+    if (!criteria || ![except, omit].every(id => typeof id === 'string' && /^[\w-]{0,128}$/.test(id))) {
       return fail(res, 400, '请检查书架筛选条件');
     }
-    const item = encounter.get({ ...criteria, except });
+    const item = encounter.get({ ...criteria, except, omit });
     if (!item) return res.json({ story: null, hasMore: false });
     const chars = [...item.excerpt];
     const excerpt = chars.slice(0, 96).join('').replace(/\s+/g, ' ').trim() + (chars.length > 96 ? '…' : '');

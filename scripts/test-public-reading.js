@@ -73,6 +73,7 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
     await request(url + '?q=' + '字'.repeat(81), null, null, 400);
   }
   await request('/public/encounter?except=bad%2Fpath', null, null, 400);
+  await request('/public/encounter?omit=a&omit=b', null, null, 400);
   await feature(null, true, 401);
   await feature(a, true, 403);
   await feature(admin, true, 404);
@@ -161,6 +162,8 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   assert.deepEqual(await setIssue(admin, 1), { issue: 1, spotlight: true });
   assert.deepEqual(await setIssue(admin, 1), { issue: 1, spotlight: true });
   assert.equal((await request('/public/spotlight')).story.byline, '门内');
+  assert.deepEqual(await request('/public/encounter?omit=' + id), { story: null, hasMore: false });
+  assert.equal((await request('/public/encounter?except=' + id)).story.id, id);
   assert.equal((await request(picks)).stories[0].issue, 1);
   assert.equal((await request(stories)).stories[0].spotlight, true);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action='feature_story_issue'").get().n, 1);

@@ -188,10 +188,15 @@ async function browserTest() {
       { key:'streak_365', track:'streak', threshold:365, unit:'天', title:'周岁恒星', tier:'obsidian', description:'整整一年', unlocked:false, unlockedAt:'', equipped:false, currentValue:4, remaining:361, progressPct:1 },
     ],
   };
-  state.workspace = { activeWriting: [], writingAwards: mockAwardsPayload.summary };
+  state.workspace = { activeWriting: [{ projectId:'draft-book', projectName:'灯下',
+    draftPreview:'不应在大厅看到这句' }], writingAwards: mockAwardsPayload.summary };
   renderCreatorWorkspace();
+  check(el('creatorWorkspace').offsetHeight <= 66 && el('creatorWorkspace').textContent.includes('灯下') &&
+    !el('creatorWorkspace').textContent.includes('不应在大厅看到这句') &&
+    document.querySelector('[data-workspace-writing]').offsetHeight >= 44, 'relay shortcut uses one row and respects draft privacy');
   const strip = el('writingAwardStrip');
-  check(!strip.classList.contains('hidden') && strip.textContent.includes('2,400') && strip.textContent.includes('夜航执笔') && strip.textContent.includes('行文成卷'), 'writing award progress strip renders metrics, equipped pill, and next goal');
+  check(!strip.classList.contains('hidden') && strip.textContent.includes('2,400') && strip.textContent.includes('夜航执笔') &&
+    !strip.textContent.includes('行文成卷'), 'strip shows words and current award without duplicating the next goal');
   const sampleCreator = {
     id:'owner', username:'linxu', displayName:'林叙', bio:'海岸悬疑作者', specialties:['悬疑'],
     equippedAward:{key:'words_10000', title:'万字灯塔', tier:'gold'},
@@ -230,6 +235,8 @@ async function browserTest() {
   check(el('communityModal').classList.contains('show') && !el('communityProfilePanel').classList.contains('hidden') && el('communityTitle').textContent === '个人资料', 'award strip opens profile without leaving the workspace');
   check(el('communityProfileAwards').textContent.includes('半百传世') && el('communityProfileAwards').textContent.includes('周岁恒星'), 'awards wall renders word (500k) and streak (365d) milestones');
   check(el('communityProfileAwards').textContent.includes('2,400') && el('communityProfileAwards').textContent.includes('写作勋章与称号'), 'awards wall renders summary metrics and heading');
+  check(el('currentAward').textContent.includes('行文成卷') && el('currentAward').textContent.includes('还差'),
+    'awards wall retains the next title and remaining word count');
   check(!document.getElementById('communitySpecialties'), 'minimal profile form drops the specialties field');
   check(!profileReads && el('profileOverview').hidden, 'opening awards does not read the editor');
   const medal = el('communityProfileAwards').querySelector('[data-award-key="words_500"]');

@@ -474,7 +474,7 @@ async function exercise(today, admin) {
   // 入场位移会令 Chrome 返回 45.999985 这样的矩形高度，布局和视觉高度都要校验。
   const strip = q('#writingAwardStrip');
   check(strip.offsetHeight === 46 && Math.abs(strip.getBoundingClientRect().height - 46) < 0.001 &&
-    strip.querySelector('.award-strip-progress').getClientRects().length === 0,
+    !strip.querySelector('.award-strip-progress') && strip.textContent.includes('今日') && !strip.textContent.includes('连更'),
     '默认手机写作进度栏与练笔、人生同高，进度详情保留给勋章墙');
   check(q('#projectsPanel').getBoundingClientRect().top <= 300,
     '作品大厅应提前进入手机首屏（实际 ' + Math.round(q('#projectsPanel').getBoundingClientRect().top) + 'px）');
@@ -561,6 +561,16 @@ async function exercise(today, admin) {
     return top;
   }
   const workspaceRows = new Map();
+  function checkLobbyRow(width) {
+    if (!q('#lobbyTools')) return;
+    const field = q('#projectSearch').getBoundingClientRect();
+    const write = q('#openComposerBtn').getBoundingClientRect();
+    check(Math.abs(field.top - write.top) <= 1 && field.right < write.left && field.width >= 120 &&
+      write.right <= width && q('#openComposerBtn').offsetHeight >= 44 && write.height >= 44 - .001 &&
+      q('#lobbyTools').scrollWidth <= q('#lobbyTools').clientWidth + 1,
+      width + 'px 搜索和写开篇同排可用 ' + [field.width, write.width, field.top, write.top, write.height, write.right,
+        q('#lobbyTools').scrollWidth, q('#lobbyTools').clientWidth]);
+  }
   function checkRowTop(width, label) {
     const y = sectionTop();
     if (workspaceRows.has(width)) check(Math.abs(workspaceRows.get(width) - y) <= 1, label + '跨页导航位置一致 ' + workspaceRows.get(width) + ' / ' + y);
@@ -588,6 +598,7 @@ async function exercise(today, admin) {
       win.scrollTo({ top: 0, behavior: 'instant' });
       await tick();
       const label = summary + ' ' + width + 'px ';
+      checkLobbyRow(width);
       const box = bar.getBoundingClientRect();
       const side = q(summary).getBoundingClientRect();
       const first = buttons[0].getBoundingClientRect();
@@ -615,6 +626,7 @@ async function exercise(today, admin) {
       win.scrollTo({ top: 0, behavior: 'instant' });
       await tick();
       const label = summary + ' ' + width + '×' + height + ' ';
+      checkLobbyRow(width);
       const side = q(summary).getBoundingClientRect();
       const box = bar.getBoundingClientRect();
       const first = buttons[0].getBoundingClientRect();
@@ -859,15 +871,28 @@ async function exercise(today, admin) {
   q('#revisionModal').close();
   frame.width = 1280;
   await load('wf.html', '.js-reader');
+  check(!visible('#whoami') && visible('.js-claim') && visible('#penLimit') && !q('#penLimit').parentElement.open,
+    '大厅不重复展示账号资料，接笔前可先读让笔时限 ' +
+      [visible('#whoami'), visible('.js-claim'), visible('#penLimit'), q('#penLimit')?.parentElement.open]);
+  q('#penLimit').click();
+  check(visible('#penRules') && q('#penRules').textContent.includes('署名') &&
+    q('#penRules').textContent.includes('仅自己可见'), '展开规则可见署名和草稿范围');
+  q('#penLimit').click();
   check(!visible('.js-del-project'), '管理操作默认收起');
   q('.js-manage-project').click();
   check(visible('.js-del-project') && visible('.js-complete'), '创建者可管理作品');
-  const previousConfirm = frame.contentWindow.confirm;
-  let confirmation;
-  frame.contentWindow.confirm = message => { confirmation = message; return false; };
+  q('.js-complete').focus();
   q('.js-complete').click();
-  check(confirmation.includes('完结') && confirmation.includes('草稿') && !q('.js-complete').disabled, '完结前提示草稿归属并允许取消');
-  frame.contentWindow.confirm = previousConfirm;
+  const confirmation = q('#storyConfirm');
+  check(confirmation.open && confirmation.textContent.includes('完结') && confirmation.textContent.includes('草稿')
+    && doc().activeElement.value === 'cancel', '完结前提示草稿归属并默认选中取消');
+  doc().activeElement.click();
+  await until(() => !confirmation.onclose && doc().activeElement === q('.js-complete'), '取消后将焦点交还管理按钮');
+  q('.js-del-project').click();
+  check(confirmation.open && q('#storyConfirmTitle').textContent.includes(q('.project-name').textContent) &&
+    confirmation.textContent.includes('无法撤销'), '删除前先核对作品名');
+  confirmation.close();
+  await until(() => !confirmation.onclose && !q('.js-del-project').disabled, '关闭确认对话框不删除作品');
   q('.js-reader').click();
   q('#readerMask .mode-control').click();
   check(theme() === 'night' && q('#readerMask').open, '阅读中原地切换');
@@ -883,6 +908,14 @@ async function exercise(today, admin) {
   q('#composerClose').click();
   await until(() => !q('#composerMask').open, '正常关闭编辑器');
   await until(() => q('#openingDraftTip').textContent === '已同步到账号', '退出编辑器后最后一笔同步完成');
+  await until(() => q('#openComposerBtn').textContent === '继续开篇', '原位置可直接继续开篇');
+  for (const w of [320, 1280]) {
+    frame.width = w;
+    await until(() => frame.contentWindow.innerWidth === w, '检查开篇所在的书架');
+    check(!visible('#creatorWorkspace') && !q('#lobbyPanel').textContent.includes('不会丢掉的草稿') &&
+      !q('#lobbyPanel').textContent.includes('写新开篇'), '大厅不重复开篇入口或展示草稿正文 ' + w);
+    checkLobbyRow(w);
+  }
   q('#openComposerBtn').click();
   await until(() => !q('#openingFields').disabled, '重开已同步的草稿');
   check(q('#openingText').selectionStart === 1 && q('#openingText').selectionEnd === 4, '重开草稿找回选区');
@@ -1427,7 +1460,14 @@ async function exercise(today, admin) {
   check(!records.some(url => /^\/wf\/api\/(creator|projects|writing-drafts|messages|practice|community|life)(\/|$)/.test(url.pathname) ||
     (url.pathname === '/wf/api/things' && ['mine', 'drafts'].includes(url.searchParams.get('scope')))),
     '访客进入主页不自动读取个人资料、草稿或动态');
+  await until(() => calls('public/encounter') && q('#fragmentStatus').textContent !== '正在翻阅…', '完成主页摘选');
+  check(!visible('#fragment') && !q('#sentence').textContent, '只有置顶作品时，主页不再重复摘录这篇故事');
+  await post('auth/login', admin);
+  await post('admin/projects/' + edition.projectId + '/unpin', {});
+  await post('auth/logout', {});
+  await new Promise(resolve => { frame.onload = resolve; frame.contentWindow.location.reload(); });
   await until(() => visible('#fragmentLink'), '站内主页显示已授权的故事摘选');
+  check(!visible('#spotlight'), '取消置顶后恢复展示授权摘选');
   check(q('#fragmentLink').href === new URL(publicPath, location.origin).href &&
     q('#source').textContent.includes('读到车站'), '摘选点击进入该作品的公开全文');
   q('[data-passage=open]').click();

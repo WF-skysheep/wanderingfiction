@@ -2383,8 +2383,24 @@ function createApp({
     };
   }
 
-  function getCreatorWorkspace(user) {
+  function getCreatorWorkspace(user, lobbyOnly = false) {
     releaseExpiredWriterLocks();
+    // The default response is shared with the private desk and existing clients.
+    // In the lobby only read the titles needed to reopen each draft.
+    if (lobbyOnly) {
+      const opening = db.prepare(`SELECT updated_at FROM writing_drafts
+        WHERE owner_id = ? AND draft_type = 'opening' AND project_id IS NULL`).get(user.id);
+      const activeWriting = db.prepare(`SELECT p.id AS projectId, p.name AS projectName
+        FROM projects p LEFT JOIN writing_drafts d ON d.project_id = p.id
+          AND d.draft_type = 'continuation' AND d.owner_id = p.current_writer_id
+        WHERE p.current_writer_id = ? AND p.status = 'in_progress'
+        ORDER BY COALESCE(d.updated_at, p.updated_at) DESC, p.id`).all(user.id);
+      return {
+        writingAwards: getUserWritingAwardsPayload(user.id).summary,
+        activeWriting,
+        openingDraft: opening ? { updatedAtEpochMs: beijingEpochMs(opening.updated_at) } : null,
+      };
+    }
     const date = beijingDateKey();
     const openingDraft = getWritingDraft(user.id, 'opening');
     const activeWriting = db
