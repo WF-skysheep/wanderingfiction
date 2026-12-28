@@ -3,6 +3,7 @@
 
   // The library lives in this browser. No text, byline or reading position goes to the API.
   const site = window.WF_SITE_CONFIG;
+  const archive = window.WF_STUDIO_ARCHIVE;
   const $ = id => document.getElementById(id);
   const drawer = $('drawer');
   const text = $('text');
@@ -10,10 +11,10 @@
   const kinds = { note: '灵感', journal: '日记', book: '稿件' };
   const panels = {
     library: '本机稿件', chapters: '章节', materials: '素材', history: '版本记录',
-    review: '查看旧稿', omit: '移除当前章', options: '排版与导出', trash: '删除稿件',
+    review: '查看旧稿', omit: '移除当前章', options: '排版与导出', trash: '删除稿件', importReview: '导入稿件',
   };
   const uid = () => crypto.randomUUID();
-  const count = s => Array.from(s.replace(/\s/g, '')).length;
+  const count = archive.count;
   const when = time => new Date(time).toLocaleString('zh-CN', { hour12: false });
   const local = (key, value) => {
     try { localStorage.setItem(key, value); } catch { /* IndexedDB is the source of truth. */ }
@@ -177,9 +178,11 @@
   function position() {
     if (!book || !book.updatedAt || $('studio').hidden) return;
     const page = active();
-    if (page.start === text.selectionStart && page.end === text.selectionEnd && page.scroll === text.scrollTop) return;
+    if (page.start === text.selectionStart && page.end === text.selectionEnd && page.scroll === text.scrollTop &&
+        page.direction === text.selectionDirection) return;
     page.start = text.selectionStart;
     page.end = text.selectionEnd;
+    page.direction = text.selectionDirection;
     page.scroll = text.scrollTop;
     pending = true;
     clearTimeout(selectionTimer);
@@ -192,7 +195,7 @@
     $('chapter').value = page.title;
     text.placeholder = { book: '写下第一句…', note: '刚刚想到…', journal: '今天，' }[book.kind];
     text.value = page.text;
-    text.setSelectionRange(page.start ?? page.text.length, page.end ?? page.text.length);
+    text.setSelectionRange(page.start ?? page.text.length, page.end ?? page.text.length, page.direction || 'none');
     text.scrollTop = page.scroll || 0;
     updateCount();
   }
@@ -245,15 +248,139 @@
     }
     return parts.filter(Boolean).join('\n\n');
   }
-  function download(withNotes) {
+  function downloadBlob(blob, suffix) {
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob(['\uFEFF', content(book, withNotes)], { type: 'text/plain;charset=utf-8' }));
-    link.download = summary(book).title.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').slice(0, 64) + (withNotes ? '（含素材）' : '') + '.txt';
+    link.href = URL.createObjectURL(blob);
+    link.download = summary(book).title.replace(/[\\/:*?"<>|\p{Cc}]/gu, '_').slice(0, 64) + suffix;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   }
+  function download(withNotes) {
+    downloadBlob(new Blob(['\uFEFF', content(book, withNotes)], { type: 'text/plain;charset=utf-8' }),
+      (withNotes ? '（含素材）' : '') + '.txt');
+  }
   $('export').onclick = () => download(false);
   $('exportAll').onclick = $('backup').onclick = () => download(true);
+
+  // Read one consistent revision. A second tab may have edited or deleted this
+  // manuscript since we opened it. Never mix that tab's history with this text.
+  function readArchive() {
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(['works', 'versions']);
+      const current = tx.objectStore('works').get(itemKey());
+      const versions = tx.objectStore('versions').getAll(historyRange());
+      tx.oncomplete = () => {
+        if (current.result?.revision !== book.revision) return reject(Error('稿件已在另一页改动，请重新打开后备份。'));
+        resolve({ draft: current.result, versions: versions.result });
+      };
+      tx.onabort = () => reject(Error('无法读取版本，请先导出正文和素材。'));
+    });
+  }
+  const visible = panel => drawer.open && !$(panel).hidden && !$('studio').hidden && site.currentAccount() === owner;
+  $('exportArchive').onclick = async () => {
+    const status = $('archiveStatus');
+    $('exportArchive').disabled = true;
+    try {
+      if (!book.updatedAt) { status.textContent = '写下第一句后即可备份。'; return; }
+      status.textContent = '正在读取版本…';
+      if (!await save()) { status.textContent = '本机未保存，请先导出正文和素材。'; return; }
+      if (!visible('options')) return;
+      const { draft, versions } = await readArchive();
+      if (!visible('options')) return;
+      downloadBlob(archive.backup(draft, versions), '.wf.json');
+      status.textContent = '已请求下载，含 ' + versions.length + ' 个历史版本。';
+    } catch (error) {
+      status.textContent = error.message || '无法备份，请先导出正文和素材。';
+    } finally {
+      $('exportArchive').disabled = false;
+    }
+  };
+
+  // Import is append-only. Each snapshot must belong to the new ID as well,
+  // so restoring an old version can never write to the source manuscript.
+  function appendArchive({ draft, versions }) {
+    const id = uid(), now = Date.now();
+    const identify = (source, at) => ({ ...source, owner, id, revision: 1, updatedAt: at, snapshot: at });
+    const history = versions.length ? versions : [{ at: now, label: '导入时', draft }];
+    const imported = {
+      ...identify(draft, now), snapshot: history.at(-1).at,
+      labels: Object.fromEntries(history.map(({ at, label }) => [at, label])),
+    };
+    return new Promise((resolve, reject) => {
+      const tx = database.transaction(['works', 'index', 'versions'], 'readwrite');
+      tx.oncomplete = () => resolve(imported);
+      tx.onabort = () => reject(Error('本机空间不足或无法写入。导入已取消，原稿不变。'));
+      try {
+        tx.objectStore('works').add(imported);
+        tx.objectStore('index').add({ owner, ...summary(imported) });
+        for (const { at, label, draft: old } of history) {
+          tx.objectStore('versions').add({ owner, id, at, label, draft: identify(old, at) });
+        }
+      } catch (error) { tx.abort(); reject(error); }
+    });
+  }
+  let staged, importToken = 0;
+  function clearImport() {
+    importToken++;
+    staged = null;
+    $('archiveFile').value = '';
+    $('importMessage').textContent = '仅在当前浏览器读取。支持 UTF-8 文本和完整备份，最大 64 MB。';
+    $('importPreview').hidden = $('confirmImport').hidden = true;
+    $('importPreview').querySelector('h3').textContent = '';
+    $('importPreview').querySelector('p').textContent = '';
+    $('importTarget').textContent = '';
+  }
+  $('importFile').onclick = () => {
+    clearImport();
+    openPanel('importReview');
+    $('chooseFile').focus();
+  };
+  $('cancelImport').onclick = () => { clearImport(); openPanel('library'); $('importFile').focus(); };
+  $('chooseFile').onclick = () => $('archiveFile').click();
+  $('archiveFile').onchange = async () => {
+    const file = $('archiveFile').files[0];
+    if (!file || !visible('importReview')) return;
+    clearImport();
+    const token = importToken;
+    $('importMessage').textContent = '正在读取…';
+    try {
+      const copy = await archive.unpack(file);
+      if (token !== importToken || !visible('importReview')) return;
+      staged = copy;
+      const info = summary(copy.draft);
+      $('importPreview').querySelector('h3').textContent = info.title;
+      $('importPreview').querySelector('p').textContent = [kinds[info.kind], info.chapters + ' 节',
+        info.words.toLocaleString('zh-CN') + ' 字', copy.versions.length + ' 个历史版本'].join(' · ');
+      $('importTarget').textContent = '将存入「' + $('whose').textContent + '」，原稿不变。';
+      $('importMessage').textContent = '';
+      $('importPreview').hidden = $('confirmImport').hidden = false;
+    } catch (error) {
+      if (token === importToken) $('importMessage').textContent = error.message;
+    }
+  };
+  $('confirmImport').onclick = async () => {
+    if (!staged || !visible('importReview')) return;
+    const token = importToken;
+    const buttons = [$('confirmImport'), $('chooseFile'), $('cancelImport')];
+    for (const b of buttons) b.disabled = true;
+    try {
+      if (!await save()) { $('importMessage').textContent = '请先保存手里的稿件。'; return; }
+      if (token !== importToken || !visible('importReview')) return;
+      const imported = await appendArchive(staged);
+      if (token !== importToken || !visible('importReview')) return;
+      book = imported;
+      local(lastKey(), book.id);
+      history.replaceState(null, '', workUrl(book.id));
+      render();
+      drawer.close();
+      text.focus({ preventScroll: true });
+      await loadDirectory();
+    } catch (error) {
+      if (token === importToken) $('importMessage').textContent = error.message || '导入失败，原稿不变。';
+    } finally {
+      for (const b of buttons) b.disabled = false;
+    }
+  };
 
   function row(list, title, note, activate, current = false) {
     const wrapper = document.createElement('div');
@@ -283,10 +410,79 @@
   }
   $('find').oninput = showLibrary;
 
+  // Mirror only the prefix to measure the line after wrapping. A textarea's
+  // setSelectionRange does not consistently scroll off-screen selections into view.
+  function revealSelection() {
+    if (text.scrollHeight <= text.clientHeight) return;
+    const measure = document.createElement('div');
+    measure.setAttribute('aria-hidden', 'true');
+    const style = getComputedStyle(text);
+    for (const key of ['font', 'letterSpacing', 'lineHeight', 'lineBreak', 'padding', 'overflowWrap', 'whiteSpace', 'tabSize']) {
+      measure.style[key] = style[key];
+    }
+    Object.assign(measure.style, { position: 'fixed', visibility: 'hidden', width: text.clientWidth + 'px', left: '0', top: '0' });
+    const marker = document.createElement('span');
+    marker.textContent = text.value.slice(text.selectionStart, text.selectionEnd);
+    measure.append(text.value.slice(0, text.selectionStart), marker);
+    document.body.append(measure);
+    text.scrollTop = marker.offsetTop - text.clientHeight * .35;
+    measure.remove();
+  }
+  function jumpToMatch(pageIndex, title, start, end) {
+    position();
+    book.active = pageIndex;
+    renderPage();
+    drawer.close();
+    const field = title ? $('chapter') : text;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(start, end, 'forward');
+    if (!title) revealSelection();
+    pending = true;
+    position();
+    save();
+  }
+  function* matches(query) {
+    const pattern = new RegExp(query.replace(/[.*+?^$()|[\]\\]/g, '\\$&'), 'giu');
+    for (const [i, page] of book.pages.entries()) {
+      for (const field of ['title', 'text']) {
+        const value = page[field];
+        for (const match of value.matchAll(pattern)) {
+          yield { i, value, title: field === 'title', start: match.index, end: match.index + match[0].length };
+        }
+      }
+    }
+  }
+  function findInBook(list, query) {
+    const results = matches(query);
+    let next = results.next();
+    const append = () => {
+      const first = list.childElementCount;
+      while (!next.done && list.childElementCount < first + 32) {
+        const { i, value, title, start, end } = next.value;
+        const wrapper = row(list, chapterName(book.pages[i], i), '', () => jumpToMatch(i, title, start, end));
+        const hit = document.createElement('mark');
+        hit.textContent = value.slice(start, end);
+        wrapper.querySelector('small').append(title ? '章名 · ' : '',
+          start > 18 ? '…' : '', value.slice(Math.max(0, start - 18), start), hit,
+          value.slice(end, end + 20), value.length > end + 20 ? '…' : '');
+        next = results.next();
+      }
+      const total = list.childElementCount;
+      $('chapterTotal').textContent = total ? (next.done ? '共 ' : '已列出 ') + total + ' 处' : '没有找到相符的章节或正文。';
+      $('moreMatches').hidden = next.done;
+      if (first) list.children[first]?.querySelector('button').focus();
+    };
+    $('moreMatches').onclick = append;
+    append();
+  }
   function showChapters() {
     const list = $('chapters').querySelector('.rows');
-    $('removeChapter').hidden = book.pages.length < 2 || blocked;
+    const query = $('chapterQuery').value.trim();
+    $('removeChapter').hidden = Boolean(query) || book.pages.length < 2 || blocked;
+    $('moreMatches').hidden = true;
+    $('moreMatches').onclick = null;
     list.replaceChildren();
+    if (query) return findInBook(list, query);
     $('chapterTotal').textContent = book.pages.length + ' 节 · 共 ' + summary(book).words + ' 字';
     book.pages.forEach((page, i) => {
       const wrapper = row(list, chapterName(page, i), page.words + ' 字', () => {
@@ -319,6 +515,13 @@
       }
     });
   }
+  $('chapterQuery').oninput = showChapters;
+  $('chapterQuery').onkeydown = event => {
+    if (!event.isComposing && event.key === 'Enter' && $('chapterQuery').value.trim()) {
+      event.preventDefault();
+      $('chapters').querySelector('.row button')?.click();
+    }
+  };
   async function appendSection(volume) {
     if (!await save('分章前') || !drawer.open || $('chapters').hidden) return;
     const n = book.pages.filter(p => p.volume).length + 1;
@@ -433,6 +636,11 @@
   });
   drawer.onclick = e => { if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close(); };
   drawer.onclose = () => {
+    clearImport();
+    $('chapterQuery').value = '';
+    $('chapters').querySelector('.rows').replaceChildren();
+    $('moreMatches').onclick = null;
+    $('archiveStatus').textContent = '';
     $('review').querySelector('pre').textContent = '';
     selectedVersion = null;
     save();
@@ -524,7 +732,8 @@
       if (!database) database = await openDatabase();
       if (conflict) {
         clearRescue();
-        book = { ...book, id: uid(), labels: {}, title: summary(book).title + ' · 副本', revision: 0, snapshot: 0, updatedAt: 0 };
+        const title = summary(book).title.slice(0, 175).replace(/[\uD800-\uDBFF]$/, '') + ' · 副本';
+        book = { ...book, id: uid(), labels: {}, title, revision: 0, snapshot: 0, updatedAt: 0 };
         render();
         edit();
       }

@@ -10,9 +10,10 @@
   <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
-  <link rel="stylesheet" href="./studio.css?v=1">
+  <link rel="stylesheet" href="./studio.css?v=2">
   <script src="./site-config.js?v=comma1"></script>
-  <script defer src="./studio.js?v=1"></script>
+  <script defer src="./studio-archive.js?v=1"></script>
+  <script defer src="./studio.js?v=2"></script>
 </head>
 <body data-wf-page="studio">
   <section id="gate" aria-live="polite">
@@ -61,14 +62,31 @@
         <a href="./studio.html?new=1">＋ 新稿</a>
         <a href="./studio.html?kind=note">＋ 灵感</a>
         <a href="./studio.html?kind=journal">＋ 日记</a>
+        <button id="importFile" class="accent">导入稿件</button>
       </div>
       <input id="find" type="search" placeholder="查找稿件" aria-label="查找稿件">
       <div class="rows"></div>
     </section>
+    <section id="importReview" hidden>
+      <input id="archiveFile" type="file" accept=".txt,.json" hidden>
+      <button id="chooseFile">选择 WF 备份或 TXT 文件</button>
+      <p id="importMessage" class="hint" role="status"></p>
+      <div id="importPreview" hidden>
+        <h3></h3>
+        <p class="hint"></p>
+        <p id="importTarget" class="hint"></p>
+      </div>
+      <div class="actions">
+        <button id="cancelImport">返回稿件</button>
+        <button id="confirmImport" class="accent" hidden>另存为新稿</button>
+      </div>
+    </section>
     <section id="chapters" hidden>
       <div class="actions"><button id="add">＋ 新章节</button><button id="addVolume">＋ 新卷</button></div>
-      <p class="hint" id="chapterTotal"></p>
+      <input id="chapterQuery" type="search" placeholder="查找章节或正文" aria-label="查找章节或正文" maxlength="160" autocomplete="off">
+      <p class="hint" id="chapterTotal" role="status"></p>
       <div class="rows"></div>
+      <button id="moreMatches" hidden>更多结果</button>
       <button id="removeChapter">移除当前章</button>
     </section>
     <section id="omit" hidden>
@@ -107,7 +125,10 @@
       <div class="actions">
         <button class="accent" id="export">导出全文</button>
         <button id="exportAll">连同素材导出</button>
+        <button id="exportArchive">完整备份</button>
       </div>
+      <p class="hint">完整备份包含素材、版本和停笔位置，可在「稿件」中导入。文件未加密，请妥善保存。</p>
+      <p id="archiveStatus" class="hint" role="status"></p>
       <h3 id="whose"></h3>
       <p class="hint">稿件仅保存在这个浏览器，不上传、不发表。清理网站数据会丢失稿件，共享设备上的其他人也可能看到。请定期导出备份。</p>
       <button id="remove">删除这份稿件</button>

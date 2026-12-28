@@ -37,11 +37,17 @@ async function exercise() {
   const saved = () => until(() => q('#saved').textContent.includes('已存'), '等待写入本机');
   const metadata = owner => JSON.parse(localStorage.getItem('wf_studio_index_v1:' + owner));
   const relog = actor => fetch('/session/' + actor, { method: 'POST' });
+  function selectFile(file) {
+    const files = new DataTransfer();
+    files.items.add(file);
+    q('#archiveFile').files = files.files;
+    q('#archiveFile').dispatchEvent(new Event('change'));
+  }
 
   await load('/studio.html?new=1');
   check(doc().documentElement.scrollWidth <= 320, '手机窄屏页宽');
   type('#title', '回忆之书，1st');
-  const manuscript = '窗台，鸟。'.repeat(21000);
+  const manuscript = '窗台，鸟。'.repeat(20999) + '窗[.*]';
   type('#text', manuscript);
   const caret = 29688;
   q('#text').setSelectionRange(caret, caret + 2);
@@ -73,6 +79,45 @@ async function exercise() {
   type('#text', '写给明日，');
   await saved();
   check(metadata('writer')[0].chapters === 2, '章节数量');
+  click('[data-open=chapters]');
+  await until(() => q('#chapters .row'), '打开跨章查找');
+  type('#chapterQuery', '窗台');
+  check(doc().querySelectorAll('#chapters .row').length === 32 && !q('#moreMatches').hidden, '长文查找按需分页');
+  click('#moreMatches');
+  check(doc().querySelectorAll('#chapters .row').length === 64, '继续查找');
+  type('#chapterQuery', '第二');
+  check(q('#chapters mark')?.textContent === '第二', '查找章名');
+  type('#chapterQuery', '[.*]');
+  check(q('#chapters mark')?.textContent === '[.*]' && q('#moreMatches').hidden, '按字面查找符号');
+  click('#chapters .row button');
+  check(q('#text').value === manuscript && q('#text').selectionStart === manuscript.length - 4 &&
+    q('#text').selectionEnd === manuscript.length && q('#text').scrollTop > 500, '跨章选中并滚动到该句');
+  await wait(80);
+  q('#text').setSelectionRange(manuscript.length - 4, manuscript.length, 'backward');
+  q('#text').dispatchEvent(new Event('select'));
+  click('[data-open=options]');
+  type('#author', '本机笔名');
+  type('#goal', '150000');
+  const win = frame.contentWindow;
+  const files = [];
+  const originalURL = win.URL.createObjectURL, originalClick = win.HTMLAnchorElement.prototype.click;
+  win.URL.createObjectURL = blob => { files.push({ blob }); return 'blob:local'; };
+  win.HTMLAnchorElement.prototype.click = function () { files.at(-1).name = this.download; };
+  click('#export');
+  click('#exportAll');
+  click('#exportArchive');
+  await until(() => files.length === 3, '生成备份');
+  win.URL.createObjectURL = originalURL;
+  win.HTMLAnchorElement.prototype.click = originalClick;
+  check(!(await files[0].blob.text()).includes('大纲') && (await files[1].blob.text()).includes('大纲'), '素材按选择导出');
+  const backup = new File([files[2].blob], files[2].name);
+  const json = await backup.text();
+  const portable = JSON.parse(json);
+  check(backup.name.endsWith('.wf.json') && portable.versions.length >= 2 &&
+    !/"(owner|id|revision|labels|updatedAt|snapshot)":/.test(json), '备份只含正文、素材、位置和版本，无账号标识');
+  check(portable.draft.pages[0].direction === 'backward', '选区方向进入备份');
+  check(q('#drawer').scrollWidth <= 320, '导出窄屏布局');
+  click('#close');
   click('#saved');
   await until(() => q('#history .row'), '历史列表');
   click('#history .row:last-child button');
@@ -130,6 +175,50 @@ async function exercise() {
   await load('/studio.html?library=1');
   await until(() => q('#drawer[open] #library .row'), '全部私稿入口');
   check(doc().querySelectorAll('#library .row').length === 2, '原稿和副本仅出现在本账号目录');
+  click('#importFile');
+  selectFile(new File(['{"format":"WanderingFiction/1","draft":{}}'], 'bad.wf.json'));
+  await until(() => q('#importMessage').textContent.includes('不完整'), '损坏备份拒绝导入');
+  check(q('#confirmImport').hidden && metadata('writer').length === 2, '拒绝时不写入');
+  selectFile(backup);
+  await until(() => !q('#importPreview').hidden, '预览新稿');
+  check(q('#importPreview').textContent.includes('2 节'), '确认前显示章节和版本');
+  click('#cancelImport');
+  check(metadata('writer').length === 2, '取消不写入');
+  click('#importFile');
+  selectFile(backup);
+  await until(() => !q('#confirmImport').hidden, '再次选择相同文件');
+  click('#confirmImport');
+  click('#confirmImport');
+  await until(() => !q('#drawer').open && metadata('writer').length === 3, '仅导入一份');
+  const newUrl = frame.contentWindow.location.href;
+  check(newUrl !== writerUrl && q('#text').value === manuscript && q('#author').value === '本机笔名' &&
+    q('#goal').value === '150000' && q('[data-field=outline]').value === '大纲', '导入书稿、署名、素材与目标');
+  await load(newUrl);
+  check(q('#text').selectionDirection === 'backward' && q('#text').selectionEnd === manuscript.length, '恢复导入的选区');
+  click('#saved');
+  await until(() => doc().querySelectorAll('#history .row').length === portable.versions.length, '保留所有版本');
+  click('#history .row:last-child button');
+  await until(() => !q('#review').hidden, '查看导入的初稿');
+  click('#restore');
+  await until(() => !q('#drawer').open && !q('#author').value, '恢复导入稿的初稿');
+  check(frame.contentWindow.location.href === newUrl, '恢复历史仍属于新稿');
+  await load(writerUrl);
+  check(q('#text').value === '另一页写完的版本', '导入与历史恢复不影响源稿');
+  click('[data-open=library]');
+  click('#importFile');
+  selectFile(new File(['\uFEFF外来\r\n稿件，🌙<b>'], '月亮.txt'));
+  await until(() => !q('#confirmImport').hidden, '读取 UTF-8 TXT');
+  click('#confirmImport');
+  await until(() => !q('#drawer').open && metadata('writer').length === 4, '纯文本作为新稿保存');
+  check(q('#title').value === '月亮' && q('#text').value === '外来\n稿件，🌙<b>' && metadata('writer')[0].words === 9, '换行、标点和字数');
+  click('[data-open=library]');
+  click('#importFile');
+  selectFile(backup);
+  await until(() => !q('#importPreview').hidden, '切换前临时预览');
+  await relog('guest');
+  frame.contentWindow.dispatchEvent(new Event('wf-account-check'));
+  await until(() => q('#studio').hidden && !q('#drawer').open && q('#confirmImport').hidden, '切换身份清空导入预览');
+  check(metadata('guest').length === 0, '不向其他账号导入');
 }
 
 async function main() {
@@ -144,7 +233,7 @@ async function main() {
   });
   app.get('/studio.html', (_, res) => res.type('html').send(fs.readFileSync(path.join(root, 'studio.html'), 'utf8')
     .replace('<head>', '<head><meta name="wf-local" content="preview">')));
-  for (const asset of ['studio.js', 'studio.css', 'site-config.js', 'site-tokens.css', 'comma-shell.css',
+  for (const asset of ['studio.js', 'studio-archive.js', 'studio.css', 'site-config.js', 'site-tokens.css', 'comma-shell.css',
     'docs/brand/marks/wf-comma.woff2', 'docs/brand/marks/wf-comma-ink.woff2', 'docs/brand/marks/wf-comma.svg']) {
     app.get('/' + asset, (_, res) => res.sendFile(path.join(root, asset)));
   }
@@ -170,7 +259,7 @@ async function main() {
     const result = await Promise.race([done, timeout, exited.then(() => { throw Error('Chrome 提前退出'); })]);
     if (!result.ok) throw Error(result.error);
     if (writes.length) throw Error('意外的稿件网络请求 ' + writes.join(', '));
-    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, history, offline, account isolation)');
+    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, search, backup round trip, history, offline, account isolation)');
   } finally {
     clearTimeout(timer);
     if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }

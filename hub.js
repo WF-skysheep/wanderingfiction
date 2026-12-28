@@ -10,7 +10,18 @@
   }
 
   // Use the shared session check. The hub has shortcuts, never a list of private titles.
+  const resume = byId('resumeWork');
+  function resumeWriting() {
+    const owner = site.currentAccount();
+    resume.hidden = !owner || owner === 'guest' || !site.safeStorageGet('wf_studio_last_v1:' + owner);
+  }
+  window.addEventListener('storage', e => {
+    if (e.key === 'wf_studio_last_v1:' + site.currentAccount()) resumeWriting();
+  });
+  window.addEventListener('wf-account-check', () => { resume.hidden = true; });
+  window.addEventListener('pagehide', () => { resume.hidden = true; });
   window.addEventListener('wf-session', ({ detail }) => {
+    resumeWriting();
     const member = detail.loggedIn && !detail.emailBindRequired;
     for (const action of document.querySelectorAll('[data-sign-in]')) action.hidden = member;
     for (const action of document.querySelectorAll('[data-signed-in]')) action.hidden = !member;

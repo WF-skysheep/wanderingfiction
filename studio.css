@@ -44,6 +44,11 @@ h3 { font:600 19px/1.5 var(--cf-serif); overflow-wrap:anywhere }
 #drawer .row>:first-child { flex:1; display:flex; flex-direction:column; align-items:flex-start; text-align:left; overflow-wrap:anywhere; padding:6px 0; font:500 19px/1.5 var(--cf-serif); min-width:0 }
 #drawer .row>button:not(:first-child) { width:40px }
 #drawer [aria-current=true] { color:var(--cf-comma-ink) }
+#drawer mark { color:var(--cf-comma-ink); background:none; font-weight:700 }
+#drawer .row small { overflow-wrap:anywhere; max-width:100% }
+#drawer :is(#archiveStatus,#importMessage):empty { display:none }
+#chooseFile { width:100%; border-block:1px solid var(--cf-line); min-height:72px; color:var(--cf-comma-ink) }
+#moreMatches { width:100%; color:var(--cf-comma-ink) }
 #drawer pre { white-space:pre-wrap; overflow-wrap:anywhere; font:400 17px/1.9 var(--cf-serif); max-height:50dvh; overflow:auto }
 #remove { color:var(--cf-muted); font-size:14px }
 html[data-wf-focus=true] #studio header { border-color:transparent; justify-content:flex-end }

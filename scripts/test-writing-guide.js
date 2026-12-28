@@ -43,6 +43,7 @@ test('网站助手区分公开阅读和仅存本机的私人写作', async () =>
   assert.match(CORE_GUIDE, /管理员.*首页配图.*保存配图.*撤下首页精选/);
   assert.match(await ask('怎么选入首页精选？'), /免登录读完.*全体作者同意.*管理员.*撤回授权.*墨滴置顶不影响精选/);
   assert.match(await ask('我在哪里写私稿？'), /我的书房.*当前浏览器.*导出/);
+  assert.match(await ask('怎么导出私稿？'), /章节.*完整备份.*未加密.*另存为新稿/);
   assert.match(await ask('如何退出专注模式？'), /正文颜色.*页边标记.*退出专注/);
 });
 
