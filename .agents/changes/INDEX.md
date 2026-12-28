@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 15:49 | `tooling` | `committed-local` | 固定 WF 视觉共识 v1.2，原版红逗号负责品牌识别，棱角版书页圆印负责正式署名，两枚标识独立使用 | [2026-12-28-1549-wf-independent-marks.md](./2026-12-28-1549-wf-independent-marks.md) |
 | 2026-12-28 13:34 | `tooling` | `committed-local` | 合并 WF 视觉共识 v1.1 和四轮排印稿，以红逗号与街头大字 v0.4 为阶段参考，暂停设计 | [2026-12-28-1334-wf-brand-design-milestone.md](./2026-12-28-1334-wf-brand-design-milestone.md) |
 | 2026-12-28 12:37 | `tooling` | `committed-local` | 固定独立红逗号、朱砂红与分场域用色三项共识，另附匿名排印盲测稿，字体暂未定稿 | [2026-12-28-1237-brand-visual-principles-type-specimens.md](./2026-12-28-1237-brand-visual-principles-type-specimens.md) |
 | 2026-12-28 02:21 | `tooling` | `committed-local` | 制定 WF 品牌纲领讨论稿 v0.1，收录可编辑原稿和八页 A5 阅读版，保留构建路径 v1.0 | [2026-12-28-0221-wf-brand-charter-draft.md](./2026-12-28-0221-wf-brand-charter-draft.md) |
