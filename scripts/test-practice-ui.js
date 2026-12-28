@@ -113,7 +113,7 @@ async function exercise(account, other, texts) {
     '访客可以从整行图标、标题和说明选择登录去向');
   check(!visible('#authGateIntro li[data-destination="write"]'), '今日练笔主入口无需重复');
   check(qa('.home-nav a').map(a => a.getAttribute('href')).join('|') ===
-    'wf.html|practice.html|./shelf.html#meet|life.html', '主导航通往小说、创造、相遇和生活');
+    'wf.html|practice.html|./home.html#meet|life.html', '主导航通往小说、创造、相遇和生活');
   check(visible('.home-brand-mark.cf-comma') &&
     getComputedStyle(q('.home-brand-mark')).maskImage.includes('wf-comma.svg'), '页首应使用统一的逗号标识');
 

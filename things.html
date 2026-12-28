@@ -30,13 +30,13 @@
 <body data-wf-page="things">
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
-    <a class="home-brand" href="./" title="流浪小说首页" aria-label="流浪小说首页">
+    <a class="home-brand" href="./home.html" title="站内主页" aria-label="站内主页">
       <span class="home-brand-mark cf-comma" aria-hidden="true"></span>
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html">流浪小说</a>
       <a href="practice.html" data-space="create" aria-haspopup="dialog">创造</a>
-      <a href="./shelf.html#meet" class="cf-plaza" aria-current="location">相遇</a>
+      <a href="./home.html#meet" class="cf-plaza" data-space="meet" aria-haspopup="dialog" aria-current="location">相遇</a>
       <a href="life.html" data-space="life" aria-haspopup="dialog">生活</a>
     </nav>
     <div class="home-tools">
@@ -72,7 +72,7 @@
     <p id="thingStatus" role="status"></p>
     <div id="collection"></div>
     <button type="button" id="moreThings" hidden>再看一些 ↓</button>
-    <footer><a href="./shelf.html">←　公开书架</a><i aria-hidden="true" class="cf-seal"></i></footer>
+    <footer><a href="./home.html">←　站内主页</a><i aria-hidden="true" class="cf-seal"></i></footer>
   </main>
   <dialog id="thingEditor" class="thing-dialog" aria-labelledby="editorTitle">
     <header><h2 id="editorTitle">留下一件</h2><button type="button" data-focus>专注</button><button id="closeThing" type="button" aria-label="关闭">×</button></header>
@@ -104,7 +104,7 @@
     <p id="detailNote" role="status"></p>
     <footer><button id="withdrawThing" type="button" hidden>撤回到私人草稿</button></footer>
   </dialog>
-  <script defer src="./comma-shell.js?v=3"></script>
+  <script defer src="./comma-shell.js?v=4"></script>
   <script defer src="./site-focus.js?v=2"></script>
   <script defer src="./things.js?v=1"></script>
 </body>

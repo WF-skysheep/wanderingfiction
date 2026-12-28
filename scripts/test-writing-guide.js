@@ -25,18 +25,29 @@ test('练笔工作台的两种布局和批改按钮状态', async () => {
   }
 });
 
+test('摄影封面进站与阅读全文分别打开站内主页和当前故事', async () => {
+  for (const text of [CORE_GUIDE, await ask('首页的进站入口在哪里？'), await ask('阅读全文和进入网站有什么区别？')]) {
+    assert.match(text, /进入网站」打开站内主页（home\.html）。.*阅读全文.*当前故事/);
+    assert.match(text, /「相遇」.*「公开书架」（shelf\.html）.*无用之物/);
+    assert.doesNotMatch(text, /进入网站」(?:直达|打开)公开书架/);
+  }
+  assert.match(await ask('从公开书架怎么回到站内主页？'), /左上角的逗号.*全部入口.*站内主页/);
+  assert.match(await ask('公开书架在哪里？'), /站内主页.*相遇.*公开书架.*免登录读完/);
+  assert.match(await ask('怎么从站内主页返回封面？'), /相遇.*编辑精选.*摄影封面/);
+});
+
 test('网站助手区分公开阅读和仅存本机的私人写作', async () => {
-  assert.match(CORE_GUIDE, /首页只展示站内公开故事.*进入网站.*公开书架.*阅读全文.*内页/);
-  assert.match(await ask('首页的进站入口在哪里？'), /进入网站.*公开书架.*阅读全文.*故事/);
-  assert.match(await ask('无用之物怎么投稿？'), /访客.*照片.*一句话.*故事选填.*草稿.*确认公开.*撤回到私人草稿/);
+  assert.match(await ask('无用之物怎么投稿？'), /站内主页.*相遇.*访客.*照片.*一句话.*故事选填.*草稿.*确认公开.*撤回到私人草稿/);
   assert.match(CORE_GUIDE, /管理员.*首页配图.*保存配图.*撤下首页精选/);
   assert.match(await ask('怎么选入首页精选？'), /免登录读完.*全体作者同意.*管理员.*撤回授权.*墨滴置顶不影响精选/);
   assert.match(await ask('我在哪里写私稿？'), /我的书房.*当前浏览器.*导出/);
   assert.match(await ask('如何退出专注模式？'), /正文颜色.*页边标记.*退出专注/);
 });
 
-test('精选内页和练笔工作区的导航与实际顺序相符', async () => {
-  assert.match(await ask('网站有哪些功能？'), /首页.*故事.*内页.*创造.*练笔工坊.*相遇.*生活.*人生进度条.*流浪小说/);
+test('站内主页和练笔工作区的导航与实际顺序相符', async () => {
+  for (const text of [await ask('网站有哪些功能？'), await ask('站内主页有哪些入口？')]) {
+    assert.match(text, /站内主页.*创造.*练笔工坊.*相遇.*公开书架.*生活.*人生进度条.*我的书房.*流浪小说/);
+  }
   for (const text of [CORE_GUIDE, await ask('练笔工坊在哪里？')]) {
     assert.match(text, /练笔工坊.*内页的「创造」或「全部入口」打开/);
     assert.match(text, /电脑和手机.*「今日练笔」「练笔档案」「墨滴商城」「墨滴流水」/);

@@ -104,7 +104,7 @@ function switchRole(req, res, role) {
   return true;
 }
 
-const pages = new Set(['/index.html', '/shelf.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const pages = new Set(['/index.html', '/home.html', '/shelf.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
   const browser = previous || randomUUID();
@@ -128,7 +128,7 @@ app.post('/__preview', express.urlencoded({ extended: false, limit: '1kb' }), (r
   const role = req.body.role;
   if (typeof role !== 'string' || (role !== 'guest' && !Object.hasOwn(roles, role))) return res.sendStatus(400);
   if (!switchRole(req, res, role)) return res.status(410).send('这个本机账号已经删除，请返回选择其他账号。');
-  res.redirect(303, '/shelf.html');
+  res.redirect(303, '/home.html');
 });
 app.get('/downloads/WanderingFiction-latest.apk', (_req, res) => {
   const file = path.join(dataRoot, 'WanderingFiction-latest.apk');
@@ -147,7 +147,7 @@ for (const photo of ['angler', 'bench', 'cape', 'gate', 'window', 'cat']) {
 }
 // Do not expose scripts/, work/, backend files, .git, backups or other project folders.
 const staticAssets = new Set([
-  'home', 'edition', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'home', 'hub', 'edition', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
   '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
@@ -156,7 +156,7 @@ const staticAssets = new Set([
   '/school-of-athens-bg-1366.webp', '/school-of-athens-bg-mobile.webp', '/school-of-athens-bg-mobile.jpg',
   '/school-of-athens-bg.jpg', '/school-of-athens-home.jpg', '/school-of-athens-home-mobile.jpg',
   '/docs/brand/marks/wf-comma-ink.woff2', '/docs/brand/marks/wf-book-seal.svg', '/docs/brand/marks/wf-comma.woff2', '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
-  ...['rail', 'door', 'note', 'place', 'bowl', 'comb'].map(name => '/docs/brand/covers/' + name + '.svg'),
+  ...['rail', 'door', 'note', 'place', 'bowl', 'comb', 'create', 'meet', 'life'].map(name => '/docs/brand/covers/' + name + '.svg'),
 ]));
 app.get('*', (req, res, next) => {
   const file = req.path === '/' ? '/index.html' : req.path;

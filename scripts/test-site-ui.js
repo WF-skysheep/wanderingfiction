@@ -358,6 +358,13 @@ async function exercise(today, admin) {
     check(visible('.home-brand-mark') && visible('.cf-jump') && getComputedStyle(q('.home-brand-mark')).maskImage.includes('wf-comma.svg'),
       '首页保留逗号和全部入口');
     check(!q('.entry-notices').open && !q('.cf-index').open, '不强制参与或显示私人内容');
+    check(q('.home-brand').getAttribute('href') === './home.html', '内页逗号返回站内主页');
+    if (visible('.home-nav [data-space="meet"]')) {
+      q('.home-nav [data-space="meet"]').click();
+      check(visible('.cf-map a[href="./shelf.html"]') && visible('.cf-map a[href="things.html"]') &&
+        visible('.cf-map a[href="wf.html#plaza"]') && !visible('.cf-map [data-group="life"]'), '相遇应展开书架、无用之物与广场');
+      q('.cf-index .cf-close').click();
+    }
     q('.cf-jump').click();
     const shelf = q('.cf-index');
     check(shelf.open && shelf.clientWidth >= shelf.scrollWidth &&
@@ -1306,7 +1313,7 @@ async function exercise(today, admin) {
       calls('public/stories') === 1 && !calls('messages'), '封面只读取精选，不显示功能入口');
     check(q('#quote').textContent === lastSentence && q('#opening').textContent === firstSentence &&
       q('.source').textContent.includes('等车的人'), '首页原文与公开署名');
-    check(q('a#enterSite[href="./shelf.html"]')?.textContent.includes('进入网站'), '进入网站固定指向公开书架');
+    check(q('a#enterSite[href="./home.html"]')?.textContent.includes('进入网站'), '进入网站固定指向站内主页');
     check(q('a#readOn')?.textContent.includes('阅读全文') && q('#readOn').href === q('#leafLink').href &&
       q('#readOn').href === new URL(publicPath, location.origin).href, '阅读全文与封面指向当前精选作品');
   };
@@ -1352,8 +1359,53 @@ async function exercise(today, admin) {
   await until(() => !visible('#print'), '图片缺失时保留文章并还原纯文字构图');
   check(visible('#readOn'), '图片缺失时仍可读全文');
   q('#enterSite').click();
-  await until(() => visible('#cfStories') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest', '访客直接进入公开书架');
-  check(!new URL(doc().URL).searchParams.has('story') && !visible('#openBook'), '进入网站不指定作品');
+  await until(() => visible('#main.hub') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest', '访客直接进入站内主页');
+  check(doc().URL === location.origin + '/home.html' && !visible('#openBook'), '进站不指定作品或打开阅读器');
+  await checkCommaTypeface('home.html');
+  const marks = '#main [data-desk="marks"]';
+  const destinations = ['shelf.html', 'things.html', 'wf.html', 'wf.html#plaza', 'studio.html?new=1',
+    'wf.html?openOpening=1', 'wf.html#activity', 'wf.html#works', 'studio.html?library=1',
+    'studio.html?kind=journal', 'studio.html?kind=note', 'things.html#new', 'things.html#drafts', 'things.html#mine',
+    'practice.html#write', 'practice.html#history', 'practice.html#store', 'practice.html#ledger',
+    'life.html#day', 'life.html#goals', 'life.html#review', 'life.html#shop'];
+  for (const [w, h] of [[320, 568], [390, 844], [568, 320], [741, 900], [960, 700], [1280, 720]]) {
+    frame.width = w;
+    frame.height = h;
+    await until(() => frame.contentWindow.innerWidth === w, '等待站内主页视口变化');
+    checkMasthead();
+    check(doc().documentElement.scrollWidth <= w, w + 'px 站内主页横向溢出');
+    check(visible(marks) && !visible('.cf-index'), w + 'px 收藏可直接打开，书房默认收起');
+    for (const id of ['create', 'meet', 'life']) {
+      const section = q('#main.hub #' + id);
+      check(section?.offsetHeight && !section.closest('details'), w + 'px 主页分区应默认展开 ' + id);
+    }
+    const links = [...doc().querySelectorAll('#main a[href]')];
+    for (const href of destinations) {
+      const url = new URL(href, doc().URL).href;
+      check(links.some(a => a.href === url && !a.closest('details') && a.offsetHeight &&
+        a.getBoundingClientRect().left >= -1 && a.getBoundingClientRect().right <= w + 1),
+        w + 'px 主页缺少可直接访问的入口 ' + href);
+    }
+  }
+  const records = frame.contentWindow.performance.getEntriesByType('resource').map(entry => new URL(entry.name));
+  check(!records.some(url => /^\/wf\/api\/(creator|projects|writing-drafts|messages|practice|community|life)(\/|$)/.test(url.pathname) ||
+    (url.pathname === '/wf/api/things' && ['mine', 'drafts'].includes(url.searchParams.get('scope')))),
+    '访客进入主页不自动读取个人资料、草稿或动态');
+  await until(() => visible('#fragmentLink'), '站内主页显示已授权的故事摘选');
+  check(q('#fragmentLink').href === new URL(publicPath, location.origin).href &&
+    q('#source').textContent.includes('读到车站'), '摘选点击进入该作品的公开全文');
+  q(marks).click();
+  await until(() => visible('.cf-index[open] [data-list="marks"][aria-pressed="true"]') &&
+    visible('.cf-pages a') && q('.cf-pages').textContent.includes('读到车站'), '主页收藏直达书房，并保留访客之前收藏的故事');
+  q('.cf-index .cf-close').click();
+  await post('auth/login', account);
+  frame.width = 320;
+  frame.src = '/home.html?desk=1#life';
+  await until(() => visible('.cf-index[open] [data-list="local"][aria-pressed="true"]') &&
+    visible('#main [data-signed-in]'), '登录后返回书房打开本机列表');
+  checkMasthead();
+  check(!visible('.hub-login') && doc().URL === location.origin + '/home.html#life' &&
+    calls('auth/me') === 1, '书房返回不跳转到公开书架，保留栏目位置且只读取一次会话');
 }
 
 async function main() {
@@ -1416,7 +1468,7 @@ async function main() {
     app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get(/^\/docs\/brand\/(?:covers|marks)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
-    for (const name of ['index', 'shelf', 'wf', 'practice', 'life', 'worldbook']) {
+    for (const name of ['index', 'home', 'shelf', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
@@ -1428,7 +1480,7 @@ async function main() {
       failWorkspace = false;
       res.sendStatus(503);
     });
-    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|home|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|home|hub|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

@@ -32,14 +32,15 @@
     </div>
     <div class="cf-map">
       <section data-group="create"><h3>创造</h3><div>
-        <a href="studio.html?new=1">独自写作</a><a href="wf.html?openOpening=1">写接力开篇</a>
-        <a href="wf.html#works">我的作品</a>
+        <a href="wf.html">作品大厅</a><a href="wf.html?openOpening=1">写接力开篇</a>
+        <a href="studio.html?new=1">独自写作</a><a href="wf.html#works">我的作品</a>
         <a href="practice.html#write">练笔工坊</a><a href="practice.html#history">练笔档案</a>
         <a href="practice.html#store">墨滴商城</a><a href="practice.html#ledger">墨滴流水</a>
       </div></section>
       <section data-group="meet"><h3>相遇</h3><div>
-        <a href="./shelf.html">公开书架</a><a href="things.html">无用之物</a><a href="wf.html">作品大厅</a>
+        <a href="./shelf.html">公开书架</a><a href="./">编辑精选</a>
         <a href="wf.html#plaza">接力广场</a><a href="wf.html#activity">追更动态</a>
+        <a href="things.html">无用之物</a><a href="things.html#new">留下一件</a>
       </div></section>
       <section data-group="life"><h3>生活</h3><div>
         <a href="studio.html?kind=journal">私人日记</a><a href="studio.html?kind=note">灵感笔记</a>
@@ -53,7 +54,7 @@
         <a data-archive hidden href="worldbook.html">世界书归档</a><button hidden type="button" data-click="btnAdmin">管理台</button>
       </div></section>
     </div>
-    <footer><a href="./">编辑精选</a><button type="button" data-click="assistantToggle">AI 助手</button>
+    <footer><a href="./home.html">站内主页</a><button type="button" data-click="assistantToggle">AI 助手</button>
       <a href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a></footer>`;
   document.body.append(dialog);
   const overview = document.getElementById('privateDay');
@@ -63,6 +64,12 @@
   }
 
   if (local) {
+    const links = document.getElementById('deskLinks');
+    if (links) {
+      const archive = dialog.querySelector('[data-archive]').cloneNode(true);
+      archive.setAttribute('data-signed-in', '');
+      links.append(archive);
+    }
     const foot = document.createElement('footer');
     foot.className = 'cf-local';
     foot.innerHTML = '<span>本机预览 · AI 与邮件为演示</span><a href="/__preview" target="_blank" rel="noopener">切换角色与本地信箱 ↗</a>';
@@ -207,7 +214,7 @@
     }
     list.replaceChildren(...rows);
   }
-  function showView(personal, group) {
+  function showView(personal, group, kind = 'local') {
     listId++;
     list.replaceChildren();
     const label = group && map.querySelector('[data-group="' + group + '"] h3');
@@ -221,11 +228,11 @@
       section.hidden = Boolean(group && section.dataset.group !== group);
     });
     dialog.scrollTop = 0;
-    if (personal) showList('local');
+    if (personal) showList(kind);
   }
-  function openIndex(personal, group) {
+  function openIndex(personal, group, kind) {
     showLinks();
-    showView(personal, group);
+    showView(personal, group, kind);
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
   }
@@ -258,7 +265,9 @@
   const requestedDesk = page === 'home' && new URL(location.href).searchParams.get('desk') === '1';
   function openRequested() {
     if (requestedDesk && site.currentAccount()) {
-      history.replaceState(null, '', './shelf.html');
+      const url = new URL(location.href);
+      url.searchParams.delete('desk');
+      history.replaceState(history.state, '', url);
       openIndex(true);
     }
   }
@@ -267,7 +276,7 @@
     else window.addEventListener('wf-session', openRequested, { once:true });
   }
   for (const button of document.querySelectorAll('.cf-book,.cf-jump')) {
-    button.addEventListener('click', () => openIndex(button.classList.contains('cf-book')));
+    button.addEventListener('click', () => openIndex(button.classList.contains('cf-book'), undefined, button.dataset.desk));
   }
   for (const link of document.querySelectorAll('.home-nav [data-space]')) {
     link.addEventListener('click', event => {
