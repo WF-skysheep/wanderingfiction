@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 20:25 | `deploy` | `deployed-aliyun` | 第一期短链原址直读上线并完成双端验收 | [2026-12-28-2025-wf-direct-issue-live.md](./2026-12-28-2025-wf-direct-issue-live.md) |
 | 2026-12-28 20:21 | `fullstack` | `committed-local` | 第一期短链原址直读，复制链接去掉附带参数 | [2026-12-28-2021-wf-direct-issue.md](./2026-12-28-2021-wf-direct-issue.md) |
 | 2026-12-28 20:18 | `deploy` | `deployed-aliyun` | 精简主页与登录注册上线，窄屏访客回到试写及真实账号书房已验收 | [2026-12-28-2018-wf-hub-login-live.md](./2026-12-28-2018-wf-hub-login-live.md) |
 | 2026-12-28 20:15 | `fullstack` | `committed-local` | 精简主页重复入口，小屏页头直达书房，置顶连载明确可试写 | [2026-12-28-2015-wf-hub-trim.md](./2026-12-28-2015-wf-hub-trim.md) |
