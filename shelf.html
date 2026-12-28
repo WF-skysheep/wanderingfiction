@@ -6,11 +6,11 @@
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
   <script defer src="./scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>公开书架 · 流浪小说</title>
+  <title>作品大厅 · 流浪小说</title>
   <meta name="description" content="读一篇共同写成的小说。也可以独自写作，或把下一笔留给别人。">
   <meta name="theme-color" content="#fbf9f3">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="公开书架 · 流浪小说">
+  <meta property="og:title" content="作品大厅 · 流浪小说">
   <meta property="og:description" content="读一篇故事，或写下下一笔。">
   <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
@@ -44,13 +44,14 @@
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
         AI 助手
       </button>
+      <a class="hub-login" id="hallLogin" href="./wf.html?login=1" hidden>登录</a>
     </div>
   </header>
 
   <main class="home-main" id="main">
     <section id="openBook" aria-label="公开阅读" hidden>
       <div class="book-line">
-        <a href="./shelf.html" id="shelfBack">←　公开书架</a>
+        <a href="./wf.html" id="shelfBack">←　作品大厅</a>
         <button type="button" data-focus hidden>专注</button>
         <button type="button" id="bookSize" hidden>字号 · 中</button>
       </div>
@@ -94,7 +95,7 @@
     <div class="home-tail" id="catalogue" hidden>
       <section class="samples writing-banner" id="meet" aria-labelledby="cfStories">
         <div class="shelf-title">
-          <h1 id="cfStories" tabindex="-1">公开书架</h1>
+          <h1 id="cfStories" tabindex="-1">作品大厅</h1>
           <button type="button" id="chance" hidden>随便读一篇 <span aria-hidden="true">↗</span></button>
           <button type="button" id="shelfToggle" aria-controls="shelfTools" aria-expanded="false">查找</button>
         </div>
@@ -124,8 +125,8 @@
         <a class="day-link" href="life.html"><strong>人生进度条</strong><small id="homeTasks">清单、目标与复盘</small></a>
       </nav>
   </main>
-  <script defer src="./comma-shell.js?v=11"></script>
-  <script defer src="./home.js?v=13"></script>
+  <script defer src="./comma-shell.js?v=12"></script>
+  <script defer src="./home.js?v=14"></script>
   <script defer src="./site-focus.js?v=2"></script>
   <script defer src="./site-notices.js?v=entry17"></script>
 </body>

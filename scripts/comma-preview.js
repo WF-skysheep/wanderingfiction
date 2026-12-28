@@ -14,7 +14,7 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const { createApp } = require('../aliyun-backend/wf-app');
 const { openDatabase, runMigrations } = require('../aliyun-backend/db');
 const { nowIso, plusDays } = require('../aliyun-backend/wf-shared');
-const { renderPreviewPage } = require('./comma-preview/page');
+const { renderPreviewPage, createHallRouter } = require('./comma-preview/page');
 const { seed, roles, sampleStoryIds } = require('./comma-preview/seed');
 const { previewPage, missingDownload } = require('./comma-preview/tools');
 
@@ -129,10 +129,10 @@ app.use(cookieParser(), (req, res, next) => {
   browserContext.run(browser, next);
 });
 
+const hall = createHallRouter(db);
+app.get('/shelf.html', hall.oldCatalogue);
 app.get('/__preview', (req, res) => {
-  const active = db.prepare('SELECT user_id FROM sessions WHERE id = ? AND expires_at > ?')
-    .get(req.cookies.wf_sid || '', nowIso());
-  res.send(previewPage(roles, active?.user_id, outbox.get(browserContext.getStore())));
+  res.send(previewPage(roles, hall.currentUser(req), outbox.get(browserContext.getStore())));
 });
 app.post('/__preview', express.urlencoded({ extended: false, limit: '1kb' }), (req, res) => {
   if (req.get('origin') !== origin) return res.sendStatus(403);
@@ -171,7 +171,9 @@ const staticAssets = new Set([
   ...['rail', 'door', 'note', 'place', 'bowl', 'comb', 'create', 'meet', 'life'].map(name => '/docs/brand/covers/' + name + '.svg'),
 ]));
 app.get('*', (req, res, next) => {
-  const file = req.path === '/' ? '/index.html' : previewPath(req.path);
+  // Both guest and member catalogues live at /wf.html. A direct reading
+  // link is always a public-only view, even if the reader is signed in.
+  const file = req.path === '/' ? '/index.html' : hall.guestHall(req) ? '/shelf.html' : previewPath(req.path);
   if (!pages.has(file) && !staticAssets.has(file)) return next();
   // The public selection stays account-free. Only the hub and study share a template.
   const home = ['/home.html', '/study.html'].includes(file);

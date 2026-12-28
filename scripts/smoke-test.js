@@ -117,11 +117,11 @@ async function main() {
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=66"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=90"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=91"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
   assert.doesNotMatch(coverHtml, /readOn|阅读全文/);
   assert.doesNotMatch(homeHtml, /site-relay-trial|id="trial|试写/);
-  assert.ok(homeHtml.includes('src="./home.js?v=13"'), '公开阅读与书架需明确脚本版本');
+  assert.ok(homeHtml.includes('src="./home.js?v=14"'), '公开阅读与书架需明确脚本版本');
   assert.ok(homeHtml.includes('id="openBook"') && homeHtml.includes('id="meet"') && homeHtml.includes('site-focus.js?v=2'));
   for (const asset of ['home.js', 'comma-shell.js']) {
     assert.ok(homeHtml.indexOf('./' + asset) < homeHtml.indexOf('./site-notices.js'), asset + ' 应先订阅账号核实结果');
@@ -179,7 +179,7 @@ async function main() {
     assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
     assert.equal(html.split('comma-shell.css?v=6"').length, 2, page + ' 公共字体版本一致');
     assert.equal(html.split('./docs/brand/marks/wf-comma.woff2?v=2"').length, 2, page + ' 预加载彩色逗号');
-    assert.equal(html.split('./comma-shell.js?v=11"').length, 2);
+    assert.equal(html.split('./comma-shell.js?v=12"').length, 2);
     for (const name of ['docs/brand/marks/wf-comma.svg']) {
       assert.equal(html.split('./' + name + '?v=1"').length, 2, page + ' 应加载一份 ' + name);
     }

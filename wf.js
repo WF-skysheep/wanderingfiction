@@ -342,7 +342,7 @@ function consumeStoryEntry() {
   const url = new URL(location.href);
   const params = new URLSearchParams(url.search);
   if (params.get('from') === 'edition') url.searchParams.delete('from');
-  for (const key of ['openOpening', 'read', 'resume', 'draft']) {
+  for (const key of ['openOpening', 'read', 'resume', 'draft', 'login']) {
     if (params.get(key) === '1') url.searchParams.delete(key);
   }
   if (url.href !== location.href) {
@@ -6761,8 +6761,8 @@ if (authDestination) {
     if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
     else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
     const freeRead = document.createElement('a');
-    freeRead.href = './shelf.html';
-    freeRead.textContent = '免登录读故事 →';
+    freeRead.href = './wf.html';
+    freeRead.textContent = '去作品大厅读故事 →';
     destination.append(freeRead);
   }
   destination.hidden = false;

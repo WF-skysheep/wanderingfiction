@@ -254,7 +254,7 @@
       } catch { list.textContent = '暂时无法读取本机目录。'; return; }
       if (!rows.length) rows.push(local
         ? shelfRow('一张白纸', '仅存此浏览器，不会自动发表', '开始写', 'studio.html?new=1')
-        : shelfRow('还没有收藏', '在公开作品末尾点「收入书房」', '去读', './shelf.html'));
+        : shelfRow('还没有收藏', '在公开作品末尾点「收入书房」', '去读', './wf.html'));
       list.replaceChildren(...rows);
       return;
     }
@@ -276,7 +276,7 @@
           work.atEnd ? '重读' : '续读', work.atEnd ? './shelf.html?story=' + encodeURIComponent(work.id) : window.WF_JOURNEY.resumeUrl(work)));
       }
       if (member()) rows.push(...recentBooks(owner).filter(link => !seen.has(new URL(link.href).searchParams.get('project'))));
-      if (!rows.length) rows.push(shelfRow('还没有阅读记录', '', '去读', './shelf.html'));
+      if (!rows.length) rows.push(shelfRow('还没有阅读记录', '', '去读', './wf.html'));
       list.replaceChildren(...rows);
       return;
     }
@@ -286,7 +286,7 @@
       return;
     }
     if (!member()) {
-      list.replaceChildren(shelfRow('登录或注册', '保存作品与练笔', '前往', 'wf.html'));
+      list.replaceChildren(shelfRow('登录或注册', '保存作品与练笔', '前往', 'wf.html?login=1'));
       return;
     }
     if (!rows.length) list.textContent = '正在翻找…';

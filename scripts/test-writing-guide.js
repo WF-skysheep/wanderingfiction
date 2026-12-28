@@ -36,20 +36,40 @@ test('精选直接阅读，进站与返回封面各有入口', async () => {
   for (const question of ['怎么从站内主页返回封面？', '如何返回首页？', '编辑精选在哪？', '怎么返回精选？', '怎么找编辑精选？']) {
     assert.match(await ask(question), /主页左上角.*流浪小说.*回到编辑精选/);
   }
-  assert.match(await ask('公开书架在哪里？'), /主页.*相遇.*公开书架.*免登录读完/);
   assert.match(await ask('可以先看看接笔规则吗？'), /无需登录.*署名.*主动接笔/);
-  assert.match(await ask('在公开书架怎么搜索？'), /书名或公开署名.*等人接笔.*全部匹配/);
   assert.match(await ask('安卓版在哪下载？'), /主页或书房页脚.*下载安卓版.*APK/);
   for (const question of ['主页怎么换一篇？', '想随便读一段', '偶遇一段怎么读？']) {
-    assert.match(await ask(question), /主页.*等人接笔.*偶遇一段.*换一篇.*公开书架.*等人接笔.*随便读一篇/);
+    assert.match(await ask(question), /主页.*等人接笔.*偶遇一段.*换一篇.*作品大厅.*等人接笔.*随便读一篇/);
   }
   for (const question of ['只想看看小说', '不想注册能看完吗', '读故事在哪里']) {
     assert.match(await ask(question), /免登录读完公开内容/);
   }
-  assert.match(await ask('怎么读新近的故事？'), /主页.*新近的故事.*直接读.*全部故事.*公开书架/);
+  assert.match(await ask('怎么读新近的故事？'), /主页.*新近的故事.*直接读.*全部故事.*作品大厅/);
   assert.match(await ask('怎么接着读？'), /书房 → 读过/);
-  assert.match(await ask('哪里可以接力？'), /公开书架.*等人接笔.*前往续写.*登录.*接力续写/);
+  for (const question of ['哪里可以接力？', '如何参与接力？', '我想在作品大厅接力']) {
+    assert.match(await ask(question), /作品大厅.*等人接笔.*前往续写.*登录.*可接力.*接力续写/);
+  }
   assert.match(await ask('我想看正好相反，需要登录吗？'), /照片或文字.*免登录阅读已授权内容/);
+});
+
+test('访客与登录作者从同一作品大厅找书，旧称也只指向大厅', async () => {
+  for (const question of ['公开书架在哪里？', '公开书架不见了', '作品大厅在哪？', '进入作品大厅需要登录吗？', '不登录可以去作品大厅吗？', '作品大厅怎么读故事？', '作品大厅看书需要先注册吗？']) {
+    const text = await ask(question);
+    assert.match(text, /主页.*相遇.*作品大厅.*访客.*免登录读完公开内容.*登录后.*详情.*接力/);
+    assert.doesNotMatch(text, /公开书架/);
+  }
+  for (const question of ['在公开书架怎么搜索？', '如何按公开署名查找？', '作品大厅怎么找已完结的故事？', '我想查找已完结作品', '随便读一篇在哪？']) {
+    const text = await ask(question);
+    assert.match(text, /访客.*作品大厅.*查找.*书名或公开署名.*等人接笔.*已完结.*全部匹配.*← 作品大厅/);
+    assert.doesNotMatch(text, /公开书架/);
+  }
+  assert.match(await ask('登录入口在哪？'), /主页或作品大厅.*登录.*注册/);
+  assert.doesNotMatch(await ask('已经登录了，怎么搜索作品？'), /访客/);
+  for (const text of [CORE_GUIDE, await ask('作品大厅怎么搜索？')]) {
+    assert.match(text, /访客.*作品大厅.*查找.*书名或公开署名/);
+    assert.match(text, /登录后.*作品大厅.*书名或创建者用户名.*可接力.*追更中.*我写过/);
+    assert.doesNotMatch(text, /公开书架|登录.*后开放/);
+  }
 });
 
 test('知识库独立扫描编辑精选，站内主页及书房共用模板，旧书房地址仍能解析', () => {
@@ -58,6 +78,10 @@ test('知识库独立扫描编辑精选，站内主页及书房共用模板，�
     assert.match(resolveKnownPage(knowledge, route).title, /编辑精选/);
   }
   assert.match(resolveKnownPage(knowledge, '/home.html').title, /站内主页/);
+  assert.match(resolveKnownPage(knowledge, '/wf.html').title, /作品大厅/);
+  for (const route of ['/1', '/1/?ref=xhs', '/shelf.html?story=wf-xhs-01']) {
+    assert.match(resolveKnownPage(knowledge, route).title, /公开阅读/);
+  }
   for (const route of ['/study.html#recent', '/home.html?desk=drafts', '/home.html?desk=1']) {
     const resolved = resolveKnownPage(knowledge, route);
     assert.equal(resolved.path, '/study.html');
@@ -66,7 +90,8 @@ test('知识库独立扫描编辑精选，站内主页及书房共用模板，�
   const scanned = knowledge.text.split('自动扫描的当前页面内容\n').at(-1);
   assert.match(scanned, /（index\.html）[\s\S]*?上一篇.*下一篇[\s\S]*?进入网站 -> \.\/home\.html/);
   assert.match(scanned, /（home\.html、study\.html）[\s\S]*?创造.*相遇.*生活[\s\S]*?新建私稿/);
-  assert.doesNotMatch(knowledge.text, /journey\.html|「更多故事」|书房 → 本机|书房 → 草稿/);
+  assert.match(scanned, /wf\.html 访客、shelf\.html\?story=作品编号、\/1/);
+  assert.doesNotMatch(knowledge.text, /公开书架|journey\.html|「更多故事」|书房 → 本机|书房 → 草稿/);
 });
 
 test('网站助手区分公开阅读和仅存本机的私人写作', async () => {
@@ -129,7 +154,7 @@ test('作品详情直接续写或阅读，其他操作在更多里按权限展�
 test('网站顶栏和主页三栏分工明确', async () => {
   for (const text of [CORE_GUIDE, await ask('网站有哪些功能？'), await ask('站内主页有哪些入口？'), await ask('全部入口去哪了？')]) {
     assert.match(text, /「主页」.*「写作」.*「书房」/);
-    assert.match(text, /「相遇」.*「公开书架」「作品大厅」「无用之物」/);
+    assert.match(text, /「相遇」有「作品大厅」「无用之物」/);
     assert.match(text, /「创造」.*「写个开头」「独自写作」「练笔工坊」.*「生活」.*「人生进度条」「私人日记」「灵感笔记」/);
     assert.match(text, /主页和书房页脚.*「下载安卓版」.*「反馈与申诉」/);
     assert.doesNotMatch(text, /「更多故事」|顶栏「首页」|工具与账号|返回我的书房|下载图标|标题和顶部导航/);

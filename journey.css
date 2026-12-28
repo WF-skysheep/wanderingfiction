@@ -127,6 +127,7 @@
 #create img{object-position:24% 66%}
 #meet img{object-position:59% 98%}
 #life img{object-position:45% 52%}
+.routes #meet .route-list{display:grid;grid-template-rows:1fr 1fr;min-height:150px}
 .route-list a{display:flex;align-items:center;gap:12px;min-height:50px;border-bottom:1px solid var(--cf-line);font:500 17px/1.5 var(--cf-sans)}
 .route-list small{font-size:13px;color:var(--cf-muted);font-weight:400;margin-left:auto}
 .route-list a::after{content:"";width:6px;height:6px;border-right:1px solid var(--cf-muted);border-top:1px solid var(--cf-muted);transform:rotate(45deg);margin-right:4px}
@@ -191,6 +192,7 @@
   .routes h2 i{font-size:14px}
   .routes img{grid-area:1/1/2/2;align-self:end;margin:0 0 4px;aspect-ratio:auto;height:80px}
   .route-list{grid-area:1/2/2/3}
+  .routes #meet .route-list{min-height:138px}
   .route-list a{min-height:46px;gap:5px;font-size:16px}
   .route-list a:last-child{border:0}
   .route-list small{font-size:12px}

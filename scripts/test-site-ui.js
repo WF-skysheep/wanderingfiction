@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
-const { renderPreviewPage } = require('./comma-preview/page');
+const { renderPreviewPage, createHallRouter } = require('./comma-preview/page');
 const { openDatabase, runMigrations } = require('../aliyun-backend/db');
 const { createApp } = require('../aliyun-backend/wf-app');
 const { beijingDateKey, formatBeijingTime } = require('../aliyun-backend/wf-shared');
@@ -108,7 +108,7 @@ async function exercise(today, admin) {
   }
 
   // Exercise inline feedback and native constraints. No email, account or session changes.
-  await load('wf.html', '#loginForm');
+  await load('wf.html?login=1', '#loginForm');
   const authWindow = frame.contentWindow;
   let mailRequests = 0;
   authWindow.api = async (path, options) => {
@@ -228,7 +228,7 @@ async function exercise(today, admin) {
       kind + ' 重发成功后可直接输入新验证码');
   }
 
-  await load('wf.html', '#loginForm');
+  await load('wf.html?login=1', '#loginForm');
   check(!visible('#registerForm') && !calls('auth/config') && !calls('auth/captcha'), '普通登录不预取注册资源');
   check(!q('script[src*="/site-gifts.js"]') && !q('#openComposerBtn').onclick,
     '未登录不加载赠礼或启动开篇编辑器');
@@ -315,7 +315,7 @@ async function exercise(today, admin) {
   await post('projects', { name: '试阅', openingMode: 'manual', openingText: '旅人 回家' });
   const { day } = await post('life/day/' + today + '/daily', { title: '校对全文', points: 4 });
 
-  await load('shelf.html', '#cfStories');
+  await load('reader-fixture', '#cfStories');
   await until(() => q('#homeWriting').textContent.includes('4 字'), '书房保留当前账号有效字数');
   check(q('#homeTasks').textContent.includes('0 / 1') && !q('main').textContent.includes('校对全文'), '仅展示清单计数');
   check(q('#homePractice').textContent.includes('墨滴'), '书房保留工坊进度摘要');
@@ -1022,7 +1022,7 @@ async function exercise(today, admin) {
   check(adminLogin.user.emailBound === false && adminLogin.emailBindRequired === false, '管理员未绑定邮箱也能进入工作区');
   frame.width = 667;
   frame.height = 375;
-  await load('shelf.html', '#cfStories');
+  await load('reader-fixture', '#cfStories');
   await until(() => visible('#btnAccount'), '编辑账号已就绪');
   check(!q('.entry-notices').open && !calls('messages'), '默认不弹窗，也不读取通知内容');
   q('#btnAccount').click();
@@ -1032,7 +1032,7 @@ async function exercise(today, admin) {
   check(localStorage.getItem('wf_notice_mode:admin_ui') === 'popup', '可主动选择进站弹窗');
   await hold('messages');
   await fetch('/fail-once/messages', { method: 'POST' });
-  await load('shelf.html', '.entry-notices-list[aria-busy]');
+  await load('reader-fixture', '.entry-notices-list[aria-busy]');
   const noticeRows = () => doc().querySelectorAll('.entry-notices-list article').length;
   const footer = () => q('.entry-notices [data-read]');
   const noticeLayout = () => [q('.entry-notices').offsetHeight, footer().offsetTop, footer().offsetHeight].join('/');
@@ -1095,7 +1095,7 @@ async function exercise(today, admin) {
   footer().click();
   await until(() => !q('.entry-notices').open, '隔离账号全部已读');
   await fetch('/notify-more-lines', { method: 'POST' });
-  await load('shelf.html', '.entry-notices-list a');
+  await load('reader-fixture', '.entry-notices-list a');
   await load(q('.entry-notices-list a').getAttribute('href'), '#projectDetail .project');
   const focusedLine = n => q(`.line.relay-focus[data-segment-index="${n - 1}"] .line-number`) === doc().activeElement;
   await until(() => focusedLine(11), '首页通知应进入第二组第 11 段');
@@ -1381,16 +1381,27 @@ async function exercise(today, admin) {
   const routes = [...doc().querySelectorAll('.route-list a')];
   check(routes.map(a => a.getAttribute('href').slice(2)).join('|') === [
     'wf.html?openOpening=1', 'studio.html?resume=book', 'wf.html?next=practice.html%23write',
-    'shelf.html', 'wf.html', 'things.html', 'wf.html?next=life.html%23day', 'studio.html?resume=journal', 'studio.html?resume=note',
+    'wf.html', 'things.html', 'wf.html?next=life.html%23day', 'studio.html?resume=journal', 'studio.html?resume=note',
   ].join('|'), '三栏中每个入口都直达对应页面或保留登录目标');
   for (const width of [320, 390, 610, 741, 960, 1280]) {
     frame.width = width;
     await until(() => frame.contentWindow.innerWidth === width, '等待体验版窗口调整');
     check(doc().documentElement.scrollWidth <= width && routes.every(a => a.offsetHeight >= 44),
-      width + 'px 体验版主页无横滚，九个入口都能点到');
+      width + 'px 体验版主页无横滚，八个入口都能点到');
     if (width === 390) check(q('#lifeTitle').getBoundingClientRect().bottom < 740, '手机首屏可见三个栏目');
   }
   check(!visible('#passage') && !visible('#newBooks'), '唯一的公开故事不在主页重复展示');
+  check(routes.length === 8 && q('#meet .route-list a').textContent.includes('作品大厅') &&
+    !doc().querySelector('a[href="./shelf.html"]') && q('#shelfPreview .rubric a').href === q('#meet .route-list a').href,
+    '主页只有一个找书目的地，全部故事也指向作品大厅');
+  q('#meet .route-list a').click();
+  await until(() => visible('#hallLogin') && visible('.plates a'), '访客进作品大厅直接浏览');
+  check(doc().URL.endsWith('/wf.html') && q('#cfStories').textContent === '作品大厅' &&
+    !visible('#loginForm') && !calls('projects') && !calls('creator/workspace') && calls('public/stories') === 1,
+    '访客大厅只取公开作品，不加载登录工作台');
+  q('#hallLogin').click();
+  await until(() => visible('#loginForm'), '大厅保留主动登录');
+  check(q('#loginDestination a').href === location.origin + '/wf.html', '登录页也可回大厅免登录读故事');
   frame.width = 320;
   await preview('study', '#studyDesk .cf-choices');
   check(!visible('#front') && !calls('public/stories') && q('.journey-nav [aria-current]').textContent === '书房' &&
@@ -1453,7 +1464,7 @@ async function exercise(today, admin) {
   q('#takePen').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   check(!visible('#relayRules') && doc().activeElement === q('#takePen'), '收起接笔规则，焦点回到原按钮');
   q('#shelfBack').click();
-  await until(() => visible('.plates em') && !visible('#openBook'), '从精选进入的文章可回公开书架');
+  await until(() => visible('.plates em') && !visible('#openBook'), '从精选进入的文章可回作品大厅');
   check(!visible('#chance') && q('.plates a').getBoundingClientRect().width >= .95 * q('.plates').clientWidth,
     '仅一篇时占用整行，不提供无意义的随机跳转');
   check(visible('#shelfToggle') && !visible('#shelfTools') && !q('.plates a').textContent.includes('站台上'),
@@ -1527,7 +1538,7 @@ async function exercise(today, admin) {
   }
   const marks = '.cf-choices [data-list="marks"]';
   const destinations = ['wf.html?openOpening=1', 'studio.html?new=1', 'wf.html?next=practice.html%23write',
-    'shelf.html', 'wf.html', 'things.html', 'wf.html?next=life.html%23day', 'studio.html?kind=journal', 'studio.html?kind=note'];
+    'wf.html', 'things.html', 'wf.html?next=life.html%23day', 'studio.html?kind=journal', 'studio.html?kind=note'];
   for (const [w, h] of [[320, 568], [390, 844], [568, 320], [741, 900], [960, 700], [1280, 720]]) {
     frame.width = w;
     frame.height = h;
@@ -1548,9 +1559,9 @@ async function exercise(today, admin) {
       check(section?.offsetHeight && !section.closest('details'), w + 'px 主页分区应默认展开 ' + id);
     }
     const links = [...doc().querySelectorAll('.columns a[href]')];
-    check(links.length === 9 && doc().querySelectorAll('.columns button').length === 0 &&
-      new Set(links.map(link => link.href)).size === 9 && q('.hub-footer a[download]') &&
-      q('.hub-footer a[href="help.html"]'), w + 'px 九个独立入口，保留下载与反馈');
+    check(links.length === 8 && doc().querySelectorAll('.columns button').length === 0 &&
+      new Set(links.map(link => link.href)).size === 8 && q('.hub-footer a[download]') &&
+      q('.hub-footer a[href="help.html"]'), w + 'px 八个独立入口，保留下载与反馈');
     for (const href of destinations) {
       const url = new URL(href, doc().URL).href;
       check(links.some(a => a.href === url && !a.closest('details') && a.offsetHeight &&
@@ -1616,7 +1627,7 @@ async function exercise(today, admin) {
     visible('#btnAccount'), '登录后返回书房打开本机列表');
   checkMasthead();
   check(!visible('.hub-login') && doc().URL === location.origin + '/home.html#life' &&
-    calls('auth/me') === 1, '书房返回不跳转到公开书架，保留栏目位置且只读取一次会话');
+    calls('auth/me') === 1, '书房返回保留栏目位置且只读取一次会话');
   q('.cf-index .cf-close').click();
   for (const width of [320, 355, 356, 360, 390, 530, 531, 741, 822, 1280]) {
     frame.width = width;
@@ -1689,6 +1700,7 @@ async function exercise(today, admin) {
 
   check((await fetch('/seed-issue', { method: 'POST' })).ok, '隔离首期已就绪');
   await load('shelf.html', '#chance');
+  check(doc().URL.endsWith('/wf.html') && !visible('#loginForm'), '旧列表地址归入访客大厅');
   check(q('#chance').getBoundingClientRect().width >= 44 && q('#shelfToggle').offsetWidth >= 44 &&
     q('#cfStories').getBoundingClientRect().height <= 48, '320 像素下两项查找操作和书架标题可在同一行');
   q('#shelfToggle').click();
@@ -1762,7 +1774,7 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await load('1/?story=other&ref=xhs', '#visitDiscussion');
   check(doc().URL.endsWith('/1/?story=other&ref=xhs') && q('#bookLines').textContent.includes('原刊开篇') &&
-    q('#shelfBack').href === location.origin + '/shelf.html' && q('.home-brand').href === location.origin + '/home.html' &&
+    q('#shelfBack').href === location.origin + '/wf.html' && q('.home-brand').href === location.origin + '/home.html' &&
     !calls('public/stories/other'), '尾斜杠短链不被附带参数改写，资源和返回导航正常');
   let copied = '';
   Object.defineProperty(frame.contentWindow.navigator, 'clipboard', { value: { writeText: async href => { copied = href; } } });
@@ -2134,6 +2146,17 @@ async function main() {
     app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get(/^\/docs\/brand\/(?:covers|marks)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
+    const hall = createHallRouter(db);
+    const guest = fs.readFileSync(path.join(root, 'shelf.html'), 'utf8')
+      .replace('<head>', '<head><script src="/local.js"></script>');
+    // The legacy baseline tests also exercise signed-in themes, notices, and
+    // the old modal in isolation. This fixture is never served by the preview.
+    app.get('/reader-fixture', (_, res) => res.type('html').send(guest));
+    app.get('/shelf.html', hall.oldCatalogue);
+    app.get('/wf.html', require('cookie-parser')(), (req, res, next) => {
+      if (!hall.guestHall(req)) return next();
+      res.set('Cache-Control', 'no-store').type('html').send(guest);
+    });
     for (const name of ['index', 'home', 'shelf', 'help', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       const routes = name === 'shelf' ? ['/shelf.html', '/1', '/1/'] : '/' + name + '.html';

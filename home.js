@@ -3,7 +3,7 @@
   const root = document.documentElement;
   let type = Number(window.WF_SITE_CONFIG.safeStorageGet('wf_public_font') || 1);
   if (![0, 1, 2].includes(type)) type = 1;
-  // The public shelf never queries the signed-in plaza or unpublished writing.
+  // The guest hall and shared story links only request authorized public editions.
   const byId = id => document.getElementById(id);
   const site = window.WF_SITE_CONFIG;
   // The printed issue URL always refers to the same work, independent of
@@ -20,6 +20,21 @@
   }
   let bookId = currentId();
   if (forwardWritingLink(bookId)) return;
+  const hallLogin = byId('hallLogin');
+  const guestHall = location.pathname === '/wf.html';
+  // Fragments never reach the server. Preserve member-only tab destinations through login.
+  function openMemberTab() {
+    if (location.pathname !== '/wf.html' || !/^#(plaza|activity|works)$/.test(location.hash)) return false;
+    location.replace('./wf.html?login=1' + location.hash);
+    return true;
+  }
+  if (guestHall) {
+    if (openMemberTab()) return;
+    window.addEventListener('hashchange', openMemberTab);
+    window.addEventListener('wf-session', ({ detail }) => {
+      if (detail.loggedIn && !currentId()) location.reload();
+    });
+  }
   const reader = byId('openBook');
   const focusButton = reader.querySelector('[data-focus]');
   const catalogue = byId('catalogue');
@@ -146,7 +161,7 @@
       if (ticket !== shelfPass) return;
       more.hidden = false;
       more.textContent = '重新加载';
-      feedback.textContent = '书架暂时打不开，请检查网络。';
+      feedback.textContent = '作品暂时加载不了，请检查网络。';
     } finally {
       if (ticket === shelfPass) more.disabled = chance.disabled = false;
     }
@@ -688,6 +703,7 @@
   async function refresh(navigated = false, background = false) {
     const ticket = ++run;
     catalogue.hidden = bookId !== null;
+    hallLogin.hidden = !guestHall || catalogue.hidden;
     if (!catalogue.hidden) {
       if (navigated) byId('cfStories').focus({ preventScroll: true });
       restartShelf(navigated && returnPoint);
@@ -750,7 +766,7 @@
     scrollTimer = 0;
     withdrawnId = null;
     readingOwner = null;
-    document.title = '公开书架 · 流浪小说';
+    document.title = '作品大厅 · 流浪小说';
     byId('paper').hidden = true;
     focusButton.hidden = byId('bookSize').hidden = true;
     byId('chapterLinks').replaceChildren();
