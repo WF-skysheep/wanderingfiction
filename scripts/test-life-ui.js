@@ -47,7 +47,7 @@ function observeNetwork() {
   };
 }
 
-async function runBrowser(width, today) {
+async function runBrowser(width, today, withComma) {
   const results = [];
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function until(predicate, label) {
@@ -134,6 +134,18 @@ async function runBrowser(width, today) {
     const item = rowFor(title);
     click(`[data-action="toggle-done"][data-item-id="${item.querySelector('.day-check').dataset.itemId}"]`);
   }
+  async function checkProgress(percent) {
+    if (!withComma) return; // LIFE_UI_REF 可回测引入逗号前的版本。
+    const line = q('.cf-day-line');
+    const mark = q('.cf-day-line .cf-comma');
+    check(line?.offsetWidth && mark?.offsetHeight && !q('.home-brand-mark').offsetHeight,
+      '清单应只在进度线上显示逗号');
+    await until(() => {
+      const scale = line.getBoundingClientRect();
+      const bounds = mark.getBoundingClientRect();
+      return Math.abs(bounds.left + bounds.width / 2 - (scale.left + scale.width * percent / 100)) < 2;
+    }, '清单进度逗号应位于 ' + percent + '%');
+  }
 
   await test('四标签清爽布局：无专注弹窗、无周视图、留三环进度图', async () => {
     check(qa('#tabBar .tab').length === 4, '主导航应为 4 个标签（今日清单/目标/复盘/生命商店）');
@@ -174,6 +186,20 @@ async function runBrowser(width, today) {
       '分区导航获得键盘焦点时应保留清晰提示');
     }
     fits();
+  });
+
+  if (withComma) await test('书房切换目标和今日清单时保留未提交的输入', async () => {
+    const doc = frame.contentDocument;
+    const name = '.daily-quick-form .quick-title';
+    input(name, '书房切换测试');
+    for (const tab of ['goals', 'day']) {
+      click('.home-tools .cf-jump');
+      click('.cf-index[open] a[href="life.html#' + tab + '"]');
+      await until(() => q('#tab-' + tab)?.getAttribute('aria-selected') === 'true', '书房入口未切换到 ' + tab);
+      check(frame.contentDocument === doc && !q('.cf-index').open, '切换分区时意外重载或书房未关闭');
+    }
+    check(q(name).value === '书房切换测试' && !hasItem('书房切换测试'), '未提交的事项应仍在原输入框内');
+    input(name, '');
   });
 
   await test('切换分区时保持吸顶，迟到的商店响应不能抢回焦点', async () => {
@@ -711,14 +737,18 @@ async function runBrowser(width, today) {
     // 在今日清单完成两件事，验证积分滚入长期目标且已完成项折叠
     click('#tab-day');
     await until(() => hasItem('力量训练'), '力量训练未出现在今日清单');
+    await checkProgress(0);
     checkTask('五公里夜跑');
     await until(() => text('#dayCredits').includes('五公里夜跑'), '五公里夜跑未入账');
+    await checkProgress(50);
     checkTask('力量训练');
     await until(() => text('#dayCredits').includes('力量训练'), '力量训练未入账');
+    await checkProgress(100);
     check(q('.day-all-done') && text('.day-done-fold summary').includes('已完成 2 项'), '今日全部完成提示或折叠异常');
 
     click('#tab-goals');
     await until(() => text('#goalDetail .goal-earned-big b') === '35', '长期目标未累计 35 分');
+    if (withComma) await until(() => q('.home-brand-mark.cf-comma')?.offsetHeight, '切换到目标后逗号回到页首');
     check(Boolean(q('.goal-momentum-card')) && qa('.goal-spark-bar').length === 14, '长期目标缺少近 14 天节奏条');
     check(text('.goal-momentum-card').includes('+35 分'), '长期目标近期节奏未显示近 7 天 +35 分');
     const goalFold = q('[data-goal-done-fold]');
@@ -1155,6 +1185,7 @@ async function main() {
       : fs.readFileSync(path.join(root, name), 'utf8');
     const html = asset('life.html').replace('<head>', '<head><script src="/ui-network.js"></script>');
     app.get('/life.html', (_, res) => res.type('html').send(html));
+    app.get('/docs/brand/marks/wf-comma.svg', (_, res) => res.type('svg').send(asset('docs/brand/marks/wf-comma.svg')));
     app.get('/ui-network.js', (_, res) => res.type('js').send(`(${observeNetwork})();`));
     for (const name of ['life.js', 'life.css']) app.get('/' + name, (_, res) => res.type(name.split('.')[1]).send(asset(name)));
     for (const [, name] of html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:css|js))\?/g)) {
@@ -1167,7 +1198,7 @@ async function main() {
       (async () => {
         const results = [];
         try {
-          for (const width of [360, 1280]) results.push(...await (${runBrowser})(width, ${JSON.stringify(beijingDateKey())}));
+          for (const width of [360, 1280]) results.push(...await (${runBrowser})(width, ${JSON.stringify(beijingDateKey())}, ${!ref || html.includes('comma-daily.js')}));
         } catch (error) { results.push('FAIL harness — ' + error.stack); }
         await fetch('/ui-results', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(results)});
       })();</script></body>`));

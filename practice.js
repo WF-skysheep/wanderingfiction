@@ -361,6 +361,14 @@ window.WF_WORKSPACE.register(function createPractice() {
     $('bannerMeta').hidden = false;
     document.body.classList.add('practice-ready');
     updateWhoami();
+    const link = new URL(location.href);
+    if (link.searchParams.has('prompt') && requestedTab() === 'write') {
+      const id = link.searchParams.get('prompt');
+      // 仅消费一次。刷新或更换账号后不再回到上一个账号的题目。
+      link.searchParams.delete('prompt');
+      window.history.replaceState(window.history.state, '', link);
+      if (resumePractice(id)) return;
+    }
     restoreTabFromHash();
   }
 
@@ -848,6 +856,7 @@ window.WF_WORKSPACE.register(function createPractice() {
   function backToPrompts() {
     if (state.submission) state.submission.follow = false;
     const history = state.fromHistory;
+    if (!history && $('dailySection').hidden) activateTab('write');
     if (history) {
       const h = state.history;
       h.report = false;
@@ -999,6 +1008,18 @@ window.WF_WORKSPACE.register(function createPractice() {
     }
   }
 
+  function resumePractice(id) {
+    if (!state.user?.id || accountPaused() || $('practiceApp').classList.contains('hidden')) return false;
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      toast('题目链接无效，请从练笔档案重新选择', true);
+      return false;
+    }
+    // 书房只传编号。沿用正常选题的草稿保存、账号核对和请求序号，不信任列表里的正文。
+    activateTab('write', { onlyPrompt: true });
+    openPrompt(id, null, false);
+    return true;
+  }
+
   async function openPrompt(promptId, preloaded, fromHistory = state.activeTab === 'history') {
     if (!promptId) return;
     state.pendingWeakness = null;
@@ -1068,7 +1089,8 @@ window.WF_WORKSPACE.register(function createPractice() {
       if (error && error.accountMismatch) { handleAccountMismatch(); return; }
       const box = clear($('workbenchPrompt'));
       box.append(node('div', { class: 'notice-box is-error', role: 'alert' },
-        node('p', { text: '题目加载失败：' + userErrorMessage(error) }),
+        node('p', { text: error.status === 403 ? '当前账号无权访问这道题，请在练笔档案中重新选择。'
+          : error.status === 404 ? '题目不存在，请返回选题。' : '题目加载失败：' + userErrorMessage(error) }),
         node('button', { type: 'button', class: 'soft', text: '重试', onclick: () => openPrompt(promptId, null, fromHistory) })
       ));
       $('reportBlock').classList.add('hidden');
@@ -2825,6 +2847,7 @@ window.WF_WORKSPACE.register(function createPractice() {
       const button = $('tab-' + nextTab);
       if (button) button.focus({ preventScroll: true });
     });
+    document.addEventListener('wf-resume-practice', event => resumePractice(event.detail));
     window.addEventListener('hashchange', () => {
       if (!state.user || $('practiceApp').classList.contains('hidden')) return;
       const tab = requestedTab();

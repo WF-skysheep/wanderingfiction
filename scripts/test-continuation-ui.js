@@ -8,7 +8,9 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=64','wf.js?v=74']) assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+for (const asset of ['wf.css?v=64','wf.js?v=75','comma-shell.css?v=1','comma-novel.css?v=1']) {
+  assert.ok(html.includes(`./${asset}"`), asset+' cache version');
+}
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
@@ -125,6 +127,36 @@ async function browserTest() {
   const toc = () => el('readerTocButton').click();
   const paragraph = () => reader.querySelector('[data-segment="4"][data-paragraph="1"]');
   const top = () => paragraph().getBoundingClientRect().top - shell.getBoundingClientRect().top;
+  const currentParagraph = () => reader.querySelector('p[aria-current="location"]');
+  const marginMark = async (expected) => {
+    const points = shell.querySelectorAll('.reader-comma:not([hidden])');
+    eq(points.length, 1, 'one margin comma');
+    eq(reader.querySelectorAll('p[aria-current="location"]').length, 1, 'one selected paragraph');
+    ok(currentParagraph() === expected, 'correct paragraph marked');
+    await Promise.all(points[0].getAnimations().map(animation => animation.finished));
+    const box = points[0].getBoundingClientRect(), text = expected.getBoundingClientRect();
+    ok(box.width >= 9 && box.height > box.width && box.left >= 0 && box.right < text.left &&
+      box.top > text.top && box.bottom < text.bottom, 'comma in margin beside selected text');
+  };
+  openReader(book.id);
+  await marginMark(reader.children[0]);
+  reader.children[1].click();
+  eq(savedPosition(book).paragraph, 1, 'click saves the exact paragraph within a continuation');
+  await marginMark(reader.children[1]);
+  el('readerFontUp').click();
+  eq(readerPosition().paragraph, 1, 'pin reflows with the font');
+  closeReader(); openReader(book.id);
+  await marginMark(reader.children[1]);
+  const selection = window.getSelection();
+  selection.selectAllChildren(reader.children[0]);
+  reader.children[0].click();
+  eq(savedPosition(book).paragraph, 1, 'selecting text does not move the bookmark');
+  selection.removeAllRanges();
+  shell.scrollTop += 150;
+  updateReaderProgress();
+  ok(!readerPosition().pinned && readerPosition().offset > 0, 'scroll takes over from a pin');
+  el('readerFontDown').click();
+  toc(); el('readerStart').click(); closeReader();
   openReader(book.id);
   toc();
   eq(el('readerTocList').children.length,10,'one entry per continuation, not per line break');
@@ -175,6 +207,8 @@ async function browserTest() {
   toc(); el('readerLatest').click();
   eq(readerPosition().id,'new-ending','jump to newest segment');
   shell.scrollTop = shell.scrollHeight;
+  updateReaderProgress();
+  ok(currentParagraph() === reader.querySelector('p:last-of-type'), 'finishing a book marks its final paragraph');
   closeReader();
   el('clearRecentRead').click();
   ok(!lastReadId() && el('recentRead').hidden && savedPosition(book).endId === 'new-ending', 'dismiss keeps story position');
@@ -201,7 +235,19 @@ async function browserTest() {
   closeReader();
   eq(savedPosition(short)?.endId,'two','remember a short work');
   ok(el('resumeLabel').textContent.includes('已读至最新'), 'recent reading indicates the current ending');
-  openReader(short.id); toc(); el('readerStart').click(); closeReader();
+  openReader(short.id);
+  reader.children[0].click();
+  closeReader(); openReader(short.id);
+  await marginMark(reader.children[0]);
+  eq(readerPosition().id, 'one', 'manual choice survives even on a single screen');
+  ok(reader.children[1].classList.contains('reader-author-mark'), 'credit between paragraphs');
+  shell.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown',altKey:true,bubbles:true}));
+  eq(savedPosition(short).id, 'two', 'keyboard skips author credits when bookmarking');
+  closeReader();
+  openReader(short.id); toc(); el('readerStart').click();
+  ok(currentParagraph() === reader.children[0] && el('readerLocation').textContent.includes('第 1 / 2 段'),
+    'restart and the detail action agree on the first paragraph');
+  closeReader();
   eq(lastReadId(),null,'explicit restart clears even a short bookmark');
   openReader(short.id); closeReader();
   short.continuations.push({...book.continuations[0],id:'three'});
@@ -578,9 +624,10 @@ async function browserTest() {
   eq(projectStats({continuations:[{authorId:'a',content:'　甲 乙\n'},{authorId:'b',content:'丙丁！'}]}).chars, 5, 'projectStats uses non-whitespace effective chars');
 }
 
-const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(match=>read(match[1])).join('\n');
+const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(match=>read(match[1])).join('\n')
+  .replaceAll('./docs/brand/marks/wf-comma.svg?v=1', 'data:image/svg+xml;base64,' + Buffer.from(read('docs/brand/marks/wf-comma.svg')).toString('base64'));
 const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '')
-  .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
+  .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
     '<style>' + styles + '</style><script>' + before + '</script></head>')
   .replace('</body>', () => '<script>' + require('./novel-fixture')(read) + '</script><script>window.onload=async()=>{try {await ('+
     browserTest.toString()+')();parent.postMessage("WF_UI_PASS","*")}catch(e){parent.postMessage("WF_UI_FAIL: "+e.stack,"*")}}</script></body>');

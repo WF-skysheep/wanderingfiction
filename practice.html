@@ -1,46 +1,48 @@
 <!doctype html>
-<html lang="zh-CN" data-appearance="night">
+<html lang="zh-CN" data-appearance="paper">
 <head>
   <meta charset="UTF-8" />
-  <link rel="preconnect" href="https://api.wanderingfiction.xyz">
   <link rel="stylesheet" href="./scroll-hint.css?v=2">
   <script defer src="./scroll-hint.js?v=2"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>练笔工坊 · 每日练笔与墨滴权益 | 流浪地</title>
   <meta name="description" content="练笔工坊：每日三题与自选出题，AI 五维批改与改稿复评，赚取墨滴解锁全站限定主题皮肤、练笔称号、作者名片与作品限时置顶。">
-  <meta name="theme-color" content="#101216">
+  <meta name="theme-color" content="#fbf9f3">
   <meta property="og:type" content="website">
   <meta property="og:title" content="练笔工坊 · 每日练笔与墨滴权益 | 流浪地">
   <meta property="og:description" content="每日三题 · AI 五维批改 · 墨滴独立积分 · 四大站内权益">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23c94628'/%3E%3Crect x='4' y='4' width='24' height='24' rx='1' fill='none' stroke='%23f7efe2' stroke-opacity='.45' stroke-width='1.5'/%3E%3Cpath fill='%23fff8f0' d='M9 21.5 13 11l4 10.5M10.6 18h4.8'/%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./practice.css?v=20">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
-  <script src="./site-config.js?v=8"></script>
+  <link rel="stylesheet" href="./comma-shell.css?v=1">
+  <link rel="stylesheet" href="./comma-daily.css?v=1">
+  <script src="./site-config.js?v=comma1"></script>
   <script defer src="./site-tabs.js?v=4"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=1"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry14"></script>
-  <script defer src="./site-workspace.js?v=2" data-src="./practice.js?v=19"
+  <script defer src="./site-workspace.js?v=2" data-src="./practice.js?v=20"
     data-modules="./site-practice-drafts.js?v=1 ./site-practice-ledger.js?v=1"></script>
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
-    <a class="home-brand" href="./" title="流浪地首页">
-      <span class="home-brand-mark" aria-hidden="true">WF</span>
-      <span><strong>流浪地</strong><small>WanderingFiction</small></span><span class="visually-hidden">首页</span>
+    <a class="home-brand" href="./" title="流浪小说首页" aria-label="流浪小说首页">
+      <span class="home-brand-mark cf-comma" aria-hidden="true"></span>
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html">流浪小说</a>
+      <a class="cf-plaza" href="wf.html#plaza">接力广场</a>
       <a href="practice.html" aria-current="page">练笔工坊</a>
       <a href="life.html">人生进度条</a>
     </nav>
     <div class="home-tools">
+      <button class="cf-book" type="button" aria-haspopup="dialog">我的书房</button>
       <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
         <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
         <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
@@ -49,6 +51,7 @@
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
         AI 助手
       </button>
+      <button class="cf-jump" type="button" aria-label="全部入口" title="全部入口" aria-haspopup="dialog"><svg width="20" height="18" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 6h18M1 12h18"/></svg></button>
       <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
         <span>下载安卓版</span>
@@ -343,8 +346,8 @@
     </section>
 
     <footer class="site-footer" aria-label="站点说明">
-      <h2>关于练笔工坊</h2>
-      <p>每日三题或自选出题，完成 100~1500 有效字的续写，AI 会从衔接与逻辑、专项达成、画面细节、人物情绪、语言节奏五个维度批改打分；每道题可提交初稿与两次修订稿，60 分及格即可按得分与难度倍率获得墨滴，用于解锁全站限定主题皮肤、练笔称号、作者名片与作品限时置顶。</p>
+      <h2>WF　Wandering Fiction</h2>
+      <p>每题写 100–1500 字，可修订两次。满 60 分可获得墨滴。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
         <a href="life.html">前往人生进度条</a>
@@ -443,5 +446,7 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script defer src="./comma-shell.js?v=1"></script>
+  <script defer src="./comma-daily.js?v=1"></script>
 </body>
 </html>

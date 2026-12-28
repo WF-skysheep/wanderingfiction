@@ -1,0 +1,426 @@
+/* 练笔与人生共用纸面。保留原有容器查询、吸顶位置、键盘避让和触控区。 */
+body:is([data-wf-page="life"], [data-wf-page="practice"]) {
+  --daily-rule: color-mix(in srgb, var(--cf-ink) 24%, var(--cf-paper));
+  --daily-wash: color-mix(in srgb, var(--cf-ink) 4%, var(--cf-paper));
+  --daily-hover: color-mix(in srgb, var(--cf-ink) 7%, var(--cf-paper));
+  --daily-seal: color-mix(in srgb, var(--cf-red) 83%, var(--cf-ink));
+  --daily-blush: color-mix(in srgb, var(--cf-red) 6%, var(--cf-paper));
+}
+body[data-wf-page="practice"] {
+  --pr-text: var(--cf-ink);
+  --pr-muted: var(--cf-muted);
+  --pr-border: var(--cf-line);
+  --pr-border-strong: var(--daily-rule);
+  --pr-surface: var(--daily-wash);
+  --pr-surface-2: var(--daily-hover);
+  --pr-gold: var(--daily-seal);
+  --pr-gold-soft: var(--daily-blush);
+  --pr-gold-line: color-mix(in srgb, var(--cf-red) 28%, transparent);
+}
+body[data-wf-page="life"] {
+  --life-text: var(--cf-ink);
+  --life-muted: var(--cf-muted);
+  --life-border: var(--cf-line);
+  --life-border-strong: var(--daily-rule);
+  --life-surface: var(--daily-wash);
+  --life-surface-2: var(--daily-hover);
+  --life-panel: var(--cf-paper);
+  --life-field: var(--cf-paper);
+  --life-serif: var(--cf-serif);
+  --life-sans: var(--cf-sans);
+  /* 三条任务线保留各自图例，正文仍用同一墨色。 */
+  --life-main: var(--daily-seal);
+  --life-side: color-mix(in srgb, #ae8b52 56%, var(--cf-ink));
+  --life-daily: color-mix(in srgb, #678e81 66%, var(--cf-ink));
+  --life-main-soft: var(--daily-blush);
+  --life-side-soft: color-mix(in srgb, var(--life-side) 7%, var(--cf-paper));
+  --life-daily-soft: color-mix(in srgb, var(--life-daily) 7%, var(--cf-paper));
+  --life-main-line: color-mix(in srgb, var(--life-main) 28%, transparent);
+  --life-side-line: color-mix(in srgb, var(--life-side) 28%, transparent);
+  --life-daily-line: color-mix(in srgb, var(--life-daily) 28%, transparent);
+}
+:is(#practiceApp, #lifeApp) .panel {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  backdrop-filter: none;
+}
+:is(#practiceApp, #lifeApp) :is(.empty, .empty-state, .goal-empty-state) {
+  border: 0;
+  border-radius: 0;
+  padding-inline: 8px;
+  background: none;
+}
+:is(#practiceApp, #lifeApp) :is(button, .btn):is(:hover, :active) { box-shadow: none; }
+:is(#practiceApp, #lifeApp) :is(input, textarea, select),
+body[data-wf-page="practice"] dialog.practice-dialog,
+body[data-wf-page="life"] .modal {
+  background-color: var(--cf-paper);
+  color: var(--cf-ink);
+  caret-color: var(--cf-red);
+}
+:is(#practiceApp, #lifeApp) :is(h2, h3, .section-head h2) {
+  font-family: var(--cf-serif);
+  letter-spacing: .035em;
+}
+:is(#practiceApp, #lifeApp) :is(.tab-count, .section-note, .meter-track, .day-points, .ledger-delta) {
+  font-variant-numeric: tabular-nums;
+}
+:is(#practiceApp, #lifeApp) .tab-count {
+  border: 0;
+  background: none;
+  color: var(--cf-muted);
+  font-family: var(--cf-serif);
+}
+:is(#practiceApp, #lifeApp) .tab[aria-selected="true"] .tab-count { color: var(--daily-seal); }
+:is(#practiceApp, #lifeApp) :is(.segmented, .report-tabs, #shopViews, #storeMenu) {
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+:is(#practiceApp, #lifeApp) :is(.segmented, .report-tabs, #shopViews, #storeMenu) button:not(:hover) {
+  background: none;
+  border-color: transparent;
+  color: var(--cf-muted);
+  box-shadow: none;
+}
+:is(#practiceApp, #lifeApp) :is(.segmented, .report-tabs, #shopViews, #storeMenu)
+button:is([aria-selected="true"], [aria-pressed="true"], .active) {
+  color: var(--daily-seal);
+  background: var(--daily-blush);
+  border-color: transparent;
+  border-radius: 2px;
+}
+body[data-wf-page="practice"] dialog.practice-dialog,
+body[data-wf-page="life"] .modal {
+  border: 1px solid var(--cf-line);
+  border-radius: 6px;
+  box-shadow: 0 16px 64px #170d021c;
+}
+
+/* 进度逗号在清单工具栏与快速添加行之间，零进度也保留起笔。 */
+#lifeApp .day-toolbar { position: relative; padding-block-end: 10px; }
+#lifeApp .cf-day-line {
+  position: absolute;
+  inset: auto 7px -2px;
+  height: 1px;
+  background: var(--daily-rule);
+  pointer-events: none;
+}
+#lifeApp .cf-day-line > span {
+  position: relative;
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--cf-red);
+}
+#lifeApp .cf-day-line .cf-comma {
+  position: absolute;
+  width: 13px;
+  height: 20px;
+  right: -6px;
+  top: -6px;
+}
+#lifeApp .agenda { padding-inline: 0; }
+#lifeApp .date-controls :is(.date-step, input) {
+  border-color: transparent;
+  background: none;
+  color: var(--cf-ink);
+}
+#lifeApp .date-controls .date-step { font: 400 24px/1 var(--cf-serif); }
+#lifeApp .date-controls .date-step:hover { color: var(--cf-red); background: var(--daily-blush); }
+#lifeApp .date-controls input { font-variant-numeric: tabular-nums; }
+#lifeApp .quick-add-form {
+  padding-inline: 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--cf-line);
+  border-radius: 0;
+}
+#lifeApp .quick-add-form:focus-within { border-bottom-color: var(--cf-red); }
+#lifeApp .quick-add-form .quick-title { padding-inline-start: 2px; background: none; }
+#lifeApp .quick-add-form .quick-points { background: none; border-color: var(--cf-line); }
+#lifeApp .day-group-head { border: 0; padding-bottom: 2px; }
+#lifeApp .day-group h3 { font-size: 14px; }
+#lifeApp :is(.day-item-main, .goal-task-main) strong {
+  font: 500 16px/1.68 var(--cf-serif);
+  letter-spacing: .025em;
+}
+#lifeApp :is(.day-item, .goal-task-row) { padding-inline: 2px; }
+#lifeApp :is(.day-check, .task-check) { border-color: color-mix(in srgb, var(--cf-ink) 50%, var(--cf-paper)); }
+#lifeApp :is(.day-check, .task-check)[aria-pressed="true"] {
+  background: var(--cf-red);
+  border-color: var(--cf-red);
+  color: var(--cf-paper);
+}
+#lifeApp .day-dial circle { stroke-width: 4; }
+#lifeApp .day-dial b { font-size: 25px; font-variant-numeric: tabular-nums; }
+#lifeApp .day-credits, #lifeApp .day-summary { padding-inline: 0; }
+#lifeApp .day-credits { border-top: 1px solid var(--cf-line); }
+#lifeApp .day-credits h3 { font-size: 16px; }
+#lifeApp .credit strong { font: 500 14px/1.65 var(--cf-serif); }
+#lifeApp .future-note { background: none; border: 0; padding: 4px 0; }
+
+/* 目标目录、进度、复盘和积分货架沿用细分隔线。 */
+#lifeApp :is(.goal-nav, .goal-detail, .shop-panel, .review-head) { padding-inline: 0; }
+#lifeApp .goal-nav-item { border-radius: 0; box-shadow: none; }
+#lifeApp .goal-nav-item.active {
+  border-color: transparent;
+  background: var(--daily-wash);
+  box-shadow: inset 2px 0 var(--cf-red);
+  color: var(--cf-ink);
+}
+#lifeApp .goal-nav-title { font-family: var(--cf-serif); }
+#lifeApp .goal-nav-add:not(:hover) { background: transparent; border-color: transparent; }
+#lifeApp :is(.goal-progress-card, .goal-momentum-card, .goal-task-list, .subgoal-list, .item-actions, .goal-more-bar) {
+  border-radius: 0;
+  border-color: var(--cf-line);
+  background: transparent;
+  box-shadow: none;
+}
+#lifeApp :is(.goal-progress-card, .goal-momentum-card, .goal-task-list, .subgoal-list) {
+  padding-inline: 0;
+  border-width: 1px 0 0;
+}
+#lifeApp .goal-progress-card.ready { border-top-color: var(--cf-red); }
+#lifeApp .goal-meter { height: 3px; }
+#lifeApp .goal-progress-pct, #lifeApp .goal-earned-big b { font-variant-numeric: tabular-nums; }
+#lifeApp .review-card {
+  padding-inline: clamp(2px, 1.4vw, 20px);
+  border-top: 1px solid var(--cf-line);
+}
+#lifeApp .review-card-head h3 { font-size: 17px; }
+#lifeApp .kpi-card, #practiceApp .stat-card {
+  padding-inline: clamp(4px, 1.2vw, 18px);
+  border: 0;
+  border-top: 1px solid var(--daily-rule);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#lifeApp .kpi-value, #practiceApp .stat-card strong {
+  color: var(--cf-ink);
+  font-family: var(--cf-serif);
+  font-variant-numeric: tabular-nums;
+}
+#lifeApp .shelf { border-top: 1px solid var(--daily-rule); }
+#lifeApp .shelf-head h3 { font-size: 17px; }
+#lifeApp .reward, #practiceApp .perk-card {
+  padding-inline: clamp(4px, 1vw, 14px);
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--cf-line);
+  box-shadow: none;
+}
+#lifeApp .reward:is(:hover, :focus-within), #practiceApp .perk-card:is(:hover, :focus-within) {
+  background-color: var(--daily-wash);
+}
+#lifeApp .reward-info strong, #practiceApp .perk-title { font: 700 17px/1.45 var(--cf-serif); }
+#lifeApp .reward-cost { font-size: 21px; }
+
+/* 选题是目录。正文摘录、题名和续写状态各占一行；按钮仍覆盖整项。 */
+#practiceApp .practice-section { padding-inline: 0; }
+#practiceApp :is(.custom-summary-main .section-kicker, .custom-summary .summary-hint) { display: none; }
+#practiceApp .prompt-grid { column-gap: clamp(16px, 2.65vw, 42px); }
+#practiceApp .prompt-card .prompt-link {
+  padding-inline: 2px;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--daily-rule);
+  background: none;
+  box-shadow: none;
+  color: var(--cf-ink);
+}
+#practiceApp .prompt-card:is(.active, [data-status="draft"]) .prompt-link,
+#practiceApp .prompt-card .prompt-link:is(:hover, :focus-visible) {
+  border-top-color: var(--cf-red);
+}
+#practiceApp .prompt-card .prompt-source {
+  color: var(--cf-muted);
+  font: 500 12px/1.45 var(--cf-sans);
+  letter-spacing: .06em;
+}
+#practiceApp .prompt-title {
+  font: 700 clamp(18px, 1.8vw, 24px)/1.45 var(--cf-serif);
+  letter-spacing: .025em;
+}
+#practiceApp .prompt-arrow { color: var(--cf-muted); }
+#practiceApp .prompt-link:is(:hover, :focus-visible) :is(.prompt-arrow, .prompt-title) { color: var(--daily-seal); }
+#practiceApp .prompt-excerpt {
+  font: 400 15px/1.9 var(--cf-serif);
+  color: color-mix(in srgb, var(--cf-ink) 80%, var(--cf-paper));
+}
+#practiceApp :is(.prompt-card, .history-row) :is(.status-badge, .tag) {
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+}
+#practiceApp .prompt-card .status-draft { color: var(--daily-seal); }
+#practiceApp .custom-details { background: none; border: 0; padding: 0; }
+#practiceApp #customSection { border-top: 1px solid var(--cf-line); }
+#practiceApp #customTitle { font-size: 20px; }
+#practiceApp .custom-form :is(select, input, textarea) {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--daily-rule);
+  padding-inline-start: 2px;
+  box-shadow: none;
+}
+#practiceApp .custom-form :is(select, input, textarea):focus { border-bottom-color: var(--cf-red); }
+#practiceApp #draftRecovery:not([hidden]) {
+  border-top: 1px solid var(--cf-red);
+  border-bottom: 1px solid var(--cf-line);
+  background: transparent;
+}
+
+/* 写下首字时，签名缩成正文的朱砂插入光标。 */
+#practiceApp .workbench { padding-block-start: 4px; }
+#practiceApp .prompt-sheet h2 { font-size: clamp(22px, 2.3vw, 32px); }
+#practiceApp .passage-text {
+  font: 400 clamp(17px, 1.48vw, 20px)/2.03 var(--cf-serif);
+  letter-spacing: .025em;
+  text-wrap: pretty;
+}
+#practiceApp .focus-tip {
+  margin-block: 6px;
+  border: 0;
+  border-inline-start: 1px solid var(--cf-red);
+  border-radius: 0;
+  padding: 2px 0 2px 14px;
+  background: none;
+}
+#practiceApp .focus-tip strong { color: var(--daily-seal); }
+#practiceApp .focus-tip p { font: 400 15px/1.75 var(--cf-serif); }
+#practiceApp .editor-label {
+  display:inline-flex;
+  align-items:baseline;
+  gap:0;
+  flex-direction:row;
+  font: 700 20px/1.45 var(--cf-serif);
+  letter-spacing: .03em;
+}
+#practiceApp .editor-label .cf-comma {
+  display: inline-block;
+  vertical-align: -.17em;
+  margin-inline-start: .22em;
+  width: .55em;
+  height: .87em;
+  transform-origin: left center;
+}
+#editorBlock:has(#draftEditor:focus) .editor-label .cf-comma {
+  opacity: 0;
+  transform: translate(-.24em, .22em) scaleX(.08);
+}
+#practiceApp #draftEditor {
+  padding: 12px 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-block: 1px solid var(--cf-line);
+  font: 400 clamp(17px, 1.45vw, 20px)/2 var(--cf-serif);
+  color: var(--cf-ink);
+  letter-spacing: .025em;
+  box-shadow: none;
+  caret-color: var(--cf-red);
+}
+#practiceApp #draftEditor:focus { border-top-color: var(--cf-red); box-shadow: none; }
+#practiceApp #draftEditor::placeholder { color: var(--cf-muted); }
+#practiceApp #draftEditor::selection { background: color-mix(in srgb, var(--cf-red) 16%, transparent); }
+#practiceApp .editor-actions button { min-height: 44px; }
+#practiceApp .editor-meta { font-variant-numeric: tabular-nums; }
+#draftCompare .version-text { background: var(--daily-wash); border: 0; border-radius: 0; }
+#draftCompare mark { background-color: color-mix(in srgb, var(--cf-red) 14%, transparent); }
+
+/* 批改、成长档案与墨滴账页 */
+#practiceApp .report-block { border-top: 1px solid var(--cf-line); }
+#practiceApp .score-card {
+  background: none;
+  border: 0;
+  border-block: 1px solid var(--cf-line);
+  border-radius: 0;
+  padding-inline: 0;
+  box-shadow: none;
+}
+#practiceApp .score-value { font: 700 clamp(36px, 4vw, 56px)/1 var(--cf-serif); }
+#practiceApp .grade-badge {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: var(--cf-serif);
+}
+#practiceApp .report-section h4 { color: var(--cf-ink); font: 700 17px/1.5 var(--cf-serif); }
+#practiceApp .report-section p { font: 400 16px/1.9 var(--cf-serif); }
+#practiceApp .dim-track { height: 3px; background: var(--cf-line); }
+#practiceApp .dim-fill { background: var(--cf-ink); }
+#practiceApp .dim-row.is-weakest .dim-fill { background: var(--cf-red); }
+#practiceApp :is(.history-row, .trend-row, .ledger-row) {
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--cf-line);
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 2px;
+}
+#practiceApp :is(.history-row, .ledger-row):is(:hover, :focus-visible) { background: var(--daily-wash); }
+#practiceApp .history-row-title { font-size: 16px; }
+#practiceApp .trend-title { font: 500 15px/1.5 var(--cf-serif); }
+#practiceApp .ledger-columns { padding-inline: 2px; background: none; color: var(--cf-muted); }
+#practiceApp :is(.ledger-delta, #inkAccountCard strong, .perk-cost) { font-family: var(--cf-serif); }
+#practiceApp .ledger-delta.is-minus { color: var(--daily-seal); }
+#practiceApp .store-directory, #practiceApp .store-catalog { padding-inline: 0; }
+#practiceApp .perk-card.is-equipped { border-top-color: var(--cf-red); }
+#practiceApp .perk-card.is-equipped .perk-state { color: var(--daily-seal); }
+
+@media (min-width: 941px) and (min-height: 501px) {
+  #lifeApp .day-panel { column-gap: clamp(30px, 4vw, 76px); }
+  #lifeApp .day-review { border-left: 1px solid var(--cf-line); padding-left: clamp(18px, 2vw, 38px); }
+  #lifeApp .day-toolbar { padding-bottom: 16px; }
+  #lifeApp .agenda { row-gap: 24px; }
+  #lifeApp :is(.day-item-main, .goal-task-main) strong { font-size: 17px; }
+  #lifeApp :is(.date-title h2, .review-head-title h2, .goal-hero-title-row h2),
+  #practiceApp #dailyTitle { font-size: clamp(24px, 2.2vw, 32px); }
+  #practiceApp .prompt-card .prompt-link { gap: 14px; padding-block: 20px 8px; }
+  #practiceApp .prompt-card .prompt-excerpt { -webkit-line-clamp: 4; }
+  #practiceApp .practice-compose { padding-top: 12px; }
+  #practiceApp .report-body { gap: 22px; }
+}
+@media (max-width: 940px) {
+  #practiceApp #dailyList { gap: 0; }
+  #practiceApp .prompt-card .prompt-link { padding: 12px 2px; gap: 5px; }
+  #practiceApp .prompt-card .prompt-excerpt { font-size: 14px; line-height: 1.65; -webkit-line-clamp: 2; }
+  #lifeApp .day-summary { border-top: 1px solid var(--cf-line); }
+}
+@media (max-width: 720px), (max-height: 500px) {
+  #lifeApp .day-toolbar { padding-bottom: 6px; }
+  #lifeApp .cf-day-line .cf-comma { width: 10px; height: 16px; right: -5px; top: -5px; }
+  #lifeApp .day-item-main strong, #lifeApp .goal-task-main strong { font-size: 15px; }
+  #practiceApp #dailySection, #practiceApp #workbench { padding-block: 6px; }
+  #practiceApp .prompt-title { font-size: 18px; }
+  #practiceApp .prompt-card .prompt-link { gap: 4px; padding-block: 10px; }
+  #practiceApp .prompt-toolbar { border-bottom: 1px solid var(--cf-line); padding-bottom: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #lifeApp .cf-day-line > span { transition: width .44s cubic-bezier(.2,.7,.3,1); }
+  #practiceApp .editor-label .cf-comma { transition: opacity .19s, transform .22s ease-out; }
+  #practiceApp .prompt-arrow { transition: transform .22s ease; }
+  #practiceApp .prompt-link:is(:hover, :focus-visible) .prompt-arrow { transform: translateX(2px); }
+}
+
+/* 吸顶分区与同列的余额使用同一条基线，短屏给清单留出首行高度。 */
+#main #bannerMeta .ink-pill {
+  background: transparent;
+  color: var(--daily-seal);
+  border-radius: 0;
+}
+#main #bannerMeta .ink-pill:hover { background: var(--daily-blush); }
+#main #walletBar .wallet-item:not(:hover), #main #mainLine .line-card:not(:hover) {
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+@media (max-width: 359px) {
+  :is(#lifeApp, #practiceApp) #tabBar > button { padding-inline: 1px; gap: 2px; }
+}

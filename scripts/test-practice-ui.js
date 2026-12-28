@@ -112,7 +112,10 @@ async function exercise(account, other, texts) {
     a.querySelector('svg[aria-hidden="true"]') && a.offsetHeight >= 44 && a.querySelector('span')),
     '访客可以从整行图标、标题和说明选择登录去向');
   check(!visible('#authGateIntro li[data-destination="write"]'), '今日练笔主入口无需重复');
-  check(qa('.home-nav a').length === 3, '主导航应为三个一级入口');
+  check(qa('.home-nav a').map(a => a.getAttribute('href')).join('|') ===
+    'wf.html|wf.html#plaza|practice.html|life.html', '主导航包含小说、接力广场、练笔和人生');
+  check(visible('.home-brand-mark.cf-comma') &&
+    getComputedStyle(q('.home-brand-mark')).maskImage.includes('wf-comma.svg'), '页首应使用统一的逗号标识');
 
   // ── 2. 访客切换分区后，经过登录页仍然回到选择的分区 ──
   frame.width = 667;
@@ -257,6 +260,8 @@ async function exercise(account, other, texts) {
   q('#workbenchPrompt [role="alert"] button').click();
   await until(() => text('#workbenchTitle').includes('每日精选'), '工作台应切换到每日精选题目');
   check(visible('#draftEditor') && q('#draftEditor').value === '', '重试成功显示本题编辑器');
+  await until(() => visible('.editor-label .cf-comma') && !visible('.home-brand-mark'),
+    '编辑器就绪后逗号移至正文，不重复显示页首标识');
   const firstPrompt = q('#dailyList .prompt-card').dataset.promptId;
   const aligned = () => {
     const gap = q('#workbench').getBoundingClientRect().top - q('#tabBar').getBoundingClientRect().bottom;
@@ -271,6 +276,10 @@ async function exercise(account, other, texts) {
     return rect.top > q('#tabBar').getBoundingClientRect().bottom && rect.bottom < frame.contentWindow.innerHeight;
   };
   await until(() => doc().activeElement === q('#draftEditor') && editorInView(), '续写直接聚焦正文');
+  await until(() => getComputedStyle(q('.editor-label .cf-comma')).opacity === '0',
+    '聚焦正文时收起逗号');
+  check(getComputedStyle(q('#draftEditor')).caretColor === getComputedStyle(q('.editor-label .cf-comma')).backgroundColor,
+    '正文插入光标沿用当前主题的逗号颜色');
   await rotate(390, 250);
   await until(editorInView, '小屏键盘收窄可用高度时正文仍在吸顶栏下方');
   await rotate(390, 844);
@@ -603,8 +612,13 @@ async function exercise(account, other, texts) {
   check(q('#draftEditor').value === currentDraft && text('#promptBackBtn').includes('返回档案'), '原稿保持不变，可返回档案');
   q('#promptBackBtn').click();
   check(visible('#panel-history') && doc().activeElement === selectedRecord(), '返回档案时恢复原记录的键盘焦点');
-  q('#tab-ledger').click();
+  const beforeLedger = doc();
+  q('.home-tools .cf-jump').click();
+  q('.cf-index[open] a[href="practice.html#ledger"]').click();
+  await until(() => visible('#panel-ledger') && !q('.cf-index').open, '从书房进入练笔流水');
+  check(doc() === beforeLedger && q('#draftEditor').value === currentDraft, '从书房切换分区时保留当前页面和草稿');
   await until(() => qa('#ledgerList li').length >= 2, '墨滴流水应有记录');
+  check(visible('.home-brand-mark.cf-comma') && !visible('.editor-label .cf-comma'), '切换至流水时逗号回到页首');
   const lastBalance = () => Number(text('#ledgerList .ledger-balance').replace(/[^\d]/g, ''));
   check(lastBalance() === ink(), '从空流水去练笔获得奖励后首条记录应反映新余额');
 
@@ -914,7 +928,8 @@ async function main() {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|comma-[a-z-]+|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/docs\/brand\/(?:marks|covers)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

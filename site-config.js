@@ -15,7 +15,13 @@
     return String(value || '').trim().replace(/\/+$/, '');
   }
 
+  const preview = ['127.0.0.1', 'localhost'].includes(location.hostname) &&
+    Boolean(document.querySelector('meta[name="wf-local"][content="preview"]'));
+  if (preview) document.documentElement.dataset.commaPreview = 'local';
+
   function getApiBases() {
+    // The preview must never inherit a stored production endpoint.
+    if (preview) return [location.origin];
     const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
     const candidates = [
       window.API_BASE_URL,
@@ -34,8 +40,8 @@
 
   // 全站 6 套合法外观：2 套内置免费 + 4 套墨滴限定皮肤。
   const THEME_META = Object.freeze({
-    night: Object.freeze({ name: '暗夜活字', mode: 'dark', themeColor: '#101216', limited: false }),
-    paper: Object.freeze({ name: '日间纸色', mode: 'light', themeColor: '#f5f1e8', limited: false }),
+    night: Object.freeze({ name: '暗夜活字', mode: 'dark', themeColor: '#201f1d', limited: false }),
+    paper: Object.freeze({ name: '日间纸色', mode: 'light', themeColor: '#fbf9f3', limited: false }),
     celadon: Object.freeze({ name: '青玉宣纸', mode: 'light', themeColor: '#eef4f0', limited: true }),
     parchment: Object.freeze({ name: '古籍羊皮', mode: 'light', themeColor: '#f3ead8', limited: true }),
     pine: Object.freeze({ name: '松烟墨绿', mode: 'dark', themeColor: '#0e1714', limited: true }),
@@ -140,7 +146,7 @@
     }
   }
 
-  applyAppearance(safeStorageGet(appearanceKey));
+  applyAppearance(safeStorageGet(appearanceKey) || (preview ? 'paper' : 'night'));
   window.addEventListener('storage', event => {
     if (event.key !== appearanceKey && event.key !== null) return;
     const incoming = normalizeTheme(event.newValue);

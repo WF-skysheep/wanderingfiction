@@ -13,6 +13,7 @@ const JS_DIRECTORIES = [
   'aliyun-backend/routes',
   'aliyun-backend/deploy',
   'scripts',
+  'scripts/comma-preview',
   '.agents/skills/agent-change-log/scripts',
 ];
 const HTML_DIRECTORIES = ['.'];

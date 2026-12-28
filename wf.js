@@ -158,9 +158,8 @@ async function bootstrap() {
   renderWhoami();
   if (!me.loggedIn) return;
   el('msgDot')?.classList.toggle('show', me.unreadCount > 0);
-  const openOpeningRequested = consumeOpenOpeningParam();
-
-  const params = new URLSearchParams(location.search);
+  const params = consumeStoryEntry();
+  const openOpeningRequested = params.get('openOpening') === '1';
   const requestedProjectId = params.get('project') || '';
   const accountPanel = params.get('panel');
   if (accountPanel === 'profile' || accountPanel === 'messages') {
@@ -195,6 +194,20 @@ async function bootstrap() {
     el('returnProjectList').hidden = false;
     await keepStoryInView(requestedProjectId, loading, focusProjectPanel());
   } else await loading;
+  if (!openOpeningRequested && requestedProjectId && communityTab === 'lobby' &&
+      requestedProjectId === state.selectedProjectId && state.detail?.id === requestedProjectId &&
+      !document.querySelector('dialog[open]')) {
+    if (params.get('read') === '1') return openReader(requestedProjectId, state.detail);
+    if (params.get('resume') === '1' && state.detail.currentWriterId === state.user?.id) {
+      // 始终走已有编辑器的草稿和冲突处理。过期的书房链接只能查看作品，不会接笔。
+      const write = el('projectDetail').querySelector('.js-focus-write:enabled');
+      if (write) {
+        write.focus({ preventScroll: true });
+        write.click();
+        return;
+      }
+    }
+  }
   const line = params.get('line');
   if (requestedProjectId && line && !openOpeningRequested && state.selectedProjectId === requestedProjectId) {
     focusNoticeLine(requestedProjectId, line === 'latest' ? '' : line);
@@ -314,14 +327,16 @@ async function selectProjectById(projectId) {
   return true;
 }
 
-function consumeOpenOpeningParam() {
+function consumeStoryEntry() {
   const url = new URL(location.href);
-  if (url.searchParams.get('openOpening') !== '1') return false;
-  url.searchParams.delete('openOpening');
+  const params = new URLSearchParams(url.search);
+  for (const key of ['openOpening', 'read', 'resume']) {
+    if (params.get(key) === '1') url.searchParams.delete(key);
+  }
   if (url.href !== location.href) {
     try { history.replaceState(history.state, '', url); } catch { /* Navigation still works in restricted frames. */ }
   }
-  return true;
+  return params;
 }
 
 function updateProjectUrl(projectId) {
@@ -970,6 +985,16 @@ function bookSpine(name) {
   return `<span class="shelf-spine" aria-hidden="true" data-ink="${initial.codePointAt(0) % 5}">${escapeHtml(initial)}</span>`;
 }
 
+// Only the illustrated titles have a vignette. Leave other manuscripts typographic.
+const storyVignettes = new Map([
+  ['两碗饭', 'bowl'], ['沿线停靠', 'rail'], ['无用之物', 'door'],
+  ['第五小节', 'note'], ['验房', 'place'], ['理发', 'comb'],
+]);
+function storyVignette(title) {
+  const art = storyVignettes.get(title);
+  return art ? `<img class="story-vignette" src="./docs/brand/covers/${art}.svg?v=1" width="320" height="155" alt="" loading="lazy">` : '';
+}
+
 function projectBriefMarkup(p) {
   const st = projectStats(p);
   const open = p.status === 'in_progress' && !p.currentWriterId;
@@ -1253,6 +1278,7 @@ function renderProjectDetail(p) {
   <article class="project" data-id="${p.id}">
     <div class="project-head">
       <h3 class="project-name">${p.isPinned ? '★ ' : ''}${escapeHtml(p.name)}</h3>
+      ${storyVignette(p.name)}
       <span class="badge">${p.status === 'completed' ? '已完成' : '进行中'}</span>
     </div>
     <div class="project-byline">
@@ -1311,6 +1337,7 @@ function renderProjectDetail(p) {
         <div class="relay-layout">
           ${relayReference(p.continuations || [])}
           <div class="relay-editor">
+            <span class="cf-comma write-comma" aria-hidden="true"></span>
             <label class="relay-editor-label" for="relayContent">续写正文</label>
             <textarea id="relayContent" class="js-content" placeholder="接着上一段写下去…" autofocus></textarea>
             <div class="focus-editor-actions">
@@ -3544,6 +3571,7 @@ function openRelayCardHtml(item) {
   const name = escapeHtml(item.name);
   return `
     <article class="relay-card" data-open-relay="${escapeHtml(item.id)}">
+      ${storyVignette(item.name)}
       <div class="relay-card-head">
         <h4 class="relay-card-title">${name}</h4>
         ${item.isSubscribed ? '<span class="relay-flag">已追更</span>' : ''}
@@ -3567,6 +3595,7 @@ function recentRelayCardHtml(item) {
   const seq = Number(item.seq || 1);
   return `
     <article class="relay-card" data-recent-relay="${escapeHtml(item.id)}">
+      ${storyVignette(item.projectName)}
       <div class="relay-card-head">
         <h4 class="relay-card-title">${name}</h4>
         ${item.isOpenForRelay ? '<span class="relay-flag open">空笔待续</span>' : ''}
@@ -3641,6 +3670,7 @@ function communitySubscriptionCardHtml(item) {
   const id = escapeHtml(item.projectId);
   return `
     <article class="relay-card subscription-row">
+      ${storyVignette(item.projectName)}
       <div class="relay-card-head">
         <h4 class="relay-card-title">
           <button class="js-community-project" type="button" data-project-id="${id}"
@@ -4655,6 +4685,9 @@ let readerSaveTimer;
 let readerParagraphs = [];
 let readerAnchor = null;
 let readerJump = null;
+let readerPin = null;
+let readerLead = null;
+let readerCurrent = null;
 let readerFromStart = false;
 let readerWidth = 0;
 let readerHeight = 0;
@@ -4662,6 +4695,15 @@ let readerFont = 1;
 let showAuthors = false;
 const readerShell = el('readerShell');
 const readerToc = el('readerToc');
+// A single marker lives in the margin, outside the searchable and selectable text.
+const readerComma = document.createElement('span');
+readerComma.className = 'cf-comma reader-comma';
+readerComma.setAttribute('aria-hidden', 'true');
+readerComma.hidden = true;
+el('readerBody').before(readerComma);
+el('readerBody').title = '点按段落，记住读到的位置';
+readerShell.setAttribute('aria-keyshortcuts', 'Alt+ArrowUp Alt+ArrowDown');
+readerShell.setAttribute('aria-description', '点按正文记住位置，或按 Alt 和上下方向键按段落移动。');
 
 function readerKey(p) {
   return 'wf_reader_position:' + state.user.id + ':' + p.id;
@@ -4679,7 +4721,20 @@ function lastReadId() {
   return null;
 }
 
+// Keep only a short, account-scoped index. Paragraph anchors remain in readerKey.
+function rememberShelfBook(id, name) {
+  if (!state.user) return;
+  try {
+    const key = 'wf_reader_shelf:' + state.user.id;
+    const old = JSON.parse(localStorage.getItem(key) || '[]');
+    const items = Array.isArray(old) ? old.filter(item => item?.id && item.id !== id) : [];
+    if (name) items.unshift({ id, name });
+    localStorage.setItem(key, JSON.stringify(items.slice(0, 12)));
+  } catch { /* Reading does not depend on browser storage. */ }
+}
+
 function clearRecentRead(id) {
+  rememberShelfBook(id);
   const recent = el('recentRead');
   if (recent.dataset.project === id) {
     recent.hidden = true;
@@ -4794,7 +4849,7 @@ function renderReaderBody() {
   el('readerBody').innerHTML = html || '<p>（这个故事还没有内容）</p>';
   readerParagraphs = el('readerBody').querySelectorAll('p[data-segment]');
   syncReaderAuthors();
-  el('readerEnd').textContent = p.status === 'completed' ? '—— 全文完 ——' : '—— 未完待续，等你来写 ——';
+  el('readerEnd').textContent = p.status === 'completed' ? '全文完' : '未完待续';
 }
 
 // An anchor may sit in the title or in a paragraph gap, including an optional author credit.
@@ -4810,6 +4865,10 @@ function readerLeadHeight(node, top, edge) {
 // A binary search keeps long manuscripts cheap to track. Use the scroll viewport as the origin.
 function readerPosition() {
   if (!readerParagraphs.length) return null;
+  // Keep an explicit choice on a shared screen until the reader actually scrolls.
+  if (readerPin && Math.abs(readerPin.top - readerShell.scrollTop) <= 1) return readerPin.mark;
+  readerPin = null;
+  readerLead = readerParagraphs[0];
   // A short opening can be fully visible without a single scroll event.
   if (readerShell.clientHeight && readerShell.scrollHeight === readerShell.clientHeight) {
     const lines = readerProject.continuations;
@@ -4825,6 +4884,7 @@ function readerPosition() {
     else high = mid;
   }
   const node = readerParagraphs[Math.min(low, readerParagraphs.length - 1)];
+  readerLead = node;
   const rect = node.getBoundingClientRect();
   const atEnd = readerShell.scrollHeight - readerShell.clientHeight - readerShell.scrollTop <= 1;
   const lead = rect.top > edge ? readerLeadHeight(node, rect.top, edge) : 0;
@@ -4836,6 +4896,59 @@ function readerPosition() {
     ...(lead > 0 ? { before: Math.min(1, (rect.top - edge) / lead) } : {}),
     endId: atEnd ? readerProject.continuations.at(-1).id : null,
   };
+}
+
+function pinReaderParagraph(node) {
+  const segment = Number(node.dataset.segment);
+  const mark = {
+    id: readerProject.continuations[segment].id, segment,
+    paragraph: Number(node.dataset.paragraph), offset: 0, pinned: true,
+  };
+  readerPin = { node, mark, top: readerShell.scrollTop };
+}
+
+function chooseReaderParagraph(node) {
+  readerFromStart = false;
+  readerJump = null;
+  pinReaderParagraph(node);
+  updateReaderProgress();
+  saveReaderPosition();
+}
+
+el('readerBody').addEventListener('click', event => {
+  const node = event.target.closest('p[data-segment]');
+  if (!readerProject || !node || window.getSelection()?.isCollapsed === false) return;
+  chooseReaderParagraph(node);
+});
+
+readerShell.addEventListener('keydown', event => {
+  if (!readerCurrent || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const dir = event.key === 'ArrowUp' ? 'previousElementSibling' : 'nextElementSibling';
+  let node = readerCurrent[dir];
+  while (node && !node.matches('p[data-segment]')) node = node[dir];
+  if (!node) return;
+  node.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  chooseReaderParagraph(node);
+});
+
+function placeReaderComma(node) {
+  if (!node) return;
+  const box = node.getBoundingClientRect();
+  const view = readerShell.getBoundingClientRect();
+  const paperTop = readerComma.parentElement.getBoundingClientRect().top;
+  // On a very long paragraph the marker stays in view, alongside the first visible line.
+  const top = Math.max(box.top, Math.min(view.top + 12, box.bottom - 24));
+  const changed = readerCurrent !== node;
+  readerComma.classList.toggle('is-moving', changed && !!readerCurrent);
+  readerComma.style.transform = `translateY(${top - paperTop + READER_FONTS[readerFont] * 0.63}px)`;
+  if (changed) {
+    readerCurrent?.removeAttribute('aria-current');
+    readerCurrent = node;
+    readerCurrent.setAttribute('aria-current', 'location');
+    readerComma.hidden = false;
+  }
 }
 
 function scrollToBookmark(mark) {
@@ -4854,12 +4967,14 @@ function scrollToBookmark(mark) {
       const before = mark.offset === 0 && Number.isFinite(mark.before) && mark.before > 0 && mark.before <= 1
         ? readerLeadHeight(node, rect.top, edge) * mark.before : 0;
       readerShell.scrollTop += rect.top - edge + rect.height * mark.offset - before;
+      if (mark.pinned === true) pinReaderParagraph(node);
     } else readerShell.scrollTop = 0;
   }
 }
 
 // 仍在目录所选位置时，按命中的字句或段首重排。读者滚动离开后只跟随普通书签。
 function restorePosition(mark, jump = null) {
+  readerPin = null;
   const highlight = jump?.hit?.match !== undefined && el('readerBody').querySelector('mark');
   if (highlight) {
     const top = highlight.getBoundingClientRect().top;
@@ -4869,7 +4984,10 @@ function restorePosition(mark, jump = null) {
     const line = jump && readerProject.continuations[jump.index];
     scrollToBookmark(line ? { id: line.id, paragraph: 0, offset: 0 } : mark);
   }
-  readerJump = jump && { ...jump, top: readerShell.scrollTop };
+  readerJump = jump && {
+    ...jump, top: readerShell.scrollTop,
+    node: highlight?.parentElement || el('readerBody').querySelector(`p[data-segment="${jump.index}"]`),
+  };
   updateReaderProgress();
 }
 
@@ -4882,6 +5000,7 @@ function saveReaderPosition() {
     if (mark && (!readerFromStart || readerShell.scrollTop > 1)) {
       localStorage.setItem(key, JSON.stringify(mark));
       localStorage.setItem(lastReadKey(), readerProject.id);
+      rememberShelfBook(readerProject.id, readerProject.name);
     } else {
       localStorage.removeItem(key);
       clearRecentRead(readerProject.id);
@@ -4906,7 +5025,10 @@ function updateReaderProgress() {
   // Several short segments can fit on one screen or share the same bottom scroll
   // position. Respect an explicit directory choice until the reader scrolls away.
   if (readerJump && Math.abs(readerJump.top - readerShell.scrollTop) > 1) readerJump = null;
-  const index = readerJump?.index ?? (mark?.endId ? lines.length - 1 : mark?.segment ?? 0);
+  const atEnd = mark?.endId && !readerFromStart;
+  const node = atEnd ? readerParagraphs[readerParagraphs.length - 1] : readerLead;
+  placeReaderComma(readerJump?.node || readerPin?.node || node);
+  const index = readerJump?.index ?? (readerFromStart ? 0 : atEnd ? lines.length - 1 : mark?.segment ?? 0);
   const current = index + 1;
   const location = readerLocationText(current, lines.length, Math.round(ratio * 100));
   if (el('readerLocation').textContent !== location) el('readerLocation').textContent = location;
@@ -4951,6 +5073,8 @@ function closeReader() {
   readerParagraphs = [];
   readerAnchor = null;
   readerJump = null;
+  readerPin = readerCurrent = readerLead = null;
+  readerComma.hidden = true;
   readerToc.close();
   el('readerMask').close();
   el('readerBody').replaceChildren();
@@ -5174,7 +5298,7 @@ el('readerMask').addEventListener('cancel', (event) => {
 // 两个事件都先核对阅读区尺寸，以免将这次调整误判成读者滚离了命中段。
 function syncReaderViewport() {
   if (!readerProject) return;
-  if (readerShell.clientWidth !== readerWidth || (readerJump && readerShell.clientHeight !== readerHeight)) {
+  if (readerShell.clientWidth !== readerWidth || ((readerJump || readerPin) && readerShell.clientHeight !== readerHeight)) {
     restorePosition(readerAnchor, readerJump);
   } else {
     updateReaderProgress();
@@ -5767,6 +5891,12 @@ function syncOpeningDraft() {
 function openComposer() {
   const dialog = el('composerMask');
   if (dialog.open || !state.user) return;
+  for (const field of dialog.querySelectorAll('.create-panel:not(:has(.write-comma))')) {
+    const comma = document.createElement('span');
+    comma.className = 'cf-comma write-comma';
+    comma.setAttribute('aria-hidden', 'true');
+    field.prepend(comma);
+  }
   openingDraftSubmitted = false;
   dialog.showModal();
   el('composerShell').scrollTop = 0;

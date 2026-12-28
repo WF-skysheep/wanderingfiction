@@ -1,0 +1,177 @@
+#!/usr/bin/env node
+'use strict';
+
+// node scripts/comma-preview.js [port]
+// This process never loads server.js, dotenv, the live database or live providers.
+const fs = require('node:fs');
+const path = require('node:path');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const { randomUUID } = require('node:crypto');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const { DEFAULT_ALLOWED_EMAIL_DOMAINS, EMAIL_CODE_TTL_MS } = require('../aliyun-backend/email-auth');
+const { createAIProvider } = require('../aliyun-backend/ai-provider');
+const { createApp } = require('../aliyun-backend/wf-app');
+const { openDatabase, runMigrations } = require('../aliyun-backend/db');
+const { nowIso, plusDays } = require('../aliyun-backend/wf-shared');
+const { seed, roles } = require('./comma-preview/seed');
+const { previewPage, missingDownload } = require('./comma-preview/tools');
+
+const port = Number(process.argv[2] ?? 48637);
+if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error('请指定 1024 到 65535 之间的本机端口');
+}
+const host = '127.0.0.1:' + port;
+const origin = 'http://' + host;
+const siteRoot = path.resolve(__dirname, '..');
+const dataRoot = path.join(siteRoot, 'work', 'comma-preview');
+const db = openDatabase(path.join(dataRoot, 'preview-' + port + '.db'));
+runMigrations(db);
+seed(db);
+
+Object.assign(process.env, {
+  NODE_ENV: 'development',
+  AUTH_SECRET: randomUUID(),
+  WF_COOKIE_DOMAIN: '',
+  WF_COOKIE_SAMESITE: 'strict',
+  WF_COOKIE_SECURE: 'false',
+  WF_ALLOWED_EMAIL_DOMAINS: [...DEFAULT_ALLOWED_EMAIL_DOMAINS, 'example.invalid'].join(','),
+});
+const mock = createAIProvider({ WF_AI_PROVIDER: 'mock' });
+const aiProvider = {
+  ...mock,
+  name: 'mock',
+  async gradePracticeSubmission(input) {
+    const result = await mock.gradePracticeSubmission(input);
+    return { ...result, summary: '【本地模拟批改】' + result.summary };
+  },
+  async answerSiteAssistantWithMeta(input) {
+    const result = await mock.answerSiteAssistantWithMeta(input);
+    return { ...result, answer: '【本地演示】' + result.answer };
+  },
+};
+
+// Only the browser requesting the code can see it, for the lifetime of the code.
+const browserContext = new AsyncLocalStorage();
+const outbox = new Map();
+const emailProvider = {
+  configured: true,
+  async sendVerificationEmail({ code }) {
+    const browser = browserContext.getStore();
+    if (!browser) throw new Error('请在本机窗口重新打开体验版');
+    outbox.set(browser, code);
+    setTimeout(() => {
+      if (outbox.get(browser) === code) outbox.delete(browser);
+    }, EMAIL_CODE_TTL_MS).unref();
+  },
+};
+const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'; object-src 'none'",
+    'Referrer-Policy': 'same-origin',
+    'X-Content-Type-Options': 'nosniff',
+    'X-DNS-Prefetch-Control': 'off',
+  });
+  if (req.get('host') !== host || (req.get('origin') && req.get('origin') !== origin)) {
+    return res.sendStatus(403);
+  }
+  next();
+});
+
+// Cookie scope ignores the port. Reserve separate, per-port names for this server.
+// Both login and clearCookie on the existing auth router use res.cookie.
+const sidCookie = 'wf_comma_' + port + '_sid';
+const browserCookie = 'wf_comma_' + port + '_browser';
+const localCookie = { httpOnly: true, sameSite: 'strict', path: '/' };
+const getUser = db.prepare('SELECT id FROM users WHERE id = ? AND deleted_at IS NULL');
+const deleteSession = db.prepare('DELETE FROM sessions WHERE id = ?');
+const insertSession = db.prepare('INSERT INTO sessions (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)');
+function switchRole(req, res, role) {
+  const user = role === 'guest' ? null : getUser.get(roles[role].id);
+  if (!user && role !== 'guest') return false;
+  if (req.cookies.wf_sid) deleteSession.run(req.cookies.wf_sid);
+  if (user) {
+    const sid = randomUUID();
+    insertSession.run(sid, user.id, nowIso(), plusDays(7));
+    res.cookie('wf_sid', sid, { ...localCookie, maxAge: 7 * 86400000 });
+  } else {
+    res.clearCookie('wf_sid', localCookie);
+  }
+  return true;
+}
+
+const pages = new Set(['/index.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+app.use(cookieParser(), (req, res, next) => {
+  const previous = req.cookies[browserCookie];
+  const browser = previous || randomUUID();
+  req.cookies = { wf_sid: req.cookies[sidCookie] };
+  const cookie = res.cookie.bind(res);
+  res.cookie = (key, ...args) => cookie(key === 'wf_sid' ? sidCookie : key, ...args);
+  if (!previous && (req.path === '/' || pages.has(req.path) || req.path === '/__preview' || req.path === '/wf/api/auth/email/send-code')) {
+    res.cookie(browserCookie, browser, { ...localCookie, maxAge: 30 * 86400000 });
+    // The browser marker survives logout. Reloading therefore keeps the login form open.
+    if (req.method === 'GET' && !req.cookies.wf_sid && (req.path === '/' || pages.has(req.path))) {
+      switchRole(req, res, 'writer');
+    }
+  }
+  browserContext.run(browser, next);
+});
+
+app.get('/__preview', (req, res) => {
+  const active = db.prepare('SELECT user_id FROM sessions WHERE id = ? AND expires_at > ?')
+    .get(req.cookies.wf_sid || '', nowIso());
+  res.send(previewPage(roles, active?.user_id, outbox.get(browserContext.getStore())));
+});
+app.post('/__preview', express.urlencoded({ extended: false, limit: '1kb' }), (req, res) => {
+  if (req.get('origin') !== origin) return res.sendStatus(403);
+  const role = req.body.role;
+  if (typeof role !== 'string' || (role !== 'guest' && !Object.hasOwn(roles, role))) return res.sendStatus(400);
+  if (!switchRole(req, res, role)) return res.status(410).send('这个本机账号已经删除，请返回选择其他账号。');
+  res.redirect(303, role === 'guest' ? '/wf.html' : '/');
+});
+app.get('/downloads/WanderingFiction-latest.apk', (_req, res) => {
+  const file = path.join(dataRoot, 'WanderingFiction-latest.apk');
+  if (!fs.existsSync(file)) return res.status(404).send(missingDownload);
+  res.download(file, { cacheControl: false });
+});
+
+// Do not expose scripts/, work/, backend files, .git, backups or other project folders.
+const staticAssets = new Set([
+  'home', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'comma-shell', 'comma-novel', 'comma-daily',
+].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
+  '/site-account.js', '/site-config.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
+  '/site-novel-tabs.js', '/site-practice-drafts.js', '/site-practice-ledger.js', '/site-tabs.js',
+  '/site-workspace.js', '/site-motion.css', '/site-tokens.css', '/site-ui.css', '/site-writing.css',
+  '/school-of-athens-bg-1366.webp', '/school-of-athens-bg-mobile.webp', '/school-of-athens-bg-mobile.jpg',
+  '/school-of-athens-bg.jpg', '/school-of-athens-home.jpg', '/school-of-athens-home-mobile.jpg',
+  '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
+  ...['rail', 'door', 'note', 'place', 'bowl', 'comb'].map(name => '/docs/brand/covers/' + name + '.svg'),
+]));
+app.get('*', (req, res, next) => {
+  const file = req.path === '/' ? '/index.html' : req.path;
+  if (!pages.has(file) && !staticAssets.has(file)) return next();
+  const fullPath = path.join(siteRoot, file);
+  if (!fs.existsSync(fullPath) || fs.realpathSync(fullPath) !== fullPath) return res.sendStatus(404);
+  if (!pages.has(file)) return res.sendFile(fullPath, { cacheControl: false });
+  const html = fs.readFileSync(fullPath, 'utf8')
+    .replace(/<link\b[^>]*\brel=["'](?:preconnect|dns-prefetch)["'][^>]*>/gi, '')
+    .replace(/<head>/i, '<head><meta name="wf-local" content="preview">');
+  res.send(html);
+});
+app.use(createApp({
+  db, siteRoot, aiProvider, emailProvider,
+  requireRegisterEmail: true,
+  requireEmailBinding: true,
+  maxRegistrationsPerIp24h: 20,
+}));
+app.use((_error, _req, res, _next) => {
+  if (!res.headersSent) res.status(500).json({ ok: false, error: '本机预览暂时不可用' });
+});
+app.listen(port, '127.0.0.1', () => {
+  console.log('流浪小说 · 本机体验版  ' + origin + '/');
+  console.log('切换角色和查看本地验证码  ' + origin + '/__preview');
+});

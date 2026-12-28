@@ -39,7 +39,7 @@ async function exercise(today, admin) {
       if (!node.offsetHeight) continue;
       const rect = node.getBoundingClientRect();
       check(node.offsetHeight >= 44 && node.offsetWidth >= 44, label + ' 页头触控范围过小');
-      check(rect.left >= header.left - 1 && rect.right <= header.right + 1, label + ' 页头入口横向溢出');
+      check(rect.left >= header.left - 1 && rect.right <= header.right + 1, label + ' 页头入口横向溢出 ' + node.outerHTML.slice(0, 60));
       if (node.closest('.home-nav')) {
         const range = doc().createRange();
         range.selectNodeContents(node);
@@ -296,32 +296,45 @@ async function exercise(today, admin) {
     frame.height = h;
     await until(() => frame.contentWindow.innerWidth === w, '等待首页视口变化');
     checkMasthead();
-    const art = q('.frontispiece');
-    const actions = q('.banner-actions');
     check(entries.every(link => {
       const rect = link.getBoundingClientRect();
-      return rect.top >= 0 && rect.bottom <= h && rect.left >= 0 && rect.right <= w && rect.height >= 44;
-    }) && doc().documentElement.scrollWidth <= w, w + ' × ' + h + ' 首屏三个入口完整可见且可点');
-    if (w < h) {
-      check(entries[0].getBoundingClientRect().top < h * 0.4, w + ' × ' + h + ' 主要入口不应被大段顶部留白推低');
-      check(actions.getBoundingClientRect().bottom <= art.getBoundingClientRect().top, '竖屏优先显示三个入口，而不是壁画');
-      check(!visible('.home-nav'), '手机首页只显示一组功能入口');
-    } else {
-      check(actions.getBoundingClientRect().right <= art.getBoundingClientRect().left, '宽屏保留文字与配图双栏');
+      return rect.left >= 0 && rect.right <= w && rect.height >= 44;
+    }) && doc().documentElement.scrollWidth <= w, w + ' × ' + h + ' 首页三个入口不溢出且可点');
+    check(visible('.home-brand-mark') && visible('.cf-jump') && getComputedStyle(q('.home-brand-mark')).maskImage.includes('wf-comma.svg'),
+      '首页保留逗号和全部入口');
+    const advance = q('#turnForward');
+    check(advance.getBoundingClientRect().bottom <= h && advance.offsetHeight >= 44, w + ' × ' + h + ' 首屏能直接翻页 ' + advance.getBoundingClientRect().bottom + '/' + advance.offsetHeight);
+    q('.cf-jump').click();
+    const shelf = q('.cf-index');
+    check(shelf.open && shelf.clientWidth >= shelf.scrollWidth &&
+      ['wf.html#plaza', 'practice.html#history', 'life.html#day', '/downloads/WanderingFiction-latest.apk'].every(href =>
+        [...shelf.querySelectorAll('[href="' + href + '"]')].some(link => link.offsetHeight >= 44)), '书房需容纳直达入口与下载');
+    q('.cf-switch').click();
+    check(visible('.cf-study') && !visible('.cf-map') && shelf.clientWidth >= shelf.scrollWidth,
+      w + 'px 可从导航切到个人书房');
+    q('.cf-study [data-list="mine"]').click();
+    await until(() => q('.cf-pages').textContent.includes('试阅'), w + 'px 个人书房列出本人作品');
+    check(visible('.cf-pages a') && shelf.clientWidth >= shelf.scrollWidth, w + 'px 作品列表不截断');
+    q('.cf-index .cf-close').click();
+    for (const n of [2, 3, 4]) {
+      advance.click();
+      check(visible('[data-part="' + n + '"]') && !visible('.home-brand-mark') &&
+        [...doc().querySelectorAll('.cf-comma')].filter(node => node.offsetHeight).length === 1,
+      '第 ' + n + ' 页应只有一枚活动逗号');
+      check(doc().documentElement.scrollWidth <= w, w + ' 第 ' + n + ' 页不溢出');
     }
-    const expected = 'school-of-athens-home' + (w < 1000 ? '-mobile' : '') + '.jpg';
-    const artwork = art.querySelector('img');
-    await until(() => artwork.currentSrc && new URL(artwork.currentSrc).pathname.endsWith(expected), '按视口选择合适的首页壁画资源');
-    await until(() => artwork.complete && artwork.naturalWidth > 0, '首页壁画图片应真实加载成功');
-    check(artwork.alt.trim() && artwork.fetchPriority === 'high', '首页壁画需提供可访问说明并优先加载');
-    const vignette = getComputedStyle(art.querySelector('picture'), '::after');
-    check(vignette.content !== 'none' && vignette.boxShadow !== 'none', '首页壁画渐暗遮罩必须实际生成');
-    check(new URL(artwork.currentSrc).searchParams.get('v') === '1', '首页壁画 URL 应具有长缓存版本号');
-    if (w < h) {
-      const imageHeight = art.getBoundingClientRect().height;
-      check(imageHeight >= 108 && imageHeight <= 150,
-        w + 'px 首页壁画要保留画作比例，不能缩成窄横条');
-    }
+    const paras = doc().querySelectorAll('.paragraph');
+    paras[1].click();
+    check(paras[1].getAttribute('aria-pressed') === 'true' && !paras[0].firstElementChild.offsetHeight, '点段落移动阅读标记');
+    q('#turnBack').click();
+    check(visible('[data-part="3"]'), '全文回到第三笔');
+    q('.home-brand').click();
+    check(visible('#writingTitle') && visible('.home-brand-mark'), '回首页时恢复原位');
+    frame.contentWindow.scrollTo(0, 0);
+  }
+  for (const artwork of doc().querySelectorAll('.plates img')) {
+    await until(() => artwork.complete && artwork.naturalWidth > 0, '首页插画真实加载');
+    check(new URL(artwork.currentSrc).searchParams.get('v') === '1' && artwork.closest('a').textContent.trim(), '作品名与版本');
   }
   frame.width = 360;
   frame.height = 740;
@@ -503,7 +516,7 @@ async function exercise(today, admin) {
   const workspaceRows = new Map();
   function checkRowTop(width, label) {
     const y = sectionTop();
-    if (workspaceRows.has(width)) check(Math.abs(workspaceRows.get(width) - y) <= 1, label + '跨页导航位置一致');
+    if (workspaceRows.has(width)) check(Math.abs(workspaceRows.get(width) - y) <= 1, label + '跨页导航位置一致 ' + workspaceRows.get(width) + ' / ' + y);
     else workspaceRows.set(width, y);
   }
   async function checkDesktopActions(summary) {
@@ -534,7 +547,7 @@ async function exercise(today, admin) {
       const last = buttons.at(-1).getBoundingClientRect();
       check(buttons.length === 4 && last.right - first.left <= 610 && last.right + 12 <= side.left &&
         Math.abs(first.left - box.left) < 1 && Math.abs(side.right - box.right) < 1,
-      label + '四个入口成组靠左，右侧进度与正文对齐');
+      label + '四个入口成组靠左，右侧进度与正文对齐 ' + [first.left, last.right, side.left, side.right, box.right]);
       check(Math.abs(box.top - side.top) <= 1 && hasHeight(q(summary), side, 48) && q(summary).scrollWidth <= q(summary).clientWidth + 1,
         label + '进度、导航同高且不发生换行');
       checkRowTop(width, label);
@@ -643,7 +656,7 @@ async function exercise(today, admin) {
     await until(() => visible('.module-nav'), page + ' 会话就绪显示工作区');
     const nav = q('.module-nav').getBoundingClientRect().top - main.getBoundingClientRect().top;
     check(Math.abs(banner - line()) <= 2 && Math.abs(titleRow - nav) <= 1 &&
-      getComputedStyle(main, '::before').content === 'none', page + ' 标题和操作行落在原位置');
+      getComputedStyle(main, '::before').content === 'none', page + ' 标题和操作行落在原位置 ' + [banner,line(),titleRow,nav]);
   }
   frame.width = 360;
   frame.height = 740;
@@ -1255,6 +1268,7 @@ async function main() {
       db.prepare("UPDATE projects SET updated_at=? WHERE id='fixture_1'").run(stamp);
       res.sendStatus(204);
     });
+    app.get(/^\/docs\/brand\/(?:covers|marks)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
     for (const name of ['index', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
@@ -1268,7 +1282,7 @@ async function main() {
       failWorkspace = false;
       res.sendStatus(503);
     });
-    app.get(/^\/(?:site-[a-z-]+|home|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|home|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

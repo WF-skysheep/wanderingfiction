@@ -61,7 +61,7 @@ async function main() {
   const mainPages = ['index.html', 'wf.html', 'practice.html', 'life.html'];
   for (const fileName of mainPages) {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
-    assert.ok(html.includes('src="./site-config.js?v=8"'), `${fileName} 跳到正文脚本缓存号不一致`);
+    assert.ok(html.includes('src="./site-config.js?v=comma1"'), `${fileName} 跳到正文脚本缓存号不一致`);
     assert.ok(html.includes('site-assistant.css') && html.includes('src="./site-assistant.js?v=reply3"'), `${fileName} 助手页面标题脚本版本不一致`);
     assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
     assert.ok(html.includes('src="./site-notices.js?v=entry14"'), `${fileName} 账号恢复脚本缓存号不一致`);
@@ -74,7 +74,7 @@ async function main() {
       assert.doesNotMatch(html, /<script[^>]*\ssrc="\.\/(?:practice|life|site-practice-[a-z-]+)\.js\?/, '访客不应提前加载工作区');
     }
     if (fileName === 'practice.html') {
-      assert.ok(html.includes('data-src="./practice.js?v=19"') && html.includes('href="./practice.css?v=20"') && html.includes('id="workbench" data-tab-anchor'),
+      assert.ok(html.includes('data-src="./practice.js?v=20"') && html.includes('href="./practice.css?v=20"') && html.includes('id="workbench" data-tab-anchor'),
         '练笔题首定位与分区导航配套升级');
       for (const name of ['drafts', 'ledger']) assert.ok(html.includes(`./site-practice-${name}.js?v=1`));
     }
@@ -89,28 +89,29 @@ async function main() {
     }
   }
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
-  assert.ok(homeHtml.includes('href="./home.css?v=4"'), '首页样式需要有明确缓存版本');
+  assert.ok(homeHtml.includes('href="./home.css?v=comma1"'), '首页样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=64"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=74"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=75"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="home-button"/g) || []).length, 3, '首页保留三个核心入口');
-  assert.match(homeHtml, /school-of-athens-home-mobile\.jpg\?v=1/, '手机壁画应有长缓存版本号');
-  assert.match(homeHtml, /src="\.\/school-of-athens-home\.jpg\?v=1"[^>]*fetchpriority="high"[^>]*alt="[^"]+"/,
-    '桌面壁画应优先加载并提供无障碍说明');
+  assert.ok(homeHtml.includes('src="./home.js?v=1"'), '首页翻页与段落定位需明确脚本版本');
+  assert.equal((homeHtml.match(/data-part="[1-4]"/g) || []).length, 4, '三笔与完整样篇');
   const homeStyles = fs.readFileSync(path.join(siteRoot, 'home.css'), 'utf8');
-  assert.match(homeStyles, /\.frontispiece picture::after\s*\{[^}]*content:\s*["']{2}/,
-    '首页壁画遮罩伪元素必须声明 content');
-  for (const imageName of ['school-of-athens-home.jpg', 'school-of-athens-home-mobile.jpg']) {
-    assert.ok(fs.statSync(path.join(siteRoot, imageName)).size < 220 * 1024, `${imageName} 首页图片应保持轻量`);
+  assert.match(homeStyles, /\.pause::after\s*\{[^}]*wf-comma\.svg\?v=1/, '标题标点应使用品牌原稿');
+  for (const imageName of ['rail', 'door', 'note', 'place', 'comb', 'bowl']) {
+    const cover = 'docs/brand/covers/' + imageName + '.svg';
+    const svg = fs.readFileSync(path.join(siteRoot, cover), 'utf8');
+    assert.ok(Buffer.byteLength(svg) < 220 * 1024 && /<svg\b/.test(svg), cover + ' 需为轻量插图');
+    if (['rail', 'door', 'note'].includes(imageName)) assert.ok(homeHtml.includes(cover + '?v=1'));
   }
   const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
   assert.ok(archiveHtml.includes('src="./worldbook.js?v=17"'), '归档页邮箱提示脚本版本不一致');
   assert.ok(archiveHtml.includes('src="./site-assistant.js?v=reply3"'), '归档页助手脚本缓存号不一致');
-  assert.ok(archiveHtml.includes('src="./site-config.js?v=8"'), '归档页跳到正文脚本缓存号不一致');
+  assert.ok(archiveHtml.includes('src="./site-config.js?v=comma1"'), '归档页跳到正文脚本缓存号不一致');
   assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261220-light1"'), '归档页公共页头样式缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry14"'), '归档页账号恢复脚本缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-notice-targets.js?v=1"'), '归档页缺少通知定位脚本');
@@ -138,6 +139,9 @@ async function main() {
     const html = fs.readFileSync(path.join(siteRoot, page), 'utf8');
     assert.doesNotMatch(html, /(?:href|src)\s*=\s*["'](?:[^"']*\/)?trade(?:[/?#"'\s])/i, `${page} 不应引用模拟盘`);
     assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
+    for (const name of ['comma-shell.css', 'comma-shell.js', 'docs/brand/marks/wf-comma.svg']) {
+      assert.equal(html.split('./' + name + '?v=1"').length, 2, page + ' 应加载一份 ' + name);
+    }
     for (const sheet of ['site-tokens', 'site-ui', 'site-motion']) {
       assert.equal(html.split(sheet + '.css').length, 2, `${page} 应加载一份 ${sheet}.css`);
       assert.ok(html.includes(`href="./${sheet}.css?v=20261228-main1"`), `${page} 的 ${sheet}.css 路径或缓存版本不一致`);
