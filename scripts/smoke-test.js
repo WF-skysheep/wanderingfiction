@@ -99,7 +99,7 @@ async function main() {
   assert.match(fs.readFileSync(path.join(siteRoot, 'edition.js'), 'utf8'), /public\/stories\?featured=1/);
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'shelf.html'), 'utf8');
   assert.ok(homeHtml.includes('href="./things.html"'), '公开书架应链接独立的无用之物征集页');
-  assert.ok(homeHtml.includes('href="./home.css?v=comma11"'), '书架样式需要有明确缓存版本');
+  assert.ok(homeHtml.includes('href="./home.css?v=comma12"'), '书架样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
@@ -109,7 +109,7 @@ async function main() {
   assert.ok(novelHtml.includes('src="./wf.js?v=83"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
   assert.ok(homeHtml.includes('src="./site-relay-trial.js?v=3"'), '试写脚本需要有明确缓存版本');
-  assert.ok(homeHtml.includes('src="./home.js?v=9"'), '公开阅读与书架需明确脚本版本');
+  assert.ok(homeHtml.includes('src="./home.js?v=10"'), '公开阅读与书架需明确脚本版本');
   assert.ok(homeHtml.includes('id="openBook"') && homeHtml.includes('id="meet"') && homeHtml.includes('site-focus.js?v=2'));
   for (const asset of ['home.js', 'site-relay-trial.js', 'comma-shell.js']) {
     assert.ok(homeHtml.indexOf('./' + asset) < homeHtml.indexOf('./site-notices.js'), asset + ' 应先订阅账号核实结果');

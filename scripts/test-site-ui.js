@@ -1551,6 +1551,13 @@ async function exercise(today, admin) {
   frame.height = 568;
   await load('shelf.html?story=' + serial.projectId, '#bookIndex');
   await doc().fonts.ready;
+  await until(() => visible('#trialJump'), '长篇首屏可直达试写');
+  q('#trialJump').click();
+  check(doc().activeElement === q('#trialText') && q('#trialText').getBoundingClientRect().top < frame.height &&
+    !calls(bookRoute + '/start-writing') && !calls(bookRoute + '/draft') && !doc().URL.includes('#write'),
+    '试写入口在当前页面落笔，不查账号草稿、不登录、不接笔');
+  q('#trialText').blur();
+  frame.contentWindow.scrollTo({ top: 0, behavior: 'instant' });
   check(!q('#chapterLinks').childElementCount, '目录按需生成');
   check(visible('#bookNames'), '多人接力仍可收起署名');
   const lineAnchor = doc().createRange();
@@ -1563,7 +1570,7 @@ async function exercise(today, admin) {
   check(Math.abs(start - y()) <= 54, '单段长文换字号后保持原句在屏内');
   q('#openBook [data-focus]').click();
   await tick();
-  check(Math.abs(start - y()) <= 60, '进入专注时保持原句在屏内');
+  check(Math.abs(start - y()) <= 60 && !visible('#trialJump'), '进入专注时保持原句在屏内并收起试写入口');
   q('#openBook [data-focus]').click();
   await tick();
   frame.contentWindow.scrollTo({ top: 0, behavior: 'instant' });
@@ -1589,6 +1596,7 @@ async function exercise(today, admin) {
   const keptKey = 'wf_trial_kept_v1:guest:wf-xhs-01';
   await post('auth/login', admin);
   await post(issuePath + '/claim', {});
+  localStorage.setItem('wf_public_font', '1');
   await load(issueURL, '#trialText');
   await until(() => visible('#trialNext') && q('#trialNext').textContent === '继续写作' &&
     q('#bookInfo').textContent.includes('你在执笔'), '本人再次打开公开页可回到已有稿件');
@@ -1596,6 +1604,23 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await load(issueURL, '#trialText');
   check(q('#bookInfo').textContent.includes('有人在写'), '公开页先告知有人在写');
+  await doc().fonts.ready;
+  for (const [w,h] of [[320,568],[360,640],[390,844]]) {
+    frame.width = w;
+    frame.height = h;
+    await until(() => frame.contentWindow.innerWidth === w && frame.contentWindow.innerHeight === h, '试写视口');
+    await tick();
+    const box = q('#trialText').getBoundingClientRect();
+    check(box.top + 36 <= h && !visible('#trialJump') && box.height >= 44 &&
+      doc().documentElement.scrollWidth <= w, w + ' 首期默认字号首屏能落笔且不重复显示入口，输入区底部 ' + Math.round(box.bottom));
+  }
+  frame.width = 320;
+  frame.height = 568;
+  q('#bookSize').click();
+  await until(() => visible('#trialJump'), '大字号看不到文末时提供跳转入口');
+  q('#bookSize').click();
+  q('#bookSize').click();
+  await until(() => !visible('#trialJump'), '原字号还原，首屏只留一个输入位置');
   const heldText = '这把旧钥匙，后来去了哪里？';
   const heldField = q('#trialText');
   heldField.focus();
@@ -1738,7 +1763,7 @@ async function exercise(today, admin) {
   await until(() => visible('#visitDiscussion') && q('#bookInfo').textContent.includes('开篇'), '打开保留的开篇');
   check(q('#visitDiscussion').textContent.includes('去站内读后续') &&
     q('#visitDiscussion').href.endsWith('wf.html?project=wf-xhs-01') && !visible('#takePen') &&
-    !visible('#relayInvite') && q('#bookLines').textContent.includes('原刊开篇') &&
+    !visible('#relayInvite') && !visible('#trialJump') && q('#bookLines').textContent.includes('原刊开篇') &&
     !doc().body.textContent.includes('测试续写') && !calls('projects/wf-xhs-01'), '公开页不请求或展示站内续写');
   await post('auth/login', admin);
   await load('wf.html?project=wf-xhs-01', '.js-reading-toggle');
@@ -1905,7 +1930,7 @@ async function main() {
     const app = express();
     app.post('/seed-issue', (_, res) => {
       const { publishIssue, retainOpening } = require('./first-issue');
-      const article = { name: '正好相反', opening: '原刊开篇。', question: '接下来呢？', comment: '测试评论。' };
+      const article = { name: '正好相反', opening: '原刊开篇，门口躺着一张船票。\n船票背后有一行小字。\n\n「从前我住在一个没有河流的小镇。」\n\n那里只有一座石桥。\n\n昨天傍晚，一只飞鸟从水面掠过。\n\n「这座桥在等一条河。」', question: '接下来呢？', comment: '测试评论。' };
       const editor = { editor: admin.username };
       res.sendStatus(publishIssue(db, article, editor) && retainOpening(db, article, editor) ? 204 : 409);
     });

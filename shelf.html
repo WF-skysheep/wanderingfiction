@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma11">
+  <link rel="stylesheet" href="./home.css?v=comma12">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
@@ -66,7 +66,10 @@
       </div>
       <p role="status" id="bookStatus"></p>
       <div id="paper" hidden>
-        <h1 id="bookName" tabindex="-1"></h1>
+        <div class="book-title">
+          <h1 id="bookName" tabindex="-1"></h1>
+          <button type="button" id="trialJump" aria-controls="trialText" hidden>试写 <span aria-hidden="true">↓</span></button>
+        </div>
         <div class="book-line credits">
           <span id="bookInfo"></span>
           <button type="button" id="bookIndex" hidden aria-expanded="false" aria-controls="chapterLinks">目录</button>
@@ -171,7 +174,7 @@
   </main>
   <script defer src="./comma-shell.js?v=7"></script>
   <script defer src="./site-relay-trial.js?v=3"></script>
-  <script defer src="./home.js?v=9"></script>
+  <script defer src="./home.js?v=10"></script>
   <script defer src="./site-focus.js?v=2"></script>
   <script defer src="./site-notices.js?v=entry15"></script>
 </body>

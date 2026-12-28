@@ -150,6 +150,12 @@ test('续写参考不展示评审或评论', async () => {
   assert.match(await ask('沉浸阅读怎么查看评论？'), /作品详情/);
 });
 
+test('公开全文可从首屏到文末试写', async () => {
+  for (const text of [CORE_GUIDE, await ask('正好相反在哪里接着写？')]) {
+    assert.match(text, /首屏看不到输入框.*标题旁的「试写」直达文末/);
+  }
+});
+
 test('反馈与申诉作为私人渠道，区别于小说段落评论', async () => {
   for (const text of [CORE_GUIDE, await ask('评论里有人骚扰我，怎么举报？'), await ask('如何申请复核？')]) {
     assert.match(text, /反馈与申诉.*仅你和管理员可见.*回复前可以撤回.*我的记录.*依据.*申请复核/);

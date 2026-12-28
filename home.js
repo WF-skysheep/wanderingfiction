@@ -525,6 +525,21 @@
       nav.append(jump);
     }
   }
+  const trialJump = byId('trialJump');
+  const trialField = byId('trialText');
+  function placeTrialLink() {
+    // Only one writing invitation on the first screen. Check the page
+    // position, independent of any paragraph the reader scrolled to.
+    trialJump.hidden = !activeStory?.trialVersion || !trialField.getClientRects().length ||
+      trialField.getBoundingClientRect().top + scrollY + 44 <= innerHeight;
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(placeTrialLink).observe(byId('paper'));
+  window.addEventListener('resize', placeTrialLink);
+  trialJump.onclick = () => {
+    if (!activeStory?.trialVersion || !trialField.getClientRects().length) return;
+    trialField.focus({ preventScroll: true });
+    byId('trial').scrollIntoView({ block: 'center', behavior: 'instant' });
+  };
   function updateCredits(story) {
     byId('bookInfo').textContent = [issueLabel(story), story.sample ? '本机样篇' : '', stateLabel(story),
       story.lines.length > 1 ? story.lines.length + ' 笔' : ''].filter(Boolean).join(' · ');
@@ -587,6 +602,7 @@
     byId('paper').hidden = false;
     restorePosition();
     window.WF_RELAY_TRIAL?.open(story);
+    placeTrialLink();
   }
   // Clear the previous public text and every generated excerpt before fetching
   // a changed edition. Keep only the reader's own trial, even without storage.
@@ -667,7 +683,7 @@
   }
   function clearBook() {
     document.title = '公开书架 · 流浪小说';
-    byId('paper').hidden = true;
+    byId('paper').hidden = trialJump.hidden = true;
     focusButton.hidden = byId('bookSize').hidden = true;
     byId('chapterLinks').replaceChildren();
     byId('bookInfo').textContent = '';
