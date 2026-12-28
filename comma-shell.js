@@ -10,67 +10,40 @@
   dialog.setAttribute('aria-labelledby', 'cfShelfTitle');
   dialog.innerHTML = `
     <header><h2 id="cfShelfTitle">我的书房</h2>
-      <button type="button" class="cf-switch">全部入口</button>
       <button type="button" class="cf-close" aria-label="关闭书房" autofocus>×</button></header>
-    <div class="cf-study" hidden>
-      <div class="cf-quick">
-        <a href="studio.html?new=1">写一篇私稿 <span aria-hidden="true">↗</span></a>
-        <a href="studio.html?kind=note">记灵感</a>
-        <a href="studio.html?kind=journal">写日记</a>
-      </div>
+    <div class="cf-study">
       <div class="cf-choices" role="group" aria-label="我的书房分类">
+        <button type="button" data-list="drafts" data-member>草稿</button>
         <button type="button" data-list="local">本机</button>
-        <button type="button" data-list="drafts">草稿</button>
+        <button type="button" data-list="mine" data-member>我写的</button>
         <button type="button" data-list="marks">收藏</button>
-        <button type="button" data-list="recent">读过</button>
-        <button type="button" data-list="saved">追更</button>
-        <button type="button" data-list="mine">我写的</button>
+        <button type="button" data-list="recent" data-member>读过</button>
+        <button type="button" data-list="saved" data-member>追更</button>
       </div>
       <div class="cf-pages" aria-live="polite"></div>
-      <div class="cf-more"><a href="studio.html?library=1">全部私稿</a><a href="things.html#drafts">无用之物草稿</a><a href="wf.html?openOpening=1">写个开头</a>
-        <a href="practice.html#history">练笔档案</a><a href="life.html#day">人生进度条</a></div>
-    </div>
-    <div class="cf-map">
-      <section data-group="create"><h3>创造</h3><div>
-        <a href="wf.html">作品大厅</a><a href="wf.html?openOpening=1">写接力开篇</a>
-        <a href="studio.html?new=1">独自写作</a><a href="wf.html#works">我的作品</a>
-        <a href="practice.html#write">练笔工坊</a><a href="practice.html#history">练笔档案</a>
-        <a href="practice.html#store">墨滴商城</a><a href="practice.html#ledger">墨滴流水</a>
-      </div></section>
-      <section data-group="meet"><h3>相遇</h3><div>
-        <a href="./shelf.html">公开书架</a><a href="./">编辑精选</a>
-        <a href="wf.html#plaza">接力广场</a><a href="wf.html#activity">追更动态</a>
-        <a href="things.html">无用之物</a><a href="things.html#new">留下一件</a>
-      </div></section>
-      <section data-group="life"><h3>生活</h3><div>
-        <a href="studio.html?kind=journal">私人日记</a><a href="studio.html?kind=note">灵感笔记</a>
-        <a href="life.html#day">人生进度条</a><a href="life.html#goals">目标</a>
-        <a href="life.html#review">复盘</a><a href="life.html#shop">生命商店</a>
-      </div></section>
-      <section data-group="personal"><h3>个人</h3><div>
-        <a data-member href="wf.html?panel=profile">个人资料</a>
-        <a data-member href="wf.html?panel=messages">消息中心</a>
-        <a data-guest href="wf.html">登录或注册</a>
-        <a href="help.html">反馈与申诉</a>
-        <a data-archive hidden href="worldbook.html">世界书归档</a><button hidden type="button" data-click="btnAdmin">管理台</button>
-      </div></section>
-    </div>
-    <footer><a href="./home.html">站内主页</a><button type="button" data-click="assistantToggle">AI 助手</button>
-      <a href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a></footer>`;
+      <div class="cf-more">
+        <a data-for="local" href="studio.html?library=1">全部私稿</a>
+        <a data-for="drafts" href="things.html#drafts">无用之物草稿</a>
+        <a data-for="drafts" href="practice.html#history">练笔档案</a>
+        <a data-for="mine" href="wf.html#works">全部作品</a>
+        <a data-for="mine" href="things.html#mine">无用之物发表记录</a>
+        <a data-for="saved" href="wf.html#activity">追更动态</a>
+        <a data-guest href="wf.html?next=home.html%3Fdesk%3Ddrafts">登录看草稿</a>
+      </div>
+    </div>`;
   document.body.append(dialog);
   const overview = document.getElementById('privateDay');
   if (overview) {
-    dialog.querySelector('.cf-study').append(overview);
+    const progress = document.createElement('details');
+    progress.className = 'cf-progress';
+    progress.setAttribute('data-member', '');
+    progress.innerHTML = '<summary>今日进度</summary>';
+    progress.append(overview);
+    dialog.append(progress);
     overview.hidden = false;
   }
 
   if (local) {
-    const links = document.getElementById('deskLinks');
-    if (links) {
-      const archive = dialog.querySelector('[data-archive]').cloneNode(true);
-      archive.setAttribute('data-signed-in', '');
-      links.append(archive);
-    }
     const foot = document.createElement('footer');
     foot.className = 'cf-local';
     foot.innerHTML = '<span>本机预览 · AI 与邮件为演示</span><a href="/__preview" target="_blank" rel="noopener">切换角色与本地信箱 ↗</a>';
@@ -78,7 +51,6 @@
     for (const link of document.querySelectorAll('a[download]')) {
       link.title = '下载现有安卓版，手机应用连接正式站';
     }
-    dialog.querySelector('footer').append(foot.querySelector('a').cloneNode(true));
   }
 
   async function request(path, options = {}) {
@@ -91,9 +63,7 @@
   }
   let needsBinding = false;
   const member = () => Boolean(!needsBinding && site?.currentAccount?.() && site.currentAccount() !== 'guest');
-  const map = dialog.querySelector('.cf-map');
   const study = dialog.querySelector('.cf-study');
-  const switcher = dialog.querySelector('.cf-switch');
   const list = study.querySelector('.cf-pages');
   const choices = study.querySelectorAll('[data-list]');
   const readUrl = id => 'wf.html?project=' + encodeURIComponent(id) + '&read=1';
@@ -233,10 +203,15 @@
   async function showList(kind) {
     const ticket = ++listId;
     const owner = site?.currentAccount?.();
-    const current = () => ticket === listId && owner === site.currentAccount() && !study.hidden;
+    const current = () => ticket === listId && owner === site.currentAccount() && dialog.open;
+    list.scrollTop = 0;
+    for (const link of study.querySelectorAll('[data-for]')) link.hidden = link.dataset.for !== kind;
     for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.list === kind));
     if (!owner) {
-      list.textContent = '暂时无法确认账号。';
+      list.textContent = '正在确认账号…';
+      setTimeout(() => {
+        if (current()) list.textContent = '暂时无法确认账号，请检查网络后刷新。';
+      }, 8000);
       return;
     }
     if (kind === 'local' || kind === 'marks') {
@@ -317,27 +292,18 @@
     }
     list.replaceChildren(...rows);
   }
-  function showView(personal, group, kind = 'local') {
-    listId++;
-    list.replaceChildren();
-    const label = group && map.querySelector('[data-group="' + group + '"] h3');
-    dialog.querySelector('h2').textContent = personal ? '我的书房' : label?.textContent || '全部入口';
-    switcher.textContent = personal || group ? '全部入口' : '我的书房';
-    switcher.onclick = () => showView(!personal && !group);
-    study.hidden = !personal;
-    map.hidden = personal;
-    map.classList.toggle('one-space', Boolean(group));
-    map.querySelectorAll('section').forEach(section => {
-      section.hidden = Boolean(group && section.dataset.group !== group);
-    });
-    dialog.scrollTop = 0;
-    if (personal) showList(kind);
-  }
-  function openIndex(personal, group, kind) {
-    showLinks();
-    showView(personal, group, kind);
+  // A tap during the first session request must survive its response.
+  let waitingForSession = false;
+  function openStudy(kind) {
+    waitingForSession = !site.currentAccount();
+    study.querySelector('.cf-choices').hidden = waitingForSession;
+    study.querySelector('.cf-more').hidden = waitingForSession;
+    for (const link of dialog.querySelectorAll('[data-member]')) link.hidden = !member();
+    dialog.querySelector('[data-guest]').hidden = member() || needsBinding;
+    if (overview) overview.parentElement.open = false;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
+    showList(member() && kind !== 'local' ? 'drafts' : 'local');
   }
   choices.forEach(button => { button.onclick = () => showList(button.dataset.list); });
   dialog.addEventListener('close', () => {
@@ -346,48 +312,31 @@
     list.replaceChildren();
   });
 
-  function showLinks() {
-    for (const link of dialog.querySelectorAll('[data-member]')) link.hidden = !member();
-    dialog.querySelector('[data-guest]').hidden = member();
-    dialog.querySelector('[data-archive]').hidden = !local || !member();
-    for (const link of dialog.querySelectorAll('[data-click]')) {
-      const button = document.getElementById(link.dataset.click);
-      link.hidden = !button || button.hidden || button.classList.contains('hidden');
-    }
-  }
   window.addEventListener('wf-account', () => {
     listId++;
     list.replaceChildren();
-    if (dialog.open) dialog.close();
+    if (dialog.open && !waitingForSession) dialog.close();
   });
-  window.addEventListener('pagehide', () => { dialog.close(); });
+  window.addEventListener('pagehide', () => dialog.close());
   window.addEventListener('wf-session', ({ detail }) => {
+    const changed = needsBinding !== !!detail.emailBindRequired;
     needsBinding = !!detail.emailBindRequired;
-    if (dialog.open) showLinks();
+    if (dialog.open && (waitingForSession || changed)) openStudy();
   });
-  const requestedDesk = page === 'home' && new URL(location.href).searchParams.get('desk') === '1';
+  const requestedDesk = page === 'home' && new URL(location.href).searchParams.get('desk');
   function openRequested() {
     if (requestedDesk && site.currentAccount()) {
       const url = new URL(location.href);
       url.searchParams.delete('desk');
       history.replaceState(history.state, '', url);
-      openIndex(true);
+      openStudy(requestedDesk === '1' ? 'local' : 'drafts');
     }
   }
-  if (requestedDesk) {
+  if (requestedDesk === '1' || requestedDesk === 'drafts') {
     if (site.currentAccount()) openRequested();
     else window.addEventListener('wf-session', openRequested, { once:true });
   }
-  for (const button of document.querySelectorAll('.cf-book,.cf-jump')) {
-    button.addEventListener('click', () => openIndex(button.classList.contains('cf-book'), undefined, button.dataset.desk));
-  }
-  for (const link of document.querySelectorAll('.home-nav [data-space]')) {
-    link.addEventListener('click', event => {
-      if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      event.preventDefault();
-      openIndex(false, link.dataset.space);
-    });
-  }
+  tools.querySelector('.cf-book').addEventListener('click', () => openStudy());
   dialog.querySelector('.cf-close').onclick = () => dialog.close();
   dialog.addEventListener('click', event => {
     if (event.target === dialog) {
@@ -395,16 +344,11 @@
       if (event.clientX < rect.left || event.clientX > rect.right ||
         event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
     }
-    const control = event.target.closest('[data-click]');
-    if (control) {
-      dialog.close();
-      document.getElementById(control.dataset.click)?.click();
-    }
   });
   // Let the current module preserve unsaved input, history and scroll on its own tabs.
-  document.addEventListener('click', event => {
+  dialog.addEventListener('click', event => {
     if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    const link = event.target.closest('.cf-index a,.home-nav a');
+    const link = event.target.closest('a');
     if (!link) return;
     dialog.close();
     if (link.pathname !== location.pathname || link.origin !== location.origin) return;
@@ -420,11 +364,9 @@
       document.getElementById('openComposerBtn').click();
       return;
     }
-    const panel = params.get('panel');
-    const target = panel ? document.getElementById(panel === 'profile' ? 'btnProfile' : 'btnMessages')
-      : !link.search && Array.from(document.querySelectorAll('[role="tab"]')).find(node =>
-        node.dataset.communityTab === tab || node.dataset.tab === tab || node.id === 'tab-' + tab);
-    if (target && (target.offsetHeight || (member() && panel))) {
+    const target = !link.search && Array.from(document.querySelectorAll('[role="tab"]')).find(node =>
+      node.dataset.communityTab === tab || node.dataset.tab === tab || node.id === 'tab-' + tab);
+    if (target?.offsetHeight) {
       event.preventDefault();
       target.click();
     }

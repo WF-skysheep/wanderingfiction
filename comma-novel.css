@@ -296,7 +296,22 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 #projectDetail .project-byline p { color: var(--cf-muted); }
 #appArea .creator-link { color: var(--cf-ink); text-decoration-color: var(--cf-line); }
 #appArea .creator-link:hover { color: var(--cf-red); }
-#projectDetail .project-reading-actions { margin-block: 14px 18px; }
+#projectDetail .project-reading-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-block: 14px 18px;
+}
+#projectDetail .story-primary { justify-self: start; }
+#projectDetail .js-story-more {
+  border: 0;
+  background: transparent;
+  color: var(--cf-muted);
+  font-weight: 500;
+  gap: 3px;
+}
+#projectDetail .js-story-more:is(:hover, [aria-expanded="true"]) { color: var(--cf-red); }
+#projectDetail .js-story-more svg { width: 14px; }
+#projectDetail .js-story-more[aria-expanded="true"] svg { transform: rotate(180deg); }
 #projectDetail .pen-rules + .project-reading-actions { margin-top: 2px; }
 #loginDestination a, #projectDetail .public-reading a {
   color: var(--cf-red);
@@ -356,12 +371,33 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
   background: transparent;
 }
 #projectDetail .story-primary .js-reader:not(:only-child):hover { color: var(--cf-red); }
-#projectDetail .story-tools { background: transparent; box-shadow: none; }
+#projectDetail .story-tools[hidden] { display: none; }
+#projectDetail .story-tools {
+  grid-column: 1 / -1;
+  justify-self: end;
+  background: transparent;
+  box-shadow: none;
+}
 #projectDetail .story-tools button { color: var(--cf-muted); font-weight: 500; }
 #projectDetail .story-tools button + button::before { background: var(--cf-line); }
 #projectDetail .story-tools button:is(:hover, [aria-expanded="true"]),
 #projectDetail .story-tools .is-subscribed { color: var(--cf-red); background: transparent; }
 #projectDetail .story-tools .is-subscribed svg { color: currentColor; }
+@container story-actions (width < 500px) {
+  #projectDetail .story-tools { justify-self: stretch; }
+}
+@container story-actions (width < 380px) {
+  #projectDetail .story-tools:has(> :nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+  #projectDetail .story-tools:has(> :nth-child(4)) button { font-size: 13px; }
+  #projectDetail .story-tools:has(> :nth-child(4)) button:nth-child(3)::before { content: none; }
+}
+@container story-actions (width < 260px) {
+  #projectDetail .story-primary button { min-width: 74px; }
+  #projectDetail .story-primary button svg { display: none; }
+}
 #projectDetail :is(.boost-banner, .pen-banner, .saved-relay, .project-management, .legacy-wb-note) {
   color: var(--cf-ink);
   border: 0;

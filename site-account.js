@@ -29,15 +29,6 @@
   logout.id = 'btnLogout';
   logout.textContent = '退出登录';
   if (!bindSlot) menu.append(logout);
-  const download = tools.querySelector('.home-action');
-  const compact = matchMedia('(max-width: 410px), (max-width: 660px) and (max-height: 500px)');
-  function placeDownload() {
-    if (!download) return;
-    if (compact.matches && !controls.hidden) menu.insertBefore(download, logout);
-    else if (download.parentNode !== tools) tools.insertBefore(download, controls);
-  }
-  compact.addEventListener('change', placeDownload);
-
   function toggle(open, focus = false) {
     menu.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
@@ -68,7 +59,6 @@
     if (!active) toggle(false);
     const holder = active || !bindSlot ? menu : bindSlot;
     if (logout.parentNode !== holder) holder.append(logout);
-    placeDownload();
     controls.querySelector('#msgDot').classList.toggle('show', active && detail.unreadCount > 0);
   });
   window.addEventListener('wf-notices-read', () => controls.querySelector('#msgDot').classList.remove('show'));

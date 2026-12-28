@@ -725,7 +725,7 @@ function syncLobbyStatus() {
     const empty = {
       all: ['还没有作品', '写下第一段吧。'],
       open: ['暂时没有可接力的作品', '先读读其他作品，稍后再来看看。'],
-      subscribed: ['还没有追更作品', '在作品详情中点「追更作品」，就能在这里找到它。'],
+      subscribed: ['还没有追更作品', '在作品详情点「更多 → 追更作品」，就能在这里找到它。'],
       mine: ['还没有参与创作的作品', '这里会显示你发起或续写过的作品。'],
     };
     const [title, hint] = lobbyQuery ? ['没有匹配的作品', lobbyScope === 'all'
@@ -1380,7 +1380,8 @@ function renderProjectDetail(p) {
         ${canWrite || canClaim ? `<button type="button" class="${canWrite ? 'js-focus-write' : 'js-claim'}"${canClaim ? ' aria-describedby="penLimit penRules"' : ''}>${projectIcon('pen')}<span class="action-label">${canWrite ? '继续写作' : '接力续写'}</span></button>` : ''}
         <button type="button" class="js-reader" aria-haspopup="dialog" aria-controls="readerMask">${projectIcon('book')}<span class="action-label">${readerActionLabel(p)}</span></button>
       </div>
-      <div class="story-tools">
+      <button type="button" class="js-story-more" aria-controls="storyTools" aria-expanded="false">更多${projectIcon('chevron')}</button>
+      <div class="story-tools" id="storyTools" hidden>
         ${!isCreator ? `<button type="button" class="js-project-subscription">${projectIcon('bookmark')}<span class="action-label"></span></button>` : ''}
         <button type="button" class="js-collaboration" aria-haspopup="dialog" aria-controls="collaborationModal">${projectIcon('team')}创作团队</button>
         ${canBoostProject ? `<button type="button" class="js-boost-project" aria-haspopup="dialog">${projectIcon('ink')}墨滴置顶</button>` : ''}
@@ -1707,6 +1708,39 @@ function bindSavedRelay(card, project) {
 // 整组只占一个 Tab 停靠点，鼠标、触控和键盘都能从原入口继续操作。
 function bindStoryToolbar(toolbar) {
   const buttons = Array.from(toolbar.querySelectorAll('button'));
+  const more = toolbar.querySelector('.js-story-more');
+  const tools = toolbar.querySelector('.story-tools');
+  const manage = tools.querySelector('.js-manage-project');
+  const panel = toolbar.closest('.project').querySelector('#projectManagement');
+  function showManagement(open) {
+    if (!manage) return;
+    panel.hidden = !open;
+    manage.setAttribute('aria-expanded', String(open));
+  }
+  function showTools(open) {
+    if (!open) showManagement(false);
+    tools.hidden = !open;
+    more.setAttribute('aria-expanded', String(open));
+  }
+  more.onclick = event => {
+    showTools(tools.hidden);
+    if (!tools.hidden && event.detail === 0) tools.querySelector('button:enabled')?.focus();
+  };
+  function dismissTools(event) {
+    if (event.key !== 'Escape' || tools.hidden) return;
+    event.preventDefault();
+    if (manage && !panel.hidden) {
+      showManagement(false);
+      manage.focus();
+    } else {
+      showTools(false);
+      more.focus();
+    }
+  }
+  if (manage) {
+    manage.onclick = () => showManagement(panel.hidden);
+    panel.onkeydown = dismissTools;
+  }
   const remember = current => {
     for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
   };
@@ -1717,7 +1751,8 @@ function bindStoryToolbar(toolbar) {
   }, true);
   toolbar.onkeydown = event => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const enabled = buttons.filter(button => !button.disabled);
+    if (event.key === 'Escape') return dismissTools(event);
+    const enabled = buttons.filter(button => !button.disabled && button.getClientRects().length);
     const i = enabled.indexOf(event.target);
     if (i < 0) return;
     const n = enabled.length;
@@ -1739,24 +1774,6 @@ function bindProjectActions(pid) {
     card.querySelectorAll('.project-byline .js-creator-profile').forEach((button) => {
       button.onclick = () => openCommunityCreator(button.dataset.creatorId);
     });
-
-    const manage = card.querySelector('.js-manage-project');
-    if (manage) {
-      const panel = card.querySelector('#projectManagement');
-      manage.onclick = () => {
-        panel.hidden = !panel.hidden;
-        manage.setAttribute('aria-expanded', String(!panel.hidden));
-      };
-      const closeManagement = event => {
-        if (event.key !== 'Escape' || panel.hidden) return;
-        event.preventDefault();
-        panel.hidden = true;
-        manage.setAttribute('aria-expanded', 'false');
-        manage.focus();
-      };
-      panel.addEventListener('keydown', closeManagement);
-      manage.closest('[role="toolbar"]').addEventListener('keydown', closeManagement);
-    }
 
     const collaborationBtn = card.querySelector('.js-collaboration');
     if (collaborationBtn) {
@@ -4006,7 +4023,7 @@ function renderCommunitySubscriptions() {
   const root = el('communitySubscriptions');
   root.innerHTML = communitySubscriptions.length
     ? communitySubscriptions.map(communitySubscriptionCardHtml).join('')
-    : '<p class="community-empty">还没有追更作品。打开感兴趣的小说，点「追更作品」即可加入。</p>';
+    : '<p class="community-empty">还没有追更作品。打开感兴趣的小说，点「更多 → 追更作品」即可加入。</p>';
   bindCommunityActions(root);
   root.querySelectorAll('.js-subscription-read').forEach(button => button.onclick = () => readSubscription(button));
   root.querySelectorAll('.js-community-unsubscribe').forEach(button => button.onclick = () => unsubscribeProject(button));
@@ -6689,6 +6706,7 @@ function getAuthDestination() {
     try { history.replaceState(history.state, '', url); } catch { location.replace(url); }
     return null;
   }
+  if (next === 'home.html?desk=drafts') return { url: './' + next, page: 'home.html', label: '书房草稿' };
   const labels = {
     'help.html': '反馈与申诉',
     'help.html#mine': '我的反馈',
@@ -6718,6 +6736,7 @@ function getAuthDestination() {
 const authDestination = getAuthDestination();
 if (authDestination) {
   const context = {
+    'home.html': ['我的书房', '查看自己的草稿。', ''],
     'help.html': ['反馈与申诉', '在「我的记录」中查看处理依据或申请复核。', ''],
     'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],
     'practice.html': ['练笔工坊', '选一道题，写一段故事。', '每日三题 · 自选出题 · AI 批改'],
@@ -6729,10 +6748,6 @@ if (authDestination) {
   document.querySelector('.hero .title').textContent = title;
   document.querySelector('.hero .desc').textContent = description;
   el('bannerPitch').textContent = pitch;
-  for (const link of document.querySelectorAll('.home-nav a')) {
-    if (link.getAttribute('href') === authDestination.page) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
   el('loginDestination').textContent = '登录后返回' + authDestination.label;
   el('loginDestination').hidden = false;
 } else {

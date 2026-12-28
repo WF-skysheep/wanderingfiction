@@ -52,7 +52,7 @@ body[data-wf-page="home"] *{box-sizing:border-box}
 .samples #shelfToggle{min-width:44px;justify-content:center}
 .samples #shelfToggle[aria-expanded=true]{color:var(--cf-comma-ink)}
 .samples #shelfTools{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-top:18px}
-#chance span,.colophon button span{color:var(--cf-comma-ink)}
+#chance span{color:var(--cf-comma-ink)}
 .samples .shelf-tabs{gap:0 clamp(12px,2.5vw,34px);font:400 15px/1.5 var(--cf-sans);color:var(--cf-muted)}
 .samples .shelf-tabs button[aria-pressed=true]{border-bottom:2px solid var(--cf-comma-ink);font-weight:600;color:var(--cf-ink)}
 :root .home-main .shelf-tabs button,:root .home-main #bookIndex{min-width:44px;justify-content:center}
@@ -101,9 +101,6 @@ body[data-wf-page="home"] *{box-sizing:border-box}
   .plates a:only-child span:not(.type-cover){max-width:29em;line-height:1.9;font-size:clamp(16px,1.5vw,19px)}
 }
 .samples #moreBooks{margin-top:30px}
-.shelf-more,.shelf-more nav{display:flex;flex-wrap:wrap;gap:0 clamp(16px,3vw,42px);align-items:center}
-.shelf-more{justify-content:space-between;border-top:1px solid var(--cf-line);padding-top:18px;font:400 15px/1.5 var(--cf-sans)}
-:root .home-main .shelf-more a{min-height:46px}
 .home-main .colophon{padding:14px 0 6px;font:400 14px/1.5 var(--cf-sans);color:var(--cf-muted)}
 .home-main .colophon small{font:400 15px/1.5 var(--cf-serif);letter-spacing:.025em}
 @media(max-width:800px){
@@ -124,8 +121,6 @@ body[data-wf-page="home"] *{box-sizing:border-box}
   .samples #chance,.samples .shelf-tabs,.samples #shelfToggle{font-size:13px}
   .samples #chance{gap:5px}
   .samples .shelf-tabs{gap:0 14px}
-  .shelf-more{justify-content:flex-start;padding-top:12px;font-size:14px}
-  .shelf-more nav{column-gap:20px}
   .home-main .colophon{gap:4px}
   .home-main .colophon small{font-size:12px}
   #openBook .book-line{font-size:13px}

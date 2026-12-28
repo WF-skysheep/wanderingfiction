@@ -3,30 +3,23 @@
 
   const site = window.WF_SITE_CONFIG;
   const byId = id => document.getElementById(id);
-  // Use the shared session check. The hub has shortcuts, never a list of private titles.
-  const resume = byId('resumeWork');
-  function resumeWriting() {
-    const owner = site.currentAccount();
-    resume.hidden = !owner || owner === 'guest' || !site.safeStorageGet('wf_studio_last_v1:' + owner);
-  }
-  window.addEventListener('storage', e => {
-    if (e.key === 'wf_studio_last_v1:' + site.currentAccount()) resumeWriting();
-  });
-  window.addEventListener('wf-account-check', () => { resume.hidden = true; });
-  window.addEventListener('pagehide', () => { resume.hidden = true; });
+  // Route a guest to the existing sign-in form with the chosen tab intact.
+  // Use the login redirect until the current session is confirmed.
+  const workspaces = Array.from(document.querySelectorAll('a[data-workspace]'), link =>
+    [link, link.dataset.workspace]);
   window.addEventListener('wf-session', ({ detail }) => {
-    resumeWriting();
     const member = detail.loggedIn && !detail.emailBindRequired;
-    for (const action of document.querySelectorAll('[data-sign-in]')) action.hidden = member;
-    for (const action of document.querySelectorAll('[data-signed-in]')) action.hidden = !member;
+    document.querySelector('[data-sign-in]').hidden = member;
+    for (const [link, target] of workspaces) {
+      link.href = member ? target : 'wf.html?next=' + encodeURIComponent(target);
+    }
   });
 
   const invitation = byId('spotlight');
   const art = invitation.querySelector('img');
-  let editionRequest = 0, featuredId = '';
+  let editionRequest = 0;
   function clearIssue() {
     editionRequest++;
-    featuredId = '';
     invitation.hidden = art.hidden = true;
     invitation.removeAttribute('href');
     art.removeAttribute('src');
@@ -56,11 +49,10 @@
         art.src = './photos/issue-01-key.webp?v=1';
         art.hidden = false;
       }
-      featuredId = story.id;
       invitation.hidden = false;
     } catch { /* Public navigation remains available without a featured post. */ }
     finally {
-      if (ticket === editionRequest) readPassage();
+      if (ticket === editionRequest && invitation.hidden) readPassage();
     }
   }
   window.addEventListener('pagehide', clearIssue);
@@ -89,7 +81,6 @@
     mode = filter;
     for (const button of modes) button.setAttribute('aria-pressed', String(button.dataset.passage === filter));
     const params = new URLSearchParams({ filter, except: last });
-    if (featuredId) params.set('omit', featuredId);
     shuffle.disabled = true;
     status.textContent = '正在翻阅…';
     try {
@@ -100,7 +91,7 @@
       const { story, hasMore } = await response.json();
       if (request !== generation) return;
       shuffle.hidden = !hasMore;
-      if (!story || story.id === featuredId) {
+      if (!story) {
         status.textContent = mode === 'open' ? '暂时没有空着的下一笔。' : '暂时没有公开的故事。';
         return;
       }

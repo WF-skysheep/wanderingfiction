@@ -31,40 +31,94 @@ test('编辑精选保留独立的进站和活动续写入口', async () => {
     assert.match(text, /「相遇」.*「公开书架」（shelf\.html）.*无用之物/);
     assert.doesNotMatch(text, /进入网站」(?:直达|打开)公开书架/);
   }
-  assert.match(await ask('从公开书架怎么回到站内主页？'), /左上角的逗号.*全部入口.*站内主页/);
+  assert.match(await ask('从公开书架怎么回到站内主页？'), /左上角.*逗号.*「主页」.*站内主页/);
+  assert.match(await ask('私人写作怎么回主页？'), /私人写作.*左上角「主页」.*「稿件」.*本机稿件/);
   assert.match(await ask('公开书架在哪里？'), /站内主页.*相遇.*公开书架.*免登录读完/);
   assert.match(await ask('可以先看看接笔规则吗？'), /无需登录.*署名.*主动接笔/);
   assert.match(await ask('在公开书架怎么搜索？'), /书名或公开署名.*等人接笔.*全部匹配/);
-  assert.match(await ask('怎么从站内主页返回封面？'), /相遇.*编辑精选.*摄影封面/);
+  assert.match(await ask('怎么从站内主页返回封面？'), /站内主页页脚.*编辑精选.*摄影封面/);
+  assert.match(await ask('安卓版在哪下载？'), /站内主页页脚.*下载安卓版.*APK/);
+  for (const text of [CORE_GUIDE, await ask('为什么主页没有随便读一段了？')]) {
+    assert.match(text, /没有置顶作品.*随便读一段.*等人接笔/);
+    assert.match(text, /公开书架.*随便读一篇/s);
+  }
 });
 
 test('网站助手区分公开阅读和仅存本机的私人写作', async () => {
   assert.match(await ask('无用之物怎么投稿？'), /站内主页.*相遇.*访客.*照片.*一句话.*故事选填.*草稿.*确认公开.*撤回到私人草稿/);
   assert.match(CORE_GUIDE, /管理员.*首页配图.*保存配图.*撤下首页精选/);
   assert.match(await ask('怎么选入首页精选？'), /免登录读完.*全体作者同意.*管理员.*撤回授权.*墨滴置顶不影响精选/);
-  assert.match(await ask('我在哪里写私稿？'), /我的书房.*当前浏览器.*导出/);
+  assert.match(await ask('我在哪里写私稿？'), /主页.*创造.*独自写作.*书房 → 本机.*当前浏览器.*导出/);
   assert.match(await ask('怎么导出私稿？'), /章节.*完整备份.*未加密.*另存为新稿/);
   assert.match(await ask('正好相反已经有人在写了怎么办？'), /等对方交稿或让笔.*作品详情.*接力续写.*继续写作/);
   assert.match(await ask('小红书第一期在哪里接笔？'), /正好相反.*接力续写.*领笔/);
   assert.match(await ask('小红书接力怎么参加？'), /编辑精选.*前往续写.*登录或注册.*作品大厅.*正好相反.*详情/);
   assert.match(await ask('正好相反有了新续写，开篇授权能撤回吗？'), /每一笔都获准.*更新全文.*去站内读后续.*撤回开篇授权/);
-  assert.match(await ask('站内主页怎么打开 AI 助手？'), /工具与账号.*AI 助手/);
+  assert.match(await ask('站内主页怎么打开 AI 助手？'), /顶栏右侧.*气泡图标.*AI 助手/);
   assert.match(await ask('注册入口在哪？'), /标题右侧.*注册.*换图.*发送验证码.*作品详情.*不会自动接笔/);
   assert.match(await ask('写了一半怎么让笔？'), /存稿并让笔.*仅自己可见.*我的书房.*草稿.*取回.*只让笔/);
   assert.match(await ask('续写默认公开吗？'), /默认勾选.*可取消.*匿名.*旧段落沿用许可.*撤回授权/);
   assert.match(await ask('如何退出专注模式？'), /正文颜色.*页边标记.*退出专注/);
 });
 
-test('站内主页和练笔工作区的导航与实际顺序相符', async () => {
-  for (const text of [await ask('网站有哪些功能？'), await ask('站内主页有哪些入口？')]) {
-    assert.match(text, /站内主页.*创造.*练笔工坊.*相遇.*公开书架.*生活.*人生进度条.*我的书房.*流浪小说/);
+test('书房按身份展示分类，本机私稿与账号草稿分开', async () => {
+  for (const text of [CORE_GUIDE, await ask('书房在哪里？')]) {
+    assert.match(text, /右上角「书房」.*我的书房.*访客只见「本机」和「收藏」.*默认打开「本机」/);
+    assert.match(text, /登录后默认打开「草稿」.*「我写的」「读过」「追更」/);
+    assert.match(text, /「本机」.*「接着写」.*「全部私稿」.*「草稿」.*「无用之物草稿」/);
   }
-  for (const text of [CORE_GUIDE, await ask('练笔工坊在哪里？')]) {
-    assert.match(text, /练笔工坊.*内页的「创造」或「全部入口」打开/);
+  assert.match(await ask('无用之物的草稿在哪里？'), /书房 → 草稿 → 无用之物草稿.*本机暂存/);
+  assert.match(await ask('无用之物发表记录在哪？'), /书房 → 我写的 → 无用之物发表记录/);
+  assert.match(await ask('我的今日进度在哪？'), /站内主页.*书房.*展开「今日进度」.*练笔.*清单/);
+});
+
+test('作品详情直接续写或阅读，其他操作在更多里按权限展示', async () => {
+  for (const text of [CORE_GUIDE, await ask('作品详情有哪些操作？')]) {
+    assert.match(text, /接力续写.*继续写作.*沉浸阅读.*继续阅读.*「更多」.*权限.*追更作品.*创作团队.*墨滴置顶.*管理作品/);
+  }
+  assert.match(await ask('怎么追更？'), /更多 → 追更作品/);
+  assert.match(await ask('创作团队在哪里？'), /更多 → 创作团队/);
+  assert.match(await ask('墨滴置顶入口在哪？'), /更多 → 墨滴置顶/);
+  assert.doesNotMatch(await provider.answerSiteAssistant({ question: '创作团队在哪里？', android: true }), /更多 →/);
+});
+
+test('站内主页九个链接和页脚与实际顺序相符', async () => {
+  for (const text of [CORE_GUIDE, await ask('网站有哪些功能？'), await ask('站内主页有哪些入口？'), await ask('全部入口去哪了？')]) {
+    assert.match(text, /「创造」.*「写个开头」「独自写作」「练笔工坊」/);
+    assert.match(text, /「相遇」.*「公开书架」.*「作品大厅」「无用之物」/);
+    assert.match(text, /「生活」.*「人生进度条」「私人日记」「灵感笔记」/);
+    assert.match(text, /站内主页页脚.*「编辑精选」「下载安卓版」「反馈与申诉」/);
+    assert.doesNotMatch(text, /全部入口|工具与账号|返回我的书房|下载图标|标题和顶部导航/);
+  }
+  assert.match(await ask('站内主页怎么打开作品大厅？'), /站内主页.*「相遇」.*「作品大厅」.*登录/);
+  assert.match(await ask('站内主页怎么打开练笔工坊？'), /主页「创造」.*「练笔工坊」.*登录或注册.*今日练笔/);
+  assert.match(await ask('人生进度条入口在哪？'), /主页「生活」.*「人生进度条」.*登录或注册.*清单/);
+});
+
+test('只问位置时给出直达路径，不展开整个网站的功能', async () => {
+  for (const [question, path] of [
+    ['进入网站后怎么去练笔工坊？', '主页「创造」点「练笔工坊」'],
+    ['站内主页里怎么去作品大厅？', '站内主页「相遇」点「作品大厅」'],
+    ['灵感笔记在哪？', '主页「生活」点「灵感笔记」'],
+    ['收藏在哪？', '书房 → 收藏'],
+    ['我写的在哪儿？', '书房 → 我写的'],
+    ['草稿入口在哪？', '书房 → 草稿'],
+    ['怎么打开我的作品？', '「作品大厅」，再点「我的作品」'],
+    ['消息中心在哪？', '铃铛'],
+  ]) {
+    const text = await ask(question);
+    assert.ok(text.includes(path), text);
+    assert.doesNotMatch(text, /进入网站|摄影精选|编辑精选|工具与账号|全部入口/);
+  }
+});
+
+test('练笔工坊和作品大厅保留分区与功能', async () => {
+  for (const text of [CORE_GUIDE, await ask('练笔工坊有哪些功能？')]) {
+    assert.match(text, /主页「创造」.*「练笔工坊」/);
     assert.match(text, /电脑和手机.*「今日练笔」「练笔档案」「墨滴商城」「墨滴流水」/);
     assert.match(text, /精选已练.*复评不重复计题.*剩余.*批改次数.*墨滴余额.*墨滴商城/);
   }
-  for (const text of [CORE_GUIDE, await ask('怎么打开我的作品？')]) {
+  for (const text of [CORE_GUIDE, await ask('我的作品会展示哪些作品？')]) {
     assert.match(text, /接力广场.*追更动态.*我的作品.*消息中心/);
     assert.match(text, /我的作品.*24 部.*加载更多作品/);
   }
@@ -96,7 +150,8 @@ test('选题、收支和清单入口与网页一致', async () => {
 
 test('网页访客可以先选分区再登录', async () => {
   for (const text of [CORE_GUIDE, await ask('没登录可以直达练笔档案或复盘吗？')]) {
-    assert.match(text, /共用一个账号.*登录或注册.*保留当前分区.*登录后直达其他分区.*标题和顶部导航.*绑定后会回到选定分区/);
+    assert.match(text, /共用一个账号.*访客从主页.*练笔工坊.*人生进度条.*直接进入登录或注册页/);
+    assert.match(text, /外部链接.*介绍页.*登录或注册.*保留当前分区.*登录后直达其他分区.*登录页标题.*绑定后会回到选定分区/);
   }
 });
 
@@ -167,7 +222,7 @@ test('接力直达作品详情，旧稿只在本机取回', async () => {
 
 test('反馈与申诉作为私人渠道，区别于小说段落评论', async () => {
   for (const text of [CORE_GUIDE, await ask('评论里有人骚扰我，怎么举报？'), await ask('如何申请复核？')]) {
-    assert.match(text, /反馈与申诉.*仅你和管理员可见.*回复前可以撤回.*我的记录.*依据.*申请复核/);
+    assert.match(text, /站内主页页脚.*反馈与申诉.*仅你和管理员可见.*回复前可以撤回.*我的记录.*依据.*申请复核/);
   }
 });
 
@@ -182,7 +237,7 @@ test('网页配色、管理作品与清单进度', async () => {
     assert.match(text, /纸色.*夜间/);
     assert.match(text, /浏览器/);
   }
-  assert.match(await ask('怎样删除小说？'), /创建者和管理员.*管理作品.*核对书名/);
+  assert.match(await ask('怎样删除小说？'), /创建者和管理员.*更多 → 管理作品.*核对书名/);
   assert.match(await ask('手机如何查看清单进度？'), /完成比例.*回到清单/);
 });
 

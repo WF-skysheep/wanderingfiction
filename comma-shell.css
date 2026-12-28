@@ -85,20 +85,15 @@ body[data-wf-page] .home-brand-mark.cf-comma{width:30px;height:38px}
   display:flex;align-items:center;width:var(--cf-width);max-width:none;margin:0 auto;padding:0;background:none;
   gap:clamp(14px,3vw,50px);position:relative;min-height:clamp(74px,8vw,100px);border:0;box-sizing:border-box;container-type:normal;
 }
-.home-header::after{content:"";position:absolute;bottom:0;left:calc(44px + clamp(14px,3vw,50px));right:0;height:1px;background:var(--cf-line)}
-.home-header .home-brand{width:44px;min-height:48px;flex:0 0 44px;justify-content:center;gap:0}
-.home-header .home-brand-mark::before,.home-header .home-brand-mark::after{display:none}
-html[data-comma-in-page] .home-header .home-brand-mark.cf-comma{display:none}
-html[data-comma-in-page] .home-brand::after{content:"←";font:400 25px/1 var(--cf-sans);color:var(--cf-muted)}
-html[data-comma-in-page] .home-header::after{display:none}
-:root .home-header .home-nav{display:flex;align-items:center;gap:clamp(12px,2.8vw,44px);width:auto;padding:0;min-width:0;overflow:visible;justify-self:start}
-:root .home-header .home-nav a{
-  color:var(--cf-muted);font:400 clamp(14px,1.35vw,15px)/1.5 var(--cf-sans);min-height:44px;padding:0;
-  display:flex;align-items:center;white-space:nowrap;letter-spacing:0;text-decoration:none;min-width:44px;
+.home-header::after{content:"";position:absolute;bottom:0;left:0;right:0;height:1px;background:var(--cf-line)}
+:root body[data-wf-page] .home-header .home-brand{
+  display:inline-flex;align-items:center;flex:none;gap:8px;width:auto;min-height:44px;text-decoration:none;
+  font:600 16px/1.5 var(--cf-sans);white-space:nowrap;letter-spacing:.03em;color:var(--cf-ink)
 }
-:root .home-header .home-nav a::after{content:none}
-:root .home-header .home-nav a[aria-current],:root body[data-wf-page=home] .home-nav a[aria-current]{font-weight:650;color:var(--cf-ink)}
-:root .home-header .home-nav a:hover{color:var(--cf-red)}
+.home-header .home-brand-mark::before,.home-header .home-brand-mark::after{display:none}
+:root body[data-wf-page] .home-header a.home-brand:hover{color:var(--cf-comma-ink)}
+html[data-comma-in-page] .home-header .home-brand-mark.cf-comma{display:none}
+html[data-comma-in-page] .home-brand::before{content:"←";font:400 23px/1 var(--cf-sans);color:var(--cf-muted)}
 :root .home-header .home-tools{margin-left:auto;display:flex;gap:2px;align-items:center;min-width:0}
 :root body[data-wf-page] .home-tools>:is(button,a),:root body[data-wf-page] #accountTools>:is(button,a){
   min-width:44px;min-height:44px;height:44px;padding:0 10px;margin:0;font:400 14px/1.3 var(--cf-sans);letter-spacing:0;
@@ -106,10 +101,13 @@ html[data-comma-in-page] .home-header::after{display:none}
 }
 :root body[data-wf-page] .home-tools>:is(button,a):hover,:root body[data-wf-page] #accountTools>:is(button,a):hover{background:transparent;color:var(--cf-red)}
 :root body[data-wf-page] #accountTools{gap:0}
-:root .home-tools .tool-label,:root .home-tools>.home-action span{width:1px!important;height:1px!important;overflow:hidden;clip-path:inset(50%);position:absolute}
+:root .home-tools .tool-label{width:1px!important;height:1px!important;overflow:hidden;clip-path:inset(50%);position:absolute}
 :root body[data-wf-page] .home-tools>#assistantToggle{font-size:0;gap:0}
-:root body[data-wf-page] .home-tools>#assistantToggle svg,:root body[data-wf-page] .home-tools>.home-action svg{display:block;width:18px;height:18px}
-:root .home-tools .cf-jump{order:10}
+:root body[data-wf-page] .home-tools>#assistantToggle svg{display:block;width:18px;height:18px}
+:root body[data-wf-page] .home-header .home-tools>.cf-book{
+  display:inline-flex;justify-content:center;color:var(--cf-ink);font-weight:550;font-size:15px
+}
+:root body[data-wf-page] .home-header .home-tools>.cf-book:hover{color:var(--cf-comma-ink)}
 :root .home-tools #accountMenu{background:var(--wf-bg-elevated);border:1px solid var(--cf-line);padding:8px;box-shadow:var(--wf-shadow-md);right:0;border-radius:3px}
 :root .home-tools #accountMenu :is(button,a){min-height:44px;text-decoration:none}
 :root #msgDot.show{background:var(--cf-red);border:0;width:7px;height:7px}
@@ -138,54 +136,28 @@ html[data-comma-in-page] .home-header::after{display:none}
 }
 .cf-index::backdrop{background:rgb(20 18 14 / 43%)}
 .cf-index:not([open]){display:none}
-.cf-index :is(header,footer){display:flex;align-items:center;gap:16px;justify-content:space-between}
-.cf-index header{margin:0 0 19px}
-.cf-index h2{font:700 clamp(26px,4vw,37px)/1.25 var(--cf-sans);margin:0;letter-spacing:-.04em;color:var(--cf-ink)}
-.cf-index .cf-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px}
-.cf-index section{padding:14px 0 12px;border-top:1px solid var(--cf-line);min-width:0}
-.cf-index h3{font:600 20px/1.4 var(--cf-serif);margin:0 0 4px;color:var(--cf-ink)}
+.cf-index header{display:flex;align-items:center;justify-content:space-between;margin:0 0 14px}
+.cf-index h2{font:700 clamp(26px,4vw,34px)/1.25 var(--cf-sans);margin:0;letter-spacing:-.04em;color:var(--cf-ink)}
 :root body[data-wf-page] .cf-index :is(button,a){
   text-align:left;font:400 14px/1.45 var(--cf-sans);letter-spacing:0;text-decoration:none;min-height:44px;min-width:44px;
   padding:0;align-items:center;display:inline-flex;border:none;color:var(--cf-muted);background:none;border-radius:0;box-shadow:none;cursor:pointer;
 }
 :root body[data-wf-page] .cf-index :is(button,a):hover{color:var(--cf-red)}
-.cf-index section>div,.cf-index footer{display:flex;align-items:center;flex-wrap:wrap;gap:1px 21px}
 :root body[data-wf-page] .cf-index .cf-close{font-size:26px;justify-content:center}
-.cf-index footer{border-top:1px solid var(--cf-line);padding-top:10px;justify-content:flex-start}
 :root body[data-wf-page] .cf-local{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 18px;max-width:var(--cf-width);margin:32px auto 0;padding:22px 0 28px;text-align:center;color:var(--cf-muted);font:400 12px/1.6 var(--cf-sans);letter-spacing:.02em}
 :root body[data-wf-page] .cf-local a{color:inherit;text-decoration:underline;text-underline-offset:4px}
 :root body[data-wf-page] .cf-local a:hover{color:var(--cf-red)}
 html[data-wf-page] .hidden,body[data-wf-page] .home-header [hidden],body[data-wf-page] .cf-index [hidden]{display:none!important}
-@media(max-width:1010px){
-  :root .home-header .home-nav{gap:18px}
-  :root .home-header .home-nav a{font-size:14px}
-  :root body[data-wf-page] .home-tools>.home-action{display:none}
-}
-@media(max-width:822px){
-  :root .home-header .home-nav .cf-plaza{display:none}
-  :root body[data-wf-page] .home-tools>.cf-book{display:none}
-}
 @media(max-width:700px){
-  :root body[data-wf-page] .home-header{gap:12px;min-height:68px}
-  :root .home-header .home-nav{gap:14px}
-  :root .home-header .home-nav a{font-size:13px}
+  :root body[data-wf-page] .home-header{gap:4px;min-height:64px}
   :root .home-header .home-brand-mark.cf-comma{width:23px;height:29px}
-  :root body[data-wf-page] .home-header .home-nav a:not(:first-child){display:none}
-  :root body[data-wf-page] .home-tools>.cf-book{display:inline-flex}
   :root body[data-wf-page] .home-tools{gap:0}
-  :root .home-header .home-nav a:first-child{font-weight:650;color:var(--cf-ink)}
-}
-@media(max-width:530px){
-  :root body[data-wf-page] .home-tools>.cf-book{display:none}
-  :root body[data-wf-page] .home-header{gap:6px;width:94vw}
-  :root body[data-wf-page] .home-tools{gap:0}
-  :root .home-header .home-tools>.cf-jump{padding:0}
-  .cf-index .cf-map{grid-template-columns:1fr}
+  :root body[data-wf-page] .home-header .home-tools>:is(button,a),
+  :root body[data-wf-page] #accountTools>:is(button,a){padding-inline:6px}
 }
 @media(max-width:355px){
-  :root body[data-wf-page] .home-header{gap:0;width:96vw}
-  :root body[data-wf-page] .home-header .home-nav a{font-size:12px;min-width:48px}
-  :root body[data-wf-page] .home-header .home-tools #assistantToggle{display:none}
+  :root body[data-wf-page] .home-header{gap:0;width:96vw;min-height:58px}
+  :root body[data-wf-page] .home-header .home-brand{gap:6px;font-size:15px}
 }
 @media(max-height:500px) and (orientation:landscape){
   :root body[data-wf-page] .home-header{min-height:54px}
@@ -242,7 +214,6 @@ html[data-wf-page] .hidden,body[data-wf-page] .home-header [hidden],body[data-wf
 }
 @media(max-width:979px){
   html:root[data-appearance]{--cf-width:min(94vw,calc(100vw - 24px))}
-  :root .home-header .home-nav{gap:16px}
 }
 @media (min-width:980px) and (min-height:501px) {
   :root body.writing-page #main:has(#appArea:not(.hidden)) .hero h1.title{
@@ -259,8 +230,7 @@ html[data-wf-page] .hidden,body[data-wf-page] .home-header [hidden],body[data-wf
 }
 
 /* 我的书房 */
-:root body[data-wf-page] .cf-index .cf-switch{margin-left:auto}
-.cf-index :is(.cf-choices,.cf-more){display:flex;gap:clamp(10px,3.4vw,32px);align-items:center;flex-wrap:wrap}
+.cf-index :is(.cf-choices,.cf-more){display:flex;gap:4px clamp(12px,3vw,28px);align-items:center;flex-wrap:wrap}
 .cf-index .cf-more{padding:6px 0}
 :root body[data-wf-page] .cf-index .cf-choices button{justify-content:center;font-size:16px}
 :root body[data-wf-page] .cf-index .cf-choices [aria-pressed=true]{box-shadow:inset 0 -2px var(--cf-red);color:var(--cf-ink);font-weight:600}
@@ -279,7 +249,7 @@ html[data-wf-page] .hidden,body[data-wf-page] .home-header [hidden],body[data-wf
   .cf-index header{gap:6px}
   .cf-index .cf-more{justify-content:space-between;gap:4px}
   :root body[data-wf-page] .cf-index .cf-more a{font-size:13px}
-  .cf-index .cf-choices{justify-content:space-between}
+  .cf-index .cf-choices{gap:0 20px}
 }
 
 /* Only the owner's read-only archive remains. */
@@ -292,7 +262,6 @@ body[data-wf-page="worldbook"]{--border:var(--cf-line);--border-strong:var(--wf-
 #appShell .archive-pill{color:var(--cf-muted);border:0;background:none}
 #main .site-footer{padding-inline:0;border:0;border-top:1px solid var(--cf-line);border-radius:0;background:transparent}
 #main .site-footer h2{font:600 14px/1.45 "WF Comma",Georgia,serif;letter-spacing:.01em}
-#main .site-footer .site-footer-links{border:0;padding:0;margin:0}
 #main .site-footer a:hover{color:var(--cf-red)}
 #appShell :is(input,button){min-height:44px}
 #appShell input{border:0;border-radius:0;border-bottom:1px solid var(--cf-line);padding-inline:2px;background:none;color:var(--cf-ink)}
@@ -305,27 +274,17 @@ html[data-appearance="pine"] .to-night,html[data-appearance="indigo"] .to-night{
   -webkit-mask:url("./docs/brand/marks/wf-book-seal.svg?v=1") center/contain no-repeat;
   mask:url("./docs/brand/marks/wf-book-seal.svg?v=1") center/contain no-repeat
 }
-.cf-index .one-space{display:block}
-.cf-index .one-space h3{display:none}
-:root body[data-wf-page] .cf-index .one-space a{font:500 18px/1.5 var(--cf-serif);color:var(--cf-ink)}
-.cf-index .one-space section>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px}
-.cf-index .cf-quick{display:flex;gap:6px 24px;align-items:center;flex-wrap:wrap;padding:7px 0 14px;border-top:1px solid var(--cf-line)}
-:root body[data-wf-page] .cf-index .cf-quick a{font:600 clamp(16px,2vw,19px)/1.5 var(--cf-serif);color:var(--cf-ink)}
-:root body[data-wf-page] .cf-index .cf-quick a:first-child{gap:10px;margin-right:auto;color:var(--cf-comma-ink)}
-.cf-index .cf-choices{gap:5px clamp(10px,2vw,23px)}
-.cf-index .cf-day{border-top:1px solid var(--cf-line);padding-top:10px;margin-top:12px}
+.cf-index .cf-progress{border-top:1px solid var(--cf-line);margin-top:4px}
+.cf-index .cf-progress summary{font:500 14px/44px var(--cf-sans);color:var(--cf-muted);cursor:pointer}
 :root body[data-wf-page] .cf-index .cf-day a{display:flex;justify-content:space-between;gap:12px}
 .cf-day strong{color:var(--cf-ink);font-weight:500;flex-shrink:0}
 .cf-day small{text-align:right;font-size:13px}
 .cf-index .cf-pages{min-height:99px;max-height:40svh;overflow:auto;overscroll-behavior:contain}
-:root body[data-wf-page=home] .home-header .home-nav a:first-child:not([aria-current]){color:var(--cf-muted);font-weight:400}
 :root body[data-wf-page] #accountTools #noticePreference{white-space:nowrap;font-size:14px}
 @media(max-width:530px){
-  .cf-index .cf-quick{gap:6px 12px}
-  .cf-index .cf-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
-  .cf-index .cf-more{display:grid;grid-template-columns:1fr 1fr;gap:2px 9px}
+  .cf-index .cf-choices:has([data-member]:not([hidden])){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
+  .cf-index .cf-more{gap:2px 12px}
   :root body[data-wf-page] .cf-index .cf-choices button{font-size:14px}
-  .cf-index .cf-quick a span{display:none}
   .cf-index .cf-pages strong{font-size:18px}
   .cf-seal{width:28px;height:28px;margin-right:6px}
 }

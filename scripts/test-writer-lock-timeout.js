@@ -47,11 +47,13 @@ async function run() {
   const { server, baseUrl } = await listen(app);
 
   try {
-    // Verify 人生进度条 is publicly exposed in navigation on inner pages
+    // All inner pages return to the same hub, where life opens directly on today.
     const rootDir = path.resolve(__dirname, '..');
+    const hub = fs.readFileSync(path.join(rootDir, 'home.html'), 'utf8');
+    assert.match(hub, /<a [^>]*\b(?:href|data-workspace)="life\.html#day"[^>]*>人生进度条<\/a>/);
     for (const file of ['shelf.html', 'wf.html', 'worldbook.html', 'life.html']) {
       const html = fs.readFileSync(path.join(rootDir, file), 'utf8');
-      assert.ok(html.includes('href="life.html"'), `${file} must link 人生进度条 in navigation`);
+      assert.ok(html.includes('href="./home.html"'), `${file} must link back to the hub`);
     }
 
     // Register & login two writers

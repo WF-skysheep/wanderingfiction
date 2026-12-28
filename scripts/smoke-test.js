@@ -89,7 +89,7 @@ async function main() {
     assert.doesNotMatch(html, /流浪世界书/, `${fileName} 不应展示流浪世界书公开入口文案`);
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
     if (['wf.html', 'practice.html', 'life.html'].includes(fileName)) {
-      assert.ok(html.includes('src="./site-account.js?v=2"'), `${fileName} 缺少统一账号操作`);
+      assert.ok(html.includes('src="./site-account.js?v=3"'), `${fileName} 缺少统一账号操作`);
       assert.ok(html.includes('src="./site-tabs.js?v=4"'), `${fileName} 缺少分区定位脚本`);
     }
   }
@@ -98,7 +98,7 @@ async function main() {
   assert.doesNotMatch(coverHtml, /home-header|site-account|site-assistant|site-notices|我的书房|练笔工坊|人生进度条|两碗饭|wf\.html/);
   assert.match(fs.readFileSync(path.join(siteRoot, 'edition.js'), 'utf8'), /public\/stories\?featured=1/);
   const hubHtml = fs.readFileSync(path.join(siteRoot, 'home.html'), 'utf8');
-  assert.ok(hubHtml.includes('href="./hub.css?v=5"') && hubHtml.includes('src="./hub.js?v=9"'), '主页样式与脚本缓存版本');
+  assert.ok(hubHtml.includes('href="./hub.css?v=6"') && hubHtml.includes('src="./hub.js?v=10"'), '主页样式与脚本缓存版本');
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'shelf.html'), 'utf8');
   const entryConfig = fs.readFileSync(path.join(siteRoot, 'aliyun-backend/deploy/wanderingfiction.production.nginx.conf'), 'utf8');
   for (const shortPath of ['/1', '/1/']) {
@@ -106,15 +106,18 @@ async function main() {
   }
   assert.ok(homeHtml.indexOf('<base href="/">') > 0 && homeHtml.indexOf('<base href="/">') < homeHtml.indexOf('<link'),
     '尾斜杠地址也必须从站点根目录读取样式和跳转');
-  assert.ok(homeHtml.includes('href="./things.html"'), '公开书架应链接独立的无用之物征集页');
-  assert.ok(homeHtml.includes('href="./home.css?v=comma13"'), '书架样式需要有明确缓存版本');
+  assert.ok(hubHtml.includes('href="things.html"'), '主页直接打开独立的无用之物征集页');
+  assert.doesNotMatch(homeHtml, /shelf-more|cf-jump|home-nav/);
+  assert.equal((hubHtml.match(/class="way"/g) || []).length, 3);
+  assert.doesNotMatch(hubHtml, /deskLinks|工具与账号|书房快捷入口/);
+  assert.ok(homeHtml.includes('href="./home.css?v=comma14"'), '书架样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=66"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=87"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=88"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
   assert.doesNotMatch(coverHtml, /readOn|阅读全文/);
   assert.doesNotMatch(homeHtml, /site-relay-trial|id="trial|试写/);
@@ -174,9 +177,9 @@ async function main() {
     const html = fs.readFileSync(path.join(siteRoot, page), 'utf8');
     assert.doesNotMatch(html, /(?:href|src)\s*=\s*["'](?:[^"']*\/)?trade(?:[/?#"'\s])/i, `${page} 不应引用模拟盘`);
     assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
-    assert.equal(html.split('comma-shell.css?v=5"').length, 2, page + ' 公共字体版本一致');
+    assert.equal(html.split('comma-shell.css?v=6"').length, 2, page + ' 公共字体版本一致');
     assert.equal(html.split('./docs/brand/marks/wf-comma.woff2?v=2"').length, 2, page + ' 预加载彩色逗号');
-    assert.equal(html.split('./comma-shell.js?v=9"').length, 2);
+    assert.equal(html.split('./comma-shell.js?v=10"').length, 2);
     for (const name of ['docs/brand/marks/wf-comma.svg']) {
       assert.equal(html.split('./' + name + '?v=1"').length, 2, page + ' 应加载一份 ' + name);
     }

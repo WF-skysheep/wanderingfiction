@@ -188,17 +188,17 @@ async function runBrowser(width, today, withComma) {
     fits();
   });
 
-  if (withComma) await test('书房切换目标和今日清单时保留未提交的输入', async () => {
+  await test('页内切换目标和今日清单时保留未提交的输入', async () => {
     const doc = frame.contentDocument;
     const name = '.daily-quick-form .quick-title';
-    input(name, '书房切换测试');
+    input(name, '页内切换测试');
     for (const tab of ['goals', 'day']) {
-      click('.home-tools .cf-jump');
-      click('.cf-index[open] .cf-map:not([hidden]) a[href="life.html#' + tab + '"]');
-      await until(() => q('#tab-' + tab)?.getAttribute('aria-selected') === 'true', '书房入口未切换到 ' + tab);
-      check(frame.contentDocument === doc && !q('.cf-index').open, '切换分区时意外重载或书房未关闭');
+      click('#tab-' + tab);
+      await until(() => q('#tab-' + tab)?.getAttribute('aria-selected') === 'true' &&
+        q('#panel-' + tab)?.getClientRects().length, '页内标签未切换到 ' + tab);
+      check(frame.contentDocument === doc && !q('.cf-index[open]'), '切换分区时意外重载或打开书房');
     }
-    check(q(name).value === '书房切换测试' && !hasItem('书房切换测试'), '未提交的事项应仍在原输入框内');
+    check(q(name).value === '页内切换测试' && !hasItem('页内切换测试'), '未提交的事项应仍在原输入框内');
     input(name, '');
   });
 

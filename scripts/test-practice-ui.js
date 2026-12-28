@@ -62,6 +62,12 @@ async function exercise(account, other, texts) {
   const q = selector => doc().querySelector(selector);
   const qa = selector => [...doc().querySelectorAll(selector)];
   const visible = selector => Boolean(q(selector)?.getClientRects().length);
+  function checkNavigation() {
+    check(visible('.home-header .home-brand') && q('.home-brand').href === location.origin + '/home.html',
+      '页头直接返回站内主页');
+    check(visible('.home-header .cf-book') && !q('.cf-jump, .cf-map, .home-nav [data-space]'),
+      '页头直达书房，无二级导航弹窗');
+  }
   const text = selector => q(selector)?.textContent || '';
   const theme = () => doc().documentElement.dataset.appearance;
   const ink = () => Number(text('#inkBalanceValue').replace(/[^\d]/g, '') || 0);
@@ -112,8 +118,7 @@ async function exercise(account, other, texts) {
     a.querySelector('svg[aria-hidden="true"]') && a.offsetHeight >= 44 && a.querySelector('span')),
     '访客可以从整行图标、标题和说明选择登录去向');
   check(!visible('#authGateIntro li[data-destination="write"]'), '今日练笔主入口无需重复');
-  check(qa('.home-nav a').map(a => a.getAttribute('href')).join('|') ===
-    'wf.html|practice.html|./home.html#meet|life.html', '主导航通往小说、创造、相遇和生活');
+  checkNavigation();
   check(visible('.home-brand-mark.cf-comma') &&
     getComputedStyle(q('.home-brand-mark')).maskImage.includes('wf-comma.svg'), '页首应使用统一的逗号标识');
 
@@ -134,8 +139,8 @@ async function exercise(account, other, texts) {
   q('#authGateLoginLink').click();
   await until(() => visible('#loginForm'), '进入登录页');
   check(text('#loginDestination') === '登录后返回墨滴流水', '在登录前告知返回位置');
-  check(text('main h1') === '练笔工坊' && text('.home-nav [aria-current="page"]') === '创造' &&
-    doc().title.includes('练笔工坊'), '进入共同登录页时保留练笔标题和导航');
+  checkNavigation();
+  check(text('main h1') === '练笔工坊' && doc().title.includes('练笔工坊'), '进入共同登录页时保留练笔标题');
   // 入场平移期间 getBoundingClientRect 的小数取整可能使控件高度略小。
   await Promise.allSettled(doc().getAnimations().filter(animation =>
     ['wfPageIn', 'wfCardUp'].includes(animation.animationName)).map(animation => animation.finished));
@@ -613,10 +618,11 @@ async function exercise(account, other, texts) {
   q('#promptBackBtn').click();
   check(visible('#panel-history') && doc().activeElement === selectedRecord(), '返回档案时恢复原记录的键盘焦点');
   const beforeLedger = doc();
-  q('.home-tools .cf-jump').click();
-  q('.cf-index[open] .cf-map:not([hidden]) a[href="practice.html#ledger"]').click();
-  await until(() => visible('#panel-ledger') && !q('.cf-index').open, '从书房进入练笔流水');
-  check(doc() === beforeLedger && q('#draftEditor').value === currentDraft, '从书房切换分区时保留当前页面和草稿');
+  q('#tab-ledger').click();
+  await until(() => visible('#panel-ledger') && q('#tab-ledger').getAttribute('aria-selected') === 'true',
+    '用页内标签进入墨滴流水');
+  check(doc() === beforeLedger && q('#draftEditor').value === currentDraft && !q('.cf-index[open]'),
+    '切换分区时保留当前页面和草稿，不打开书房');
   await until(() => qa('#ledgerList li').length >= 2, '墨滴流水应有记录');
   check(visible('.home-brand-mark.cf-comma') && !visible('.editor-label .cf-comma'), '切换至流水时逗号回到页首');
   const lastBalance = () => Number(text('#ledgerList .ledger-balance').replace(/[^\d]/g, ''));
@@ -645,10 +651,10 @@ async function exercise(account, other, texts) {
   check(doc().documentElement.scrollWidth <= 390, '换肤后不应横向溢出');
   q('#tab-ledger').click();
   await until(() => lastBalance() === ink() && visible('#ledgerList li:first-child .is-minus'), '解锁后流水应显示本次支出');
-  await load('shelf.html', '.ways a', 390, 844);
-  check(theme() === 'celadon', '书架应同步限定皮肤');
-  check(qa('.ways a').length === 3, '书架应有三个入口');
-  check(qa('.ways a').every(link => getComputedStyle(link).textDecorationLine === 'none'), '切换主题后书架入口保持清晰的无下划线样式');
+  await load('shelf.html', '#cfStories', 390, 844);
+  await until(() => theme() === 'celadon', '书架应同步限定皮肤');
+  checkNavigation();
+  check(getComputedStyle(q('.home-brand')).textDecorationLine === 'none', '切换主题后主页入口保持无下划线样式');
   await load('practice.html#history', '#historyList .history-row', 390, 844);
   check(theme() === 'celadon', '返回练笔工坊应保持皮肤');
   selectedRecord().click();
@@ -727,7 +733,10 @@ async function exercise(account, other, texts) {
   await until(() => qa('#projectDetail .practice-title-pill').length > 0, '段落头应展示墨滴限定称号');
   check(qa('#projectDetail .award-pill').length > 0, '段落头应同时展示写作勋章');
   check(doc().documentElement.scrollWidth <= 390, '双称号并列不应横向溢出');
-  await until(() => Boolean(q('.js-boost-project')), '连载中作品应提供墨滴置顶按钮');
+  await until(() => visible('.js-story-more'), '作品详情应保留更多操作');
+  check(!visible('.js-boost-project'), '置顶默认收在更多操作里');
+  q('.js-story-more').click();
+  await until(() => visible('.js-boost-project'), '展开后连载中作品应提供墨滴置顶按钮');
   q('.js-boost-project').click();
   await until(() => q('#boostDialog') && q('#boostDialog').open, '置顶弹窗应打开');
   await until(() => qa('#boostTierGrid [data-boost-tier]').length === 2, '应展示两档置顶时长');
@@ -778,8 +787,8 @@ async function exercise(account, other, texts) {
   check(text('.gift-summary').includes('墨'), '礼物汇总应展示礼物徽记');
 
   // ── 12. 桌面视口无横向溢出 ──
-  await load('shelf.html', '.ways a', 1440, 900);
-  check(qa('.ways a').length === 3, '桌面书架应有三个入口');
+  await load('shelf.html', '#cfStories', 1440, 900);
+  checkNavigation();
   await load('practice.html', '#tabBar', 1440, 900);
   check(qa('#tabBar .tab').length === 4, '桌面应有四个主标签');
   await until(() => daily(2) && visible('#gradeQuota'), '桌面题库和批改余量就绪');
