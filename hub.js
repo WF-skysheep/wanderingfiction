@@ -3,12 +3,6 @@
 
   const site = window.WF_SITE_CONFIG;
   const byId = id => document.getElementById(id);
-  const assistant = byId('assistantToggle');
-  if (assistant && !assistant.hidden) {
-    byId('hubAssistant').hidden = false;
-    byId('hubAssistant').onclick = () => assistant.click();
-  }
-
   // Use the shared session check. The hub has shortcuts, never a list of private titles.
   const resume = byId('resumeWork');
   function resumeWriting() {
@@ -53,7 +47,7 @@
       invitation.querySelector('strong').textContent = story.title;
       const line = story.excerpt.split(/\n|(?<=[。！？])/u).find(part => part.trim()) || '';
       invitation.querySelector('.issue-line').textContent = line + '　— ' + story.byline + (story.ai ? ' · AI 辅助开篇' : '');
-      invitation.querySelector('.issue-go').textContent = story.openingOnly ? '读开篇 ↗' : story.available ? '接着写 ↗' : '读故事 ↗';
+      invitation.querySelector('.issue-go').textContent = story.openingOnly ? '读开篇 ↗' : story.status === 'in_progress' ? '试写一笔 ↗' : '读故事 ↗';
       if (story.issue === 1) {
         art.alt = '一把钥匙，AI 插图';
         art.onerror = () => { art.hidden = true; };

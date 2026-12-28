@@ -17,12 +17,12 @@
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
-  <link rel="stylesheet" href="./hub.css?v=3">
+  <link rel="stylesheet" href="./hub.css?v=4">
   <script src="./site-config.js?v=comma2"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=2"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
-  <script defer src="./hub.js?v=7"></script>
+  <script defer src="./hub.js?v=8"></script>
   <script defer src="./comma-shell.js?v=8"></script>
   <script defer src="./site-notices.js?v=entry15"></script>
 </head>
@@ -34,17 +34,12 @@
       <h1>流浪小说 <span lang="en">Wandering Fiction</span></h1>
     </a>
     <div class="home-tools">
-      <a href="./" class="hub-cover">编辑精选<span aria-hidden="true">↗</span></a>
-      <button class="cf-book" type="button" aria-haspopup="dialog">我的书房</button>
+      <button class="cf-book" type="button" aria-label="我的书房" aria-haspopup="dialog"><span>我的</span>书房</button>
       <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
         <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
         <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
       </button>
-      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
-        AI 助手
-      </button>
-      <a class="hub-login" href="wf.html" data-sign-in>登录</a>
+      <a class="hub-login" href="wf.html" data-sign-in>登录<span> / 注册</span></a>
     </div>
   </header>
 
@@ -61,7 +56,7 @@
         <a class="plate" href="studio.html?new=1" aria-label="开始独自写作">
           <img src="./docs/brand/covers/create.svg?v=1" width="440" height="202" alt="">
         </a>
-        <div class="way"><a href="wf.html">流浪小说 <small>作品大厅</small></a><a href="wf.html?openOpening=1">写个开头</a></div>
+        <div class="way"><a href="wf.html" aria-label="流浪小说作品大厅">作品大厅</a><a href="wf.html?openOpening=1">写个开头</a></div>
         <div class="way"><a href="studio.html?new=1">独自写作</a><a href="studio.html?library=1">全部私稿</a></div>
         <div class="way"><a href="practice.html#write">练笔工坊</a><a href="practice.html#history">练笔档案</a></div>
       </section>
@@ -86,28 +81,30 @@
     </div>
 
     <nav class="rail desk" aria-label="书房快捷入口">
-      <button type="button" class="cf-book" data-desk="local" aria-haspopup="dialog">我的书房<span aria-hidden="true">↗</span></button>
+      <h2>我的书房</h2>
       <div id="deskLinks">
         <a id="resumeWork" href="studio.html" hidden>接着写</a>
+        <button type="button" class="cf-book" data-desk="drafts" aria-haspopup="dialog">草稿</button>
         <button type="button" class="cf-book" data-desk="marks" aria-haspopup="dialog">收藏</button>
         <button type="button" class="cf-book" data-desk="recent" aria-haspopup="dialog">读过</button>
         <button type="button" class="cf-book" data-desk="saved" aria-haspopup="dialog">追更</button>
-        <button type="button" class="cf-book" data-desk="drafts" aria-haspopup="dialog">草稿</button>
         <a href="wf.html#works">我的作品</a>
-        <a href="things.html#mine">无用之物发表记录</a>
-        <a href="things.html#drafts">无用之物草稿</a>
+        <div class="object-links" role="group" aria-label="无用之物">
+          <span>无用之物</span>
+          <a href="things.html#mine" aria-label="无用之物发表记录">发表记录</a>
+          <a href="things.html#drafts" aria-label="无用之物私人草稿">私人草稿</a>
+        </div>
       </div>
     </nav>
     <nav class="rail tools" aria-label="工具与账号">
       <h2>工具与账号</h2>
       <div>
-        <a href="practice.html#store">墨滴商城</a>
-        <a href="practice.html#ledger">墨滴流水</a>
-        <button type="button" id="hubAssistant" hidden>AI 助手</button>
-        <a href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
-        <a href="wf.html" data-sign-in>登录或注册</a>
         <a href="wf.html?panel=profile" data-signed-in hidden>个人资料</a>
         <a href="wf.html?panel=messages" data-signed-in hidden>消息中心</a>
+        <a href="practice.html#store">墨滴商城</a>
+        <a href="practice.html#ledger">墨滴流水</a>
+        <button type="button" id="assistantToggle" class="wfai-launcher" hidden>AI 助手</button>
+        <a href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
         <a href="help.html">反馈与申诉</a>
       </div>
     </nav>

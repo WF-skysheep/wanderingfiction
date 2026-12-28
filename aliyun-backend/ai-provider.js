@@ -210,7 +210,7 @@ function pickMockPacaReport(input) {
 }
 
 const coverEntry = '点摄影精选封面右上角的「进入网站」打开站内主页（home.html）。点封面图文或「阅读全文」直接读当前故事。';
-const homeSections = '「创造」可独自写作、进入练笔工坊或点「写个开头」发起接力。「相遇」可打开「公开书架」（shelf.html）、无用之物和接力广场。「生活」可写日记或使用人生进度条。「我的书房」可找私稿、草稿和收藏。点「流浪小说」进入站内作品大厅。';
+const homeSections = '「创造」可独自写作、进入练笔工坊或点「写个开头」发起接力。「相遇」可打开「公开书架」（shelf.html）、无用之物和接力广场。「生活」可写日记或使用人生进度条。点右上角「我的书房」找私稿、草稿和收藏。点「创造」下的「作品大厅」进入流浪小说。';
 
 function pickMockSiteAssistant(input) {
   const question = String(input?.question || '').toLowerCase();
@@ -235,6 +235,9 @@ function pickMockSiteAssistant(input) {
   }
   if (!android && /(?:回到|返回|回去).*(?:封面|编辑精选)/.test(question)) {
     return '在站内主页的「相遇」中点「编辑精选」，即可返回摄影封面。';
+  }
+  if (!android && /(?:AI|智能)\s*助手.*(?:在哪|入口|打开)|(?:在哪|打开|怎么找).*(?:AI|智能)\s*助手/i.test(question)) {
+    return '在站内主页「工具与账号」中点「AI 助手」。其他常规内页可从顶栏或「全部入口」打开。';
   }
   if (!android && /进入网站|进站入口|阅读全文|(?:首页|封面).*入口|站内主页/.test(question)) {
     return coverEntry + homeSections;

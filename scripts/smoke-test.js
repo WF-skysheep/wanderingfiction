@@ -97,6 +97,8 @@ async function main() {
   assert.ok(coverHtml.includes('edition.js?v=6') && coverHtml.includes('edition.css?v=3'));
   assert.doesNotMatch(coverHtml, /home-header|site-account|site-assistant|site-notices|我的书房|练笔工坊|人生进度条|两碗饭|wf\.html/);
   assert.match(fs.readFileSync(path.join(siteRoot, 'edition.js'), 'utf8'), /public\/stories\?featured=1/);
+  const hubHtml = fs.readFileSync(path.join(siteRoot, 'home.html'), 'utf8');
+  assert.ok(hubHtml.includes('href="./hub.css?v=4"') && hubHtml.includes('src="./hub.js?v=8"'), '主页样式与脚本缓存版本');
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'shelf.html'), 'utf8');
   assert.ok(homeHtml.includes('href="./things.html"'), '公开书架应链接独立的无用之物征集页');
   assert.ok(homeHtml.includes('href="./home.css?v=comma12"'), '书架样式需要有明确缓存版本');

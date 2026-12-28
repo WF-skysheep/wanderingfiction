@@ -1477,6 +1477,10 @@ async function exercise(today, admin) {
     q('#spotlight').textContent.includes('小红书 · 第 01 期') && q('#spotlight').nextElementSibling.classList.contains('columns'),
     '小红书接力排在主页栏目之前且跳转到公开全文');
   await checkCommaTypeface('home.html');
+  check(doc().querySelectorAll('.hub-header [data-sign-in], .hub [data-sign-in]').length === 1 &&
+    doc().querySelectorAll('.hub-header a[href="./"], .hub a[href="./"]').length === 1 &&
+    !q('#hubAssistant') && visible('.hub .tools #assistantToggle'), '登录、编辑精选和助手各保留一个入口');
+  check(q('.issue-go').textContent.includes('试写一笔'), '未完结全文可以先试写');
   const marks = '#main [data-desk="marks"]';
   const destinations = ['shelf.html', 'help.html', 'things.html', 'wf.html', 'wf.html#plaza', 'studio.html?new=1',
     'wf.html?openOpening=1', 'wf.html#activity', 'wf.html#works', 'studio.html?library=1',
@@ -1490,6 +1494,14 @@ async function exercise(today, admin) {
     checkMasthead();
     check(doc().documentElement.scrollWidth <= w, w + 'px 站内主页横向溢出');
     check(visible(marks) && !visible('.cf-index'), w + 'px 收藏可直接打开，书房默认收起');
+    check(visible('.hub-header .cf-book') && visible('.hub-header .hub-login') &&
+      q('.hub-header .home-brand').getBoundingClientRect().right <= q('.hub-header .cf-book').getBoundingClientRect().left,
+      w + 'px 书房常驻且不挡品牌');
+    for (const control of doc().querySelectorAll('.hub .rail :is(button,a)')) {
+      if (!control.offsetWidth) continue;
+      check(control.offsetWidth >= 44 && control.offsetHeight >= 44,
+        w + 'px 书房及工具触控面积 ' + control.textContent);
+    }
     for (const id of ['create', 'meet', 'life']) {
       const section = q('#main.hub #' + id);
       check(section?.offsetHeight && !section.closest('details'), w + 'px 主页分区应默认展开 ' + id);
@@ -1508,6 +1520,13 @@ async function exercise(today, admin) {
     '访客进入主页不自动读取个人资料、草稿或动态');
   await until(() => calls('public/encounter') && q('#fragmentStatus').textContent !== '正在翻阅…', '完成主页摘选');
   check(!visible('#fragment') && !q('#sentence').textContent, '只有置顶作品时，主页不再重复摘录这篇故事');
+  q('.hub-header .cf-book').click();
+  await until(() => visible('.cf-index[open] [data-list="local"][aria-pressed="true"]'), '页头直接打开书房');
+  q('.cf-index .cf-close').click();
+  q('#assistantToggle').click();
+  await until(() => visible('.wfai-input'), '主页工具区的助手能打开');
+  q('#assistantToggle').click();
+  await until(() => !visible('.wfai-input') && doc().activeElement === q('#assistantToggle'), '关闭返回工具区');
   await post('auth/login', admin);
   await post('admin/projects/' + edition.projectId + '/unpin', {});
   await post('admin/featured/' + edition.projectId + '/issue', { issue: null });
@@ -1533,6 +1552,15 @@ async function exercise(today, admin) {
   check(!visible('.hub-login') && doc().URL === location.origin + '/home.html#life' &&
     calls('auth/me') === 1, '书房返回不跳转到公开书架，保留栏目位置且只读取一次会话');
   q('.cf-index .cf-close').click();
+  for (const width of [320, 355, 356, 360, 390, 530, 531, 741, 822, 1280]) {
+    frame.width = width;
+    await until(() => frame.contentWindow.innerWidth === width, '登录后的主页宽度');
+    checkMasthead();
+    check(visible('.hub-header .cf-book') && visible('#btnAccount') &&
+      q('.hub-header .home-brand').getBoundingClientRect().right <= q('.hub-header .cf-book').getBoundingClientRect().left &&
+      doc().documentElement.scrollWidth <= width, width + ' 登录后书房不被消息或账号入口挤掉');
+  }
+  frame.width = 320;
   await load('wf.html?project=' + edition.projectId, '.js-reading-toggle');
   q('.js-reading-toggle').click();
   q('.js-reading-decision').click();
