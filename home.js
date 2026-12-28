@@ -24,7 +24,7 @@
     node.textContent = value;
     return node;
   };
-  const stateLabel = item => item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '连载中';
+  const stateLabel = item => item.openingOnly ? '开篇' : item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '连载中';
   const issueLabel = item => item.issue ? '小红书第 ' + String(item.issue).padStart(2, '0') + ' 期' : '';
   const query = byId('shelfQuery');
   const clearQuery = byId('shelfClear');
@@ -451,11 +451,12 @@
   // Opening the rules or reading a contribution never claims the pen.
   function showRules(story) {
     expand(take, false);
-    take.hidden = !story.available || !story.relay;
+    take.hidden = !!story.openingOnly || !story.available || !story.relay;
     const destination = 'wf.html?project=' + encodeURIComponent(story.id);
     const discussion = byId('visitDiscussion');
     discussion.hidden = !take.hidden;
     if (take.hidden) {
+      discussion.textContent = story.openingOnly ? '去站内读后续 →' : '站内讨论 →';
       discussion.href = destination;
       return;
     }
@@ -488,7 +489,7 @@
   function updateCredits(story) {
     byId('bookInfo').textContent = [issueLabel(story), story.sample ? '本机样篇' : '', stateLabel(story),
       story.lines.length > 1 ? story.lines.length + ' 笔' : ''].filter(Boolean).join(' · ');
-    byId('relayInvite').hidden = story.issue !== 1 || !story.available || story.lines.length !== 1;
+    byId('relayInvite').hidden = !!story.openingOnly || story.issue !== 1 || !story.available || story.lines.length !== 1;
   }
   function readPage(story) {
     activeStory = story;

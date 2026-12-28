@@ -14,6 +14,8 @@ function readingPermission(db, project, lines, account) {
   ])).digest('hex');
   const grants = db.prepare('SELECT author_id, byline FROM public_reading_consents WHERE project_id = ?').all(project.id);
   const mine = grants.find(row => row.author_id === account);
+  const retained = db.prepare('SELECT author_id, byline FROM retained_openings WHERE project_id = ?').get(project.id);
+  const published = Boolean(db.prepare('SELECT 1 FROM public_reading_stories WHERE id = ?').get(project.id));
   const eligible = Boolean(project.creator_id && lines[0]?.seq === 1 &&
     lines[0].author_id === project.creator_id &&
     !db.prepare(`SELECT 1 FROM continuations c
@@ -21,7 +23,9 @@ function readingPermission(db, project, lines, account) {
       WHERE c.project_id = ? AND u.id IS NULL LIMIT 1`).get(project.id));
   return {
     version, eligible, agreed: grants.length, total: authors.size, byline: mine?.byline || '',
-    published: Boolean(db.prepare('SELECT 1 FROM public_reading_stories WHERE id = ?').get(project.id)),
+    published,
+    ...(retained && !published ? { openingOnly: true } : {}),
+    ...(retained?.author_id === account ? { retainedByline: retained.byline } : {}),
   };
 }
 
@@ -29,12 +33,12 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const { db, requireAuth, requireSession, requireAdmin, writingWriteLimiter, writeAudit, writerLockTimeoutHours } = ctx;
   const pageSize = 20;
   const photoKeys = new Set(['angler', 'bench', 'cape', 'gate', 'window', 'cat']);
-  const catalogue = `SELECT s.*, f.photo, CASE WHEN s.featured THEN p.relay_issue END AS issue,
+  const catalogue = `SELECT s.*, CASE WHEN s.featured THEN p.relay_issue END AS issue,
       CASE WHEN s.featured AND p.is_pinned = 1 THEN p.relay_issue END AS spotlight
-    FROM public_reading_stories s JOIN projects p ON p.id = s.id
-    LEFT JOIN public_reading_features f ON f.project_id = s.id`;
-  const summary = ({ id, title, status, available, featured, photo, issue, spotlight }) => ({
+    FROM public_reading_editions s JOIN projects p ON p.id = s.id`;
+  const summary = ({ id, title, status, available, featured, photo, issue, spotlight, opening_id }) => ({
     id, title, status, available: Boolean(available), featured: Boolean(featured), sample: sampleIds.has(id),
+    ...(opening_id ? { openingOnly: true } : {}),
     ...(issue ? { issue, spotlight: Boolean(spotlight) } : {}),
     ...(photo ? { photo } : {}),
   });
@@ -43,7 +47,7 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const matching = `SELECT * FROM (${catalogue}) AS story
     WHERE (@filter = 'all' OR (@filter = 'open' AND available = 1) OR (@filter = 'ended' AND status = 'completed'))
       AND (@q = '' OR instr(lower(title), lower(@q)) > 0 OR EXISTS (
-        SELECT 1 FROM public_reading_consents r WHERE r.project_id = story.id
+        SELECT 1 FROM public_reading_lines r WHERE r.project_id = story.id
           AND instr(lower(r.byline), lower(@q)) > 0))`;
   function selection({ filter = 'all', q = '' }) {
     if (!['all', 'open', 'ended'].includes(filter) || typeof q !== 'string' ||
@@ -58,12 +62,11 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       FROM (${matching}) WHERE @picks = 0 OR featured = 1
       ORDER BY spotlight DESC, position DESC, id LIMIT @limit OFFSET @offset
     )
-    SELECT p.id, p.title, p.status, p.available, p.featured, p.photo, p.issue, p.spotlight, r.byline, COUNT(*) AS lines,
+    SELECT p.id, p.title, p.status, p.available, p.featured, p.photo, p.issue, p.spotlight, p.opening_id, c.byline, COUNT(*) AS lines,
            MAX(CASE WHEN c.seq = 1 AND @picks THEN c.content END) AS content,
            MAX(CASE WHEN c.seq = 1 THEN substr(c.content, 1, 96) END) AS excerpt,
            MAX(CASE WHEN c.seq = 1 THEN c.ai_assisted END) AS ai
-    FROM page p JOIN continuations c ON c.project_id = p.id
-    JOIN public_reading_consents r ON r.project_id = p.id AND r.author_id = c.author_id
+    FROM page p JOIN public_reading_lines c ON c.project_id = p.id
     GROUP BY p.id, c.author_id
     ORDER BY p.spotlight DESC, p.position DESC, p.id, MIN(c.seq)`);
   app.get('/wf/api/public/stories', (req, res) => {
@@ -93,11 +96,9 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     res.json({ stories, hasMore: false });
   });
 
-  // Both decisions are necessary for a public invitation. An administrative pin
-  // alone (or an ink boost) must never publish a private or unselected story.
-  const invitation = db.prepare(`SELECT s.*, c.ai_assisted, substr(c.content,1,96) AS excerpt, r.byline
-    FROM (${catalogue}) s JOIN continuations c ON c.project_id=s.id AND c.seq=1
-    JOIN public_reading_consents r ON r.project_id = s.id AND r.author_id = c.author_id
+  // A pin alone never publishes a private or unselected edition.
+  const invitation = db.prepare(`SELECT s.*, c.ai_assisted, substr(c.content,1,96) AS excerpt, c.byline
+    FROM (${catalogue}) s JOIN public_reading_lines c ON c.project_id=s.id AND c.seq=1
     WHERE s.spotlight IS NOT NULL ORDER BY s.spotlight DESC LIMIT 1`);
   app.get('/wf/api/public/spotlight', (_req, res) => {
     const row = invitation.get();
@@ -113,12 +114,11 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       WHERE id <> @omit
       ORDER BY (id = @except), random() LIMIT 1
     )
-    SELECT p.id, p.title, p.status, p.available, p.featured, p.total,
-           c.seq, c.ai_assisted AS ai, r.byline, substr(c.content, 1, 97) AS excerpt
-    FROM choice p JOIN continuations c ON c.project_id = p.id
-    JOIN public_reading_consents r ON r.project_id = p.id AND r.author_id = c.author_id
+    SELECT p.id, p.title, p.status, p.available, p.featured, p.total, p.opening_id,
+           c.seq, c.ai_assisted AS ai, c.byline, substr(c.content, 1, 97) AS excerpt
+    FROM choice p JOIN public_reading_lines c ON c.project_id = p.id
     WHERE c.seq = CASE WHEN @filter = 'open' THEN
-      (SELECT MAX(last.seq) FROM continuations last WHERE last.project_id = p.id)
+      (SELECT MAX(last.seq) FROM public_reading_lines last WHERE last.project_id = p.id)
       ELSE 1 END`);
   app.get('/wf/api/public/encounter', (req, res) => {
     const criteria = selection(req.query);
@@ -140,15 +140,13 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
 
   // The grant check and body must share a snapshot. Never consult profiles,
   // return login names, or fall back to a member-only project when unavailable.
-  const anotherStory = db.prepare(`SELECT id FROM public_reading_stories
+  const anotherStory = db.prepare(`SELECT id FROM public_reading_editions
     WHERE id <> ? ORDER BY random() LIMIT 1`).pluck();
   const readStory = db.transaction((id, withNext) => {
     const story = db.prepare(catalogue + ' WHERE s.id = ?').get(id);
     if (!story) return null;
-    const lines = db.prepare(`SELECT c.seq, c.content, c.created_at AS createdAt, r.byline, c.ai_assisted
-      FROM continuations c JOIN public_reading_consents r
-        ON r.project_id = c.project_id AND r.author_id = c.author_id
-      WHERE c.project_id = ? ORDER BY c.seq`).all(id);
+    const lines = db.prepare(`SELECT seq, content, created_at AS createdAt, byline, ai_assisted
+      FROM public_reading_lines WHERE project_id = ? ORDER BY seq`).all(id);
     const relay = story.available ? { relay: { timeoutHours: writerLockTimeoutHours, limit: MAX_CONTINUATION_LENGTH } } : {};
     const next = withNext ? { nextId: anotherStory.get(id) || null } : {};
     return { ...summary(story), ...relay, ...next, lines: lines.map(({ ai_assisted, ...line }) =>
@@ -163,7 +161,12 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const selectStory = db.transaction((id, editor, featured, photo) => {
     const current = db.prepare(catalogue + ' WHERE s.id = ?').get(id);
     if (!current) return null;
-    if (!featured && current.featured) {
+    if (current.opening_id) {
+      const date = featured ? current.featuredAt || nowIso() : null;
+      db.prepare('UPDATE retained_openings SET selected_at = ?, photo = ? WHERE project_id = ?')
+        .run(date, featured ? photo ?? current.photo : null, id);
+      writeAudit(editor, 'select_retained_opening', 'project', id, { featured, photo });
+    } else if (!featured && current.featured) {
       db.prepare('DELETE FROM public_reading_features WHERE project_id = ?').run(id);
       writeAudit(editor, 'unfeature_story', 'project', id, {});
     } else if (featured && !current.featured) {
@@ -174,6 +177,12 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       // Keep the original selection timestamp and editor when changing the photograph.
       db.prepare('UPDATE public_reading_features SET photo = ? WHERE project_id = ?').run(photo, id);
       writeAudit(editor, 'feature_story_photo', 'project', id, { photo });
+    }
+    if (!current.opening_id) {
+      // Editorial withdrawal also applies to the separate opening. A new
+      // full edition must not promote itself after the original was removed.
+      if (!featured) db.prepare('UPDATE retained_openings SET selected_at = NULL, photo = NULL WHERE project_id = ?').run(id);
+      else if (photo) db.prepare('UPDATE retained_openings SET photo = ? WHERE project_id = ? AND selected_at IS NOT NULL').run(photo, id);
     }
     const selected = featured && (photo ?? current.photo);
     return selected ? { featured, photo: selected } : { featured };
@@ -226,6 +235,7 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(project_id, author_id) DO NOTHING`).run(id, account, byline.trim(), nowIso());
     } else if (approve === false) {
+      db.prepare('DELETE FROM retained_openings WHERE project_id = ? AND author_id = ?').run(id, account);
       db.prepare('DELETE FROM public_reading_consents WHERE project_id = ? AND author_id = ?').run(id, account);
     } else {
       return { status: 400, error: '请明确选择是否授权' };

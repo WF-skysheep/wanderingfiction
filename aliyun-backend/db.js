@@ -83,6 +83,7 @@ function runMigrations(db) {
   if (!db.prepare('PRAGMA table_info(projects)').all().some(c => c.name === 'relay_issue')) {
     db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '007_relay_issue.sql'), 'utf8'));
   }
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '008_retained_opening.sql'), 'utf8'));
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`

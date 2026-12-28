@@ -355,6 +355,8 @@ test('旧 004 库仅为仍精选的原样篇补图，保留顺序、撤下、撤
     DELETE FROM public_reading_features WHERE project_id IN ('preview-music', 'preview-flat');
     DELETE FROM public_reading_features WHERE project_id = 'preview-key';
     DELETE FROM public_reading_consents WHERE project_id = 'preview-comb' AND author_id = 'preview-writer';
+    DROP VIEW public_reading_lines;
+    DROP VIEW public_reading_editions;
     ALTER TABLE public_reading_features DROP COLUMN photo;`);
   const grants = () => db.prepare('SELECT * FROM public_reading_consents ORDER BY project_id, author_id').all();
   const remaining = grants();
@@ -508,4 +510,118 @@ test('站方原刊与首评只刊发一次，优先于已有置顶，授权撤�
   assert.equal((await plaza())[0].id, id);
   assert.equal(publish(), false, '不因重启或重复执行恢复撤回的授权');
   assert.deepEqual(db.prepare('SELECT id,pinned_at FROM projects WHERE is_pinned=1 AND id<>? ORDER BY pinned_at').all(id), original);
+});
+
+test('单独保留首期只公开第一笔，续写、局部同意、搜索、撤回和重启不能扩大权限', async t => {
+  const { publishIssue, retainOpening } = require('./first-issue');
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  runMigrations(db);
+  const server = createApp({ db, aiProvider: { name: 'test' }, requireEmailBinding: false,
+    requireRegisterEmail: false }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); db.close(); });
+  const base = 'http://127.0.0.1:' + server.address().port + '/wf/api/';
+  const request = async (path, cookie, data, status = 200) => {
+    const response = await fetch(base + path, {
+      method: data ? 'POST' : 'GET',
+      headers: { ...(cookie ? { cookie } : {}), 'Content-Type': 'application/json' },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+    const body = await response.json();
+    assert.equal(response.status, status, path + ' ' + JSON.stringify(body));
+    return path === 'auth/login' ? response.headers.get('set-cookie').split(';')[0] : body;
+  };
+  const account = async username => {
+    const fields = { username, password: require('node:crypto').randomUUID() };
+    await request('auth/register', null, fields);
+    return request('auth/login', null, fields);
+  };
+  const id = 'wf-xhs-01', route = 'projects/' + id, url = 'public/stories/' + id;
+  const editor = 'issue_author';
+  const owner = await account(editor), other = await account('another_writer');
+  db.prepare("UPDATE users SET role='admin' WHERE username=?").run(editor);
+  const article = { name: '正好相反', opening: '隔离库第一笔。', comment: '不公开的评论。', question: '谁呢？' };
+  const original = () => retainOpening(db, article, { editor });
+  assert.equal(original(), false);
+  assert.ok(publishIssue(db, article, { editor }));
+  const before = await request(url);
+  assert.equal(retainOpening(db, { ...article, opening: '其他稿' }, { editor }), false);
+  assert.equal(retainOpening(db, article, { editor: 'another_writer' }), false);
+  assert.ok(original());
+  assert.equal(original(), false);
+  runMigrations(db);
+  assert.deepEqual(await request(url), before, '无人续写时公开版完全不变');
+  const permission = async user => (await request(route, user)).project.publicReading;
+  const sign = async (user, byline) => request(route + '/public-reading', user,
+    { approve: true, byline, version: (await permission(user)).version });
+  const revoke = user => request(route + '/public-reading', user, { approve: false });
+  assert.equal((await permission(owner)).retainedByline, 'WF 流浪小说');
+  // Exercise irreversible changes inside disposable SQLite savepoints.
+  for (const sql of [
+    "UPDATE projects SET name='新名' WHERE id='wf-xhs-01'",
+    "UPDATE continuations SET content='别的开篇' WHERE seq=1",
+    "UPDATE users SET deleted_at='2026-01-01' WHERE username='issue_author'",
+    "DELETE FROM continuations WHERE seq=1",
+    "DELETE FROM projects WHERE id='wf-xhs-01'",
+  ]) {
+    db.exec('SAVEPOINT edit');
+    db.exec(sql);
+    assert.equal(db.prepare('SELECT count(*) n FROM retained_openings').get().n, 0, sql);
+    assert.equal(db.prepare('SELECT count(*) n FROM public_reading_editions').get().n, 0, sql);
+    db.exec('ROLLBACK TO edit; RELEASE edit');
+  }
+  await request(route + '/claim', other, {});
+  await request(route + '/continue', other, { content: '隐去第二笔。' });
+  await request(route + '/claim', owner, {});
+  await request(route + '/continue', owner, { content: '隐去同一作者的第三笔。' });
+  assert.equal((await permission(owner)).agreed, 0);
+  assert.equal((await permission(other)).retainedByline, undefined);
+  assert.equal((await sign(other, '暂未公开的笔名')).openingOnly, true);
+  const onlyFirst = async () => {
+    const page = await request(url + '?next=1');
+    assert.equal(page.openingOnly, true);
+    assert.equal(page.nextId, null);
+    assert.deepEqual(page.lines, before.lines);
+    for (const path of ['public/stories', 'public/stories?featured=1', 'public/stories?filter=open',
+      'public/spotlight', 'public/encounter', 'public/encounter?filter=open']) {
+      const result = await request(path);
+      const post = result.story || result.stories[0];
+      assert.equal(post.openingOnly, true, path);
+      assert.equal(post.excerpt, article.opening);
+      if (result.stories) {
+        assert.equal(result.stories.length, 1);
+        assert.deepEqual(post.bylines, ['WF 流浪小说']);
+        assert.equal(post.lineCount, 1);
+        assert.equal(post.authorCount, 1);
+      }
+      assert.doesNotMatch(JSON.stringify(result), /隐去|暂未公开|不公开的评论|another_writer|issue_author/);
+    }
+    assert.deepEqual((await request('public/stories?q=暂未公开')).stories, []);
+    assert.equal((await request('public/encounter?q=暂未公开')).story, null);
+  };
+  await onlyFirst();
+  await revoke(other);
+  await onlyFirst();
+  await request('admin/featured/' + id, owner, { featured: false });
+  assert.equal((await request('public/spotlight')).story, null);
+  assert.equal((await request(url)).openingOnly, true);
+  await request('admin/featured/' + id, owner, { featured: true, photo: 'cape' });
+  assert.equal((await request('public/spotlight')).story.photo, 'cape');
+  assert.equal((await sign(owner, '新版署名')).published, false);
+  await onlyFirst();
+  assert.equal((await sign(other, '新作者')).published, true);
+  assert.equal((await request(url)).lines.length, 3);
+  assert.equal((await request(url)).featured, false, '全票通过不会自动精选新全文');
+  await revoke(other);
+  await onlyFirst();
+  await revoke(owner);
+  runMigrations(db);
+  assert.equal(original(), false);
+  assert.equal((await request('public/spotlight')).story, null);
+  assert.deepEqual((await request('public/stories')).stories, []);
+  await request(url, null, null, 404);
+  assert.equal((await request(route, other)).project.continuations.length, 3);
+  assert.equal((await request(route, other)).project.isPinned, true);
+  assert.equal(db.pragma('foreign_key_check').length, 0);
 });

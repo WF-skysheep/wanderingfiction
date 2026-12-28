@@ -1483,6 +1483,7 @@ async function exercise(today, admin) {
   check(!visible('#fragment') && !q('#sentence').textContent, '只有置顶作品时，主页不再重复摘录这篇故事');
   await post('auth/login', admin);
   await post('admin/projects/' + edition.projectId + '/unpin', {});
+  await post('admin/featured/' + edition.projectId + '/issue', { issue: null });
   await post('auth/logout', {});
   await new Promise(resolve => { frame.onload = resolve; frame.contentWindow.location.reload(); });
   await until(() => visible('#fragmentLink'), '站内主页显示已授权的故事摘选');
@@ -1559,6 +1560,33 @@ async function exercise(today, admin) {
   q('#chapterLinks [data-line="2"]').click();
   check(!visible('#chapterLinks') && doc().activeElement === q('#bookLines section:last-child') &&
     q('#bookLines section:last-child').getBoundingClientRect().top >= 44, '目录跳转不被悬停栏遮挡');
+
+  check((await fetch('/seed-issue', { method: 'POST' })).ok, '隔离首期已就绪');
+  await post('auth/login', account);
+  await post('projects/wf-xhs-01/claim', {});
+  await post('projects/wf-xhs-01/continue', { content: '测试续写不能公开。' });
+  await load('wf.html?project=wf-xhs-01', '.js-reading-toggle');
+  q('.js-reading-toggle').click();
+  check(q('.js-reading-toggle').textContent.includes('仅开篇公开') && visible('.js-reading-byline') &&
+    !q('.js-reading-decision[data-revoke]'), '接笔者只能为自己决定新版授权');
+  await post('auth/logout', {});
+  await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
+  await until(() => visible('#readOn') && q('#readOn').textContent.includes('阅读开篇'), '封面区分开篇与全文');
+  q('#readOn').click();
+  await until(() => visible('#visitDiscussion') && q('#bookInfo').textContent.includes('开篇'), '打开保留的开篇');
+  check(q('#visitDiscussion').textContent.includes('去站内读后续') &&
+    q('#visitDiscussion').href.endsWith('wf.html?project=wf-xhs-01') && !visible('#takePen') &&
+    !visible('#relayInvite') && q('#bookLines').textContent.includes('原刊开篇') &&
+    !doc().body.textContent.includes('测试续写') && !calls('projects/wf-xhs-01'), '公开页不请求或展示站内续写');
+  await post('auth/login', admin);
+  await load('wf.html?project=wf-xhs-01', '.js-reading-toggle');
+  q('.js-reading-toggle').click();
+  check(visible('.js-reading-byline') && visible('.js-reading-decision[data-revoke]'), '保留开篇可单独撤回');
+  q('.js-reading-decision[data-revoke]').click();
+  await until(() => !q('.js-reading-decision[data-revoke]') && !visible('.public-reading a'), '撤回不要求填写新版笔名');
+  await post('auth/logout', {});
+  await load('shelf.html?story=wf-xhs-01', '#bookStatus a');
+  check(!q('#bookLines').textContent && !visible('#paper'), '撤回后原链接不保留任何正文');
 }
 
 async function main() {
@@ -1595,6 +1623,12 @@ async function main() {
       db.prepare("UPDATE messages SET project_id='fixture_1', action='project' WHERE id='notice_20'").run();
     })();
     const app = express();
+    app.post('/seed-issue', (_, res) => {
+      const { publishIssue, retainOpening } = require('./first-issue');
+      const article = { name: '正好相反', opening: '原刊开篇。', question: '接下来呢？', comment: '测试评论。' };
+      const editor = { editor: admin.username };
+      res.sendStatus(publishIssue(db, article, editor) && retainOpening(db, article, editor) ? 204 : 409);
+    });
     app.post('/notify-more-lines', (_, res) => {
       const addLine = db.prepare(`INSERT INTO continuations(id, project_id, author_id, content, seq, created_at)
         VALUES (?, 'fixture_1', 'admin_ui', ?, ?, ?)`);

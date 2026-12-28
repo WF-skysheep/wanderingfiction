@@ -89,7 +89,7 @@ async function main() {
     }
   }
   const coverHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
-  assert.ok(coverHtml.includes('edition.js?v=4') && coverHtml.includes('edition.css?v=3'));
+  assert.ok(coverHtml.includes('edition.js?v=5') && coverHtml.includes('edition.css?v=3'));
   assert.doesNotMatch(coverHtml, /home-header|site-account|site-assistant|site-notices|我的书房|练笔工坊|人生进度条|两碗饭|wf\.html/);
   assert.match(fs.readFileSync(path.join(siteRoot, 'edition.js'), 'utf8'), /public\/stories\?featured=1/);
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'shelf.html'), 'utf8');
@@ -101,9 +101,9 @@ async function main() {
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=65"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=79"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=80"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
-  assert.ok(homeHtml.includes('src="./home.js?v=5"'), '公开阅读与书架需明确脚本版本');
+  assert.ok(homeHtml.includes('src="./home.js?v=6"'), '公开阅读与书架需明确脚本版本');
   assert.ok(homeHtml.includes('id="openBook"') && homeHtml.includes('id="meet"') && homeHtml.includes('site-focus.js?v=2'));
   const homeStyles = fs.readFileSync(path.join(siteRoot, 'home.css'), 'utf8');
   assert.doesNotMatch(homeStyles, /\.pause::after/, '标题只渲染文字本身，避免双重逗号');

@@ -51,9 +51,44 @@ function publishIssue(db, article, { preview = false, editor }) {
   }).immediate();
 }
 
+// Independent permission for the unchanged, already-published original.
+// Refuse any different author, content, new edition, re-selection or retry
+// after revocation. This operation cannot create a story or publish a line.
+function retainOpening(db, article, { preview = false, editor }) {
+  const id = preview ? 'preview-xhs-01' : 'wf-xhs-01';
+  if (article.name !== '正好相反') return false;
+  return db.transaction(() => {
+    const previous = db.prepare("SELECT 1 FROM audit_logs WHERE action='retain_first_opening' AND target_id=?").get(id);
+    if (previous || db.prepare('SELECT 1 FROM retained_openings WHERE project_id=?').get(id)) return false;
+    const original = db.prepare(`SELECT p.creator_id AS author, r.byline, f.photo, f.selected_at
+      FROM public_reading_stories s JOIN projects p ON p.id=s.id
+      JOIN users u ON u.id=p.creator_id AND u.deleted_at IS NULL AND u.role='admin' AND u.username=@editor
+      JOIN public_reading_consents r ON r.project_id=p.id AND r.author_id=p.creator_id
+      JOIN public_reading_features f ON f.project_id=p.id AND f.selected_by=p.creator_id
+      JOIN continuations c ON c.project_id=p.id AND c.seq=1 AND c.author_id=p.creator_id
+      WHERE p.id=@id AND p.relay_issue=1 AND p.name=@name AND r.byline='WF 流浪小说'
+        AND c.id=@id || '-1' AND c.content=@opening AND c.created_at=p.created_at
+        AND r.agreed_at=p.created_at AND f.selected_at=p.created_at
+        AND NOT EXISTS (SELECT 1 FROM continuations WHERE project_id=p.id AND seq<>1)`)
+      .get({ editor, id, name: article.name, opening: article.opening });
+    if (!original || preview !== (original.author === 'preview-admin')) return false;
+    if (preview) {
+      if (!db.prepare("SELECT 1 FROM schema_migrations WHERE key='demo-relay-issue-01-v1'").get()) return false;
+    } else if (!db.prepare("SELECT 1 FROM audit_logs WHERE action='release_first_issue' AND target_id=? AND admin_id=?")
+      .get(id, original.author)) return false;
+    const now = nowIso();
+    db.prepare(`INSERT INTO retained_openings
+      (project_id,continuation_id,author_id,byline,agreed_at,selected_at,photo) VALUES(?,?,?,?,?,?,?)`)
+      .run(id, id + '-1', original.author, original.byline, now, original.selected_at, original.photo);
+    db.prepare("INSERT INTO audit_logs (id,admin_id,action,target_type,target_id,details,created_at) VALUES(?,?,'retain_first_opening','project',?,?,?)")
+      .run(randomUUID(), original.author, id, JSON.stringify({ via: preview ? 'preview' : 'operator-cli', issue: 1, seq: 1 }), now);
+    return true;
+  }).immediate();
+}
+
 if (require.main === module) {
   const [, , operation, dbPath, editor] = process.argv;
-  if (operation !== '--publish-first-issue' || !dbPath || !editor || process.stdin.isTTY) {
+  if (!['--publish-first-issue', '--retain-opening'].includes(operation) || !dbPath || !editor || process.stdin.isTTY) {
     throw Error('需指定正式库、站方编辑账号和已获准发布的第一期文案。');
   }
   const article = readIssue(require('node:fs').readFileSync(0, 'utf8'));
@@ -61,9 +96,14 @@ if (require.main === module) {
   const db = new (require('better-sqlite3'))(dbPath, { fileMustExist: true });
   try {
     db.pragma('foreign_keys = ON');
-    if (!publishIssue(db, article, { editor })) throw Error('请核对编辑身份、期号或已有作品。原作品未改动。');
-    console.log('已发布《' + article.name + '》 · wf-xhs-01');
+    if (operation === '--retain-opening') {
+      if (!retainOpening(db, article, { editor })) throw Error('没有匹配到未变更的首期原刊，未增加授权。');
+      console.log('已单独保留第一期开篇，原作与全文授权未改动。');
+    } else {
+      if (!publishIssue(db, article, { editor })) throw Error('请核对编辑身份、期号或已有作品。原作品未改动。');
+      console.log('已发布《' + article.name + '》 · wf-xhs-01');
+    }
   } finally { db.close(); }
 }
 
-module.exports = { readIssue, publishIssue };
+module.exports = { readIssue, publishIssue, retainOpening };

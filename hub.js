@@ -53,7 +53,7 @@
       invitation.querySelector('strong').textContent = story.title;
       const line = story.excerpt.split('\n').filter(Boolean).at(-1) || '';
       invitation.querySelector('.issue-line').textContent = line + '　— ' + story.byline + (story.ai ? ' · AI 辅助开篇' : '');
-      invitation.querySelector('.issue-go').textContent = story.available ? '读完接笔 ↗' : '读故事 ↗';
+      invitation.querySelector('.issue-go').textContent = story.openingOnly ? '读开篇 ↗' : story.available ? '读完接笔 ↗' : '读故事 ↗';
       if (story.issue === 1) {
         art.alt = '一把钥匙，AI 插图';
         art.onerror = () => { art.hidden = true; };

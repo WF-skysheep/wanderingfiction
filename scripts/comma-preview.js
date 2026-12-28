@@ -31,8 +31,11 @@ seed(db);
 require('./comma-preview/seed-things')(db, roles);
 const issueFile = path.join(dataRoot, 'issue-01.txt');
 if (fs.existsSync(issueFile) && fs.realpathSync(issueFile) === issueFile) {
-  const { readIssue, publishIssue } = require('./first-issue');
-  publishIssue(db, readIssue(fs.readFileSync(issueFile, 'utf8')), { preview: true, editor: roles.admin.name });
+  const { readIssue, publishIssue, retainOpening } = require('./first-issue');
+  const article = readIssue(fs.readFileSync(issueFile, 'utf8'));
+  const publisher = { preview: true, editor: roles.admin.name };
+  publishIssue(db, article, publisher);
+  retainOpening(db, article, publisher);
 }
 
 Object.assign(process.env, {

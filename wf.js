@@ -1218,64 +1218,69 @@ function segmentCredit(line) {
 // Authorization is a separate, per-author decision about this edition only.
 function renderPublicReading(id, permission, open = false) {
   if (!permission) return '';
-  const { agreed, total, eligible, published, byline } = permission;
-  const stateLabel = published ? '已公开' : !eligible ? '暂不可公开' :
+  const { agreed, total, eligible, published, byline, openingOnly, retainedByline } = permission;
+  const stateLabel = published ? '已公开' : openingOnly ? '仅开篇公开' : !eligible ? '暂不可公开' :
     agreed ? `${agreed} / ${total} 位作者同意` : '仅站内';
   return `<section class="public-reading" aria-label="公开阅读授权">
     <details${open ? ' open' : ''}>
       <summary class="js-reading-toggle">公开阅读 · ${stateLabel}</summary>
       <div id="readingConsent">
-        <p>所有执笔者同意后，访客可免登录阅读本版书名、全文、每段署名和日期，编辑可选登首页。草稿与讨论不会公开。</p>
-        <p>任一作者撤回授权，或作品改名、修订、增删段落后，公开页即下架。新版需重新征得所有作者同意。</p>
-        <p>出版、改编和广告须另谈用途、署名与报酬，分别征得同意。不授权仍能接力。</p>
-        ${!eligible ? '<p>有作者信息缺失，暂时无法公开。</p>' : ''}
+        ${openingOnly ? `<p>开篇已单独授权。新版全文已有 ${agreed} / ${total} 位作者同意。</p>` : ''}
+        <p>全体作者同意后，访客可读本版书名、全文、署名和日期，编辑可选登首页。草稿和讨论不公开。</p>
+        <p>有人撤回、改名或改稿（含续写），本版全文即下架。出版、改编、广告须另议署名和报酬，分别征得同意。</p>
+        ${retainedByline ? `<p>第一期开篇以「${escapeHtml(retainedByline)}」单独保留。撤回或改动开篇、书名后失效。</p>` : ''}
+        ${!eligible ? '<p>有作者信息缺失，暂时无法公开全文。</p>' : ''}
         ${byline ? `<p>我的公开署名　${escapeHtml(byline)}</p>
-          <button type="button" class="ghost js-reading-decision">撤回授权</button>` : eligible ? `
+          <button type="button" class="ghost js-reading-decision" data-revoke>${retainedByline ? '撤回开篇和全文授权' : '撤回授权'}</button>` : eligible ? `
           <div class="byline-actions">
             <label>公开署名 <input type="text" class="js-reading-byline" autocomplete="off" placeholder="填入你的笔名" required></label>
-            <button type="button" class="js-reading-decision">同意公开当前版本</button>
+            <button type="button" class="js-reading-decision">${openingOnly ? '同意公开新版全文' : '同意公开当前版本'}</button>
           </div>` : ''}
+        ${retainedByline && !byline ? '<button type="button" class="ghost js-reading-decision" data-revoke>撤回开篇授权</button>' : ''}
         <p role="status"></p>
       </div>
     </details>
-    ${published ? `<a href="./shelf.html?story=${encodeURIComponent(id)}">查看公开页 ↗</a>` : ''}
+    ${published || openingOnly ? `<a href="./shelf.html?story=${encodeURIComponent(id)}">查看公开页 ↗</a>` : ''}
   </section>`;
 }
 
 function bindPublicReading(card, project) {
   const section = card.querySelector('.public-reading');
   if (!section) return;
-  const decision = section.querySelector('.js-reading-decision');
-  if (!decision) return;
+  const choices = section.querySelectorAll('.js-reading-decision');
   const input = section.querySelector('.js-reading-byline');
   const notice = section.querySelector('[role="status"]');
   const owner = state.user.id;
   async function decide(event) {
     event.preventDefault();
+    const decision = event.currentTarget;
     if (decision.disabled || state.user?.id !== owner || state.detail !== project) return;
+    const revoke = decision.hasAttribute('data-revoke');
     const byline = input?.value.trim();
-    if (input && (!byline || [...byline].length > 24)) {
+    if (!revoke && (!byline || [...byline].length > 24)) {
       notice.textContent = '请填写 1 至 24 字的公开署名。';
       input.focus();
       return;
     }
-    decision.disabled = true;
+    for (const button of choices) button.disabled = true;
     if (input) input.disabled = true;
     notice.textContent = '正在保存…';
     try {
       const result = await api('/projects/' + encodeURIComponent(project.id) + '/public-reading', {
         method: 'POST',
-        body: input ? { approve: true, byline, version: project.publicReading.version } : { approve: false },
+        body: revoke ? { approve: false } : { approve: true, byline, version: project.publicReading.version },
       });
       if (!section.isConnected || state.detail !== project || state.user?.id !== owner) return;
       project.publicReading = result;
       section.outerHTML = renderPublicReading(project.id, result, true);
       bindPublicReading(card, project);
       card.querySelector('.js-reading-toggle').focus({ preventScroll: true });
-      toast(!input ? '已撤回，访客无法阅读此版' : result.published ? '已开放访客阅读' : '已同意，等待其他作者确认');
+      toast(revoke ? (result.openingOnly ? '已撤回，访客只能读到开篇' : '已撤回，访客无法阅读此版') :
+        result.published ? '已开放访客阅读' : '已同意，等待其他作者确认');
     } catch (error) {
       notice.textContent = userErrorMessage(error);
-      if (error.status === 409 && input) {
+      if (error.status === 409 && !revoke) {
+        for (const button of choices) if (button.hasAttribute('data-revoke')) button.disabled = false;
         const refresh = document.createElement('button');
         refresh.type = 'button';
         refresh.className = 'ghost';
@@ -1283,12 +1288,12 @@ function bindPublicReading(card, project) {
         refresh.onclick = () => selectProjectById(project.id);
         notice.append(' ', refresh);
       } else {
-        decision.disabled = false;
+        for (const button of choices) button.disabled = false;
         if (input) input.disabled = false;
       }
     }
   }
-  decision.onclick = decide;
+  for (const button of choices) button.onclick = decide;
 }
 
 function renderProjectDetail(p) {
