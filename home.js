@@ -9,6 +9,7 @@
   const currentId = () => new URL(location.href).searchParams.get('story');
   let bookId = currentId();
   const reader = byId('openBook');
+  const focusButton = reader.querySelector('[data-focus]');
   const catalogue = byId('catalogue');
   const shelf = byId('meet');
   const plates = shelf.querySelector('.plates');
@@ -28,6 +29,8 @@
   const issueLabel = item => item.issue ? '小红书第 ' + String(item.issue).padStart(2, '0') + ' 期' : '';
   const query = byId('shelfQuery');
   const clearQuery = byId('shelfClear');
+  const tools = byId('shelfTools');
+  const toggleSearch = byId('shelfToggle');
   const chance = byId('chance');
   let filter = 'all', phrase = '', shelfPass = 0;
   let cursor = 0;
@@ -40,6 +43,19 @@
     });
     if (!res.ok) throw Object.assign(new Error('读取失败'), { status: res.status });
     return res.json();
+  }
+  // Never give away the whole turn of a short story in its link. Keep
+  // terminal punctuation and any closing quote with the sentence.
+  function teaser(text) {
+    const chars = Array.from(text.trim());
+    let end = 0;
+    for (let i = 0; i < Math.min(chars.length, 42); i++) {
+      if (!/[。！？!?]/u.test(chars[i])) continue;
+      end = i + 1;
+      while (end < chars.length && /[。！？!?」』”’）]/u.test(chars[end])) end++;
+      if (end >= 12) break;
+    }
+    return end ? chars.slice(0, end).join('') : chars.slice(0, 40).join('') + (chars.length > 40 ? '…' : '');
   }
   function card(item) {
     const link = document.createElement('a');
@@ -69,7 +85,7 @@
     }
     const title = make('strong', item.title);
     if (item.spotlight) title.append(make('em', '置顶'));
-    link.append(title, make('span', item.excerpt),
+    link.append(title, make('span', teaser(item.excerpt)),
       make('small', [issueLabel(item), item.sample ? '样篇' : '', item.ai ? 'AI 辅助开篇' : '', stateLabel(item),
         item.bylines.slice(0, 2).join('、') + (item.authorCount > 2 ? ' 等' : '')].filter(Boolean).join(' · ')));
     return link;
@@ -151,8 +167,30 @@
     filter = next;
     phrase = query.value.trim();
     clearQuery.hidden = !phrase;
+    toggleSearch.textContent = tools.hidden ? '查找' : phrase || filter !== 'all' ? '重置' : '收起';
     restartShelf();
   }
+  function closeSearch() {
+    tools.hidden = true;
+    toggleSearch.setAttribute('aria-expanded', 'false');
+    toggleSearch.textContent = '查找';
+    query.value = '';
+    clearQuery.hidden = true;
+    if (phrase || filter !== 'all') search('all');
+    toggleSearch.focus({ preventScroll: true });
+  }
+  toggleSearch.onclick = () => {
+    if (!tools.hidden) return closeSearch();
+    tools.hidden = false;
+    toggleSearch.setAttribute('aria-expanded', 'true');
+    toggleSearch.textContent = '收起';
+    query.focus({ preventScroll: true });
+  };
+  tools.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    event.preventDefault();
+    closeSearch();
+  });
   byId('shelfSearch').onsubmit = event => { event.preventDefault(); search(); };
   clearQuery.onclick = () => { query.value = ''; search(); query.focus(); };
   query.oninput = () => {
@@ -275,7 +313,7 @@
     const restore = readingAnchor();
     if (restore) requestAnimationFrame(restore);
   };
-  reader.querySelector('[data-focus]').addEventListener('click', followFocus, true);
+  focusButton.addEventListener('click', followFocus, true);
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape' && reader.classList.contains('wf-focused')) followFocus();
   }, true);
@@ -432,6 +470,7 @@
     if (open && control === index && !panel.childElementCount) buildIndex(panel);
     panel.hidden = !open;
     control.setAttribute('aria-expanded', String(open));
+    if (control === take) take.textContent = open ? '收起接笔规则' : '看看接笔规则';
     if (open) panel.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
   for (const control of [take, index]) {
@@ -498,6 +537,13 @@
     byId('bookStatus').textContent = '';
     document.title = story.title + ' · 流浪小说';
     byId('bookName').textContent = story.title;
+    focusButton.hidden = byId('bookSize').hidden = false;
+    byId('bookNames').hidden = story.lines.length < 2;
+    if (story.lines.length < 2) {
+      reader.removeAttribute('data-hide-names');
+      byId('bookNames').textContent = '收起署名';
+      byId('bookNames').setAttribute('aria-pressed', 'true');
+    }
 
     updateCredits(story);
     lines.replaceChildren(...story.lines.map(line => {
@@ -571,6 +617,7 @@
     reader.hidden = catalogue.hidden = true;
     document.title = '公开书架 · 流浪小说';
     byId('paper').hidden = true;
+    focusButton.hidden = byId('bookSize').hidden = true;
     byId('chapterLinks').replaceChildren();
     byId('bookInfo').textContent = '';
     byId('bookStatus').textContent = '';

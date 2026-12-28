@@ -348,16 +348,19 @@ async function exercise(today, admin) {
   doc().documentElement.dataset.appearance = initialTheme;
   check(q('.cf-seal') && getComputedStyle(q('.cf-seal')).maskImage.includes('wf-book-seal.svg'), '圆印用于正式落款');
   check([...doc().querySelectorAll('.home-nav a')].map(a => a.textContent).join('|') === '流浪小说|创造|相遇|生活', '空间导航');
-  const entries = [...doc().querySelectorAll('.ways a')];
+  const entries = [...doc().querySelectorAll('.shelf-more a')];
+  check(entries.length === 5, '书架保留三个写作入口、无用之物和接力广场');
   for (const [w, h] of [[320, 568], [390, 844], [568, 320], [667, 375], [844, 390], [1440, 900]]) {
     frame.width = w;
     frame.height = h;
     await until(() => frame.contentWindow.innerWidth === w, '等待首页视口变化');
     checkMasthead();
-    check(entries.every(link => {
-      const rect = link.getBoundingClientRect();
-      return rect.left >= 0 && rect.right <= w && rect.height >= 44;
-    }) && doc().documentElement.scrollWidth <= w, w + ' × ' + h + ' 书架下方入口不溢出且可点');
+    for (const link of entries) {
+      const { left, right, height } = link.getBoundingClientRect();
+      check(left >= 0 && right <= w && height >= 44, w + ' × ' + h + ' 书架下方入口 ' +
+        link.textContent + ' 边界或触控范围异常 ' + [left, right, height]);
+    }
+    check(doc().documentElement.scrollWidth <= w, w + ' × ' + h + ' 书架横向溢出 ' + doc().documentElement.scrollWidth);
     check(visible('.home-brand-mark') && visible('.cf-jump') && getComputedStyle(q('.home-brand-mark')).maskImage.includes('wf-comma.svg'),
       '首页保留逗号和全部入口');
     check(!q('.entry-notices').open && !q('.cf-index').open, '不强制参与或显示私人内容');
@@ -1385,6 +1388,7 @@ async function exercise(today, admin) {
     !visible('#staffPick') && !visible('#photoDesk'), '访客看到全文与逐笔署名');
   check(!visible('#catalogue') && !visible('#shelfSearch') && !calls('public/stories') &&
     calls('public/stories/' + edition.projectId) === 1 && !visible('#otherBook'), '短篇直达只读取一篇，不再加载书架或重复推荐');
+  check(!visible('#bookNames') && visible('#bookLines .author'), '一笔短篇保留署名，不重复显示开关');
   check(!visible('#relayRules') && visible('#takePen'), '读者可选择是否了解接力规则');
   q('#takePen').click();
   check(visible('#relayRules') && q('#relayRules').textContent.includes('用户名') &&
@@ -1397,6 +1401,11 @@ async function exercise(today, admin) {
   await until(() => visible('.plates em') && !visible('#openBook'), '从精选进入的文章可回公开书架');
   check(!visible('#chance') && q('.plates a').getBoundingClientRect().width >= .95 * q('.plates').clientWidth,
     '仅一篇时占用整行，不提供无意义的随机跳转');
+  check(visible('#shelfToggle') && !visible('#shelfTools') && !q('.plates a').textContent.includes('站台上'),
+    '书架初见只展示作品，节选停在句末');
+  q('#shelfToggle').click();
+  check(visible('#shelfSearch') && visible('[data-filter=all]') && doc().activeElement === q('#shelfQuery'),
+    '展开查找时输入框获得焦点');
   q('#shelfQuery').value = '不会匹配的笔名';
   q('#shelfSearch button[type=submit]').click();
   await until(() => q('.shelf-status').textContent.includes('没找到'), '按公开署名查找空结果');
@@ -1411,12 +1420,14 @@ async function exercise(today, admin) {
   q('#shelfBack').click();
   await until(() => visible('.plates a') && doc().activeElement === q('.plates a'), '回到原来选中的作品');
   check(q('#shelfQuery').value === '等车的人' && q('[data-filter=open]').getAttribute('aria-pressed') === 'true' &&
-    !q('#bookLines').textContent && !q('#bookName').textContent, '恢复署名和筛选，不留上次的全文');
+    visible('#shelfTools') && !q('#bookLines').textContent && !q('#bookName').textContent, '恢复署名和筛选，不留上次的全文');
   q('[data-filter=ended]').click();
   q('#shelfClear').click();
   await until(() => q('.shelf-status').textContent.includes('还没有完结篇'), '清空后保留完结筛选');
-  q('[data-filter=all]').click();
-  await until(() => visible('.plates a'), '恢复书架');
+  check(q('#shelfToggle').textContent === '重置', '筛选中提示重置');
+  q('#shelfToggle').click();
+  await until(() => visible('.plates a') && !visible('#shelfTools') && doc().activeElement === q('#shelfToggle'),
+    '重置恢复完整书架并收起筛选');
   q('.plates a').click();
   await until(() => visible('#bookLines .passage + .passage p'), '回到作品继续阅读');
   q('#bookLines .passage + .passage p').click();
@@ -1513,7 +1524,7 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await load(publicPath, '#bookStatus a');
   check(q('#bookStatus a').href.endsWith('wf.html?project=' + edition.projectId) &&
-    !q('#bookLines').textContent && !visible('#paper') && !visible('#catalogue') &&
+    !q('#bookLines').textContent && !visible('#paper') && !visible('#catalogue') && !visible('#bookSize') && !visible('#openBook [data-focus]') &&
     !doc().body.textContent.includes('等车的人'), '旧链接仅提示进入站内，不透露标题或原文');
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
   await until(() => visible('#leaf') && visible('#print img.ready'), '没有精选时封面保留摄影');
@@ -1541,6 +1552,7 @@ async function exercise(today, admin) {
   await load('shelf.html?story=' + serial.projectId, '#bookIndex');
   await doc().fonts.ready;
   check(!q('#chapterLinks').childElementCount, '目录按需生成');
+  check(visible('#bookNames'), '多人接力仍可收起署名');
   const lineAnchor = doc().createRange();
   lineAnchor.setStart(q('#bookLines p').firstChild, 1700);
   lineAnchor.collapse(true);
@@ -1562,6 +1574,12 @@ async function exercise(today, admin) {
     q('#bookLines section:last-child').getBoundingClientRect().top >= 44, '目录跳转不被悬停栏遮挡');
 
   check((await fetch('/seed-issue', { method: 'POST' })).ok, '隔离首期已就绪');
+  await load('shelf.html', '#chance');
+  check(q('#chance').getBoundingClientRect().width >= 44 && q('#shelfToggle').offsetWidth >= 44 &&
+    q('#cfStories').getBoundingClientRect().height <= 48, '320 像素下两项查找操作和书架标题可在同一行');
+  q('#shelfToggle').click();
+  q('#shelfQuery').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  check(!visible('#shelfSearch') && doc().activeElement === q('#shelfToggle'), 'Esc 收起查找并恢复焦点');
   await post('auth/login', account);
   await post('projects/wf-xhs-01/claim', {});
   await post('projects/wf-xhs-01/continue', { content: '测试续写不能公开。' });

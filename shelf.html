@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma8">
+  <link rel="stylesheet" href="./home.css?v=comma9">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
@@ -62,8 +62,8 @@
     <section id="openBook" aria-label="公开阅读" hidden>
       <div class="book-line">
         <a href="./shelf.html" id="shelfBack">←　公开书架</a>
-        <button type="button" data-focus>专注</button>
-        <button type="button" id="bookSize">字号 · 中</button>
+        <button type="button" data-focus hidden>专注</button>
+        <button type="button" id="bookSize" hidden>字号 · 中</button>
       </div>
       <p role="status" id="bookStatus"></p>
       <div id="paper" hidden>
@@ -106,28 +106,38 @@
     </section>
     <div class="home-tail" id="catalogue" hidden>
       <section class="samples writing-banner" id="meet" aria-labelledby="cfStories">
-        <div class="split"><h1 id="cfStories" tabindex="-1">公开书架</h1><button type="button" id="chance" hidden>随便读一篇 <span aria-hidden="true">↗</span></button></div>
-        <form id="shelfSearch" role="search" aria-label="搜索公开作品">
-          <input id="shelfQuery" type="search" maxlength="80" placeholder="书名或公开署名" aria-label="书名或公开署名" autocomplete="off">
-          <button type="button" id="shelfClear" hidden>清空</button>
-          <button type="submit">查找</button>
-        </form>
-        <div class="shelf-tabs" role="group" aria-label="按作品状态筛选">
-          <button type="button" data-filter="all" aria-pressed="true">全部</button>
-          <button type="button" data-filter="open" aria-pressed="false">等人接笔</button>
-          <button type="button" data-filter="ended" aria-pressed="false">已完结</button>
-          <a href="./things.html">无用之物 <span aria-hidden="true">↗</span></a>
-          <a href="wf.html#plaza">接力广场 →</a>
+        <div class="shelf-title">
+          <h1 id="cfStories" tabindex="-1">公开书架</h1>
+          <button type="button" id="chance" hidden>随便读一篇 <span aria-hidden="true">↗</span></button>
+          <button type="button" id="shelfToggle" aria-controls="shelfTools" aria-expanded="false">查找</button>
+        </div>
+        <div id="shelfTools" hidden>
+          <form id="shelfSearch" role="search" aria-label="搜索公开作品">
+            <input id="shelfQuery" type="search" maxlength="80" placeholder="书名或公开署名" aria-label="书名或公开署名" autocomplete="off">
+            <button type="button" id="shelfClear" hidden>清空</button>
+            <button type="submit">查找</button>
+          </form>
+          <div class="shelf-tabs" role="group" aria-label="按作品状态筛选">
+            <button type="button" data-filter="all" aria-pressed="true">全部</button>
+            <button type="button" data-filter="open" aria-pressed="false">等人接笔</button>
+            <button type="button" data-filter="ended" aria-pressed="false">已完结</button>
+          </div>
         </div>
         <div class="plates"></div>
         <p class="shelf-status" role="status"></p>
         <button type="button" id="moreBooks" hidden>再看几篇</button>
       </section>
-      <nav class="ways" aria-label="在这里">
-        <a href="studio.html?new=1"><span>创造</span><strong>写一篇私稿</strong></a>
-        <a href="wf.html?openOpening=1"><span>相遇</span><strong>留个开头</strong></a>
-        <a href="studio.html?kind=journal"><span>生活</span><strong>记下今天</strong></a>
-      </nav>
+      <div class="shelf-more">
+        <nav class="ways" aria-label="写点什么">
+          <a href="studio.html?new=1">写一篇私稿</a>
+          <a href="wf.html?openOpening=1">留个开头</a>
+          <a href="studio.html?kind=journal">记下今天</a>
+        </nav>
+        <nav aria-label="继续逛逛">
+          <a href="./things.html">无用之物</a>
+          <a href="wf.html#plaza">接力广场</a>
+        </nav>
+      </div>
       <footer class="split colophon">
         <small><i class="cf-seal" aria-hidden="true"></i>Wandering Fiction</small>
         <button type="button" class="cf-book" aria-haspopup="dialog">我的书房 <span aria-hidden="true">↗</span></button>
@@ -141,7 +151,7 @@
     <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
   </main>
   <script defer src="./comma-shell.js?v=5"></script>
-  <script defer src="./home.js?v=6"></script>
+  <script defer src="./home.js?v=7"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>
 </html>
