@@ -1641,12 +1641,20 @@ async function exercise(today, admin) {
   await post('auth/login', admin);
   await post(issuePath + '/claim', {});
   localStorage.setItem('wf_public_font', '1');
-  await load(issueURL, '#trialText');
+  await load('1', '#trialText');
+  check(doc().URL === location.origin + '/1' && !visible('.entry-notices'), '短链原址直读，不弹站内提示');
   await until(() => visible('#trialNext') && q('#trialNext').textContent === '继续写作' &&
     q('#bookInfo').textContent.includes('你在执笔'), '本人再次打开公开页可回到已有稿件');
   check(!calls(issuePath + '/draft') && !calls(issuePath + '/start-writing'), '检查状态不读取账号草稿或自动领笔');
   await post('auth/logout', {});
-  await load(issueURL, '#trialText');
+  await load('1/?story=other&ref=xhs', '#trialText');
+  check(doc().URL.endsWith('/1/?story=other&ref=xhs') && q('#bookLines').textContent.includes('原刊开篇') &&
+    q('#shelfBack').href === location.origin + '/shelf.html' && q('.home-brand').href === location.origin + '/home.html' &&
+    !calls('public/stories/other'), '尾斜杠短链不被附带参数改写，资源和返回导航正常');
+  let copied = '';
+  Object.defineProperty(frame.contentWindow.navigator, 'clipboard', { value: { writeText: async href => { copied = href; } } });
+  q('#copyBook').click();
+  check(copied === location.origin + '/1', '第一期复制链接不携带追踪参数、试写或位置');
   check(q('#bookInfo').textContent.includes('有人在写'), '公开页先告知有人在写');
   await doc().fonts.ready;
   for (const [w,h] of [[320,568],[360,640],[390,844]]) {
@@ -1740,7 +1748,7 @@ async function exercise(today, admin) {
   check(q('#trialText').value === trialText && q('#trialText').selectionStart === 4, '本标签页刷新恢复试写和光标');
   // The saved visitor copy and the resumed tab now refer to the same trial.
   localStorage.setItem(keptKey, JSON.stringify({ ...otherTab, ...JSON.parse(sessionStorage.getItem(trialKey)), revision: 'guest-copy' }));
-  await load(issueURL, '#trialRemove');
+  await load('1/', '#trialRemove');
   q('#trialNext').click();
   await until(() => visible('#loginForm') && doc().URL.includes('next='), '从试写进入登录');
   check(!decodeURIComponent(doc().URL).includes(trialText) && q('#loginDestination').textContent.includes('不会自动接笔'),
@@ -1856,6 +1864,9 @@ async function exercise(today, admin) {
     q('#visitDiscussion').href.endsWith('wf.html?project=wf-xhs-01') && !visible('#takePen') &&
     !visible('#relayInvite') && !visible('#trialJump') && q('#bookLines').textContent.includes('原刊开篇') &&
     !doc().body.textContent.includes('测试续写') && !calls('projects/wf-xhs-01'), '公开页不请求或展示站内续写');
+  await load('1', '#visitDiscussion');
+  check(!visible('#trialText') && q('#bookLines').textContent.includes('原刊开篇') &&
+    !doc().body.textContent.includes('测试续写'), '短链也只展示单独授权的开篇');
   await post('auth/login', admin);
   await load('wf.html?project=wf-xhs-01', '.js-reading-toggle');
   q('.js-reading-toggle').click();
@@ -1865,6 +1876,9 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await load('shelf.html?story=wf-xhs-01', '#bookStatus a');
   check(!q('#bookLines').textContent && !visible('#paper'), '撤回后原链接不保留任何正文');
+  await load('1/', '#bookStatus a');
+  check(!q('#bookLines').textContent && !visible('#paper') && !doc().body.textContent.includes('原刊开篇'),
+    '第一期撤回后短链也不残留正文');
   sessionStorage.setItem('wf_trial_v1:guest:wf-xhs-01', JSON.stringify({ content: '尚未交出的文字。' }));
   await load(issueURL, '#trialText');
   check(q('#trialText').value === '尚未交出的文字。' && !visible('#trialNext') && !visible('#relayInvite') &&
@@ -2053,7 +2067,8 @@ async function main() {
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
     for (const name of ['index', 'home', 'shelf', 'help', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
-      app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
+      const routes = name === 'shelf' ? ['/shelf.html', '/1', '/1/'] : '/' + name + '.html';
+      app.get(routes, (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
     let failWorkspace = false;
     app.post('/fail-workspace-once', (_, res) => { failWorkspace = true; res.sendStatus(204); });

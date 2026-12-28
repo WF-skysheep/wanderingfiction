@@ -6,7 +6,11 @@
   // The public shelf never queries the signed-in plaza or unpublished writing.
   const byId = id => document.getElementById(id);
   const site = window.WF_SITE_CONFIG;
-  const currentId = () => new URL(location.href).searchParams.get('story');
+  // The printed issue URL always refers to the same work, independent of
+  // tracking parameters. Authorization is still checked on every read.
+  const firstIssue = root.dataset.commaPreview ? 'preview-xhs-01' : 'wf-xhs-01';
+  const currentId = () => /^\/1\/?$/.test(location.pathname)
+    ? firstIssue : new URL(location.href).searchParams.get('story');
   let bookId = currentId();
   const reader = byId('openBook');
   const focusButton = reader.querySelector('[data-focus]');
@@ -275,7 +279,7 @@
     } catch { notice.textContent = '本机保存失败，请复制链接。'; }
   };
   byId('copyBook').onclick = async () => {
-    const href = new URL(storyUrl(bookId), location.href).href;
+    const href = new URL(bookId === firstIssue ? '/1' : storyUrl(bookId), document.baseURI).href;
     try {
       await navigator.clipboard.writeText(href);
       byId('bookFeedback').textContent = root.dataset.commaPreview ? '已复制，仅在本机打开。' : '链接已复制。';

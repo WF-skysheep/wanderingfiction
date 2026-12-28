@@ -113,13 +113,14 @@ function switchRole(req, res, role) {
 }
 
 const pages = new Set(['/index.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const previewPath = url => /^\/1\/?$/.test(url) ? '/shelf.html' : url;
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
   const browser = previous || randomUUID();
   req.cookies = { wf_sid: req.cookies[sidCookie] };
   const cookie = res.cookie.bind(res);
   res.cookie = (key, ...args) => cookie(key === 'wf_sid' ? sidCookie : key, ...args);
-  if (!previous && ((pages.has(req.path) && req.path !== '/index.html') || req.path === '/__preview' || req.path === '/wf/api/auth/email/send-code')) {
+  if (!previous && ((pages.has(previewPath(req.path)) && req.path !== '/index.html') || req.path === '/__preview' || req.path === '/wf/api/auth/email/send-code')) {
     res.cookie(browserCookie, browser, { ...localCookie, maxAge: 30 * 86400000 });
     // A first visit is a real guest session. Switch to a sample author only by choice.
   }
@@ -167,9 +168,8 @@ const staticAssets = new Set([
   '/docs/brand/marks/wf-comma-ink.woff2', '/docs/brand/marks/wf-book-seal.svg', '/docs/brand/marks/wf-comma.woff2', '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
   ...['rail', 'door', 'note', 'place', 'bowl', 'comb', 'create', 'meet', 'life'].map(name => '/docs/brand/covers/' + name + '.svg'),
 ]));
-app.get('/1', (_, res) => res.redirect(302, '/shelf.html?story=preview-xhs-01'));
 app.get('*', (req, res, next) => {
-  const file = req.path === '/' ? '/index.html' : req.path;
+  const file = req.path === '/' ? '/index.html' : previewPath(req.path);
   if (!pages.has(file) && !staticAssets.has(file)) return next();
   const fullPath = path.join(siteRoot, file);
   if (!fs.existsSync(fullPath) || fs.realpathSync(fullPath) !== fullPath) return res.sendStatus(404);

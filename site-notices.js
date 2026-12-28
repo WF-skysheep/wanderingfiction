@@ -371,7 +371,8 @@
       if (!me.unreadCount || mode !== 'popup') { dialog.close(); return; }
       if (guard.open || document.querySelector('dialog[open]:not(.entry-notices)')) return;
       const params = new URLSearchParams(location.search);
-      if ((isHome && params.has('story')) || (document.body.dataset.wfPage === 'worldbook' && params.has('book'))) return;
+      if ((isHome && (params.has('story') || document.querySelector('#openBook:not([hidden])'))) ||
+          (document.body.dataset.wfPage === 'worldbook' && params.has('book'))) return;
       // 书架刷新时保留未读消息的页码和滚动位置。
       if (!quiet || (dialog.open && me.unreadCount !== noticeTotal)) showUnread(me.unreadCount);
     } catch {
