@@ -106,7 +106,7 @@ async function main() {
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=65"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=81"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=82"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
   assert.ok(homeHtml.includes('src="./site-relay-trial.js?v=1"'), '试写脚本需要有明确缓存版本');
   assert.ok(homeHtml.includes('src="./home.js?v=8"'), '公开阅读与书架需明确脚本版本');

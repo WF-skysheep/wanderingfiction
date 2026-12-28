@@ -1618,9 +1618,25 @@ async function exercise(today, admin) {
   const renewed = await opening();
   check(renewed.lines.length === 2 && renewed.lines[1].content === trialText && renewed.lines[1].byline === '匿名' &&
     renewed.spotlight && !JSON.stringify(renewed).includes(account.username), '同一链接自动更新，不泄露账号名');
+  // With an existing signature, an untouched trial has no stored preference.
+  // The read-only byline on the publish form must still match that draft.
+  await load(issueURL, '#trialText');
+  await until(() => frame.contentWindow.WF_SITE_CONFIG.currentAccount() !== 'guest', '在原账号中试写');
+  q('#trialText').focus();
+  q('#trialText').value = '这回我没有换笔名。';
+  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
+  q('#trialNext').click();
+  await until(canEdit, '同一作者从公开页接笔');
+  check(q('.js-relay-byline').readOnly && q('.js-relay-byline').value === '匿名', '同篇署名不可在交稿时被覆盖');
+  const localKey = 'wf_draft_' + frame.contentWindow.WF_SITE_CONFIG.currentAccount() + '_wf-xhs-01';
+  check(JSON.parse(localStorage.getItem(localKey))?.content === '这回我没有换笔名。', '账号试写已经保留本机副本');
+  q('.js-submit').click();
+  await until(() => visible('.js-claim') && q('.js-reading-toggle')?.textContent.includes('已公开'), '试写按原署名交稿');
+  check(!localStorage.getItem(localKey) && (await opening()).lines.length === 3,
+    '发表已沿用署名的试写后清理本机副本，不应在下一笔误报草稿冲突');
   q('.js-claim').click();
   await until(canEdit, '可以再次接笔');
-  check(q('.js-allow-public').checked && q('.js-relay-byline').value === '匿名', '沿用上一笔署名');
+  check(!q('.js-content').value && q('.js-allow-public').checked && q('.js-relay-byline').value === '匿名', '沿用上一笔署名且无旧稿');
   q('.js-allow-public').click();
   q('.js-content').value = '测试续写不能公开。';
   q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
@@ -1634,7 +1650,7 @@ async function exercise(today, admin) {
   await until(() => visible('.js-claim') && q('.js-reading-toggle')?.textContent.includes('仅开篇公开'), '同一位作者有未授权的后续');
   q('.js-reading-toggle').click();
   check(visible('.js-reading-byline') && q('.js-reading-byline').readOnly && visible('.js-reading-decision[data-revoke]') &&
-    q('#readingConsent').textContent.includes('第 2 笔'), '有权撤回自己之前的授权，未授权的段落保持站内');
+    q('#readingConsent').textContent.includes('第 2、3 笔'), '有权撤回自己之前的授权，未授权的段落保持站内');
   await post('auth/logout', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
   await until(() => visible('#readOn') && q('#readOn').textContent.includes('阅读开篇'), '封面区分开篇与全文');

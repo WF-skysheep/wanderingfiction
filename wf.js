@@ -1814,10 +1814,19 @@ function bindProjectActions(pid) {
       if (!allowPublic) return undefined;
       return allowPublic.checked ? { approve: true, byline: publicByline.value.trim() } : { approve: false };
     }
+    function effectiveChoice(draft) {
+      if (!draft?.content?.trim()) return null;
+      if (draft.readingChoice?.approve === false) return { approve: false };
+      // An untouched trial (or an old draft) inherits this author's fixed
+      // signature. A different explicitly entered pen name still conflicts.
+      return { approve: true, byline: draft.readingChoice?.byline ||
+        (publicByline?.readOnly ? publicByline.value : '') };
+    }
     function sameDraft(a, b) {
-      const choice = d => d?.content?.trim() && d.readingChoice || { approve: true, byline: '' };
-      return (a?.content || '') === (b?.content || '') &&
-        JSON.stringify(choice(a)) === JSON.stringify(choice(b));
+      if ((a?.content || '') !== (b?.content || '')) return false;
+      const left = effectiveChoice(a);
+      const right = effectiveChoice(b);
+      return left?.approve === right?.approve && left?.byline === right?.byline;
     }
     let pendingDraft = null;
     let localCopySaved = false;
@@ -1940,7 +1949,7 @@ function bindProjectActions(pid) {
       conflictPanel.classList.remove('hidden');
       const remote = snapshot.draft?.content || '';
       const describe = draft => !draft?.content ? '' : draft.readingChoice?.approve === false
-        ? ' · 仅站内' : ' · 允许公开（' + (draft.readingChoice?.byline || '匿名') + '）';
+        ? ' · 仅站内' : ' · 允许公开（' + (effectiveChoice(draft)?.byline || '匿名') + '）';
       const [here, there] = conflictPanel.querySelectorAll('h4');
       here.textContent = '本机草稿' + describe(local);
       there.textContent = '账号草稿' + describe(snapshot.draft);

@@ -163,6 +163,17 @@ async function exercise() {
   check(q('.js-submit').disabled && q('.js-release-write').disabled, 'resolve before submission or release');
   q('.js-relay-cloud').click();
   check(q('.js-content').value === '<b>另一版本</b>' && !q('.js-content').readOnly, 'reopen selected text');
+  q('.js-close-write').click(); await tick();
+  // Identical text is not enough to resolve a changed decision on another device.
+  localStorage.setItem('wf_draft_writer_relay', JSON.stringify({
+    content:'同样的文字', pendingSync:true, baseVersion:'A', readingChoice:{approve:false}
+  }));
+  show(); restored({draft:{content:'同样的文字', readingChoice:{approve:true,byline:'南风'}}, version:'B'}); await tick();
+  check(q('.relay-conflict').getClientRects().length && q('.js-submit').disabled &&
+    q('.relay-conflict').textContent.includes('仅站内') && q('.relay-conflict').textContent.includes('南风'),
+    'conflicting public reading choices require an explicit choice, even for identical text');
+  q('.js-relay-cloud').click();
+  check(q('.js-allow-public').checked && q('.js-relay-byline').value === '南风', 'keep chosen signature');
   check(!requests.some(([u]) => /writing-context|handoff|outline/.test(u)), 'no retired requests');
   check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content,readingChoice'),'draft saves a preference but never authorizes public reading');
   if (mobile) {
