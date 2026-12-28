@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 20:18 | `deploy` | `deployed-aliyun` | 精简主页与登录注册上线，窄屏访客回到试写及真实账号书房已验收 | [2026-12-28-2018-wf-hub-login-live.md](./2026-12-28-2018-wf-hub-login-live.md) |
 | 2026-12-28 20:15 | `fullstack` | `committed-local` | 精简主页重复入口，小屏页头直达书房，置顶连载明确可试写 | [2026-12-28-2015-wf-hub-trim.md](./2026-12-28-2015-wf-hub-trim.md) |
 | 2026-12-28 20:10 | `fullstack` | `committed-local` | 合并标题和账号操作，短屏一页填完注册并可回到原试写 | [2026-12-28-2010-wf-compact-login.md](./2026-12-28-2010-wf-compact-login.md) |
 | 2026-12-28 20:04 | `deploy` | `deployed-aliyun` | 小屏试写、私稿让笔与书房取回上线并通过真实账号验收 | [2026-12-28-2004-wf-draft-handoff-live.md](./2026-12-28-2004-wf-draft-handoff-live.md) |
