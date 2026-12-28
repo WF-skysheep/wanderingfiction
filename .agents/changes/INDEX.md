@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 15:49 | `tooling` | `committed-local` | 固定 WF 视觉共识 v1.2，原版红逗号负责品牌识别，棱角版书页圆印负责正式署名，两枚标识独立使用 | [2026-12-28-1549-wf-independent-marks.md](./2026-12-28-1549-wf-independent-marks.md) |
 | 2026-12-28 15:41 | `frontend` | `committed-local` | 全站逗号改用朱砂红彩色字体，六种主题统一标识与正文配色 | [2026-12-28-1541-wf-comma-ink.md](./2026-12-28-1541-wf-comma-ink.md) |
 | 2026-12-28 15:36 | `frontend` | `committed-local` | 全站标点采用 WF 逗号专字，保留中英文原文、编辑和选区 | [2026-12-28-1536-wf-comma-type.md](./2026-12-28-1536-wf-comma-type.md) |
 | 2026-12-28 15:20 | `fullstack` | `committed-local` | 流浪小说整站朱砂逗号预览，接入书房、分区与本机独立体验库，未上线 | [2026-12-28-1520-wf-comma-preview.md](./2026-12-28-1520-wf-comma-preview.md) |
