@@ -125,6 +125,9 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   const visible = await request(publicPath);
   assert.deepEqual(Object.keys(visible).sort(), ['available', 'featured', 'id', 'lines', 'relay', 'sample', 'status', 'title']);
   assert.deepEqual(visible.relay, { timeoutHours: 6, limit: 12000 });
+  await request(stories + '?activity=bad', null, null, 400);
+  const recent = (await request(stories + '?activity=1')).stories[0].latest;
+  assert.deepEqual(recent, { seq: 2, byline: '门外', createdAt: visible.lines[1].createdAt });
   const invitation = await request('/public/encounter?filter=open');
   assert.equal(invitation.hasMore, false);
   assert.deepEqual(invitation.story, {
@@ -286,6 +289,11 @@ test('预览样篇只初始化一次，旧库改稿及撤回决定不被覆盖�
   const key = shelf.stories.find(story => story.id === 'preview-key');
   assert.equal(key.authorCount, 2);
   assert.deepEqual(key.bylines, ['远站台', '白榆']);
+  assert.equal(key.latest, undefined);
+  const updated = (await read('?activity=1')).stories.find(story => story.id === key.id);
+  const lastLine = (await read('/preview-key')).lines.at(-1);
+  assert.deepEqual(updated.latest, { seq: 3, byline: '远站台', createdAt: lastLine.createdAt },
+    '同一个人写了第一、三笔，按最后一笔取署名与时间');
   const visible = await read('/preview-train');
   assert.equal(visible.sample, true);
   assert.equal('nextId' in visible, false, '默认接口保留原契约');
@@ -741,6 +749,9 @@ test('单独保留首期只公开第一笔，续写、局部同意、搜索、�
   assert.equal((await sign(other, '暂未公开的笔名')).openingOnly, true);
   const onlyFirst = async () => {
     const page = await request(url + '?next=1');
+    const feed = await request('public/stories?activity=1');
+    assert.deepEqual(feed.stories[0].latest, { seq: 1, byline: 'WF 流浪小说', createdAt: before.lines[0].createdAt });
+    assert.doesNotMatch(JSON.stringify(feed), /隐去|暂未公开|不公开的评论|another_writer|issue_author/);
     assert.equal(page.openingOnly, true);
     assert.equal(page.nextId, null);
     assert.deepEqual(page.lines, before.lines);

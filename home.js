@@ -3,7 +3,7 @@
   const root = document.documentElement;
   let type = Number(window.WF_SITE_CONFIG.safeStorageGet('wf_public_font') || 1);
   if (![0, 1, 2].includes(type)) type = 1;
-  // The public shelf never queries the signed-in plaza or unpublished writing.
+  // The guest hall and shared story links only request authorized public editions.
   const byId = id => document.getElementById(id);
   const site = window.WF_SITE_CONFIG;
   // The printed issue URL always refers to the same work, independent of
@@ -20,6 +20,32 @@
   }
   let bookId = currentId();
   if (forwardWritingLink(bookId)) return;
+  const hallLogin = byId('hallLogin');
+  // Keep printed /1 links and ?story= readers independent of sign-in.
+  // The catalogue shares the same canonical address as the member hall.
+  if (bookId === null && location.pathname.endsWith('/shelf.html')) {
+    const params = new URLSearchParams(location.search);
+    if (params.get('hall') !== '1') {
+      location.replace(params.has('desk') ? './study.html' : './wf.html' + location.hash);
+      return;
+    }
+    history.replaceState(history.state, '', './wf.html' + location.hash);
+  }
+  const guestHall = location.pathname === '/wf.html';
+  // Fragments never reach the server. Preserve member-only tab destinations through login.
+  function openMemberTab() {
+    if (location.pathname !== '/wf.html' || !/^#(plaza|activity|works)$/.test(location.hash)) return false;
+    location.replace('./wf.html?login=1' + location.hash);
+    return true;
+  }
+  if (guestHall) {
+    if (openMemberTab()) return;
+    byId('hallOpening').hidden = false;
+    window.addEventListener('hashchange', openMemberTab);
+    window.addEventListener('wf-session', ({ detail }) => {
+      if (detail.loggedIn && !currentId()) location.replace('./wf.html?login=1' + location.hash);
+    });
+  }
   const reader = byId('openBook');
   const focusButton = reader.querySelector('[data-focus]');
   const catalogue = byId('catalogue');
@@ -37,7 +63,7 @@
     node.textContent = value;
     return node;
   };
-  const stateLabel = item => item.openingOnly ? '开篇' : item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '有人在写';
+  const stateLabel = item => item.openingOnly ? '仅公开开篇' : item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '有人在写';
   const issueLabel = item => item.issue ? '小红书第 ' + String(item.issue).padStart(2, '0') + ' 期' : '';
   const query = byId('shelfQuery');
   const clearQuery = byId('shelfClear');
@@ -146,7 +172,7 @@
       if (ticket !== shelfPass) return;
       more.hidden = false;
       more.textContent = '重新加载';
-      feedback.textContent = '书架暂时打不开，请检查网络。';
+      feedback.textContent = '作品暂时加载不了，请检查网络。';
     } finally {
       if (ticket === shelfPass) more.disabled = chance.disabled = false;
     }
@@ -237,6 +263,7 @@
   function changeView() {
     const id = currentId();
     if (forwardWritingLink(id) || id === bookId) return;
+    flushReading();
     clearView();
     bookId = id;
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -264,7 +291,10 @@
   window.addEventListener('wf-account', () => {
     byId('bookFeedback').textContent = '';
     showPin();
+    clearTimeout(scrollTimer);
+    scrollTimer = 0;
     if (activeStory) restorePosition();
+    else if (withdrawnId === bookId) updateRecent(null);
   });
   window.addEventListener('wf-bookmarks-changed', showPin);
   window.addEventListener('storage', event => {
@@ -458,13 +488,84 @@
       else entry.removeAttribute('aria-current');
     }
   }
+  // A recent read is separate from both the explicit bookmark and the red
+  // margin mark. Store only a public title and coordinates, never story text.
+  let scrollTimer = 0;
+  let readingOwner = null;
+  let withdrawnId = null;
+  const recentKey = () => 'wf_public_recent_v1:' + site.currentAccount();
+  function recentList() {
+    try {
+      const items = JSON.parse(site.safeStorageGet(recentKey()) || '[]');
+      if (Array.isArray(items)) return items.filter(item =>
+        typeof item?.id === 'string' && validId(item.id) && typeof item.title === 'string');
+    } catch { /* Reading also works without storage. */ }
+    return [];
+  }
+  function updateRecent(position, offset = 0) {
+    if (!site.currentAccount() || !bookId) return;
+    if (position && readingOwner !== site.currentAccount()) return;
+    const items = recentList().filter(item => item.id !== bookId);
+    if (position && activeStory) {
+      // Retain the history entry, but don't suggest resuming a page already shown in full.
+      const end = lines.lastElementChild?.lastElementChild?.getBoundingClientRect().bottom;
+      const atEnd = Boolean(end && end <= innerHeight);
+      items.unshift({ id: bookId, title: activeStory.title, position, offset, atEnd, updatedAt: Date.now() });
+    }
+    try { localStorage.setItem(recentKey(), JSON.stringify(items.slice(0, 12))); }
+    catch { /* Optional, local to this browser. */ }
+  }
+  const anchorY = () => Math.round(innerHeight * .33);
+  function flushReading() {
+    if (!scrollTimer) return;
+    clearTimeout(scrollTimer);
+    scrollTimer = 0;
+    if (!activeStory || !site.currentAccount() || document.querySelector('dialog[open]')) return;
+    // Locate the paragraph crossing the upper third, even in focus mode.
+    const passages = lines.getElementsByClassName('passage');
+    let first = 0, last = passages.length - 1;
+    while (first < last) {
+      const middle = Math.floor((first + last) / 2);
+      if (passages[middle].getBoundingClientRect().bottom < anchorY()) first = middle + 1;
+      else last = middle;
+    }
+    const para = passages[first];
+    if (!para) return;
+    const box = para.getBoundingClientRect();
+    const offset = box.height > innerHeight ? Math.max(0, Math.min(1, (anchorY() - box.top) / box.height)) : 0;
+    updateRecent(para.querySelector('[data-position]').dataset.position, offset);
+  }
+  window.addEventListener('scroll', () => {
+    if (!activeStory || !site.currentAccount()) return;
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(flushReading, 220);
+  }, { passive: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushReading(); });
   function restorePosition() {
     const key = positionKey();
-    const saved = key && site.safeStorageGet(key);
-    const match = saved && /^\d+-\d+$/.test(saved) && lines.querySelector('[data-position="' + saved + '"]');
-    setPosition(match || lines.querySelector('[data-position]'));
-    if (match && match.getBoundingClientRect().top > innerHeight * .8 && !scrollY && !location.hash) {
-      match.parentNode.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const find = value => /^\d+-\d+$/.test(value) && lines.querySelector('[data-position="' + value + '"]');
+    const mark = key && find(site.safeStorageGet(key));
+    const start = mark || lines.querySelector('[data-position]');
+    setPosition(start);
+    if (!key || !start) return;
+    // An account switch in another tab must not copy this visit to the
+    // newly logged-in reader or to the guest profile left after sign-out.
+    if (readingOwner && readingOwner !== site.currentAccount()) return;
+    readingOwner = site.currentAccount();
+    const resume = new URL(location.href).searchParams.get('resume') === '1';
+    const recent = resume && recentList().find(item => item.id === bookId);
+    const here = recent && find(recent.position);
+    const offset = here && Number.isFinite(recent.offset) ? Math.max(0, Math.min(1, recent.offset)) : 0;
+    updateRecent((here || start).dataset.position, offset);
+    // Never overrule a visitor who already scrolled before the account check returned.
+    if (scrollY || location.hash) return;
+    if (here) {
+      const box = here.parentElement.getBoundingClientRect();
+      if (offset || box.top > innerHeight * .75) {
+        window.scrollBy({ top: box.top + offset * box.height - anchorY(), behavior: 'instant' });
+      }
+    } else if (mark && mark.getBoundingClientRect().top > innerHeight * .8) {
+      mark.parentNode.scrollIntoView({ block: 'center', behavior: 'instant' });
     }
   }
   lines.addEventListener('click', event => {
@@ -473,6 +574,10 @@
     setPosition(button);
     const key = positionKey();
     if (!key) return;
+    clearTimeout(scrollTimer);
+    scrollTimer = 0;
+    readingOwner = site.currentAccount();
+    updateRecent(button.dataset.position);
     try { localStorage.setItem(key, button.dataset.position); } catch { /* session only */ }
   });
   const take = byId('takePen');
@@ -502,15 +607,16 @@
   // Opening the rules or reading a contribution never claims the pen.
   function showRules(story) {
     expand(take, false);
-    take.hidden = !!story.openingOnly || !story.available || !story.relay;
     const discussion = byId('visitDiscussion');
-    const ongoing = story.status === 'in_progress';
+    const canJoin = !story.openingOnly && story.status === 'in_progress' && story.available;
+    take.hidden = !canJoin || !story.relay;
     discussion.hidden = false;
-    discussion.textContent = story.openingOnly ? '去站内读后续 →' : ongoing ? '前往续写 →' : '站内讨论 →';
+    discussion.textContent = story.openingOnly ? '去站内读后续 →' : story.status === 'completed' ? '站内讨论 →' :
+      canJoin ? '前往续写 →' : '进入作品 →';
     discussion.href = detailUrl(story.id);
     if (take.hidden) return;
     const { timeoutHours, limit } = story.relay;
-    byId('relayLimit').textContent = '登录后主动接笔，每次一人，限 ' +
+    byId('relayLimit').textContent = '登录后，在作品里点「接力续写」才会接笔。每次一人，限 ' +
       limit.toLocaleString('zh-CN') + ' 字（不计空白）。' + timeoutHours + ' 小时未同步会让笔，已同步的草稿保留。';
   }
   function buildIndex(nav) {
@@ -540,6 +646,7 @@
     reader.classList.toggle('first-issue', story.issue === 1 && story.lines.length === 1);
   }
   function readPage(story) {
+    withdrawnId = null;
     activeStory = story;
     setType();
     updatePick();
@@ -607,6 +714,7 @@
   async function refresh(navigated = false, background = false) {
     const ticket = ++run;
     catalogue.hidden = bookId !== null;
+    hallLogin.hidden = !guestHall || catalogue.hidden;
     if (!catalogue.hidden) {
       if (navigated) byId('cfStories').focus({ preventScroll: true });
       restartShelf(navigated && returnPoint);
@@ -643,6 +751,8 @@
       if (activeStory) retireEdition();
       byId('bookStatus').textContent = error.status === 404 ? '这篇故事目前没有公开。' : '暂时无法打开故事，请稍后重试。';
       if (error.status === 404) {
+        withdrawnId = bookId;
+        updateRecent(null);
         const visit = make('a', '去站内查看 →');
         visit.href = 'wf.html?project=' + encodeURIComponent(bookId);
         byId('bookStatus').append(visit);
@@ -663,7 +773,11 @@
     links.clear();
   }
   function clearBook() {
-    document.title = '公开书架 · 流浪小说';
+    clearTimeout(scrollTimer);
+    scrollTimer = 0;
+    withdrawnId = null;
+    readingOwner = null;
+    document.title = '作品大厅 · 流浪小说';
     byId('paper').hidden = true;
     focusButton.hidden = byId('bookSize').hidden = true;
     byId('chapterLinks').replaceChildren();
@@ -678,7 +792,7 @@
     activeStory = null;
     updatePick();
   }
-  window.addEventListener('pagehide', clearView);
+  window.addEventListener('pagehide', () => { flushReading(); clearView(); });
   window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
   refresh();
 })();

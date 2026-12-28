@@ -50,7 +50,7 @@ async function run() {
     // All inner pages return to the same hub, where life opens directly on today.
     const rootDir = path.resolve(__dirname, '..');
     const hub = fs.readFileSync(path.join(rootDir, 'home.html'), 'utf8');
-    assert.match(hub, /<a [^>]*\b(?:href|data-workspace)="life\.html#day"[^>]*>人生进度条<\/a>/);
+    assert.match(hub, /<a href="\.\/wf\.html\?next=life\.html%23day" data-target="life\.html#day">人生进度条\s*<small>今日清单<\/small><\/a>/);
     for (const file of ['shelf.html', 'wf.html', 'worldbook.html', 'life.html']) {
       const html = fs.readFileSync(path.join(rootDir, file), 'utf8');
       assert.ok(html.includes('href="./home.html"'), `${file} must link back to the hub`);

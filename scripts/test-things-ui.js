@@ -374,7 +374,7 @@ async function main() {
       app.get('/' + name + '.html', (_, res) => res.set('Content-Security-Policy', "connect-src 'self'")
         .type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|comma-[a-z-]+|home|things|wf|scroll-hint)\.(?:css|js)$|^\/docs\/brand\/marks\/[a-z-]+\.(?:svg|woff2)$/,
+    app.get(/^\/(?:site-[a-z-]+|comma-[a-z-]+|journey|home|things|wf|scroll-hint)\.(?:css|js)$|^\/docs\/brand\/marks\/[a-z-]+\.(?:svg|woff2)$/,
       (req, res) => res.sendFile(root + req.path));
     app.use(createApp({ db, siteRoot: root, aiProvider: { name: 'test' }, requireRegisterEmail: false, requireEmailBinding: false }));
     server = app.listen(0, '127.0.0.1');

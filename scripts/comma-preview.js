@@ -17,7 +17,7 @@ const { nowIso, plusDays } = require('../aliyun-backend/wf-shared');
 const { seed, roles, sampleStoryIds } = require('./comma-preview/seed');
 const { previewPage, missingDownload } = require('./comma-preview/tools');
 
-const port = Number(process.argv[2] ?? 48637);
+const port = Number(process.argv[2] ?? 48726);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error('请指定 1024 到 65535 之间的本机端口');
 }
@@ -25,6 +25,7 @@ const host = '127.0.0.1:' + port;
 const origin = 'http://' + host;
 const siteRoot = path.resolve(__dirname, '..');
 const dataRoot = path.join(siteRoot, 'work', 'comma-preview');
+fs.mkdirSync(dataRoot, { recursive: true });
 const db = openDatabase(path.join(dataRoot, 'preview-' + port + '.db'));
 runMigrations(db);
 seed(db);
@@ -112,7 +113,7 @@ function switchRole(req, res, role) {
   return true;
 }
 
-const pages = new Set(['/index.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const pages = new Set(['/index.html', '/study.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
 const previewPath = url => /^\/1\/?$/.test(url) ? '/shelf.html' : url;
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
@@ -127,10 +128,10 @@ app.use(cookieParser(), (req, res, next) => {
   browserContext.run(browser, next);
 });
 
+const previewSession = db.prepare('SELECT s.user_id FROM sessions s JOIN users u ON s.user_id = u.id AND u.deleted_at IS NULL WHERE s.id = ? AND s.expires_at >= ?');
 app.get('/__preview', (req, res) => {
-  const active = db.prepare('SELECT user_id FROM sessions WHERE id = ? AND expires_at > ?')
-    .get(req.cookies.wf_sid || '', nowIso());
-  res.send(previewPage(roles, active?.user_id, outbox.get(browserContext.getStore())));
+  const user = previewSession.get(req.cookies.wf_sid || '', nowIso());
+  res.send(previewPage(roles, user?.user_id, outbox.get(browserContext.getStore())));
 });
 app.post('/__preview', express.urlencoded({ extended: false, limit: '1kb' }), (req, res) => {
   if (req.get('origin') !== origin) return res.sendStatus(403);
@@ -157,7 +158,7 @@ for (const photo of ['angler.webp', 'bench.webp', 'cape.webp', 'gate.webp', 'win
 }
 // Do not expose scripts/, work/, backend files, .git, backups or other project folders.
 const staticAssets = new Set([
-  'home', 'hub', 'edition', 'help', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'journey', 'home', 'edition', 'help', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
   '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
@@ -174,6 +175,7 @@ app.get('*', (req, res, next) => {
   const fullPath = path.join(siteRoot, file);
   if (!fs.existsSync(fullPath) || fs.realpathSync(fullPath) !== fullPath) return res.sendStatus(404);
   if (!pages.has(file)) return res.sendFile(fullPath, { cacheControl: false });
+  // Use the same pages as the static site. Only enable the local origin and tools.
   const html = fs.readFileSync(fullPath, 'utf8')
     .replace(/<link\b[^>]*\brel=["'](?:preconnect|dns-prefetch)["'][^>]*>/gi, '')
     .replace(/<head>/i, '<head><meta name="wf-local" content="preview">');

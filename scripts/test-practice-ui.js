@@ -63,9 +63,10 @@ async function exercise(account, other, texts) {
   const qa = selector => [...doc().querySelectorAll(selector)];
   const visible = selector => Boolean(q(selector)?.getClientRects().length);
   function checkNavigation() {
-    check(visible('.home-header .home-brand') && q('.home-brand').href === location.origin + '/home.html',
+    check(visible('.home-header .home-brand') && q('.home-brand').href === location.origin + '/' &&
+      visible('.journey-nav a[href="./home.html"]'),
       '页头直接返回站内主页');
-    check(visible('.home-header .cf-book') && !q('.cf-jump, .cf-map, .home-nav [data-space]'),
+    check(visible('.journey-nav a[href="./study.html"]') && !q('.cf-jump, .cf-map, .home-nav [data-space]'),
       '页头直达书房，无二级导航弹窗');
   }
   const text = selector => q(selector)?.textContent || '';
@@ -651,8 +652,9 @@ async function exercise(account, other, texts) {
   check(doc().documentElement.scrollWidth <= 390, '换肤后不应横向溢出');
   q('#tab-ledger').click();
   await until(() => lastBalance() === ink() && visible('#ledgerList li:first-child .is-minus'), '解锁后流水应显示本次支出');
-  await load('shelf.html', '#cfStories', 390, 844);
-  await until(() => theme() === 'celadon', '书架应同步限定皮肤');
+  await load('shelf.html', '#projectsPanel', 390, 844);
+  check(doc().URL === location.origin + '/wf.html', '已登录作者从旧书架地址进入作品大厅');
+  await until(() => theme() === 'celadon', '作品大厅应同步限定皮肤');
   checkNavigation();
   check(getComputedStyle(q('.home-brand')).textDecorationLine === 'none', '切换主题后主页入口保持无下划线样式');
   await load('practice.html#history', '#historyList .history-row', 390, 844);
@@ -787,7 +789,7 @@ async function exercise(account, other, texts) {
   check(text('.gift-summary').includes('墨'), '礼物汇总应展示礼物徽记');
 
   // ── 12. 桌面视口无横向溢出 ──
-  await load('shelf.html', '#cfStories', 1440, 900);
+  await load('wf.html', '#projectsPanel', 1440, 900);
   checkNavigation();
   await load('practice.html', '#tabBar', 1440, 900);
   check(qa('#tabBar .tab').length === 4, '桌面应有四个主标签');
@@ -937,7 +939,7 @@ async function main() {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
-    app.get(/^\/(?:site-[a-z-]+|comma-[a-z-]+|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|comma-[a-z-]+|journey|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get(/^\/docs\/brand\/(?:marks|covers)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     let finish;

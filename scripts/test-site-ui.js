@@ -35,16 +35,39 @@ async function exercise(today, admin) {
   function checkMasthead() {
     const header = q('.home-header').getBoundingClientRect();
     const label = frame.width + '×' + frame.height;
+    let right = header.left;
     for (const node of doc().querySelectorAll('.home-header a, .home-header button')) {
       if (!node.offsetHeight) continue;
       const rect = node.getBoundingClientRect();
-      check(node.offsetHeight >= 44 && node.offsetWidth >= 44, label + ' 页头触控范围过小');
-      check(rect.left >= header.left - 1 && rect.right <= header.right + 1, label + ' 页头入口横向溢出 ' + node.outerHTML.slice(0, 60));
+      const name = label + ' ' + (node.id || node.className || node.textContent);
+      check(node.offsetHeight >= 44 && node.offsetWidth >= 44, name + ' 页头触控范围过小 ' + node.offsetWidth + ' × ' + node.offsetHeight);
+      check(rect.left >= right - 1 && rect.right <= header.right + 1, name + ' 页头入口重叠或横向溢出');
+      right = rect.right;
     }
-    check(visible('.home-header .cf-book') && !q('.cf-jump, .cf-map, .cf-switch, .home-nav'), label + ' 书房常驻且没有第二套导航');
-    if (!q('.hub-header')) check(q('.home-brand').href === location.origin + '/home.html' &&
-      q('.home-brand').textContent.trim() === '主页', label + ' 逗号和主页使用同一链接');
-    if (frame.width >= 480 && frame.height <= 500) check(header.height <= 56, label + ' 横屏页头保持单行');
+    const nav = [...doc().querySelectorAll('.home-header .journey-nav a')];
+    check(nav.length === 2 && nav[0].textContent === '主页' && nav[0].href === location.origin + '/home.html' &&
+      nav[1].textContent === '书房' && nav[1].href === location.origin + '/study.html' &&
+      nav.every(link => link.offsetHeight) && !q('.cf-book, .cf-jump, .cf-map, .cf-switch, .home-nav, dialog.cf-index'),
+      label + ' 主页与书房常驻且没有第二套导航');
+    check(q('.home-brand').href === location.origin + '/' && q('.home-brand').textContent.trim() === '编辑精选',
+      label + ' 逗号和编辑精选使用同一链接');
+    if (frame.width >= 480 && frame.height <= 500) check(header.height <= 56, label + ' 横屏页头保持单行 ' + header.height);
+  }
+  const studyLink = '.journey-nav a[href$="study.html"]';
+  const inDrafts = '#studyDesk [data-list="drafts"][aria-pressed="true"]';
+  async function openStudy() {
+    q(studyLink).click();
+    await until(() => visible(inDrafts) && doc().URL.endsWith('/study.html'), '从页头直接进入书房在写目录');
+  }
+  async function loadSection(name, ready, guest = true) {
+    await new Promise(resolve => { frame.onload = resolve; frame.src = '/' + name + '.html'; });
+    await until(() => {
+      const owner = frame.contentWindow.WF_SITE_CONFIG?.currentAccount();
+      return visible(ready) && owner && (owner === 'guest') === guest;
+    }, '可以直接进入 ' + name);
+    check(doc().URL.endsWith('/' + name + '.html') &&
+      !q('meta[name="wf-local"], .cf-local') && calls('auth/me') === 1, name + ' 直读正式模板且只确认一次会话');
+    await checkCommaTypeface(name);
   }
   function checkEntry(surface) {
     const media = query => frame.contentWindow.matchMedia(query).matches;
@@ -107,7 +130,7 @@ async function exercise(today, admin) {
   }
 
   // Exercise inline feedback and native constraints. No email, account or session changes.
-  await load('wf.html', '#loginForm');
+  await load('wf.html?login=1', '#loginForm');
   const authWindow = frame.contentWindow;
   let mailRequests = 0;
   authWindow.api = async (path, options) => {
@@ -227,7 +250,7 @@ async function exercise(today, admin) {
       kind + ' 重发成功后可直接输入新验证码');
   }
 
-  await load('wf.html', '#loginForm');
+  await load('wf.html?login=1', '#loginForm');
   check(!visible('#registerForm') && !calls('auth/config') && !calls('auth/captcha'), '普通登录不预取注册资源');
   check(!q('script[src*="/site-gifts.js"]') && !q('#openComposerBtn').onclick,
     '未登录不加载赠礼或启动开篇编辑器');
@@ -267,6 +290,10 @@ async function exercise(today, admin) {
   q('#bindEmailForm').requestSubmit();
   await until(() => visible('#projectsPanel'), '普通用户绑定邮箱后进入工作区');
   check(calls('auth/me') === 3 && !calls('messages/unread-count'), '登录及绑定后消息与正文复用状态');
+  q('#btnMyWorks').click();
+  await until(() => visible('#myWorksStatus') && q('#myWorksStatus').textContent.includes('作品大厅'), '新作者能找到开篇入口');
+  check(!q('#communityMyProjects').childElementCount && !q('#myWorksStart, #plazaStartOpening') &&
+    !visible('#moreMyWorks'), '空列表不重复摆放写新开篇入口');
   await post('messages/mark-all-read', {});
   await post('auth/logout', {});
   await load('life.html#goals', '#authGateLoginLink');
@@ -282,7 +309,7 @@ async function exercise(today, admin) {
   q('#authGateLoginLink').click();
   await until(() => visible('#loginForm'), '分区直链打开登录');
   check(q('#loginDestination').textContent === '登录后返回复盘', '登录前提示将返回复盘');
-  check(q('.home-brand').href === location.origin + '/home.html' &&
+  check(q('.journey-nav a').href === location.origin + '/home.html' &&
     q('main h1').textContent === '人生进度条', '从复盘登录仍显示人生进度条');
   q('#assistantToggle').click();
   await until(() => visible('.wfai-context'), '打开账号页助手');
@@ -314,11 +341,8 @@ async function exercise(today, admin) {
   await post('projects', { name: '试阅', openingMode: 'manual', openingText: '旅人 回家' });
   const { day } = await post('life/day/' + today + '/daily', { title: '校对全文', points: 4 });
 
-  await load('shelf.html', '#cfStories');
-  await until(() => q('#homeWriting').textContent.includes('4 字'), '书房保留当前账号有效字数');
-  check(q('#homeTasks').textContent.includes('0 / 1') && !q('main').textContent.includes('校对全文'), '仅展示清单计数');
-  check(q('#homePractice').textContent.includes('墨滴'), '书房保留工坊进度摘要');
-  check(!visible('#homeWriting') && !visible('#homeTasks') && !q('#cfResume'), '书房未打开时不显示个人进度或草稿标题');
+  await load('reader-fixture', '#cfStories');
+  check(!visible('#homeWriting') && !visible('#homeTasks') && !q('#cfResume'), '阅读页不显示个人进度或草稿标题');
   check(!calls('creator/workspace'), '未开书房不读私人草稿');
   const ctx = doc().createElement('canvas').getContext('2d', { willReadFrequently: true });
   ctx.canvas.width = ctx.canvas.height = 1024;
@@ -359,38 +383,40 @@ async function exercise(today, admin) {
   }
   doc().documentElement.dataset.appearance = initialTheme;
   check(q('.cf-seal') && getComputedStyle(q('.cf-seal')).maskImage.includes('wf-book-seal.svg'), '圆印用于正式落款');
-  check(!q('.shelf-more') && doc().querySelectorAll('.cf-book').length === 1, '书架底部不重复列出导航和书房');
+  check(!q('.shelf-more') && doc().querySelectorAll(studyLink).length === 1, '作品大厅只有一个书房入口');
   for (const [w, h] of [[320, 568], [390, 844], [568, 320], [667, 375], [844, 390], [1440, 900]]) {
     frame.width = w;
     frame.height = h;
-    await until(() => frame.contentWindow.innerWidth === w, '等待首页视口变化');
+    await until(() => frame.contentWindow.innerWidth === w, '等待阅读页视口变化');
     checkMasthead();
     check(doc().documentElement.scrollWidth <= w, w + ' × ' + h + ' 书架横向溢出');
     check(visible('.home-brand-mark') && getComputedStyle(q('.home-brand-mark')).maskImage.includes('wf-comma.svg'), '保留原逗号');
-    check(!q('.entry-notices').open && !q('.cf-index').open, '不强制参与或显示私人内容');
-    q('.home-tools .cf-book').click();
-    const shelf = q('.cf-index');
-    check(shelf.open && shelf.clientWidth >= shelf.scrollWidth && visible('.cf-study [data-list="drafts"][aria-pressed=true]') &&
-      visible('.cf-more a[href="things.html#drafts"]') && !visible('.cf-more a[href="studio.html?library=1"]'),
-      w + 'px 书房一步打开草稿，只有相关快捷方式');
-    check(!q('.cf-progress').open && !q('#homeWriting').checkVisibility() && visible('.cf-progress summary'), '默认不展示个人进度');
-    q('.cf-progress summary').click();
-    check(visible('#homeWriting') && visible('#homeTasks') && visible('#homePractice'), '今日进度仍可按需查看');
-    q('.cf-study [data-list="mine"]').click();
-    await until(() => q('.cf-pages').textContent.includes('试阅'), w + 'px 个人书房列出本人作品');
-    check(visible('.cf-pages a') && shelf.clientWidth >= shelf.scrollWidth, w + 'px 作品列表不截断');
-    q('.cf-index .cf-close').click();
-    check(!visible('#homeWriting'), '关书房后隐藏私人进度');
-    frame.contentWindow.scrollTo(0, 0);
+    check(!q('.entry-notices').open && !q('.cf-index'), '不强制参与或显示私人内容');
+  }
+  await openStudy();
+  await until(() => q('#homeWriting').textContent.includes('4 字'), '书房保留当前账号有效字数');
+  check(q('#homeTasks').textContent.includes('0 / 1') && !q('main').textContent.includes('校对全文'), '仅展示清单计数');
+  check(q('#homePractice').textContent.includes('墨滴'), '书房保留工坊进度摘要');
+  for (const [w,h] of [[320,568],[390,844],[568,320],[667,375],[844,390],[1440,900]]) {
+    frame.width = w;
+    frame.height = h;
+    await until(() => frame.contentWindow.innerWidth === w && frame.contentWindow.innerHeight === h, '等待书房视口变化');
+    checkMasthead();
+    const desk = q('#studyDesk');
+    check(visible(inDrafts) && desk.clientWidth >= desk.scrollWidth && doc().documentElement.scrollWidth <= w &&
+      visible('.desk-side a[href$="things.html#drafts"]') && visible('.desk-side a[href$="studio.html?library=1"]'),
+      w + 'px 书房一步打开草稿，档案单独陈列');
+    check(visible('#homeWriting') && visible('#homeTasks') && visible('#homePractice'), '书房能看到今日进度');
+    check(!q('#studyDesk [data-list="mine"], #studyDesk [data-list="saved"]'), '书房不重复作品和追更分区');
   }
   frame.width = 360;
   frame.height = 740;
   const win = frame.contentWindow;
   win.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
-  check(!q('#homeWriting').textContent.includes('4 字'), '离开首页清除进度，避免从前进后退缓存恢复旧账号数字');
+  check(!q('#homeWriting').textContent.includes('4 字'), '离开书房清除进度，避免从前进后退缓存恢复旧账号数字');
   await post('life/day/' + today + '/items/' + day.items[0].id + '/done', {});
   win.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-  await until(() => q('#homeTasks').textContent.includes('1 / 1'), '返回首页时重查当日清单进度');
+  await until(() => q('#homeTasks').textContent.includes('1 / 1'), '返回书房时重查当日清单进度');
   check(calls('auth/me') === 2, '前进后退恢复只需再请求一次');
   check(theme() === 'paper' && q('.home-tools #assistantToggle'), '配色随导航保留，助手停靠在顶栏');
   q('#assistantToggle').click();
@@ -399,7 +425,7 @@ async function exercise(today, admin) {
   await tick();
   for (const control of doc().querySelectorAll('.wfai-panel button, .wfai-input')) {
     const rect = control.getBoundingClientRect();
-    check(rect.left >= 0 && rect.right <= 320, '首页标题不应挤走助手的关闭或发送按钮');
+    check(rect.left >= 0 && rect.right <= 320, '书房标题不应挤走助手的关闭或发送按钮');
   }
   const assistantInput = q('.wfai-input');
   const chat = q('.wfai-messages');
@@ -500,10 +526,9 @@ async function exercise(today, admin) {
   q('#communityRetry').click();
   await until(() => selected('#btnMyWorks') && visible('#myWorksTitle'), '我的作品重试后保留标签焦点');
   check(visible('#communityWorksPanel') && !visible('#communityProfilePanel'), '作品和资料分别显示');
+  await until(() => q('#communityMyProjects').textContent.includes('试阅'), '本人作品在「我的作品」列出');
+  check(q('#communityMyProjects').scrollWidth <= q('#communityMyProjects').clientWidth, '我的作品列表不截断');
   check(!calls('community/profile') && !calls('writing-awards/me'), '查看作品无需读取资料和勋章');
-  if (!q('#communityMyProjects').childElementCount) {
-    check(visible('#myWorksStart') && !visible('#moreMyWorks'), '无作品时可以直接写开篇');
-  }
   await fetch('/fail-once/profile', { method: 'POST' });
   q('#btnCommunity').click();
   check(!q('#communityModal').open && selected('#btnCommunity') && doc().location.hash === '#plaza', '广场在页内打开');
@@ -1021,7 +1046,7 @@ async function exercise(today, admin) {
   check(adminLogin.user.emailBound === false && adminLogin.emailBindRequired === false, '管理员未绑定邮箱也能进入工作区');
   frame.width = 667;
   frame.height = 375;
-  await load('shelf.html', '#cfStories');
+  await load('reader-fixture', '#cfStories');
   await until(() => visible('#btnAccount'), '编辑账号已就绪');
   check(!q('.entry-notices').open && !calls('messages'), '默认不弹窗，也不读取通知内容');
   q('#btnAccount').click();
@@ -1031,7 +1056,7 @@ async function exercise(today, admin) {
   check(localStorage.getItem('wf_notice_mode:admin_ui') === 'popup', '可主动选择进站弹窗');
   await hold('messages');
   await fetch('/fail-once/messages', { method: 'POST' });
-  await load('shelf.html', '.entry-notices-list[aria-busy]');
+  await load('reader-fixture', '.entry-notices-list[aria-busy]');
   const noticeRows = () => doc().querySelectorAll('.entry-notices-list article').length;
   const footer = () => q('.entry-notices [data-read]');
   const noticeLayout = () => [q('.entry-notices').offsetHeight, footer().offsetTop, footer().offsetHeight].join('/');
@@ -1094,7 +1119,7 @@ async function exercise(today, admin) {
   footer().click();
   await until(() => !q('.entry-notices').open, '隔离账号全部已读');
   await fetch('/notify-more-lines', { method: 'POST' });
-  await load('shelf.html', '.entry-notices-list a');
+  await load('reader-fixture', '.entry-notices-list a');
   await load(q('.entry-notices-list a').getAttribute('href'), '#projectDetail .project');
   const focusedLine = n => q(`.line.relay-focus[data-segment-index="${n - 1}"] .line-number`) === doc().activeElement;
   await until(() => focusedLine(11), '首页通知应进入第二组第 11 段');
@@ -1362,6 +1387,103 @@ async function exercise(today, admin) {
   await until(() => q('#bookFeedback').textContent.includes('置顶') && !visible('#catalogue'), '管理精选后仍停留在独立阅读页');
   check(q('#bookInfo').textContent.includes('小红书第 01 期'), '原刊期号可见');
   await post('auth/logout', {});
+  // Visit the same static routes used by readers and signed-in writers.
+  await loadSection('home', '#joinRelay');
+  check(q('#readFeature').href.endsWith(publicPath) &&
+    q('#joinRelay').href.endsWith('/wf.html?project=' + edition.projectId + '&from=edition') &&
+    q('#featureTitle').textContent === '读到车站', '主页从公开置顶项目生成独立的阅读和接力入口');
+  check(q('.journey-nav [aria-current]').textContent === '主页' &&
+    q('.home-brand').href === location.origin + '/' && !visible('#study') && !calls('creator/workspace'),
+    '主页和精选分开，访客无需查站内稿件');
+  const routes = [...doc().querySelectorAll('.novel-links a, .route-list a')];
+  const divisions = ['作品大厅','接力广场','追更动态','我的作品'];
+  const categories = [...doc().querySelectorAll('.routes section')];
+  check(q('#novelTitle').textContent === '流浪小说' && q('.serial .novel-links').childElementCount === 4 &&
+    routes.slice(0,4).every((link, i) => link.textContent === divisions[i]) &&
+    categories.map(section => section.querySelector('h2').textContent).join('|') === '创作|生活' &&
+    categories.every(section => section.querySelectorAll('.route-list a').length === 3),
+    '流浪小说独立四区，创作和生活各三个入口');
+  check(routes.map(a => a.getAttribute('href').slice(2)).join('|') === [
+    'wf.html', 'wf.html?login=1#plaza', 'wf.html?login=1#activity', 'wf.html?login=1#works',
+    'studio.html?resume=book', 'wf.html?next=practice.html%23write', 'studio.html?resume=note',
+    'wf.html?next=life.html%23day', 'studio.html?resume=journal', 'things.html',
+  ].join('|'), '四分区和两主题均直达或保留登录目标');
+  const homeLinks = [...doc().querySelectorAll('a[href]')].filter(a => a.offsetHeight).map(a => a.href);
+  check(new Set(homeLinks).size === homeLinks.length && !q('#thingCard,#shelfPreview .rubric a') &&
+    !calls('things'), '主页没有重复的栏目链接或独立征集卡');
+  for (const width of [320, 390, 610, 741, 960, 1280]) {
+    frame.width = width;
+    await until(() => frame.contentWindow.innerWidth === width, '等待主页窗口调整');
+    check(doc().documentElement.scrollWidth <= width && routes.every(a => a.offsetHeight >= 44 &&
+      a.scrollWidth <= a.clientWidth), width + 'px 主页无横滚、入口无裁切');
+    if (width === 390) check(q('#lifeTitle').getBoundingClientRect().bottom < 740, '手机首屏可见四分区和两主题');
+  }
+  check(!visible('#passage') && !visible('#newBooks'), '唯一的公开故事不在主页重复展示');
+  check(!doc().querySelector('a[href="./shelf.html"],a[href*="openOpening"]'), '主页只从作品大厅进入找书和写新开篇');
+  routes[0].click();
+  await until(() => visible('#hallLogin') && visible('.plates a'), '访客进作品大厅直接浏览');
+  check(doc().URL.endsWith('/wf.html') && q('#cfStories').textContent === '作品大厅' &&
+    !visible('#loginForm') && !calls('projects') && !calls('creator/workspace') && calls('public/stories') === 1,
+    '访客大厅只取公开作品，不加载登录工作台');
+  frame.width = 320;
+  await until(() => frame.contentWindow.innerWidth === 320, '大厅缩至窄屏');
+  check(visible('#hallOpening') && q('#hallOpening').href.endsWith('/wf.html?openOpening=1') &&
+    doc().documentElement.scrollWidth <= 320, '访客大厅可直接写新开篇');
+  q('#hallLogin').click();
+  await until(() => visible('#loginForm'), '大厅保留主动登录');
+  check(q('#loginDestination a').href === location.origin + '/wf.html', '登录页也可回大厅免登录读故事');
+  frame.width = 390;
+  await load('wf.html#plaza', '#loginForm');
+  check(doc().URL.endsWith('#plaza') && !calls('projects') && !calls('public/stories'), '旧广场直链不误入访客大厅');
+  for (const [i, tab] of ['plaza','activity','works'].entries()) {
+    await loadSection('home', '#joinRelay');
+    q('.novel-links a[href$="#' + tab + '"]').click();
+    await until(() => visible('#loginForm') && doc().URL.endsWith('/wf.html?login=1#' + tab), '主页直达' + tab);
+    check(q('#loginDestination').textContent === '登录或注册后进入' + divisions[i+1], '登录页标明' + tab);
+  }
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginForm').requestSubmit();
+  await until(() => visible('#communityWorksPanel') && q('#btnMyWorks').getAttribute('aria-selected') === 'true',
+    '从我的作品登录回到原分区');
+  check(doc().URL.endsWith('/wf.html#works'), '登录后清除登录提示参数并保留分区');
+  for (const [hash, panel] of [['activity', '#communityActivityPanel'], ['plaza','#communityPlazaPanel']]) {
+    await load('wf.html?login=1#' + hash, panel);
+    check(doc().URL.endsWith('/wf.html#' + hash) && !visible('#loginForm'), '已有登录直达' + hash);
+  }
+  await load('shelf.html?hall=1', '#projectsPanel');
+  check(doc().URL.endsWith('/wf.html') && !visible('#loginForm'), '已有账号打开访客大厅地址后自动回到站内大厅');
+  await loadSection('home', '#joinRelay', false);
+  await until(() => calls('creator/workspace'), '主页只载入一次当前写作进度');
+  check(calls('creator/workspace') === 1 && !calls('messages') && q('#returning').childElementCount <= 1, '主页不重复展示消息中心的通知');
+  check(q('[data-target="practice.html#write"]').href.endsWith('/practice.html#write') &&
+    q('[data-target="life.html#day"]').href.endsWith('/life.html#day') && !visible('[data-sign-in]'),
+    '登录后直接去练笔与清单');
+  await loadSection('study', '.desk-side [href="./practice.html#history"]', false);
+  check([...doc().querySelectorAll('#studyDesk .cf-choices button')].map(el => el.textContent).join('|') === '在写|读过|收藏' &&
+    !q('#studyDesk .cf-more, #study a[href*="#activity"], #study a[href*="#works"]') &&
+    q('.desk-side').querySelectorAll('a').length === 4, '书房三项与档案独立，作品与追更只归流浪小说');
+  await post('auth/logout', {});
+  frame.width = 320;
+  const guestHistory = 'wf_public_recent_v1:guest';
+  const savedHistory = localStorage.getItem(guestHistory);
+  localStorage.setItem(guestHistory, JSON.stringify([{ id:edition.projectId, title:'读到车站',
+    position:'1-1', updatedAt:Date.now(), atEnd:false }]));
+  await loadSection('home', '#joinRelay');
+  check(q('#readFeature').href.endsWith(publicPath + '&resume=1') && !visible('#returning'),
+    '上次读到的故事已在主页展示时合并续读入口');
+  if (savedHistory === null) localStorage.removeItem(guestHistory);
+  else localStorage.setItem(guestHistory, savedHistory);
+  await loadSection('study', '#studyDesk .cf-choices');
+  check(!visible('#front') && !calls('public/stories') && q('.journey-nav [aria-current]').textContent === '书房' &&
+    doc().documentElement.scrollWidth <= 320 && visible('.new-book'), '书房有单独的目录，保持小屏可用');
+  for (const oldUrl of ['shelf.html?desk=1', 'home.html?desk=drafts']) {
+    const previous = doc();
+    frame.src = '/' + oldUrl;
+    await until(() => doc() !== previous && visible(inDrafts) && doc().URL.endsWith('/study.html'), '旧书房入口 ' + oldUrl);
+    check(!calls('creator/workspace') && !calls('public/stories'), '访客书房回跳不读取私人稿件或作品列表');
+  }
+  frame.width = 360;
   const cover = async () => {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
     await until(() => visible('#leaf'), '访客读首页');
@@ -1370,8 +1492,8 @@ async function exercise(today, admin) {
     check(q('#quote').textContent === lastSentence && q('#opening').textContent === firstSentence &&
       q('.source').textContent.includes('等车的人'), '首页原文与公开署名');
     check(q('a#enterSite[href="./home.html"]')?.textContent.includes('进入网站'), '进入网站固定指向站内主页');
-    check(!q('#readOn') && !doc().body.textContent.includes('阅读全文') && q('#leafLink').href === q('#joinRelay').href,
-      '活动图文和唯一续写按钮直达同一作品');
+    check(!q('#readOn') && !doc().body.textContent.includes('阅读全文') &&
+      q('#leafLink').href === new URL(publicPath, location.origin).href, '活动图文指向免登录阅读页');
     check(visible('#relayNotice') && q('#relayNotice').textContent === '小红书第01期接力活动进行中' &&
       q('#joinRelay').textContent === '前往续写' &&
       q('#joinRelay').href === location.origin + '/wf.html?project=' + edition.projectId + '&from=edition',
@@ -1399,12 +1521,12 @@ async function exercise(today, admin) {
     check(img.width > 110 && img.height > 100 && (img.bottom <= quote.top || img.left >= quote.right - 1),
       w + 'px 摄影与故事不可重叠');
   }
-  q('#leafLink').click();
-  await until(() => visible('#loginForm'), '点精选图文直接到登录注册');
-  check(doc().URL.endsWith('wf.html?project=' + edition.projectId + '&from=edition') && !q('#loginDestination a') &&
-    !calls('public/stories/' + edition.projectId) && !calls('projects/' + edition.projectId), '不绕道阅读，不预先取正文');
-  await load(publicPath, '#bookLines p');
-  await until(() => visible('#bookLines p') && frame.contentWindow.WF_SITE_CONFIG.currentAccount(), '访客读全文');
+  q('#print img').click();
+  await until(() => visible('#bookLines p') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest',
+    '访客直接点精选摄影阅读公开作品');
+  check(doc().URL.endsWith(publicPath) && !visible('#loginForm') && !calls('projects/' + edition.projectId) &&
+    !calls('projects/' + edition.projectId + '/claim'), '不进入登录或站内详情，不自动接笔');
+  await checkCommaTypeface(publicPath);
   check(q('#bookLines').textContent.includes('站台上') && q('#bookLines .author').textContent.includes('等车的人') &&
     !visible('#staffPick') && !visible('#photoDesk'), '访客看到全文与逐笔署名');
   check(!visible('#catalogue') && !visible('#shelfSearch') && !calls('public/stories') &&
@@ -1419,7 +1541,7 @@ async function exercise(today, admin) {
   q('#takePen').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   check(!visible('#relayRules') && doc().activeElement === q('#takePen'), '收起接笔规则，焦点回到原按钮');
   q('#shelfBack').click();
-  await until(() => visible('.plates em') && !visible('#openBook'), '从精选进入的文章可回公开书架');
+  await until(() => visible('.plates em') && !visible('#openBook'), '从精选进入的文章可回作品大厅');
   check(!visible('#chance') && q('.plates a').getBoundingClientRect().width >= .95 * q('.plates').clientWidth,
     '仅一篇时占用整行，不提供无意义的随机跳转');
   check(visible('#shelfToggle') && !visible('#shelfTools') && !q('.plates a').textContent.includes('站台上'),
@@ -1460,84 +1582,73 @@ async function exercise(today, admin) {
   q('#openBook [data-focus]').click();
   check(visible(bookmark) && visible('#takePen') && !getComputedStyle(q('#bookLines p')).fontFamily.includes('WF Comma Ink'), '退出专注恢复逗号与位置');
   q('#saveBook').click();
-  q('.cf-book').click();
+  check(q('#saveBook').getAttribute('aria-pressed') === 'true', '阅读页明确已收藏');
+  await openStudy();
+  q('[data-list="recent"]').click();
+  await until(() => visible('.cf-pages a') && q('.cf-pages').textContent.includes('读到车站'), '读过保留本机阅读记录');
   q('[data-list="marks"]').click();
   await until(() => visible('.cf-pages a') && q('.cf-pages').textContent.includes('读到车站'), '访客本机收藏');
   check(q('.cf-bookmark small').textContent.includes('第 2 段'), '收藏保留上次标记的位置');
   q('.cf-bookmark button').click();
-  check(!visible('.cf-bookmark a') && q('#saveBook').getAttribute('aria-pressed') === 'false', '直接移除本机收藏');
+  const hasBookmark = () => JSON.parse(localStorage.getItem('wf_public_shelf_v1:guest') || '[]')
+    .some(entry => entry.id === edition.projectId);
+  check(!visible('.cf-bookmark a') && !hasBookmark(), '直接移除本机收藏');
   q('.cf-bookmark button').click();
-  check(visible('.cf-bookmark a') && q('#saveBook').getAttribute('aria-pressed') === 'true', '可撤销移除收藏');
-  await load(publicPath, bookmark);
+  check(visible('.cf-bookmark a') && hasBookmark(), '可撤销移除收藏');
+  q('.cf-bookmark a').click();
+  await until(() => visible(bookmark) && q('#saveBook').getAttribute('aria-pressed') === 'true',
+    '从收藏返回作品时保留页边标记及收藏状态');
   check(!visible('#otherBook'), '仅一部作品时不显示下一篇');
   await fetch('/fail-once/photo', { method: 'POST' });
   await cover();
   await until(() => !visible('#print'), '图片缺失时保留文章并还原纯文字构图');
   check(visible('#joinRelay'), '图片缺失时仍可前往续写');
   q('#enterSite').click();
-  await until(() => visible('#main.hub') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest', '访客直接进入站内主页');
-  check(doc().URL === location.origin + '/home.html' && !visible('#openBook'), '进站不指定作品或打开阅读器');
-  await until(() => visible('#spotlight'), '主页置顶当前公开接力');
-  check(q('#spotlight').href === location.origin + '/wf.html?project=' + edition.projectId + '&from=edition' &&
-    q('#spotlight').textContent.includes('小红书 · 第 01 期') && q('#spotlight').nextElementSibling.classList.contains('columns'),
-    '小红书接力排在主页栏目之前且直达作品详情');
+  await until(() => visible('#front') && visible('#joinRelay') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest',
+    '访客直接进入站内主页');
+  check(doc().URL === location.origin + '/home.html' && !q('#openBook'), '进站不指定作品或打开阅读器');
+  check(q('#joinRelay').href === location.origin + '/wf.html?project=' + edition.projectId + '&from=edition' &&
+    q('#series').textContent.includes('小红书第01期接力活动进行中') &&
+    q('#feature').getBoundingClientRect().bottom <= q('.routes').getBoundingClientRect().top + 1,
+    '小红书接力排在创作和生活之前且直达作品详情');
   await checkCommaTypeface('home.html');
-  check(doc().querySelectorAll('.hub-header [data-sign-in], .hub [data-sign-in]').length === 1 &&
-    doc().querySelectorAll('.hub-footer a[href="./"]').length === 1 &&
-    !q('#hubAssistant') && visible('.hub-header #assistantToggle'), '登录、编辑精选和助手各保留一个入口');
-  check(q('.issue-go').textContent.includes('前往续写'), '主页和编辑精选使用同一续写入口');
-  for (const [section, print] of [['create', 'angler'], ['meet', 'bench'], ['life', 'cat']]) {
-    const photo = q('#' + section + ' .plate img');
+  check(doc().querySelectorAll('[data-sign-in]').length === 1 && doc().querySelectorAll('a[href="./"]').length === 1 &&
+    !q('#hubAssistant') && visible('.home-header #assistantToggle'), '登录、编辑精选和助手各保留一个入口');
+  check(q('#joinRelay').textContent.includes('前往续写'), '主页和编辑精选使用同一续写入口');
+  for (const [section, print] of [['#create', 'angler'], ['.serial-print', 'bench'], ['#life', 'cat']]) {
+    const photo = q(section + ' img');
     check(photo.src.endsWith('/photos/' + print + '.webp?v=1') && getComputedStyle(photo).objectFit === 'cover',
       section + ' 使用原黑白摄影横幅');
   }
-  const marks = '.cf-choices [data-list="marks"]';
-  const destinations = ['wf.html?openOpening=1', 'studio.html?new=1', 'wf.html?next=practice.html%23write',
-    'shelf.html', 'wf.html', 'things.html', 'wf.html?next=life.html%23day', 'studio.html?kind=journal', 'studio.html?kind=note'];
-  for (const [w, h] of [[320, 568], [390, 844], [568, 320], [741, 900], [960, 700], [1280, 720]]) {
+  for (const [w, h] of [[320,568],[390,844],[568,320],[741,900],[960,700],[1280,720]]) {
     frame.width = w;
     frame.height = h;
-    await until(() => frame.contentWindow.innerWidth === w, '等待站内主页视口变化');
+    await until(() => frame.contentWindow.innerWidth === w && frame.contentWindow.innerHeight === h, '等待站内主页视口变化');
     checkMasthead();
-    check(doc().documentElement.scrollWidth <= w, w + 'px 站内主页横向溢出');
-    check(!visible('.cf-index') && !q('#deskLinks'), w + 'px 书房默认收起、主页不重复列出书房目录');
-    check(visible('.hub-header .cf-book') && visible('.hub-header .hub-login') &&
-      q('.hub-header .home-brand').getBoundingClientRect().right <= q('.hub-header .cf-book').getBoundingClientRect().left,
-      w + 'px 书房常驻且不挡品牌');
-    for (const control of doc().querySelectorAll('.hub-footer a,.hub .way a')) {
-      if (!control.offsetWidth) continue;
-      check(control.offsetWidth >= 44 && control.offsetHeight >= 44,
-        w + 'px 主页触控面积 ' + control.textContent);
-    }
-    for (const id of ['create', 'meet', 'life']) {
-      const section = q('#main.hub #' + id);
-      check(section?.offsetHeight && !section.closest('details'), w + 'px 主页分区应默认展开 ' + id);
-    }
-    const links = [...doc().querySelectorAll('.columns a[href]')];
-    check(links.length === 9 && doc().querySelectorAll('.columns button').length === 0 &&
-      new Set(links.map(link => link.href)).size === 9 && q('.hub-footer a[download]') &&
-      q('.hub-footer a[href="help.html"]'), w + 'px 九个独立入口，保留下载与反馈');
-    for (const href of destinations) {
-      const url = new URL(href, doc().URL).href;
-      check(links.some(a => a.href === url && !a.closest('details') && a.offsetHeight &&
-        a.getBoundingClientRect().left >= -1 && a.getBoundingClientRect().right <= w + 1),
-        w + 'px 主页缺少可直接访问的入口 ' + href);
+    check(doc().documentElement.scrollWidth <= w && !q('.cf-index, #study, #deskLinks') &&
+      visible('.home-header [data-sign-in]'), w + 'px 主页无横滚或重复书房目录');
+    const controls = [...doc().querySelectorAll('.journey-foot a, .novel-links a, .route-list a')];
+    check(controls.length === 12 && q('.journey-foot a[download]') && q('.journey-foot a[href$="help.html"]'),
+      w + 'px 十个独立入口，保留下载与反馈');
+    for (const link of controls) {
+      const rect = link.getBoundingClientRect();
+      check(!link.closest('details') && link.offsetWidth >= 44 && link.offsetHeight >= 44 &&
+        rect.left >= -1 && rect.right <= w + 1, w + 'px 主页入口可见且可触 ' + link.textContent);
     }
   }
   const records = frame.contentWindow.performance.getEntriesByType('resource').map(entry => new URL(entry.name));
   check(!records.some(url => /^\/wf\/api\/(creator|projects|writing-drafts|messages|practice|community|life)(\/|$)/.test(url.pathname) ||
     (url.pathname === '/wf/api/things' && ['mine', 'drafts'].includes(url.searchParams.get('scope')))),
     '访客进入主页不自动读取个人资料、草稿或动态');
-  check(!calls('public/encounter') && !visible('#fragment'), '有置顶时不再请求第二次推荐');
-  q('.hub-header .cf-book').click();
-  await until(() => visible('.cf-index[open] [data-list="local"][aria-pressed="true"]'), '页头直接打开书房');
-  check(visible(marks) && !visible('.cf-index [data-member]') && visible('.cf-index [data-guest]') &&
-    !calls('creator/workspace'), '访客只显示本机、收藏和登录，不请求私人草稿');
-  q('.cf-index .cf-close').click();
+  check(!visible('#passage') && !visible('#newBooks'), '只有一篇公开故事时不重复推荐置顶作品');
   q('#assistantToggle').click();
   await until(() => visible('.wfai-input'), '主页页头助手能打开');
   q('#assistantToggle').click();
   await until(() => !visible('.wfai-input') && doc().activeElement === q('#assistantToggle'), '关闭返回页头');
+  await openStudy();
+  const marks = '.cf-choices [data-list="marks"]';
+  check(visible(marks) && !visible('.desk-side [data-signed]') && visible('[data-sign-in]') &&
+    !calls('creator/workspace'), '访客只显示本机稿件、读过和收藏，可登录且不请求私人草稿');
   await post('auth/login', admin);
   await post('admin/projects/' + edition.projectId + '/unpin', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
@@ -1548,49 +1659,48 @@ async function exercise(today, admin) {
   await post('admin/featured/' + edition.projectId + '/issue', { issue: null });
   await post('auth/logout', {});
   q('#enterSite').click();
-  await until(() => visible('#fragmentLink'), '站内主页显示已授权的故事摘选');
-  check(!visible('#spotlight'), '取消置顶后恢复展示授权摘选');
-  check(q('#fragmentLink').href === new URL(publicPath, location.origin).href &&
-    q('#source').textContent.includes('读到车站'), '摘选点击进入该作品的公开全文');
-  q('[data-passage=open]').click();
-  await until(() => visible('#fragmentLink') && q('#source').textContent.includes('等车的人'), '等人接笔标注最后执笔者的公开署名');
+  await until(() => visible('#passage') && q('#source').textContent.includes('等车的人'), '站内主页显示已授权的故事摘选和署名');
+  check(!visible('#feature') && !visible('#newBooks'), '取消置顶后单一作品只在摘选中显示');
+  check(new URL(q('#passage').href).searchParams.get('story') === edition.projectId &&
+    q('#source').textContent.includes('读到车站') && q('#passageTitle').textContent === '等人接笔',
+    '摘选点击进入该作品的公开全文');
   check(!visible('#shuffle') && !calls('projects/' + edition.projectId + '/claim'), '只有一篇时无需换篇，访客不自动领笔');
-  q('.hub-header .cf-book').click();
+  await openStudy();
   q(marks).click();
-  await until(() => visible('.cf-index[open] [data-list="marks"][aria-pressed="true"]') &&
-    visible('.cf-pages a') && q('.cf-pages').textContent.includes('读到车站'), '主页收藏直达书房，并保留访客之前收藏的故事');
-  q('.cf-index [data-guest]').click();
+  await until(() => visible('#studyDesk [data-list="marks"][aria-pressed="true"]') &&
+    visible('.cf-pages a') && q('.cf-pages').textContent.includes('读到车站'), '主页直达书房，保留访客之前收藏的故事');
+  q('[data-sign-in]').click();
   await until(() => visible('#loginForm') && q('#loginDestination').textContent.includes('书房草稿'), '登录看草稿保留目的地');
   q('#loginUser').value = account.username;
   q('#loginPass').value = account.password;
   q('#loginForm').requestSubmit();
-  await until(() => visible('.cf-index[open] [data-list="drafts"][aria-pressed="true"]'), '登录完成直达书房草稿');
-  check(q('#create [data-workspace]').getAttribute('href') === 'practice.html#write' &&
-    q('#life [data-workspace]').getAttribute('href') === 'life.html#day', '会员从主页直达练笔和今日清单');
-  q('.cf-index .cf-close').click();
+  await until(() => visible(inDrafts) && visible('#btnAccount') && doc().URL.endsWith('/study.html'), '登录完成直达书房草稿');
+  q(marks).click();
+  check(!q('.cf-pages').textContent.includes('读到车站'), '登录身份不带入访客收藏');
   frame.width = 320;
   await hold('me');
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/home.html'; });
-  q('.hub-header .cf-book').click();
-  check(visible('.cf-index[open]') && !visible('.cf-choices') && !visible('.cf-more') &&
-    !calls('creator/workspace'), '会话未就绪时打开书房，等待确认账号');
+  q(studyLink).click();
+  await until(() => visible('#waiting') && doc().URL.endsWith('/study.html'), '会话未就绪也能前往独立书房');
+  check(!visible('.cf-choices') && !visible('.desk-side [data-signed]') && !calls('creator/workspace'),
+    '等待确认账号期间不读取或展示私人数据');
   await hold('release');
-  await until(() => visible('.cf-index[open] [data-list="drafts"][aria-pressed="true"]'), '慢速网络仍可一次打开草稿');
-  q('.cf-index .cf-close').click();
+  await until(() => visible(inDrafts) && visible('#btnAccount'), '慢速网络仍可一次打开草稿');
   frame.src = '/home.html?desk=1#life';
-  await until(() => visible('.cf-index[open] [data-list="local"][aria-pressed="true"]') &&
-    visible('#btnAccount'), '登录后返回书房打开本机列表');
+  await until(() => visible(inDrafts) && visible('#btnAccount') && doc().URL.endsWith('/study.html#life'),
+    '旧书房地址保留栏目位置并打开在写');
   checkMasthead();
-  check(!visible('.hub-login') && doc().URL === location.origin + '/home.html#life' &&
-    calls('auth/me') === 1, '书房返回不跳转到公开书架，保留栏目位置且只读取一次会话');
-  q('.cf-index .cf-close').click();
-  for (const width of [320, 355, 356, 360, 390, 530, 531, 741, 822, 1280]) {
+  check(!visible('.hub-login') && calls('auth/me') === 1, '书房只读取一次会话');
+  q('.journey-nav a[href$="home.html"]').click();
+  await until(() => visible('#front') && visible('#btnAccount'), '从书房返回站内主页');
+  check(q('#create [data-target]').href.endsWith('/practice.html#write') &&
+    q('#life [data-target]').href.endsWith('/life.html#day'), '会员从主页直达练笔和今日清单');
+  for (const width of [320,355,356,360,390,530,531,741,822,1280]) {
     frame.width = width;
     await until(() => frame.contentWindow.innerWidth === width, '登录后的主页宽度');
     checkMasthead();
-    check(visible('.hub-header .cf-book') && visible('#btnAccount') &&
-      q('.hub-header .home-brand').getBoundingClientRect().right <= q('.hub-header .cf-book').getBoundingClientRect().left &&
-      doc().documentElement.scrollWidth <= width, width + ' 登录后书房不被消息或账号入口挤掉');
+    check(visible(studyLink) && visible('#btnAccount') && doc().documentElement.scrollWidth <= width,
+      width + ' 登录后书房不被消息或账号入口挤掉');
   }
   frame.width = 320;
   await load('wf.html?project=' + edition.projectId, '.js-reading-toggle');
@@ -1655,8 +1765,9 @@ async function exercise(today, admin) {
 
   check((await fetch('/seed-issue', { method: 'POST' })).ok, '隔离首期已就绪');
   await load('shelf.html', '#chance');
+  check(doc().URL.endsWith('/wf.html') && !visible('#loginForm'), '旧列表地址归入访客大厅');
   check(q('#chance').getBoundingClientRect().width >= 44 && q('#shelfToggle').offsetWidth >= 44 &&
-    q('#cfStories').getBoundingClientRect().height <= 48, '320 像素下两项查找操作和书架标题可在同一行');
+    q('#cfStories').getBoundingClientRect().height <= 48, '320 像素下两项查找操作可触控且大厅标题不换行');
   q('#shelfToggle').click();
   q('#shelfQuery').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   check(!visible('#shelfSearch') && doc().activeElement === q('#shelfToggle'), 'Esc 收起查找并恢复焦点');
@@ -1668,10 +1779,14 @@ async function exercise(today, admin) {
   const issueEntry = 'wf.html?project=wf-xhs-01&from=edition';
   const trialKey = 'wf_trial_v1:guest:wf-xhs-01';
   const keptKey = 'wf_trial_kept_v1:guest:wf-xhs-01';
-  const joinFromCover = async () => {
+  const joinFromCover = async (available = true) => {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
     await until(() => visible('#joinRelay'), '第一期活动可从精选进入');
     check(q('#storyTitle').textContent === '《正好相反》' && !calls('auth/me'), '精选不预先查账号');
+    check(q('#leafLink').href.endsWith(issueURL) && q('#joinRelay').href.endsWith(issueEntry),
+      '图文通向公开阅读，独立按钮进入活动作品');
+    check(q('#joinRelay').textContent === (available ? '前往续写' : '进入作品') &&
+      q('#relayNotice').textContent.includes('有人在写') === !available, '活动仍在进行，按当前笔权提示去向');
     q('#joinRelay').click();
   };
   const detailAfterJoin = async () => {
@@ -1710,7 +1825,7 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await post('auth/login', admin);
   await post(issuePath + '/claim', {});
-  await joinFromCover();
+  await joinFromCover(false);
   await detailAfterJoin();
   check(visible('#projectDetail .js-focus-write') && !calls('messages'), '已有执笔人直接到达详情，不自动进编辑器');
   localStorage.setItem('wf_public_font', '1');
@@ -1724,7 +1839,7 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await load('1/?story=other&ref=xhs', '#visitDiscussion');
   check(doc().URL.endsWith('/1/?story=other&ref=xhs') && q('#bookLines').textContent.includes('原刊开篇') &&
-    q('#shelfBack').href === location.origin + '/shelf.html' && q('.home-brand').href === location.origin + '/home.html' &&
+    q('#shelfBack').href === location.origin + '/wf.html' && q('.journey-nav a').href === location.origin + '/home.html' &&
     !calls('public/stories/other'), '尾斜杠短链不被附带参数改写，资源和返回导航正常');
   let copied = '';
   Object.defineProperty(frame.contentWindow.navigator, 'clipboard', { value: { writeText: async href => { copied = href; } } });
@@ -1732,6 +1847,9 @@ async function exercise(today, admin) {
   check(copied === location.origin + '/1', '第一期复制链接不携带追踪参数、试写或位置');
   check(q('#bookInfo').textContent.includes('有人在写'), '公开页先告知有人在写');
   await doc().fonts.ready;
+  // Measure the reader at rest. A fractional translateY during entry can
+  // change the reported bounding box while the viewport is being resized.
+  await Promise.all(q('main').getAnimations().filter(a => a.animationName === 'wfPageIn').map(a => a.finished));
   for (const [w,h] of [[320,568],[360,640],[390,844]]) {
     frame.width = w;
     frame.height = h;
@@ -1739,7 +1857,8 @@ async function exercise(today, admin) {
     await tick();
     const box = q('#visitDiscussion').getBoundingClientRect();
     check(box.bottom <= h + 1 && box.height >= 44 && !q('#paper textarea') &&
-      doc().documentElement.scrollWidth <= w, w + ' 首期默认字号首屏能前往详情，按钮底部 ' + Math.round(box.bottom));
+      doc().documentElement.scrollWidth <= w, w + ' 首期默认字号首屏能前往详情，按钮底部 ' + box.bottom +
+        '，高度 ' + box.height + '，页面宽度 ' + doc().documentElement.scrollWidth);
   }
   frame.width = 320;
   frame.height = 568;
@@ -1751,7 +1870,7 @@ async function exercise(today, admin) {
   localStorage.setItem(keptKey, JSON.stringify(guestDraft));
   sessionStorage.setItem(trialKey, JSON.stringify({ content: '未保存的修改', other: guestDraft }));
   await load('shelf.html', '#chance');
-  q('.cf-book').click();
+  await openStudy();
   const oldCopy = '.cf-pages .cf-bookmark a';
   await until(() => visible(oldCopy), '本机能找回以前保存的访客稿');
   check(q('.cf-pages').textContent.includes('下载') && q('.cf-pages').textContent.includes('本标签页旧稿') &&
@@ -1778,10 +1897,10 @@ async function exercise(today, admin) {
   check(localStorage.getItem(keptKey) === changedCopy, '可撤销移除');
   await post('auth/login', admin);
   await load(issueURL, '#visitDiscussion');
-  q('.cf-book').click();
-  q('.cf-study [data-list="local"]').click();
+  await openStudy();
+  await until(() => visible('#btnAccount') && !q('.cf-pages').textContent.includes('正在翻找'), '登录后书房目录按账号加载');
   check(!q('.cf-pages').textContent.includes('旧稿'), '登录后不会认领访客或其他身份的稿件');
-  q('.cf-index .cf-close').click();
+  await load(issueURL, '#visitDiscussion');
   await post(issuePath + '/continue', {content:''});
   frame.contentWindow.dispatchEvent(new Event('focus'));
   await until(() => visible('#takePen') && q('#bookInfo').textContent.includes('等人接笔'), '交笔后重查公开状态');
@@ -1824,8 +1943,8 @@ async function exercise(today, admin) {
   check(renewed.lines.length === 2 && renewed.lines[1].content === continuationText && renewed.lines[1].byline === '匿名' &&
     renewed.spotlight && !JSON.stringify(renewed).includes(account.username), '同一链接自动更新，不泄露账号名');
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/home.html'; });
-  await until(() => visible('#spotlight'), '已登录作者也能从主页置顶栏进入作品');
-  q('#spotlight').click();
+  await until(() => visible('#joinRelay') && visible('#btnAccount'), '已登录作者也能从主页置顶栏进入作品');
+  q('#joinRelay').click();
   await detailAfterJoin();
   q('#projectDetail .js-claim').click();
   await until(canEdit, '同一作者从主页置顶作品进入详情后主动接笔');
@@ -1852,9 +1971,8 @@ async function exercise(today, admin) {
     '让笔没有发布，保留不公开的选择');
   localStorage.removeItem(localKey);
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/home.html'; });
-  await until(() => visible('.hub-header .cf-book'), '主页有草稿入口');
-  await until(() => frame.contentWindow.WF_SITE_CONFIG.currentAccount() && frame.contentWindow.WF_SITE_CONFIG.currentAccount() !== 'guest', '我的书房已登录');
-  q('.hub-header .cf-book').click();
+  await until(() => visible(studyLink) && visible('#btnAccount'), '已登录主页有独立书房入口');
+  await openStudy();
   const takeBack = '.cf-pages a[href*="wf-xhs-01&draft=1"]';
   await until(() => visible(takeBack), '书房能找到已让笔的私人续写');
   check(!q('.cf-pages').textContent.includes('暂不发表') && q(takeBack).textContent.includes('取回'), '列表不显示草稿原文');
@@ -1889,9 +2007,11 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
   await until(() => visible('#joinRelay'), '开篇单独获准时仍有接力入口');
-  check(!q('#readOn') && q('#leafLink').href.endsWith(issueEntry) && !calls(issuePath) &&
-    !doc().body.textContent.includes('测试续写'), '仅开篇公开时仍可通过登录去作品大厅');
-  await load(issueURL, '#visitDiscussion');
+  check(!q('#readOn') && q('#leafLink').href.endsWith(issueURL) && q('#joinRelay').href.endsWith(issueEntry) &&
+    q('#joinRelay').textContent === '去站内读后续' && q('.source').textContent.includes('仅开篇公开') &&
+    !calls(issuePath) && !doc().body.textContent.includes('测试续写'), '仅开篇公开时分开公众阅读与站内后续');
+  q('#quote').click();
+  await until(() => visible('#visitDiscussion') && doc().URL.endsWith(issueURL), '点击精选文字直达授权开篇');
   check(q('#bookInfo').textContent.includes('开篇'), '打开保留的开篇');
   check(q('#visitDiscussion').textContent.includes('去站内读后续') &&
     q('#visitDiscussion').href.endsWith(issueEntry) && !visible('#takePen') &&
@@ -1913,7 +2033,7 @@ async function exercise(today, admin) {
   check(!q('#bookLines').textContent && !visible('#paper') && !doc().body.textContent.includes('原刊开篇'),
     '第一期撤回后短链也不残留正文');
   check(!q('#trialText') && !doc().body.textContent.includes(guestDraft.content), '撤回页不会展示本机文字');
-  q('.cf-book').click();
+  await openStudy();
   await until(() => visible(oldCopy), '原文撤回后仍可从书房下载自己的旧稿');
   localStorage.removeItem(keptKey);
   sessionStorage.removeItem(trialKey);
@@ -2090,9 +2210,11 @@ async function main() {
     app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get(/^\/docs\/brand\/(?:covers|marks)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
-    for (const name of ['index', 'home', 'shelf', 'help', 'wf', 'practice', 'life', 'worldbook']) {
+    // The only test injection sets the API origin. The guest hall, legacy routes,
+    // masthead, study and home all use the shipped HTML and navigation scripts.
+    for (const name of ['index', 'home', 'study', 'shelf', 'help', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
-      const routes = name === 'shelf' ? ['/shelf.html', '/1', '/1/'] : '/' + name + '.html';
+      const routes = name === 'shelf' ? ['/shelf.html', '/1', '/1/', '/reader-fixture'] : '/' + name + '.html';
       app.get(routes, (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
     let failWorkspace = false;
@@ -2103,7 +2225,7 @@ async function main() {
       failWorkspace = false;
       res.sendStatus(503);
     });
-    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|home|hub|help|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|journey|home|hub|help|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });
@@ -2197,7 +2319,7 @@ async function main() {
     if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     db.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 

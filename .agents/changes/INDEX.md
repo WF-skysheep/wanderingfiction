@@ -6,6 +6,11 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-29 00:41 | `fullstack` | `committed-local` | 合并流浪小说四分区版到 main 并接入静态主页、书房和统一作品大厅 | [2026-12-29-0041-wf-novel-first-main.md](./2026-12-29-0041-wf-novel-first-main.md) |
+| 2026-12-29 00:29 | `fullstack` | `committed-local` | 流浪小说独立四分区，创作与生活各收三项并合并重复入口 | [2026-12-29-0029-wf-novel-first-preview.md](./2026-12-29-0029-wf-novel-first-preview.md) |
+| 2026-12-28 23:53 | `fullstack` | `committed-local` | 合并找书入口，访客与登录作者共用作品大厅 | [2026-12-28-2353-wf-single-hall-preview.md](./2026-12-28-2353-wf-single-hall-preview.md) |
+| 2026-12-28 23:44 | `fullstack` | `committed-local` | 恢复独立编辑精选与三栏站内主页，展示接力近况和上次读写进度 | [2026-12-28-2344-wf-editorial-hub-preview.md](./2026-12-28-2344-wf-editorial-hub-preview.md) |
+| 2026-12-28 22:02 | `fullstack` | `committed-local` | 本机体验版合并编辑精选和主页，分开阅读与接力，写作和书房接续上次进度 | [2026-12-28-2202-wf-story-first-preview.md](./2026-12-28-2202-wf-story-first-preview.md) |
 | 2026-12-28 21:34 | `deploy` | `deployed-aliyun` | 站内主页三栏九项和书房直达已上线，访客与真实账号验收通过 | [2026-12-28-2134-wf-simple-navigation-live.md](./2026-12-28-2134-wf-simple-navigation-live.md) |
 | 2026-12-28 21:32 | `fullstack` | `committed-local` | 精简站内主页和内页导航，书房直达草稿，作品次要操作按需展开 | [2026-12-28-2132-wf-simple-navigation.md](./2026-12-28-2132-wf-simple-navigation.md) |
 | 2026-12-28 21:16 | `deploy` | `deployed-aliyun` | 撤下试写与阅读全文已上线，三处续写入口通过访客与真实账号验收 | [2026-12-28-2116-wf-retire-trial-live.md](./2026-12-28-2116-wf-retire-trial-live.md) |

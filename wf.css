@@ -2196,17 +2196,14 @@ button.ghost.root-disclosure:hover {
 .my-work-link svg, .work-status { color: var(--wf-muted); }
 .work-status { font-size: 12px; font-weight: 500; }
 #myWorksStatus:empty { margin: 0; }
-#communityWorksPanel:has(#myWorksStart:not([hidden])) {
+#communityWorksPanel:has(#communityMyProjects:empty) {
   padding: clamp(0px, 20vh - 76px, 112px) 8px;
   text-align: center;
 }
-#communityWorksPanel:has(#myWorksStart:not([hidden])) #myWorksTitle {
+#communityWorksPanel:has(#communityMyProjects:empty) #myWorksTitle {
   font: 700 21px/1.4 var(--wf-font-serif);
   color: var(--wf-text);
 }
-#myWorksStart { min-height: 44px; }
-#myWorksStart:not([hidden]) { margin-top: 16px; }
-#myWorksStart[hidden] { display: none; }
 #myWorksStatus:not(:empty) { max-width: 24em; margin: 12px auto 0; line-height: 1.7; text-wrap: balance; }
 #moreMyWorks { display: block; margin: 16px auto 0; min-height: 44px; }
 #moreMyWorks[hidden] { display: none; }

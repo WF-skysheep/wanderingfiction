@@ -5,44 +5,6 @@
   const local = document.documentElement.dataset.commaPreview === 'local';
   const tools = document.querySelector('.home-tools');
   if (!tools) return;
-  const dialog = document.createElement('dialog');
-  dialog.className = 'cf-index';
-  dialog.setAttribute('aria-labelledby', 'cfShelfTitle');
-  dialog.innerHTML = `
-    <header><h2 id="cfShelfTitle">我的书房</h2>
-      <button type="button" class="cf-close" aria-label="关闭书房" autofocus>×</button></header>
-    <div class="cf-study">
-      <div class="cf-choices" role="group" aria-label="我的书房分类">
-        <button type="button" data-list="drafts" data-member>草稿</button>
-        <button type="button" data-list="local">本机</button>
-        <button type="button" data-list="mine" data-member>我写的</button>
-        <button type="button" data-list="marks">收藏</button>
-        <button type="button" data-list="recent" data-member>读过</button>
-        <button type="button" data-list="saved" data-member>追更</button>
-      </div>
-      <div class="cf-pages" aria-live="polite"></div>
-      <div class="cf-more">
-        <a data-for="local" href="studio.html?library=1">全部私稿</a>
-        <a data-for="drafts" href="things.html#drafts">无用之物草稿</a>
-        <a data-for="drafts" href="practice.html#history">练笔档案</a>
-        <a data-for="mine" href="wf.html#works">全部作品</a>
-        <a data-for="mine" href="things.html#mine">无用之物发表记录</a>
-        <a data-for="saved" href="wf.html#activity">追更动态</a>
-        <a data-guest href="wf.html?next=home.html%3Fdesk%3Ddrafts">登录看草稿</a>
-      </div>
-    </div>`;
-  document.body.append(dialog);
-  const overview = document.getElementById('privateDay');
-  if (overview) {
-    const progress = document.createElement('details');
-    progress.className = 'cf-progress';
-    progress.setAttribute('data-member', '');
-    progress.innerHTML = '<summary>今日进度</summary>';
-    progress.append(overview);
-    dialog.append(progress);
-    overview.hidden = false;
-  }
-
   if (local) {
     const foot = document.createElement('footer');
     foot.className = 'cf-local';
@@ -61,9 +23,16 @@
     if (!response.ok) throw new Error('请求失败，请重试。');
     return response.json();
   }
+  if (page === 'home' || page === 'things') {
+    window.WF_ACCOUNT?.bindLogout(() => request('auth/logout', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }), () => window.alert('未能退出登录，请重试。'));
+  }
+  const directory = document.querySelector('#studyDesk .cf-index');
+  if (!directory) return;
   let needsBinding = false;
   const member = () => Boolean(!needsBinding && site?.currentAccount?.() && site.currentAccount() !== 'guest');
-  const study = dialog.querySelector('.cf-study');
+  const study = directory.querySelector('.cf-study');
   const list = study.querySelector('.cf-pages');
   const choices = study.querySelectorAll('[data-list]');
   const readUrl = id => 'wf.html?project=' + encodeURIComponent(id) + '&read=1';
@@ -118,7 +87,7 @@
     }
     toggle(false);
     action.onclick = () => {
-      if (!current() || !dialog.open) return;
+      if (!current()) return;
       try {
         if (change(link.hidden) !== false) toggle(!link.hidden);
       } catch {
@@ -177,9 +146,9 @@
       const link = shelfRow(name, label + ' · ' + words.toLocaleString('zh-CN') + ' 字', '下载', '#');
       link.onclick = event => {
         event.preventDefault();
-        if (!current() || !dialog.open) return;
+        if (!current()) return;
         try {
-          if (storage.getItem(key) !== raw) return showList('local');
+          if (storage.getItem(key) !== raw) return showList('drafts');
           const file = document.createElement('a');
           file.download = name + '-旧稿.txt';
           file.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
@@ -191,7 +160,7 @@
       return removableRow(link, '本机', current, restore => {
         // A stale tab must not overwrite or remove a newer saved copy.
         if (storage.getItem(key) !== (restore ? null : raw)) {
-          showList('local');
+          showList('drafts');
           return false;
         }
         if (restore) storage.setItem(key, raw);
@@ -203,9 +172,8 @@
   async function showList(kind) {
     const ticket = ++listId;
     const owner = site?.currentAccount?.();
-    const current = () => ticket === listId && owner === site.currentAccount() && dialog.open;
+    const current = () => ticket === listId && owner === site.currentAccount() && !directory.hidden;
     list.scrollTop = 0;
-    for (const link of study.querySelectorAll('[data-for]')) link.hidden = link.dataset.for !== kind;
     for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.list === kind));
     if (!owner) {
       list.textContent = '正在确认账号…';
@@ -214,68 +182,67 @@
       }, 8000);
       return;
     }
-    if (kind === 'local' || kind === 'marks') {
-      const local = kind === 'local';
-      const key = (local ? 'wf_studio_index_v1:' : 'wf_public_shelf_v1:') + owner;
-      const rows = local ? oldDrafts(owner, current) : [];
+    if (kind === 'marks') {
+      const rows = [];
       try {
-        const entries = JSON.parse(site.safeStorageGet(key) || '[]');
+        const entries = JSON.parse(site.safeStorageGet('wf_public_shelf_v1:' + owner) || '[]');
         for (const item of entries) {
-          if (!/^[a-zA-Z0-9_-]{1,128}$/.test(item?.id || '')) continue;
-          const category = { book: '私稿', journal:'日记', note:'灵感' }[item.kind] || '私稿';
-          const caption = category + ' · ' + (Number(item.words) || 0).toLocaleString('zh-CN') + ' 字';
-          rows.push(local ? shelfRow(item.title || '无题', caption, '接着写',
-            'studio.html?id=' + encodeURIComponent(item.id)) : bookmarkRow(item, owner, current));
+          if (/^[a-zA-Z0-9_-]{1,128}$/.test(item?.id || '')) rows.push(bookmarkRow(item, owner, current));
         }
       } catch { list.textContent = '暂时无法读取本机目录。'; return; }
-      if (!rows.length) rows.push(local
-        ? shelfRow('一张白纸', '仅存此浏览器，不会自动发表', '开始写', 'studio.html?new=1')
-        : shelfRow('还没有收藏', '在公开作品末尾点「收入书房」', '去读', './shelf.html'));
+      if (!rows.length) rows.push(shelfRow('还没有收藏', '在公开作品末尾点「收入书房」', '去读', './wf.html'));
+      list.replaceChildren(...rows);
+      return;
+    }
+    const rows = [];
+    if (kind === 'drafts') {
+      for (const work of window.WF_JOURNEY.manuscripts(owner)) {
+        const label = { journal:'日记', note:'灵感', book:'私稿' }[work.kind] || '私稿';
+        const meta = label + ' · 本机 · ' + (Number(work.words) || 0).toLocaleString('zh-CN') + ' 字';
+        rows.push(shelfRow(work.title || '无题', meta, '接着写', './studio.html?id=' + encodeURIComponent(work.id)));
+      }
+      rows.push(...oldDrafts(owner, current));
+      if (rows.length) list.replaceChildren(...rows);
+    }
+    if (kind === 'recent') {
+      const seen = new Set();
+      for (const work of window.WF_JOURNEY.readings(owner)) {
+        seen.add(work.id);
+        rows.push(shelfRow(work.title, work.atEnd ? '上次读到篇末' : '读到第 ' + Number(work.position.split('-')[0]) + ' 笔',
+          work.atEnd ? '重读' : '续读', work.atEnd ? './shelf.html?story=' + encodeURIComponent(work.id) : window.WF_JOURNEY.resumeUrl(work)));
+      }
+      if (member()) rows.push(...recentBooks(owner).filter(link => !seen.has(new URL(link.href).searchParams.get('project'))));
+      if (!rows.length) rows.push(shelfRow('还没有阅读记录', '', '去读', './wf.html'));
       list.replaceChildren(...rows);
       return;
     }
     if (!member()) {
-      list.replaceChildren(shelfRow('登录或注册', '保存作品与练笔', '前往', 'wf.html'));
+      if (rows.length) list.replaceChildren(...rows);
+      else list.textContent = '写过的私稿会留在这个浏览器里。';
       return;
     }
-    list.textContent = '正在翻找…';
+    if (!rows.length) list.textContent = '正在翻找…';
     const read = path => request(path, { signal: AbortSignal.timeout(8000) });
-    const rows = [];
     let partial = false;
     try {
-      if (kind === 'drafts') {
-        const [stories, practice] = await Promise.allSettled([
-          read('creator/workspace?view=drafts'), read('practice/history?scope=pending&summary=1&limit=12'),
-        ]);
-        if (!current()) return;
-        partial = stories.status === 'rejected' || practice.status === 'rejected';
-        const workspace = stories.value?.workspace;
-        const opening = workspace?.openingDraft;
-        for (const story of workspace?.drafts || workspace?.activeWriting || []) {
-          const active = story.writing !== 0;
-          const label = active ? '正在执笔' : '续写草稿';
-          rows.push(shelfRow(story.projectName, story.chars ? label + ' · ' + story.chars + ' 字' : label,
-            active ? '接着写' : '取回', active ? writeUrl(story.projectId)
-              : 'wf.html?project=' + encodeURIComponent(story.projectId) + '&draft=1'));
-        }
-        if (opening) rows.push(shelfRow(opening.title || '未命名开篇', '开篇草稿', '接着写', 'wf.html?openOpening=1'));
-        for (const prompt of practice.value?.items || []) {
-          rows.push(shelfRow(prompt.title, '练笔 · ' + prompt.skillLabel, '继续练习',
-            'practice.html?prompt=' + encodeURIComponent(prompt.id) + '#write'));
-        }
-      } else if (kind === 'recent') {
-        rows.push(...recentBooks(owner));
-      } else if (kind === 'saved') {
-        const { subscriptions } = await read('community/subscriptions');
-        for (const item of subscriptions.slice(0, 12)) {
-          rows.push(shelfRow(item.projectName, item.latestPreview || item.creatorName, '阅读', readUrl(item.projectId)));
-        }
-      } else {
-        const { projects } = await read('projects?summary=1&scope=mine&limit=12');
-        for (const item of projects) {
-          const caption = (item.creatorId === owner ? '我发起的' : '我参与的') + ' · 共 ' + item.continuationCount + ' 段';
-          rows.push(shelfRow(item.name, caption, '查看', 'wf.html?project=' + encodeURIComponent(item.id)));
-        }
+      const [stories, practice] = await Promise.allSettled([
+        read('creator/workspace?view=drafts'), read('practice/history?scope=pending&summary=1&limit=12'),
+      ]);
+      if (!current()) return;
+      partial = stories.status === 'rejected' || practice.status === 'rejected';
+      const workspace = stories.value?.workspace;
+      const opening = workspace?.openingDraft;
+      for (const story of workspace?.drafts || workspace?.activeWriting || []) {
+        const active = story.writing !== 0;
+        const label = active ? '正在执笔' : '续写草稿';
+        rows.push(shelfRow(story.projectName, story.chars ? label + ' · ' + story.chars + ' 字' : label,
+          active ? '接着写' : '取回', active ? writeUrl(story.projectId)
+            : 'wf.html?project=' + encodeURIComponent(story.projectId) + '&draft=1'));
+      }
+      if (opening) rows.push(shelfRow(opening.title || '未命名开篇', '开篇草稿', '接着写', 'wf.html?openOpening=1'));
+      for (const prompt of practice.value?.items || []) {
+        rows.push(shelfRow(prompt.title, '练笔 · ' + prompt.skillLabel, '继续练习',
+          'practice.html?prompt=' + encodeURIComponent(prompt.id) + '#write'));
       }
     } catch { partial = true; }
     if (!current()) return;
@@ -286,95 +253,24 @@
       rows.push(retry);
     }
     if (!rows.length) {
-      const empty = { drafts:'没有未完稿', recent:'还没有阅读记录', saved:'还没有追更的故事', mine:'还没有参与的作品' };
-      const create = kind === 'drafts' || kind === 'mine';
-      rows.push(shelfRow(empty[kind], '', create ? '写个开头' : '逛逛广场', create ? 'wf.html?openOpening=1' : 'wf.html#plaza'));
+      list.textContent = '写过的私稿和未完成的接力会出现在这里。';
+      return;
     }
     list.replaceChildren(...rows);
   }
-  // A tap during the first session request must survive its response.
-  let waitingForSession = false;
-  function openStudy(kind) {
-    waitingForSession = !site.currentAccount();
-    study.querySelector('.cf-choices').hidden = waitingForSession;
-    study.querySelector('.cf-more').hidden = waitingForSession;
-    for (const link of dialog.querySelectorAll('[data-member]')) link.hidden = !member();
-    dialog.querySelector('[data-guest]').hidden = member() || needsBinding;
-    if (overview) overview.parentElement.open = false;
-    if (!dialog.open) dialog.showModal();
-    dialog.scrollTop = 0;
-    showList(member() && kind !== 'local' ? 'drafts' : 'local');
+  for (const button of choices) button.onclick = () => showList(button.dataset.list);
+  function reset() {
+    listId++;
+    list.replaceChildren();
+    directory.hidden = true;
   }
-  choices.forEach(button => { button.onclick = () => showList(button.dataset.list); });
-  dialog.addEventListener('close', () => {
-    if (dialog.open) return;
-    listId++;
-    list.replaceChildren();
-  });
-
-  window.addEventListener('wf-account', () => {
-    listId++;
-    list.replaceChildren();
-    if (dialog.open && !waitingForSession) dialog.close();
-  });
-  window.addEventListener('pagehide', () => dialog.close());
+  window.addEventListener('wf-account', reset);
+  window.addEventListener('pagehide', reset);
   window.addEventListener('wf-session', ({ detail }) => {
-    const changed = needsBinding !== !!detail.emailBindRequired;
     needsBinding = !!detail.emailBindRequired;
-    if (dialog.open && (waitingForSession || changed)) openStudy();
+    document.getElementById('waiting').hidden = true;
+    directory.hidden = false;
+    const active = study.querySelector('[aria-pressed="true"]');
+    showList(active?.dataset.list || 'drafts');
   });
-  const requestedDesk = page === 'home' && new URL(location.href).searchParams.get('desk');
-  function openRequested() {
-    if (requestedDesk && site.currentAccount()) {
-      const url = new URL(location.href);
-      url.searchParams.delete('desk');
-      history.replaceState(history.state, '', url);
-      openStudy(requestedDesk === '1' ? 'local' : 'drafts');
-    }
-  }
-  if (requestedDesk === '1' || requestedDesk === 'drafts') {
-    if (site.currentAccount()) openRequested();
-    else window.addEventListener('wf-session', openRequested, { once:true });
-  }
-  tools.querySelector('.cf-book').addEventListener('click', () => openStudy());
-  dialog.querySelector('.cf-close').onclick = () => dialog.close();
-  dialog.addEventListener('click', event => {
-    if (event.target === dialog) {
-      const rect = dialog.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right ||
-        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
-    }
-  });
-  // Let the current module preserve unsaved input, history and scroll on its own tabs.
-  dialog.addEventListener('click', event => {
-    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-    const link = event.target.closest('a');
-    if (!link) return;
-    dialog.close();
-    if (link.pathname !== location.pathname || link.origin !== location.origin) return;
-    const tab = link.hash.slice(1) || 'lobby';
-    const params = new URL(link.href).searchParams;
-    if (page === 'practice' && params.has('prompt') && member() && document.getElementById('tab-write')?.offsetHeight) {
-      event.preventDefault();
-      document.dispatchEvent(new CustomEvent('wf-resume-practice', { detail: params.get('prompt') }));
-      return;
-    }
-    if (page === 'novel' && params.get('openOpening') === '1' && document.getElementById('openComposerBtn')?.offsetHeight) {
-      event.preventDefault();
-      document.getElementById('openComposerBtn').click();
-      return;
-    }
-    const target = !link.search && Array.from(document.querySelectorAll('[role="tab"]')).find(node =>
-      node.dataset.communityTab === tab || node.dataset.tab === tab || node.id === 'tab-' + tab);
-    if (target?.offsetHeight) {
-      event.preventDefault();
-      target.click();
-    }
-  });
-
-  if (page === 'home' || page === 'things') {
-    window.WF_ACCOUNT?.bindLogout(() => request('auth/logout', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    }), () => window.alert('未能退出登录，请重试。'));
-  }
 })();

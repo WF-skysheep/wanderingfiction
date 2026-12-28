@@ -142,6 +142,15 @@ async function bootstrap() {
     window.WF_SITE_CONFIG.sessionUnavailable(bootstrap);
     return;
   }
+  // The API can have a host-only cookie. Only a confirmed guest on the
+  // plain hall route should be sent to the public catalogue.
+  const entry = new URLSearchParams(location.search);
+  if (location.pathname === '/wf.html' && me.loggedIn === false &&
+      !['login','project','next','openOpening','panel'].some(key => entry.has(key)) &&
+      !/^#(plaza|activity|works)$/.test(location.hash)) {
+    location.replace('./shelf.html?hall=1');
+    return;
+  }
   state.user = me.user || null;
   if (me.loggedIn && me.emailBindRequired === true) {
     // 强制绑定门禁：到此为止，不加载项目、工作台、勋章等任何业务数据
@@ -342,7 +351,7 @@ function consumeStoryEntry() {
   const url = new URL(location.href);
   const params = new URLSearchParams(url.search);
   if (params.get('from') === 'edition') url.searchParams.delete('from');
-  for (const key of ['openOpening', 'read', 'resume', 'draft']) {
+  for (const key of ['openOpening', 'read', 'resume', 'draft', 'login']) {
     if (params.get(key) === '1') url.searchParams.delete(key);
   }
   if (url.href !== location.href) {
@@ -617,9 +626,7 @@ function renderCreatorWorkspace() {
   const preferLocal = local && (!workspace || (local.needsSync !== false &&
     (openingConflict || !opening || openingDraftEpoch(local) >= openingDraftEpoch(opening))));
   const hasOpening = preferLocal ? openingDraftHasContent(local) : !!opening;
-  for (const button of [el('openComposerBtn'), el('myWorksStart'), el('plazaStartOpening')]) {
-    if (button) button.textContent = hasOpening ? '继续开篇' : '写新开篇';
-  }
+  el('openComposerBtn').textContent = hasOpening ? '继续开篇' : '写新开篇';
   el('creatorWorkspace').classList.toggle('hidden', !activeWriting.length);
   root.innerHTML = activeWriting.map((item) => `
     <article class="workspace-item">
@@ -3831,20 +3838,7 @@ function renderCommunityPlaza() {
   if (openRoot) {
     openRoot.innerHTML = communityOpenRelays.length
       ? communityOpenRelays.map(openRelayCardHtml).join('')
-      : `
-        <div class="community-empty">
-          <p>暂时没有可接笔的作品。</p>
-          <button type="button" class="soft" id="plazaStartOpening">写新开篇</button>
-        </div>
-      `;
-    const startBtn = el('plazaStartOpening');
-    if (startBtn) {
-      startBtn.textContent = el('openComposerBtn').textContent;
-      startBtn.onclick = () => {
-        closeCommunity();
-        openComposer();
-      };
-    }
+      : '<div class="community-empty"><p>暂时没有可接笔的作品。</p></div>';
     bindCommunityActions(openRoot);
   }
   const recentRoot = el('communityRecentRelays');
@@ -4155,8 +4149,7 @@ async function loadMyWorks(append = false) {
     const count = myWorkIds.size;
     el('myWorksTitle').textContent = count
       ? `${result.hasMore ? '已显示' : '共'} ${count} 部作品` : '还没有作品';
-    el('myWorksStart').hidden = count > 0;
-    if (!count) status.textContent = '发布开篇或续写后，作品会出现在这里。';
+    if (!count) status.textContent = '在作品大厅写开篇，或去接力广场续写。';
     if (append && document.activeElement === more) {
       const target = first || (result.hasMore ? null : root.lastElementChild);
       target?.focus({ preventScroll: true });
@@ -4178,10 +4171,6 @@ async function loadMyWorks(append = false) {
 el('moreMyWorks').onclick = (event) => {
   event.currentTarget.focus({ preventScroll: true });
   loadMyWorks(true);
-};
-el('myWorksStart').onclick = () => {
-  closeCommunity();
-  openComposer();
 };
 
 // ---------- 个人资料与勋章 ----------
@@ -6706,7 +6695,8 @@ function getAuthDestination() {
     try { history.replaceState(history.state, '', url); } catch { location.replace(url); }
     return null;
   }
-  if (next === 'home.html?desk=drafts') return { url: './' + next, page: 'home.html', label: '书房草稿' };
+  if (next === 'home.html') return { url: './home.html', page: 'home.html', label: '站内主页' };
+  if (next === 'home.html?desk=drafts') return { url: './study.html', page: 'home.html', label: '书房草稿' };
   const labels = {
     'help.html': '反馈与申诉',
     'help.html#mine': '我的反馈',
@@ -6736,7 +6726,7 @@ function getAuthDestination() {
 const authDestination = getAuthDestination();
 if (authDestination) {
   const context = {
-    'home.html': ['我的书房', '查看自己的草稿。', ''],
+    'home.html': authDestination.label === '站内主页' ? ['流浪小说', '', ''] : ['我的书房', '查看自己的草稿。', ''],
     'help.html': ['反馈与申诉', '在「我的记录」中查看处理依据或申请复核。', ''],
     'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],
     'practice.html': ['练笔工坊', '选一道题，写一段故事。', '每日三题 · 自选出题 · AI 批改'],
@@ -6754,14 +6744,18 @@ if (authDestination) {
   // Keep the URL intact across sign-in, registration and email binding.
   const entry = new URLSearchParams(location.search);
   const destination = el('loginDestination');
+  const requestedTab = Array.from(document.querySelectorAll('#mainNav [data-community-tab]'))
+    .find(tab => tab.dataset.communityTab === location.hash.slice(1));
   if (entry.get('project') && entry.get('from') === 'edition') {
     destination.textContent = '登录或注册后进入作品详情';
+  } else if (!entry.has('project') && !entry.has('openOpening') && requestedTab) {
+    destination.textContent = '登录或注册后进入' + requestedTab.querySelector('span').textContent;
   } else {
     if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
     else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
     const freeRead = document.createElement('a');
-    freeRead.href = './shelf.html';
-    freeRead.textContent = '免登录读故事 →';
+    freeRead.href = './wf.html';
+    freeRead.textContent = '去作品大厅读故事 →';
     destination.append(freeRead);
   }
   destination.hidden = false;

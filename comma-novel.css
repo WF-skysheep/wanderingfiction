@@ -138,7 +138,7 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 #creatorWorkspace #creatorWorkspaceTitle { font: 500 14px/52px var(--cf-sans); color: var(--cf-muted); }
 #creatorWorkspace .workspace-item button, #projectsPanel #openComposerBtn,
 #projectDetail .story-primary button, #openingFields #createProject,
-.continuation-dialog .js-submit, #communityWorksPanel #myWorksStart {
+.continuation-dialog .js-submit {
   border: 1px solid var(--cf-ink);
   background: var(--cf-ink);
   color: var(--cf-paper);
@@ -149,7 +149,7 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 }
 #creatorWorkspace .workspace-item button:enabled:hover, #projectsPanel #openComposerBtn:enabled:hover,
 #projectDetail .story-primary button:enabled:hover, #openingFields #createProject:enabled:hover,
-.continuation-dialog .js-submit:enabled:hover, #communityWorksPanel #myWorksStart:enabled:hover {
+.continuation-dialog .js-submit:enabled:hover {
   background: var(--cf-red);
   border-color: var(--cf-red);
   color: var(--cf-paper);
@@ -482,7 +482,7 @@ html:is([data-appearance="night"], [data-appearance="pine"], [data-appearance="i
 #communityMyProjects .my-work-link { padding-block: 18px; border-color: var(--cf-line); }
 #communityMyProjects .my-work-link:hover { background: var(--story-wash); }
 #communityWorksPanel #myWorksTitle { color: var(--cf-ink); font-weight: 600; }
-#communityWorksPanel:not(:has(#myWorksStart:not([hidden]))) #myWorksTitle {
+#communityWorksPanel:has(#communityMyProjects:not(:empty)) #myWorksTitle {
   font-size: clamp(18px, 2vw, 25px);
   margin: 0 0 12px;
 }

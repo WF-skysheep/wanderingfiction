@@ -15,7 +15,13 @@ a:hover,button:hover:enabled,.accent,#warning { color:var(--cf-comma-ink) }
 #studio header,#studio footer,#warning,.actions,.heading { display:flex; align-items:center; gap:clamp(12px,2vw,28px); color:var(--cf-muted) }
 #studio header { padding:clamp(4px,1.35vh,16px) 0; border-bottom:1px solid var(--cf-line) }
 #studio header :is(button,a) { min-width:44px }
-.back { margin-right:auto; gap:3px }
+.back { gap:3px }
+.study { margin-right:auto }
+#practiceLink { color:var(--cf-muted); font-size:14px }
+#relay #excerpt { font-family:var(--cf-serif); max-height:40dvh }
+#relay label { font-size:14px; color:var(--cf-muted) }
+#startRelay { white-space:nowrap; min-width:48px }
+#words { overflow-wrap:anywhere }
 #warning,.actions { gap:4px 18px; flex-wrap:wrap }
 #warning { font-size:14px; color:var(--cf-comma-ink) }
 #studio main { width:min(79vw,730px); margin:clamp(25px,8vh,96px) auto 0; flex:1; min-height:0; display:flex; flex-direction:column }
@@ -66,6 +72,15 @@ html[data-wf-focus=true] #focusMode:is(:focus,:hover) { opacity:1 }
   #words { margin-right:0 }
   #warning { font-size:13px; gap:0 10px }
   #warning span { flex:1; line-height:1.5 }
+}
+@media(max-width:430px) {
+  #studio header { gap:0; justify-content:space-between }
+  #studio header :is(button,a) { min-width:0; flex:1 }
+  .study { margin-right:4px }
+  .back svg { display:none }
+  #studio footer { gap:4px }
+  #studio footer button { flex-shrink:0 }
+  #studio footer:has(#startRelay:not([hidden])) button:not(#saved)[data-open=history] { display:none }
 }
 @media(max-height:530px) {
   #studio main { margin-top:8px }

@@ -124,6 +124,10 @@ test('反馈与申诉 · 仅本人和管理员可见，撤回、答复与复核�
   assert.equal(db.prepare('SELECT COUNT(*) FROM support_entries WHERE thread_id=?').pluck().get(temporary.id), 0);
   await post('admin/' + path + '/reply', admin, reply, 404);
   await post('support', other, temporary, 409);
+  // Each rapid reply advances this thread's timestamp by at least 1 ms.
+  // Start the later page of fixtures strictly after that logical timestamp.
+  const previous = db.prepare('SELECT updated_at FROM support_threads WHERE id=?').pluck().get(report.id);
+  while (Date.now() <= previous) await new Promise(resolve => setTimeout(resolve, previous - Date.now() + 1));
   for (let i = 0; i < 13; i++) await post('support', other, { id: randomUUID(), kind: 'feedback', content: '翻页' + i });
   assert.equal((await get('support', other)).hasMore, true);
   assert.equal((await get('support?page=2', other)).items.length, 1);

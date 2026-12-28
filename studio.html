@@ -10,22 +10,23 @@
   <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=6">
-  <link rel="stylesheet" href="./studio.css?v=2">
+  <link rel="stylesheet" href="./studio.css?v=3">
   <script src="./site-config.js?v=comma2"></script>
   <script defer src="./studio-archive.js?v=1"></script>
-  <script defer src="./studio.js?v=2"></script>
+  <script defer src="./studio.js?v=3"></script>
 </head>
 <body data-wf-page="studio">
   <section id="gate" aria-live="polite">
-    <p id="whoami">正在打开书房…</p>
-    <p><a href="./home.html">返回主页</a></p>
+    <p id="whoami">正在打开稿件…</p>
+    <p><a href="./home.html">主页</a>　<a href="./study.html">书房</a></p>
     <noscript>请启用 JavaScript 后打开本机稿件。</noscript>
   </section>
   <div id="studio" hidden>
     <header>
-      <a href="./home.html" class="back" aria-label="返回站内主页">
+      <a href="./home.html" class="back">
         <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="m12 2-8 8 8 8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>主页
       </a>
+      <a href="./study.html" class="study">书房</a>
       <button data-open="library">稿件</button>
       <button data-open="chapters">章节</button>
       <button data-open="materials">素材</button>
@@ -50,6 +51,7 @@
       <span id="words">0 字</span>
       <button id="saved" data-open="history" title="查看版本"></button>
       <button data-open="history">版本</button>
+      <button class="accent" id="startRelay" data-open="relay" hidden>发起接力</button>
     </footer>
   </div>
   <dialog id="drawer" aria-labelledby="panelTitle">
@@ -66,6 +68,16 @@
       </div>
       <input id="find" type="search" placeholder="查找稿件" aria-label="查找稿件">
       <div class="rows"></div>
+      <a id="practiceLink" href="./practice.html#write">练笔工坊 ↗</a>
+    </section>
+    <section id="relay" hidden>
+      <label for="excerpt" id="excerptLabel">正文副本</label>
+      <textarea id="excerpt" rows="8" aria-describedby="excerptInfo" spellcheck="false"></textarea>
+      <p class="hint" id="excerptInfo"></p>
+      <p class="hint" id="relayHint"></p>
+      <button id="copyOpening" class="accent">复制并打开开篇</button>
+      <p id="copyError" class="hint" role="status" hidden>请手动复制上面的文字。</p>
+      <a id="manualOpening" class="accent" href="./wf.html?openOpening=1" hidden>已复制，打开开篇 →</a>
     </section>
     <section id="importReview" hidden>
       <input id="archiveFile" type="file" accept=".txt,.json" hidden>
