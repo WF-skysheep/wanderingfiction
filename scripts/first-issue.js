@@ -3,6 +3,7 @@
 // A separate, explicit publication step for the site's first original issue.
 // Not a migration. Reads the approved text on stdin. Never opts existing works in.
 const { randomUUID } = require('node:crypto');
+const { grantReading } = require('../aliyun-backend/routes/public-reading');
 const { countEffectiveChars, nowIso, MAX_CONTINUATION_LENGTH, MAX_PROJECT_NAME_LENGTH } = require('../aliyun-backend/wf-shared');
 
 function readIssue(copy) {
@@ -37,8 +38,7 @@ function publishIssue(db, article, { preview = false, editor }) {
       .run(id + '-1', id, author.id, opening, countEffectiveChars(opening), now);
     db.prepare('INSERT INTO paragraph_comments (id,continuation_id,author_id,content,created_at) VALUES(?,?,?,?,?)')
       .run(id + '-comment', id + '-1', author.id, comment, now);
-    db.prepare("INSERT INTO public_reading_consents (project_id,author_id,byline,agreed_at) VALUES(?,?,'WF 流浪小说',?)")
-      .run(id, author.id, now);
+    grantReading(db, id, author.id, 'WF 流浪小说', now, id + '-1');
     db.prepare('INSERT INTO public_reading_features (project_id,selected_by,selected_at) VALUES(?,?,?)')
       .run(id, author.id, now);
     if (!db.prepare('SELECT 1 FROM public_reading_stories WHERE id=? AND featured=1 AND available=1').get(id)) {

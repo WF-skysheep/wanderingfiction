@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
+const { grantReading } = require('../../aliyun-backend/routes/public-reading');
 const bcrypt = require('bcryptjs');
 const { beijingDateKey, countEffectiveChars, formatBeijingTime } = require('../../aliyun-backend/wf-shared');
 const { gradeFromScore, computePracticeInk } = require('../../aliyun-backend/practice-catalog');
@@ -140,9 +141,7 @@ function renameDoorSample(db) {
       row.byline === bylines.get(row.author_id) && row.agreed_at === project.updated_at)) return;
 
   db.prepare('UPDATE projects SET name = ? WHERE id = ?').run(doorTitle, id);
-  const restore = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
-    VALUES (?, ?, ?, ?)`);
-  for (const row of grants) restore.run(id, row.author_id, row.byline, row.agreed_at);
+  for (const row of grants) grantReading(db, id, row.author_id, row.byline, row.agreed_at);
   db.prepare(`INSERT INTO public_reading_features (project_id, selected_by, selected_at, photo)
     VALUES (?, ?, ?, ?)`).run(id, pick.selected_by, pick.selected_at, pick.photo);
   db.prepare(`UPDATE messages SET content = ? WHERE id = 'preview-message-2' AND project_id = ?
@@ -163,8 +162,6 @@ function seedPublicShelf(db) {
     mark.run(doorKey, ago(0));
   }
   if (hasPhotos) return;
-  const add = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
-    VALUES (?, ?, ?, ?)`);
   const consent = db.prepare('SELECT 1 FROM public_reading_consents WHERE project_id = ? LIMIT 1');
   const addPhoto = db.prepare(`UPDATE public_reading_features SET photo = ?
     WHERE project_id = ? AND photo IS NULL AND selected_by = ?
@@ -181,7 +178,7 @@ function seedPublicShelf(db) {
       // Fill only missing photos on still-featured samples, preserving their order.
       addPhoto.run(photo, id, editor);
     } else if (!consent.get(id)) {
-      for (const author of new Set(story.authors)) add.run(id, author, bylines.get(author), project.updated_at);
+      for (const author of new Set(story.authors)) grantReading(db, id, author, bylines.get(author), project.updated_at);
       feature.run(editor, ago(index++), photo, id);
     }
   }

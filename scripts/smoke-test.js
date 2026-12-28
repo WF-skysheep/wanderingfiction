@@ -94,21 +94,22 @@ async function main() {
     }
   }
   const coverHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
-  assert.ok(coverHtml.includes('edition.js?v=5') && coverHtml.includes('edition.css?v=3'));
+  assert.ok(coverHtml.includes('edition.js?v=6') && coverHtml.includes('edition.css?v=3'));
   assert.doesNotMatch(coverHtml, /home-header|site-account|site-assistant|site-notices|我的书房|练笔工坊|人生进度条|两碗饭|wf\.html/);
   assert.match(fs.readFileSync(path.join(siteRoot, 'edition.js'), 'utf8'), /public\/stories\?featured=1/);
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'shelf.html'), 'utf8');
   assert.ok(homeHtml.includes('href="./things.html"'), '公开书架应链接独立的无用之物征集页');
-  assert.ok(homeHtml.includes('href="./home.css?v=comma9"'), '书架样式需要有明确缓存版本');
+  assert.ok(homeHtml.includes('href="./home.css?v=comma10"'), '书架样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=65"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=80"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=81"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
-  assert.ok(homeHtml.includes('src="./home.js?v=7"'), '公开阅读与书架需明确脚本版本');
+  assert.ok(homeHtml.includes('src="./site-relay-trial.js?v=1"'), '试写脚本需要有明确缓存版本');
+  assert.ok(homeHtml.includes('src="./home.js?v=8"'), '公开阅读与书架需明确脚本版本');
   assert.ok(homeHtml.includes('id="openBook"') && homeHtml.includes('id="meet"') && homeHtml.includes('site-focus.js?v=2'));
   const homeStyles = fs.readFileSync(path.join(siteRoot, 'home.css'), 'utf8');
   assert.doesNotMatch(homeStyles, /\.pause::after/, '标题只渲染文字本身，避免双重逗号');

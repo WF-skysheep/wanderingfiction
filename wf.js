@@ -1218,7 +1218,8 @@ function segmentCredit(line) {
 // Authorization is a separate, per-author decision about this edition only.
 function renderPublicReading(id, permission, open = false) {
   if (!permission) return '';
-  const { agreed, total, eligible, published, byline, openingOnly, retainedByline } = permission;
+  const { agreed, total, eligible, published, byline, openingOnly, retainedByline, partialByline, revocable } = permission;
+  const hasGrant = byline || partialByline || retainedByline;
   const stateLabel = published ? '已公开' : openingOnly ? '仅开篇公开' : !eligible ? '暂不可公开' :
     agreed ? `${agreed} / ${total} 位作者同意` : '仅站内';
   return `<section class="public-reading" aria-label="公开阅读授权">
@@ -1226,17 +1227,23 @@ function renderPublicReading(id, permission, open = false) {
       <summary class="js-reading-toggle">公开阅读 · ${stateLabel}</summary>
       <div id="readingConsent">
         ${openingOnly ? `<p>开篇已单独授权。新版全文已有 ${agreed} / ${total} 位作者同意。</p>` : ''}
-        <p>全体作者同意后，访客可读本版书名、全文、署名和日期，编辑可选登首页。草稿和讨论不公开。</p>
-        <p>有人撤回、改名或改稿（含续写），本版全文即下架。出版、改编、广告须另议署名和报酬，分别征得同意。</p>
+        <p>每一笔都获准后，访客可读书名、全文、署名和日期，编辑可选登首页。草稿和讨论不公开。</p>
+        <p>续写保留旧段落的许可。撤回、改名、改稿或删段会撤下全文。出版、改编和广告须另商署名及报酬，分别征得同意。</p>
         ${retainedByline ? `<p>第一期开篇以「${escapeHtml(retainedByline)}」单独保留。撤回或改动开篇、书名后失效。</p>` : ''}
         ${!eligible ? '<p>有作者信息缺失，暂时无法公开全文。</p>' : ''}
-        ${byline ? `<p>我的公开署名　${escapeHtml(byline)}</p>
-          <button type="button" class="ghost js-reading-decision" data-revoke>${retainedByline ? '撤回开篇和全文授权' : '撤回授权'}</button>` : eligible ? `
+        ${partialByline ? `<p>我已允许公开第 ${permission.allowed.join("、")} 笔。</p>` : ''}
+        ${byline ? `<p>我的公开署名　${escapeHtml(byline)}</p>` : eligible ? `
           <div class="byline-actions">
-            <label>公开署名 <input type="text" class="js-reading-byline" autocomplete="off" placeholder="填入你的笔名" required></label>
-            <button type="button" class="js-reading-decision">${openingOnly ? '同意公开新版全文' : '同意公开当前版本'}</button>
+            <label>公开署名 <input type="text" class="js-reading-byline" autocomplete="off" placeholder="填入你的笔名" ${partialByline ? `value="${escapeHtml(partialByline)}" readonly` : ''} required></label>
+            <button type="button" class="js-reading-decision">${partialByline ? '同意公开我的其余段落' : openingOnly ? '同意公开新版全文' : '同意公开当前版本'}</button>
           </div>` : ''}
-        ${retainedByline && !byline ? '<button type="button" class="ghost js-reading-decision" data-revoke>撤回开篇授权</button>' : ''}
+        ${hasGrant ? `<div class="byline-actions">
+          ${revocable ? `<select aria-label="撤回哪些段落的授权" class="js-revoke-line">
+            <option value="">我在这篇的全部段落</option>
+            ${revocable.map(line => `<option value="${escapeHtml(line.id)}">仅第 ${line.seq} 笔</option>`).join('')}
+          </select>` : ''}
+          <button type="button" class="ghost js-reading-decision" data-revoke>${retainedByline && !revocable ? '撤回开篇授权' : '撤回授权'}</button>
+        </div>` : ''}
         <p role="status"></p>
       </div>
     </details>
@@ -1256,6 +1263,7 @@ function bindPublicReading(card, project) {
     const decision = event.currentTarget;
     if (decision.disabled || state.user?.id !== owner || state.detail !== project) return;
     const revoke = decision.hasAttribute('data-revoke');
+    const lineId = section.querySelector('.js-revoke-line')?.value || undefined;
     const byline = input?.value.trim();
     if (!revoke && (!byline || [...byline].length > 24)) {
       notice.textContent = '请填写 1 至 24 字的公开署名。';
@@ -1268,10 +1276,15 @@ function bindPublicReading(card, project) {
     try {
       const result = await api('/projects/' + encodeURIComponent(project.id) + '/public-reading', {
         method: 'POST',
-        body: revoke ? { approve: false } : { approve: true, byline, version: project.publicReading.version },
+        body: revoke ? { approve: false, lineId } : { approve: true, byline, version: project.publicReading.version },
       });
       if (!section.isConnected || state.detail !== project || state.user?.id !== owner) return;
       project.publicReading = result;
+      const penName = card.querySelector('.js-relay-byline');
+      if (penName) {
+        penName.value = result.byline || result.partialByline || '';
+        penName.readOnly = Boolean(penName.value);
+      }
       section.outerHTML = renderPublicReading(project.id, result, true);
       bindPublicReading(card, project);
       card.querySelector('.js-reading-toggle').focus({ preventScroll: true });
@@ -1304,6 +1317,7 @@ function renderProjectDetail(p) {
   const canComplete = p.status === 'in_progress' && (isCreator || isAdmin);
   const canDeleteProject = isAdmin || isCreator;
   const canWrite = holdByMe && p.status === 'in_progress';
+  const signedAs = p.publicReading?.byline || p.publicReading?.partialByline || '';
   const st = projectStats(p);
   const creatorName = escapeHtml(p.creatorName);
   const creatorLabel = p.creatorId
@@ -1348,7 +1362,7 @@ function renderProjectDetail(p) {
     ${boostBanner}
     ${canClaim ? `<details class="pen-rules">
       <summary id="penLimit">接笔规则 · ${timeoutHours} 小时未同步会让笔</summary>
-      <p id="penRules">每次一人执笔。草稿仅自己可见，发布后按用户名署名，站内成员可读。</p>
+      <p id="penRules">每次一人执笔。草稿仅自己可见，发布后站内按用户名署名。允许公开时，站外用笔名或匿名。</p>
     </details>` : ''}
 
     <div class="project-reading-actions" role="toolbar" aria-label="作品操作">
@@ -1405,6 +1419,14 @@ function renderProjectDetail(p) {
             <textarea id="relayContent" class="js-content" placeholder="接着上一段写下去…" autofocus></textarea>
             <div class="focus-editor-actions">
               <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span> <button class="ghost js-retry-draft" type="button" hidden>重试读取</button></p>
+              <div class="relay-permission">
+                <label class="relay-allow"><input type="checkbox" class="js-allow-public" checked aria-describedby="relayPermissionHint">允许公开阅读</label>
+                <label class="relay-byline"><span>笔名</span>
+                  <input class="js-relay-byline" type="text" autocomplete="off" maxlength="24" placeholder="匿名"
+                    ${signedAs ? `value="${escapeHtml(signedAs)}" readonly` : ''}>
+                </label>
+                <span id="relayPermissionHint">每一笔都获准后才公开全文</span>
+              </div>
               <div class="row continuation-buttons">
                 <button class="js-submit" type="button">发布续写</button>
                 <button class="ghost js-release-write" type="button">只移交续写权</button>
@@ -1780,6 +1802,23 @@ function bindProjectActions(pid) {
     const draftKey = 'wf_draft_' + draftOwnerId + '_' + pid;
     const legacyDraftKey = 'wf_draft_' + pid;
     const retryDraftBtn = card.querySelector('.js-retry-draft');
+    const allowPublic = card.querySelector('.js-allow-public');
+    const publicByline = card.querySelector('.js-relay-byline');
+    function showReadingChoice() {
+      if (!allowPublic) return;
+      publicByline.closest('label').hidden = !allowPublic.checked;
+      card.querySelector('#relayPermissionHint').textContent = allowPublic.checked
+        ? '每一笔都获准后才公开全文' : '这一笔仅站内可读';
+    }
+    function readReadingChoice() {
+      if (!allowPublic) return undefined;
+      return allowPublic.checked ? { approve: true, byline: publicByline.value.trim() } : { approve: false };
+    }
+    function sameDraft(a, b) {
+      const choice = d => d?.content?.trim() && d.readingChoice || { approve: true, byline: '' };
+      return (a?.content || '') === (b?.content || '') &&
+        JSON.stringify(choice(a)) === JSON.stringify(choice(b));
+    }
     let pendingDraft = null;
     let localCopySaved = false;
     let draftReady = false;
@@ -1803,6 +1842,7 @@ function bindProjectActions(pid) {
         pendingSync: draft?.pendingSync === true,
         baseVersion: draft?.baseVersion,
         cursor: draft?.cursor || null,
+        readingChoice: draft?.readingChoice,
         publishId: /^[a-f0-9]{32}$/.test(draft?.publishId) ? draft.publishId : undefined,
       };
     }
@@ -1813,6 +1853,7 @@ function bindProjectActions(pid) {
         updatedAtEpochMs: Date.now(),
         baseVersion,
         cursor: readCursor(),
+        readingChoice: readReadingChoice(),
       });
     }
 
@@ -1844,6 +1885,11 @@ function bindProjectActions(pid) {
     function applyContinuationDraft(draft) {
       contentEl.value = draft?.content || '';
       savedCursor = draft?.cursor || null;
+      if (allowPublic) {
+        allowPublic.checked = draft?.readingChoice?.approve !== false;
+        if (!publicByline.readOnly) publicByline.value = draft?.readingChoice?.byline || '';
+        showReadingChoice();
+      }
       refreshWordCount();
       restoreCursor();
     }
@@ -1893,6 +1939,11 @@ function bindProjectActions(pid) {
       card.querySelector('.relay-layout').classList.add('hidden');
       conflictPanel.classList.remove('hidden');
       const remote = snapshot.draft?.content || '';
+      const describe = draft => !draft?.content ? '' : draft.readingChoice?.approve === false
+        ? ' · 仅站内' : ' · 允许公开（' + (draft.readingChoice?.byline || '匿名') + '）';
+      const [here, there] = conflictPanel.querySelectorAll('h4');
+      here.textContent = '本机草稿' + describe(local);
+      there.textContent = '账号草稿' + describe(snapshot.draft);
       conflictPanel.querySelector('.js-local-sample').textContent = local.content || '本机已清空。';
       conflictPanel.querySelector('.js-cloud-sample').textContent = remote || '账号上已没有这份续写，可能已在其他设备提交或清空。';
       conflictPanel.querySelector('.js-relay-local').textContent = local.content ? '用本机稿同步到账号' : '清除账号稿';
@@ -1902,6 +1953,13 @@ function bindProjectActions(pid) {
 
     function acceptAccountDraft(snapshot, cursor = null) {
       baseVersion = snapshot.version;
+      // Carry only the selection into the full editor, never a copy of the text.
+      try {
+        const key = 'wf_trial_cursor_v1:' + draftOwnerId + ':' + pid;
+        const fromTrial = JSON.parse(sessionStorage.getItem(key));
+        if (fromTrial?.version && fromTrial.version === baseVersion) cursor = fromTrial;
+        if (fromTrial) sessionStorage.removeItem(key);
+      } catch { /* Draft content is restored independently of session storage. */ }
       const next = snapshot.draft ? normalizedContinuationDraft({ ...snapshot.draft, baseVersion, cursor }) : null;
       pendingDraft = null;
       applyContinuationDraft(next);
@@ -1943,10 +2001,10 @@ function bindProjectActions(pid) {
       const timeout = setTimeout(() => controller.abort(), 12000);
       cloudDraftPromise = api('/projects/' + pid + '/draft', {
         method: 'POST', signal: controller.signal,
-        body: { content: draft.content, ...versionFields() },
+        body: { content: draft.content, readingChoice: draft.readingChoice, ...versionFields() },
       }).catch(error => {
         if (!error.snapshot) throw error;
-        if ((error.snapshot.draft?.content || '') === draft.content) return error.snapshot;
+        if (sameDraft(error.snapshot.draft, draft)) return error.snapshot;
         if (card.isConnected && state.user?.id === draftOwnerId) showDraftConflict(pendingDraft || draft, error.snapshot);
         return null;
       }).then(data => {
@@ -1956,14 +2014,14 @@ function bindProjectActions(pid) {
         if (pendingDraft !== draft) {
           if (pendingDraft) {
             pendingDraft.baseVersion = baseVersion;
-            if (!saved || saved.content === pendingDraft.content) storeContinuationDraft(pendingDraft);
+            if (!saved || sameDraft(saved, pendingDraft)) storeContinuationDraft(pendingDraft);
           }
           return;
         }
         if (draftSubmitted) return;
         pendingDraft = null;
         retryDraftBtn.hidden = true;
-        if (!saved || saved.content === draft.content) {
+        if (!saved || sameDraft(saved, draft)) {
           storeContinuationDraft(data.draft
             ? normalizedContinuationDraft({ ...data.draft, baseVersion, cursor: draft.cursor }) : null);
         }
@@ -1991,6 +2049,7 @@ function bindProjectActions(pid) {
       contentEl.readOnly = !ready;
       card.querySelector('.js-submit').disabled = !ready;
       card.querySelector('.js-release-write').disabled = !ready;
+      if (allowPublic) allowPublic.disabled = publicByline.disabled = !ready;
     }
 
     function fetchContinuationDraft(publishId, signal) {
@@ -2021,7 +2080,7 @@ function bindProjectActions(pid) {
         if (publishId && localDraft?.publishId === publishId && data.publishedContinuationId) localDraft = null;
         baseVersion = data.version;
         const remote = data.draft?.content || '';
-        if (localDraft && localDraft.content !== remote && (localDraft.pendingSync || !data.draft || !localDraft.baseVersion)) {
+        if (localDraft && !sameDraft(localDraft, data.draft) && (localDraft.pendingSync || !data.draft || !localDraft.baseVersion)) {
           const changed = localDraft.baseVersion === undefined ? Boolean(data.draft) : localDraft.baseVersion !== baseVersion;
           if (changed) {
             showDraftConflict(localDraft, data);
@@ -2072,6 +2131,12 @@ function bindProjectActions(pid) {
     }
 
     if (contentEl && !contentEl.disabled) {
+      const changeReadingChoice = () => {
+        showReadingChoice();
+        if (contentEl.value.trim()) markContinuationDraftChanged();
+      };
+      allowPublic?.addEventListener('change', changeReadingChoice);
+      publicByline?.addEventListener('input', changeReadingChoice);
       contentEl.addEventListener('input', () => {
         refreshWordCount();
         markContinuationDraftChanged();
@@ -2136,14 +2201,15 @@ function bindProjectActions(pid) {
       const publishId = (pendingDraft?.content === draft.content && pendingDraft.publishId) || newRequestId();
       const saved = readContinuationDraft();
       pendingDraft = { ...draft, baseVersion, publishId, pendingSync: true };
-      localCopySaved = (!saved || saved.content === draft.content) && storeContinuationDraft(pendingDraft);
+      localCopySaved = (!saved || sameDraft(saved, draft)) && storeContinuationDraft(pendingDraft);
       retryDraftBtn.hidden = true;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 20000);
       try {
         const result = await api('/projects/' + pid + '/continue', {
           method: 'POST', signal: controller.signal,
-          body: { content: draft.content, ...versionFields(), requestId: publishId },
+          body: { content: draft.content, ...versionFields(), requestId: publishId,
+            publicReading: draft.readingChoice },
         });
         if (!result?.addedContent) throw new Error('尚未确认发表');
         return result;
@@ -2209,7 +2275,7 @@ function bindProjectActions(pid) {
           return;
         }
         const saved = readContinuationDraft();
-        if (saved && saved.content === content && saved.publishId === pendingDraft?.publishId) storeContinuationDraft(null);
+        if (saved && sameDraft(saved, draft) && saved.publishId === pendingDraft?.publishId) storeContinuationDraft(null);
         writingDialog.close();
         if (Array.isArray(contRes?.newlyUnlockedAwards) && contRes.newlyUnlockedAwards.length) {
           announceUnlockedAwards(contRes.newlyUnlockedAwards);
@@ -6286,6 +6352,7 @@ async function submitAuth(event) {
     }
     const loginRes = await api('/auth/login', { method: 'POST', body: { username, password } });
     window.WF_SITE_CONFIG?.notifyAccountChange?.();
+    recordTrialLogin(loginRes?.user?.id);
     el('loginPass').value = '';
     if (loginRes?.emailBindRequired === true) {
       // 未绑定邮箱：先留在本页完成强制绑定，保留 ?next= 以便绑定后无缝回跳
@@ -6587,8 +6654,23 @@ async function showAuthPanel(registering) {
   }
 }
 // 登录、注册和邮箱绑定共用同一份站内回跳目标和提示。
+// Only a sign-in completed in this tab can attach a guest trial to an account.
+// A link or an existing login in a different tab is never enough.
+function recordTrialLogin(owner) {
+  if (!authDestination?.trialId || !owner) return;
+  try {
+    const name = 'wf_trial_login_v1';
+    const intent = JSON.parse(sessionStorage.getItem(name));
+    if (intent?.id === authDestination.trialId && !intent.owner && Date.now() - intent.at < 3600000) {
+      sessionStorage.setItem(name, JSON.stringify({ ...intent, owner }));
+    }
+  } catch { /* Login still works when storage is unavailable. */ }
+}
+
 function getAuthDestination() {
   const next = new URLSearchParams(location.search).get('next') || '';
+  const trial = /^shelf\.html\?story=([A-Za-z0-9_-]{1,128})#write$/.exec(next);
+  if (trial) return { url: './' + next, page: 'shelf.html', label: '刚才的试写', trialId: trial[1] };
   const labels = {
     'things.html': '无用之物',
     'things.html#drafts': '无用之物草稿',
@@ -6614,13 +6696,14 @@ function getAuthDestination() {
 const authDestination = getAuthDestination();
 if (authDestination) {
   const context = {
+    'shelf.html': ['接着写', '登录或注册后回到刚才的故事。', ''],
     'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],
     'practice.html': ['练笔工坊', '选一道题，写一段故事。', '每日三题 · 自选出题 · AI 批改'],
     'things.html': ['无用之物', '一件舍不得丢的东西。', '公开征集 · 私人草稿'],
     'worldbook.html': ['个人归档', '查看已保存的资料。', ''],
   }[authDestination.page];
   const [title, description, pitch] = context;
-  document.title = title + ' · 账号 | 流浪地';
+  document.title = title + ' · 账号 | 流浪小说';
   document.querySelector('.hero .title').textContent = title;
   document.querySelector('.hero .desc').textContent = description;
   el('bannerPitch').textContent = pitch;
@@ -6628,7 +6711,14 @@ if (authDestination) {
     if (link.getAttribute('href') === authDestination.page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  el('loginDestination').textContent = '登录后返回' + authDestination.label;
+  el('loginDestination').textContent = authDestination.trialId
+    ? '登录后回到试写，不会自动接笔。' : '登录后返回' + authDestination.label;
+  if (authDestination.trialId) {
+    const back = document.createElement('a');
+    back.href = authDestination.url;
+    back.textContent = '返回试写';
+    el('loginDestination').append('　', back);
+  }
   el('loginDestination').hidden = false;
 } else {
   // Keep the URL intact across sign-in, registration and email binding.
@@ -6708,6 +6798,7 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
     window.WF_SITE_CONFIG?.notifyAccountChange?.();
     if (result?.ok !== true) throw new Error('绑定结果异常，请刷新重试');
     state.emailBindRequired = false;
+    recordTrialLogin(state.user?.id);
     if (state.user) {
       state.user.emailBound = true;
       state.user.emailMasked = result?.emailMasked || null;

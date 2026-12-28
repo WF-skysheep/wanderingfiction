@@ -222,6 +222,14 @@ function registerWritingAdminRoutes(app, ctx) {
     return { limit: rawLimit, offset: rawOffset, query };
   }
 
+  function readingChoice(choice) {
+    if (typeof choice?.approve !== 'boolean' ||
+        (choice.byline !== undefined && typeof choice.byline !== 'string')) return null;
+    const byline = choice.byline?.trim() || '';
+    if ([...byline].length > 24 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(byline)) return null;
+    return choice.approve ? { approve: true, byline } : { approve: false };
+  }
+
   const validReceipt = key => typeof key === 'string' && /^[a-f0-9]{32}$/.test(key);
   const receiptId = (req, key) => uuidv5(JSON.stringify([
     'wf-continuation', req.params.id, req.user.id, key,
@@ -245,6 +253,8 @@ function registerWritingAdminRoutes(app, ctx) {
     const content = String(req.body?.content || '');
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
 
+    const preference = readingChoice(req.body?.readingChoice);
+    if (req.body?.readingChoice !== undefined && !preference) return fail(res, 400, '请检查公开阅读选择和笔名');
     const draftTx = db.transaction(() => {
       releaseExpiredWriterLocks(req.params.id, { force: true });
       const project = db
@@ -258,7 +268,7 @@ function registerWritingAdminRoutes(app, ctx) {
       const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion, project);
       if (conflict) return { conflict };
       if (!content.trim()) deleteWritingDraft(req.user.id, 'continuation', project.id);
-      else saveWritingDraft({ ownerId: req.user.id, type: 'continuation', projectId: project.id, content });
+      else saveWritingDraft({ ownerId: req.user.id, type: 'continuation', projectId: project.id, content, readingChoice: preference });
       return { ok: true, ...writingDraftSnapshot(req.user.id, project) };
     });
 
@@ -292,8 +302,12 @@ function registerWritingAdminRoutes(app, ctx) {
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
     const requestId = req.body?.requestId;
     if (requestId != null && (!content || !validReceipt(requestId))) return fail(res, 400, '续写请求编号不正确');
+    const choice = req.body?.publicReading;
+    const permission = readingChoice(choice);
+    if (choice !== undefined && (!content || !permission))
+      return fail(res, 400, '请确认这一笔的公开选择，笔名限 24 字以内');
     const result = continueProjectTx(req.params.id, req.user.id, content, req.body?.ifVersion,
-      req.body?.clearDraft === true, requestId ? receiptId(req, requestId) : null);
+      req.body?.clearDraft === true, requestId ? receiptId(req, requestId) : null, permission);
     if (result.conflict) return res.status(409).json(result.conflict);
     if (!result.ok) return fail(res, result.code, result.error);
     let newlyUnlockedAwards = [];

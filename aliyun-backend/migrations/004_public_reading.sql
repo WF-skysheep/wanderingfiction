@@ -19,12 +19,9 @@ BEGIN
   DELETE FROM public_reading_features WHERE project_id = OLD.project_id;
 END;
 
--- Edits, including moderation/deletion and a new relay, require a fresh decision.
+-- Edits and deletion require a fresh decision. Migration 009 handles
+-- new contributions separately without re-authorizing any older text.
 -- Lock changes, discussions and changes to private notes do not affect the text.
-CREATE TRIGGER IF NOT EXISTS public_reading_on_append AFTER INSERT ON continuations
-BEGIN
-  DELETE FROM public_reading_consents WHERE project_id = NEW.project_id;
-END;
 CREATE TRIGGER IF NOT EXISTS public_reading_on_remove AFTER DELETE ON continuations
 BEGIN
   DELETE FROM public_reading_consents WHERE project_id = OLD.project_id;

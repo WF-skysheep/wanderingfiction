@@ -46,7 +46,7 @@ const { registerCommunityRoutes } = require('./routes/community');
 const { registerWorldbookRoutes } = require('./routes/worldbooks');
 const { registerPacaRoutes } = require('./routes/paca');
 const { registerLifeRoutes, getTodayCounts } = require('./routes/life');
-const { registerPublicReadingRoutes } = require('./routes/public-reading');
+const { registerPublicReadingRoutes, grantReading } = require('./routes/public-reading');
 const { registerThingRoutes } = require('./routes/things');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
@@ -330,6 +330,8 @@ function createApp({
       title: row.title || '',
       content: row.content || '',
       aiRequirement: row.ai_requirement || '',
+      // A private preference is not a grant. Only /continue grants the submitted line.
+      ...(row.reading_choice ? { readingChoice: JSON.parse(row.reading_choice) } : {}),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       updatedAtEpochMs: beijingEpochMs(row.updated_at),
@@ -363,6 +365,7 @@ function createApp({
       : getWritingDraft(ownerId, 'opening'));
     const contentVersion = draft ? createHash('sha256').update(JSON.stringify([
       draft.id, draft.openingMode, draft.title, draft.content, draft.aiRequirement,
+      ...(draft.readingChoice ? [draft.readingChoice] : []),
     ])).digest('hex') : 'none';
     const version = project ? project.lock_version + ':' + contentVersion : contentVersion;
     return { draft, version };
@@ -387,6 +390,7 @@ function createApp({
     title = '',
     content = '',
     aiRequirement = '',
+    readingChoice = null,
   }) => {
     const t = nowIso();
     if (type === 'opening') {
@@ -405,15 +409,17 @@ function createApp({
     }
     db.prepare(
       `INSERT INTO writing_drafts
-       (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at)
-       VALUES (?, ?, 'continuation', ?, ?, ?, ?, ?, ?, ?)
+       (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at, reading_choice)
+       VALUES (?, ?, 'continuation', ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(owner_id, project_id) WHERE draft_type = 'continuation' DO UPDATE SET
          opening_mode = excluded.opening_mode,
          title = excluded.title,
          content = excluded.content,
          ai_requirement = excluded.ai_requirement,
+         reading_choice = COALESCE(excluded.reading_choice, writing_drafts.reading_choice),
          updated_at = excluded.updated_at`
-    ).run(uuidv4(), ownerId, projectId, openingMode, title, content, aiRequirement, t, t);
+    ).run(uuidv4(), ownerId, projectId, openingMode, title, content, aiRequirement, t, t,
+      readingChoice ? JSON.stringify(readingChoice) : null);
     return getWritingDraft(ownerId, 'continuation', projectId || '');
   });
 
@@ -2638,7 +2644,7 @@ function createApp({
     return claimProjectTxInner.immediate(projectId, userId);
   }
 
-  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft, receiptId) => {
+  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft, receiptId, permission) => {
     const safe = String(content || '').trim();
     // The first submission released the pen. A retry must not consume the next turn or its draft.
     if (receiptId) {
@@ -2659,6 +2665,12 @@ function createApp({
     const t = nowIso();
     const continuationId = safe ? (receiptId || uuidv4()) : null;
     if (safe) {
+      const signature = permission?.approve && db.prepare(
+        'SELECT byline FROM public_reading_consents WHERE project_id=? AND author_id=?'
+      ).pluck().get(projectId, userId);
+      if (signature && permission.byline && permission.byline !== signature) {
+        return { ok: false, code: 409, error: '公开署名已变化，请重新打开作品核对。' };
+      }
       const nextSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM continuations WHERE project_id = ?').get(projectId);
       db.prepare(
         `INSERT INTO continuations
@@ -2672,6 +2684,12 @@ function createApp({
         nextSeqRow.nextSeq,
         t
       );
+      if (permission?.approve) {
+        grantReading(db, projectId, userId, signature || permission.byline || '匿名', t, continuationId);
+      } else {
+        // Old clients have no consent control. Never opt them in silently.
+        db.prepare('DELETE FROM public_reading_features WHERE project_id=?').run(projectId);
+      }
     }
     if (safe || (clearDraft && ifVersion !== undefined)) deleteWritingDraft(userId, 'continuation', projectId);
 
@@ -2685,8 +2703,8 @@ function createApp({
     };
   });
 
-  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false, receiptId = null) {
-    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft, receiptId);
+  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false, receiptId = null, permission = null) {
+    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft, receiptId, permission);
   }
 
   const reviseContinuationTxInner = db.transaction(({

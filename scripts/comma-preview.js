@@ -159,7 +159,7 @@ const staticAssets = new Set([
   'home', 'hub', 'edition', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
-  '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
+  '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js', '/site-relay-trial.js',
   '/site-novel-tabs.js', '/site-practice-drafts.js', '/site-practice-ledger.js', '/site-tabs.js', '/studio-archive.js', '/site-thing-drafts.js',
   '/site-workspace.js', '/site-motion.css', '/site-tokens.css', '/site-ui.css', '/site-writing.css',
   '/school-of-athens-bg-1366.webp', '/school-of-athens-bg-mobile.webp', '/school-of-athens-bg-mobile.jpg',
@@ -167,6 +167,7 @@ const staticAssets = new Set([
   '/docs/brand/marks/wf-comma-ink.woff2', '/docs/brand/marks/wf-book-seal.svg', '/docs/brand/marks/wf-comma.woff2', '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
   ...['rail', 'door', 'note', 'place', 'bowl', 'comb', 'create', 'meet', 'life'].map(name => '/docs/brand/covers/' + name + '.svg'),
 ]));
+app.get('/1', (_, res) => res.redirect(302, '/shelf.html?story=preview-xhs-01'));
 app.get('*', (req, res, next) => {
   const file = req.path === '/' ? '/index.html' : req.path;
   if (!pages.has(file) && !staticAssets.has(file)) return next();

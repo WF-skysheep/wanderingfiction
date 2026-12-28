@@ -470,7 +470,7 @@
     if (open && control === index && !panel.childElementCount) buildIndex(panel);
     panel.hidden = !open;
     control.setAttribute('aria-expanded', String(open));
-    if (control === take) take.textContent = open ? '收起接笔规则' : '看看接笔规则';
+    if (control === take) take.textContent = open ? '收起规则' : '接笔规则';
     if (open) panel.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
   for (const control of [take, index]) {
@@ -528,7 +528,8 @@
   function updateCredits(story) {
     byId('bookInfo').textContent = [issueLabel(story), story.sample ? '本机样篇' : '', stateLabel(story),
       story.lines.length > 1 ? story.lines.length + ' 笔' : ''].filter(Boolean).join(' · ');
-    byId('relayInvite').hidden = !!story.openingOnly || story.issue !== 1 || !story.available || story.lines.length !== 1;
+    reader.classList.toggle('first-issue', story.issue === 1 && story.lines.length === 1);
+    byId('relayInvite').hidden = !reader.classList.contains('first-issue') || !!story.openingOnly;
   }
   function readPage(story) {
     activeStory = story;
@@ -577,6 +578,7 @@
     if (story.nextId) byId('otherBook').href = storyUrl(story.nextId);
     byId('paper').hidden = false;
     restorePosition();
+    window.WF_RELAY_TRIAL?.open(story);
   }
   async function refresh(navigated = false) {
     const ticket = ++run;
@@ -593,7 +595,7 @@
     }
     byId('bookStatus').textContent = '正在翻开故事…';
     try {
-      const result = await publicRead('/' + encodeURIComponent(bookId) + '?next=1');
+      const result = await publicRead('/' + encodeURIComponent(bookId) + '?next=1&trial=1');
       if (ticket !== run || result.id !== bookId) return;
       readPage(result);
       if (navigated && !reader.contains(document.activeElement)) byId('bookName').focus({ preventScroll: true });
@@ -604,6 +606,8 @@
         const visit = make('a', '去站内查看 →');
         visit.href = 'wf.html?project=' + encodeURIComponent(bookId);
         byId('bookStatus').append(visit);
+        // If the edition changed during sign-in, return only this reader's own local trial.
+        window.WF_RELAY_TRIAL?.open({ id: bookId, unavailable: true });
       } else {
         const retry = make('button', '重试');
         retry.onclick = () => refresh();
@@ -612,6 +616,7 @@
     }
   }
   function clearView() {
+    window.WF_RELAY_TRIAL?.close();
     run++;
     shelfPass++;
     reader.hidden = catalogue.hidden = true;

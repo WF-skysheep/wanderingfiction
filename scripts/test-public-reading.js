@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const Database = require('better-sqlite3');
 const { runMigrations } = require('../aliyun-backend/db');
 const { createApp } = require('../aliyun-backend/wf-app');
+const { grantReading } = require('../aliyun-backend/routes/public-reading');
 const { seed, sampleStoryIds } = require('./comma-preview/seed');
 
 test('公开书架只展示每位作者同意的当前版本，私有数据始终留在工作区', async t => {
@@ -112,11 +113,11 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
 
   const current = await access(b);
   assert.equal(current.total, 2);
-  assert.equal(current.agreed, 0);
-  assert.equal((await grant(b, '门外', current.version)).published, false);
-  assert.equal((await access(a)).byline, '', '不返回其他作者的署名选择');
+  assert.equal(current.agreed, 1, '旧段落的许可继续有效，旧客户端未提交授权的续写不外显');
+  assert.equal(current.byline, '', '不返回其他作者的署名选择');
   await empty();
-  await grant(a, '门内', current.version);
+  assert.equal((await grant(b, '门外', current.version)).published, true);
+  assert.equal((await access(a)).byline, '门内', '开篇作者不需要重复授权');
   assert.deepEqual(await request(stories), { stories: [{
     id, title: '门口', status: 'in_progress', available: true, sample: false, featured: false, excerpt: openingText,
     authorCount: 2, lineCount: 2, bylines: ['门内', '门外'],
@@ -318,8 +319,7 @@ test('预览样篇只初始化一次，旧库改稿及撤回决定不被覆盖�
       .run(id, '短篇', author, at, at);
     db.prepare('INSERT INTO continuations (id, project_id, author_id, content, seq, created_at) VALUES (?, ?, ?, ?, 1, ?)')
       .run(id + '-1', id, author, '壹'.repeat(120), at);
-    db.prepare('INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at) VALUES (?, ?, ?, ?)')
-      .run(id, author, '落款', at);
+    grantReading(db, id, author, '落款', at);
   }
   const first = await read('?page=1');
   const second = await read('?page=2');
@@ -342,6 +342,39 @@ test('预览样篇只初始化一次，旧库改稿及撤回决定不被覆盖�
   assert.equal(next.hasMore, true);
   assert.equal(next.story.id, 'fresh-9', '换篇可选到第二页而且不重复');
   assert.equal(next.story.excerpt, '壹'.repeat(96) + '…');
+});
+
+test('旧版署名仅转换一次，缺少许可的旧稿不被补签，且不再丢失其他人的旧许可', t => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  db.pragma('foreign_keys = ON');
+  runMigrations(db);
+  seed(db);
+  // Model an 008 database with one missing author and one fully withdrawn work.
+  db.exec(`DELETE FROM public_reading_consents WHERE project_id='preview-bowls'
+      OR (project_id='preview-key' AND author_id='preview-writer');
+    DROP VIEW public_reading_stories;
+    DROP TABLE public_reading_line_grants;
+    DELETE FROM schema_migrations WHERE key='reading-by-line-v1';
+    CREATE TRIGGER public_reading_on_append AFTER INSERT ON continuations BEGIN
+      DELETE FROM public_reading_consents WHERE project_id=NEW.project_id;
+    END;`);
+  const expected = db.prepare(`SELECT c.id FROM continuations c JOIN public_reading_consents r
+    ON c.project_id=r.project_id AND c.author_id=r.author_id ORDER BY c.id`).pluck().all();
+  assert.ok(expected.length > 0 && expected.length < db.prepare('SELECT count(*) FROM continuations').pluck().get());
+  runMigrations(db);
+  const signed = () => db.prepare('SELECT continuation_id FROM public_reading_line_grants ORDER BY continuation_id').pluck().all();
+  assert.deepEqual(signed(), expected);
+  const missing = () => db.prepare("SELECT count(*) FROM public_reading_editions WHERE id IN ('preview-key','preview-bowls')").pluck().get();
+  assert.equal(missing(), 0);
+  db.exec(`INSERT INTO continuations(id,project_id,author_id,seq,content,created_at)
+    SELECT 'unapproved-extra',project_id,author_id,25,'旧客户端写入',created_at
+    FROM continuations WHERE project_id='preview-train' AND seq=1`);
+  runMigrations(db);
+  assert.equal(missing(), 0);
+  assert.deepEqual(signed(), expected);
+  assert.equal(db.prepare("SELECT count(*) FROM public_reading_editions WHERE id='preview-train'").pluck().get(), 0);
+  assert.deepEqual(db.pragma('foreign_key_check'), []);
 });
 
 test('旧 004 库仅为仍精选的原样篇补图，保留顺序、撤下、撤权与后续换图', t => {
@@ -398,9 +431,8 @@ test('仅完整的原样演示《无用之物》一次性更名为《门背后�
   function oldFixture() {
     db.exec(`UPDATE projects SET name = '无用之物' WHERE id = 'preview-key';
       UPDATE messages SET content = '远站台 续写了你关注的《无用之物》。' WHERE id = 'preview-message-2'`);
-    const add = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
-      VALUES (@project_id, @author_id, @byline, @agreed_at)`);
-    for (const row of expected.grants) if (row.project_id === 'preview-key') add.run(row);
+    for (const row of expected.grants) if (row.project_id === 'preview-key')
+      grantReading(db, row.project_id, row.author_id, row.byline, row.agreed_at);
     db.prepare(`INSERT INTO public_reading_features (project_id, selected_by, selected_at, photo)
       VALUES (@project_id, @selected_by, @selected_at, @photo)`)
       .run(expected.features.find(row => row.project_id === 'preview-key'));
@@ -571,10 +603,87 @@ test('单独保留首期只公开第一笔，续写、局部同意、搜索、�
     assert.equal(db.prepare('SELECT count(*) n FROM public_reading_editions').get().n, 0, sql);
     db.exec('ROLLBACK TO edit; RELEASE edit');
   }
+  const launch = route + '/start-writing';
+  const trialPage = await request(url + '?next=1&trial=1');
+  const trial = { version: trialPage.trialVersion, content: '只写给自己。' };
+  assert.match(trial.version, /^[0-9a-f]{64}$/);
+  const holder = () => db.prepare('SELECT current_writer_id FROM projects WHERE id=?').pluck().get(id);
+  assert.equal(holder(), null);
+  await request(launch, null, trial, 401);
+  await request(launch, other, { ...trial, content: '很'.repeat(12001) }, 400);
+  await request(launch, other, { ...trial, content: [] }, 400);
+  await request(launch, other, { ...trial, version: 'f'.repeat(64) }, 409);
+  assert.equal(holder(), null, '校验失败不占笔');
+  await request(launch, other, trial);
+  await request(launch, other, trial);
+  assert.equal((await request(route + '/draft', other)).draft.content, trial.content);
+  assert.equal((await request(launch, owner, trial, 409)).code, 'PEN_BUSY');
+  assert.equal((await request(route + '/draft', owner)).draft, null);
+  assert.doesNotMatch(JSON.stringify(await request(url + '?trial=1')), /只写给自己/);
+  await request(route + '/continue', other, { content: '' });
+  assert.equal((await request(launch, other, { ...trial, content: '不覆盖。' }, 409)).code, 'KEEP_DRAFT');
+  assert.equal(holder(), null, '原稿有冲突时不占笔');
+  await request(launch, other, { ...trial, content: '' });
+  assert.equal((await request(route + '/draft', other)).draft.content, trial.content);
+  const publish = route + '/continue';
+  const share = { content: '经同意的第二笔。', requestId: 'a'.repeat(32),
+    publicReading: { approve: true, byline: '笔名' } };
+  for (const bad of [null, { approve: 'true' }, { approve: true, byline: '名\n字' },
+    { approve: true, byline: '甲'.repeat(25) }, { approve: true, byline: [] }]) {
+    await request(publish, other, { ...share, publicReading: bad }, 400);
+  }
+  const saved = await request(route + '/draft', other);
+  assert.equal(saved.draft.content, trial.content);
+  const noShare = await request(route + '/draft', other, { content: trial.content, readingChoice: { approve: false },
+    ifVersion: saved.version });
+  assert.deepEqual(noShare.draft.readingChoice, { approve: false });
+  assert.notEqual(noShare.version, saved.version);
+  await request(route + '/draft', other, { content: trial.content, readingChoice: { approve: 'true' } }, 400);
+  await request(publish, other, { ...share, ifVersion: saved.version }, 409);
+  await request(route + '/draft', other, { content: trial.content });
+  assert.deepEqual((await request(route + '/draft', other)).draft.readingChoice, { approve: false }, '旧端同步不重置公开偏好');
+  assert.equal(db.prepare('SELECT count(*) FROM public_reading_line_grants').pluck().get(), 1, '偏好和草稿都不是授权');
+  db.exec('SAVEPOINT allowed');
+  await request(publish, other, share);
+  await request(publish, other, share);
+  const fresh = await request(url + '?trial=1');
+  assert.deepEqual(fresh.lines.map(x => [x.byline, x.content]), [['WF 流浪小说', article.opening], ['笔名', share.content]]);
+  assert.equal(fresh.featured && fresh.spotlight && fresh.available, true);
+  assert.notEqual(trial.version, fresh.trialVersion);
+  assert.equal((await request(launch, owner, trial, 409)).code, 'READ_AGAIN');
+  assert.equal((await request('public/spotlight')).story.id, id);
   await request(route + '/claim', other, {});
-  await request(route + '/continue', other, { content: '隐去第二笔。' });
+  await request(publish, other, { content: '第三笔只在站内。', publicReading: { approve: false } });
+  await request(route + '/claim', other, {});
+  await request(publish, other, { content: '第四笔允许公开。', publicReading: { approve: true } });
+  assert.deepEqual((await permission(other)).allowed, [2,4]);
+  assert.deepEqual((await request(url)).lines, before.lines, '后续同意不能代替此前同作者的不同意');
+  assert.equal((await sign(other, '笔名')).published, true);
+  assert.equal((await request(url)).lines.length, 4);
+  const grants = await permission(other);
+  assert.deepEqual(grants.revocable.map(line => line.seq), [2, 3, 4]);
+  const onlyMiddle = { approve: false, lineId: grants.revocable[1].id };
+  await request(route + '/public-reading', owner, onlyMiddle, 403);
+  await request(route + '/public-reading', other, { ...onlyMiddle, lineId: null }, 400);
+  await request(route + '/public-reading', other, { ...onlyMiddle, approve: true, version: grants.version, byline: '笔名' }, 400);
+  assert.equal((await request(url)).lines.length, 4);
+  const reduced = await request(route + '/public-reading', other, onlyMiddle);
+  assert.deepEqual(reduced.allowed, [2, 4]);
+  assert.deepEqual((await request(url)).lines, before.lines, '只撤一笔也要撤下全文');
+  assert.equal((await permission(owner)).retainedByline, 'WF 流浪小说');
+  assert.equal((await sign(other, '笔名')).published, true);
+  await revoke(other);
+  await request(publish, other, share);
+  assert.deepEqual((await request(url)).lines, before.lines, '重放提交不得恢复作者撤回的许可');
+  db.exec('ROLLBACK TO allowed; RELEASE allowed');
+  await request(publish, other, { content: '隐去第二笔。', publicReading: { approve: false } });
+  assert.equal((await request(url + '?trial=1')).trialVersion, undefined);
+  assert.equal((await request(launch, other, trial, 409)).code, 'READ_AGAIN');
+  assert.equal(holder(), null, '旁人已接笔后不能凭旧开篇占笔');
   await request(route + '/claim', owner, {});
   await request(route + '/continue', owner, { content: '隐去同一作者的第三笔。' });
+  runMigrations(db);
+  assert.deepEqual((await permission(owner)).allowed, [1], '重启不能替原作者签署未授权后续');
   assert.equal((await permission(owner)).agreed, 0);
   assert.equal((await permission(other)).retainedByline, undefined);
   assert.equal((await sign(other, '暂未公开的笔名')).openingOnly, true);
@@ -608,7 +717,7 @@ test('单独保留首期只公开第一笔，续写、局部同意、搜索、�
   assert.equal((await request(url)).openingOnly, true);
   await request('admin/featured/' + id, owner, { featured: true, photo: 'cape' });
   assert.equal((await request('public/spotlight')).story.photo, 'cape');
-  assert.equal((await sign(owner, '新版署名')).published, false);
+  assert.equal((await sign(owner, 'WF 流浪小说')).published, false);
   await onlyFirst();
   assert.equal((await sign(other, '新作者')).published, true);
   assert.equal((await request(url)).lines.length, 3);

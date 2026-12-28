@@ -12,8 +12,8 @@ CREATE TABLE IF NOT EXISTS retained_openings (
   photo TEXT CHECK (photo IN ('angler','bench','cape','gate','window','cat'))
 );
 
--- These changes invalidate the original too. Appending or editing a later
--- contribution still invalidates all full-edition grants via migration 004.
+-- Changes to the original invalidate this separate grant. Appending a later
+-- contribution leaves it alone. See migration 009 for full-edition grants.
 CREATE TRIGGER IF NOT EXISTS retained_opening_on_edit
 AFTER UPDATE OF id, content, seq, author_id, project_id, created_at, ai_assisted ON continuations
 WHEN OLD.id IS NOT NEW.id OR OLD.ai_assisted IS NOT NEW.ai_assisted

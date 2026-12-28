@@ -86,7 +86,7 @@
     illustrate(item.photo, item.issue);
     const url = './shelf.html?story=' + encodeURIComponent(item.id);
     storyLink.href = read.href = url;
-    read.firstChild.textContent = item.openingOnly ? '阅读开篇 ' : '阅读全文 ';
+    read.firstChild.textContent = item.openingOnly ? '阅读开篇 ' : item.issue && item.available ? '读完，接着写 ' : '阅读全文 ';
     leaf.querySelector('.source').hidden = false;
     $('storyTitle').textContent = '《' + item.title + '》';
     leaf.querySelector('.source span').textContent = [item.issue ? '小红书 · 第 ' + nr(item.issue) + ' 期' : '',

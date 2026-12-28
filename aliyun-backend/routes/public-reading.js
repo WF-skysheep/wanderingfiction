@@ -1,10 +1,21 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { nowIso, parseInteger, fail, MAX_CONTINUATION_LENGTH } = require('../wf-shared');
+const { nowIso, parseInteger, fail, checkMaxEffectiveLength, MAX_CONTINUATION_LENGTH } = require('../wf-shared');
 
-// Only the title, prose and its attribution bind a consent. Locks, notes, comments,
-// readership and commercial settings may change without changing the edition.
+// The caller's transaction must include the creation or verification of
+// the text. A continuation may sign just itself, never other unsigned work.
+function grantReading(db, projectId, authorId, byline, at, lineId = null) {
+  db.prepare(`INSERT INTO public_reading_consents (project_id,author_id,byline,agreed_at)
+    VALUES (?,?,?,?) ON CONFLICT(project_id,author_id) DO NOTHING`).run(projectId, authorId, byline, at);
+  db.prepare(`INSERT INTO public_reading_line_grants (continuation_id,project_id,author_id,agreed_at)
+    SELECT id,project_id,author_id,? FROM continuations
+    WHERE project_id=? AND author_id=? AND (? IS NULL OR id=?)
+    ON CONFLICT(continuation_id) DO NOTHING`).run(at, projectId, authorId, lineId, lineId);
+}
+
+// This snapshot guards a later explicit decision about the author's existing
+// contributions. A new contribution gets a separate decision at publication.
 function readingPermission(db, project, lines, account) {
   const authors = new Set(lines.map(line => line.author_id));
   if (!authors.has(account)) return null;
@@ -12,9 +23,16 @@ function readingPermission(db, project, lines, account) {
     project.id, project.name, project.creator_id,
     lines.map(line => [line.id, line.seq, line.author_id, line.content, line.created_at, line.ai_assisted]),
   ])).digest('hex');
-  const grants = db.prepare('SELECT author_id, byline FROM public_reading_consents WHERE project_id = ?').all(project.id);
-  const mine = grants.find(row => row.author_id === account);
-  const retained = db.prepare('SELECT author_id, byline FROM retained_openings WHERE project_id = ?').get(project.id);
+  const grants = new Set(db.prepare('SELECT continuation_id FROM public_reading_line_grants WHERE project_id=?')
+    .pluck().all(project.id));
+  const missing = new Set(lines.filter(line => !grants.has(line.id)).map(line => line.author_id));
+  const signature = db.prepare('SELECT byline FROM public_reading_consents WHERE project_id=? AND author_id=?')
+    .pluck().get(project.id, account) || '';
+  const mine = lines.filter(line => line.author_id === account);
+  const allowed = mine.filter(line => grants.has(line.id)).map(line => line.seq);
+  const retained = db.prepare('SELECT author_id, byline, continuation_id FROM retained_openings WHERE project_id = ?').get(project.id);
+  const revocable = mine.filter(line => grants.has(line.id) || line.id === retained?.continuation_id)
+    .map(({ id, seq }) => ({ id, seq }));
   const published = Boolean(db.prepare('SELECT 1 FROM public_reading_stories WHERE id = ?').get(project.id));
   const eligible = Boolean(project.creator_id && lines[0]?.seq === 1 &&
     lines[0].author_id === project.creator_id &&
@@ -22,7 +40,10 @@ function readingPermission(db, project, lines, account) {
       LEFT JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
       WHERE c.project_id = ? AND u.id IS NULL LIMIT 1`).get(project.id));
   return {
-    version, eligible, agreed: grants.length, total: authors.size, byline: mine?.byline || '',
+    version, eligible, agreed: authors.size - missing.size, total: authors.size,
+    byline: allowed.length === mine.length ? signature : '',
+    ...(revocable.length > 1 ? { revocable } : {}),
+    ...(allowed.length && allowed.length < mine.length ? { partialByline: signature, allowed } : {}),
     published,
     ...(retained && !published ? { openingOnly: true } : {}),
     ...(retained?.author_id === account ? { retainedByline: retained.byline } : {}),
@@ -142,20 +163,49 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   // return login names, or fall back to a member-only project when unavailable.
   const anotherStory = db.prepare(`SELECT id FROM public_reading_editions
     WHERE id <> ? ORDER BY random() LIMIT 1`).pluck();
-  const readStory = db.transaction((id, withNext) => {
+  const readStory = db.transaction((id, withNext, withTrial = false) => {
     const story = db.prepare(catalogue + ' WHERE s.id = ?').get(id);
     if (!story) return null;
     const lines = db.prepare(`SELECT seq, content, created_at AS createdAt, byline, ai_assisted
       FROM public_reading_lines WHERE project_id = ? ORDER BY seq`).all(id);
-    const relay = story.available ? { relay: { timeoutHours: writerLockTimeoutHours, limit: MAX_CONTINUATION_LENGTH } } : {};
+    const ongoing = withTrial && !story.opening_id && story.status === 'in_progress';
+    const relay = story.available || ongoing ? { relay: { timeoutHours: writerLockTimeoutHours, limit: MAX_CONTINUATION_LENGTH } } : {};
     const next = withNext ? { nextId: anotherStory.get(id) || null } : {};
-    return { ...summary(story), ...relay, ...next, lines: lines.map(({ ai_assisted, ...line }) =>
+    // An opening-only link never carries a revision for the private sequel.
+    const trial = ongoing
+      ? { trialVersion: createHash('sha256').update(JSON.stringify([id, story.title, lines])).digest('hex') } : {};
+    return { ...summary(story), ...relay, ...next, ...trial, lines: lines.map(({ ai_assisted, ...line }) =>
       ai_assisted ? { ...line, ai: true } : line) };
   });
   app.get('/wf/api/public/stories/:id', (req, res) => {
-    const story = readStory(req.params.id, req.query.next === '1');
+    const story = readStory(req.params.id, req.query.next === '1', req.query.trial === '1');
     if (!story) return fail(res, 404, '这篇作品目前未公开');
     res.json(story);
+  });
+
+  // One deliberate, authenticated action reserves the pen and carries the
+  // trial into a private draft. Reading, typing and signing in take no lock.
+  const startWriting = db.transaction((id, owner, version, content) => {
+    const story = readStory(id, false, true);
+    if (!story?.trialVersion || story.trialVersion !== version)
+      return { code: 'READ_AGAIN', error: '上文已变化，请先看最新一笔。' };
+    const project = db.prepare('SELECT id,lock_version FROM projects WHERE id=?').get(id);
+    const prior = ctx.writingDraftSnapshot(owner, project).draft;
+    if (content && prior && prior.content !== content)
+      return { code: 'KEEP_DRAFT', error: '这篇有一份旧稿，已为你保留。' };
+    const claim = ctx.claimProjectTx(id, owner);
+    if (!claim.ok) return { code: 'PEN_BUSY', error: '已有其他人在写，请稍后再试。' };
+    if (content && !prior) ctx.saveWritingDraft({ ownerId: owner, type: 'continuation', projectId: id, content });
+    const turn = db.prepare('SELECT id,lock_version FROM projects WHERE id=?').get(id);
+    return { ok: true, draftVersion: ctx.writingDraftSnapshot(owner, turn).version };
+  });
+  app.post('/wf/api/projects/:id/start-writing', requireAuth, writingWriteLimiter, (req, res) => {
+    const { version, content } = req.body || {};
+    if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version) || typeof content !== 'string')
+      return fail(res, 400, '请重新打开故事。');
+    if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
+    const result = startWriting.immediate(req.params.id, req.user.id, version, content.trim() ? content : '');
+    res.status(result.ok ? 200 : 409).json(result);
   });
 
   const selectStory = db.transaction((id, editor, featured, photo) => {
@@ -216,24 +266,39 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     res.json(result);
   });
 
-  const decide = db.transaction((id, account, { approve, byline, version }) => {
+  const decide = db.transaction((id, account, { approve, byline, version, lineId }) => {
     const project = db.prepare('SELECT id, name, creator_id FROM projects WHERE id = ?').get(id);
     if (!project) return { status: 404, error: '作品不存在' };
     const lines = db.prepare(`SELECT id, seq, author_id, content, created_at, ai_assisted FROM continuations
       WHERE project_id = ? ORDER BY seq`).all(id);
     const permission = readingPermission(db, project, lines, account);
     if (!permission) return { status: 403, error: '只有执笔作者能为自己授权' };
+    if (lineId !== undefined && (approve !== false || typeof lineId !== 'string' || !lineId))
+      return { status: 400, error: '请选择要撤回的那一笔' };
     if (approve === true) {
       if (!permission.eligible) return { status: 409, error: '无法取得全部作者的授权' };
       if (version !== permission.version) return { status: 409, error: '正文已变化，请重新阅读后再决定' };
       if (typeof byline !== 'string' || !byline.trim() || [...byline.trim()].length > 24 || /[\p{Cc}\p{Cf}]/u.test(byline)) {
         return { status: 400, error: '请填写 1 至 24 字的公开署名' };
       }
-      if (permission.byline && permission.byline !== byline.trim()) {
+      const signature = permission.byline || permission.partialByline;
+      if (signature && signature !== byline.trim()) {
         return { status: 409, error: '已授权此版本，修改署名前请先撤回' };
       }
-      db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
-        VALUES (?, ?, ?, ?) ON CONFLICT(project_id, author_id) DO NOTHING`).run(id, account, byline.trim(), nowIso());
+      grantReading(db, id, account, byline.trim(), nowIso());
+    } else if (approve === false && lineId !== undefined) {
+      if (!lines.some(line => line.id === lineId && line.author_id === account))
+        return { status: 403, error: '只能撤回自己的授权' };
+      db.prepare('DELETE FROM retained_openings WHERE project_id=? AND author_id=? AND continuation_id=?')
+        .run(id, account, lineId);
+      const removed = db.prepare('DELETE FROM public_reading_line_grants WHERE project_id=? AND author_id=? AND continuation_id=?')
+        .run(id, account, lineId);
+      if (removed.changes) {
+        db.prepare('DELETE FROM public_reading_features WHERE project_id=?').run(id);
+        db.prepare(`DELETE FROM public_reading_consents WHERE project_id=? AND author_id=?
+          AND NOT EXISTS (SELECT 1 FROM public_reading_line_grants WHERE project_id=? AND author_id=?)`)
+          .run(id, account, id, account);
+      }
     } else if (approve === false) {
       db.prepare('DELETE FROM retained_openings WHERE project_id = ? AND author_id = ?').run(id, account);
       db.prepare('DELETE FROM public_reading_consents WHERE project_id = ? AND author_id = ?').run(id, account);
@@ -252,4 +317,4 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   });
 }
 
-module.exports = { registerPublicReadingRoutes, readingPermission };
+module.exports = { registerPublicReadingRoutes, readingPermission, grantReading };

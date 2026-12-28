@@ -1359,8 +1359,8 @@ async function exercise(today, admin) {
     check(q('#quote').textContent === lastSentence && q('#opening').textContent === firstSentence &&
       q('.source').textContent.includes('等车的人'), '首页原文与公开署名');
     check(q('a#enterSite[href="./home.html"]')?.textContent.includes('进入网站'), '进入网站固定指向站内主页');
-    check(q('a#readOn')?.textContent.includes('阅读全文') && q('#readOn').href === q('#leafLink').href &&
-      q('#readOn').href === new URL(publicPath, location.origin).href, '阅读全文与封面指向当前精选作品');
+    check(q('a#readOn')?.textContent.includes('读完，接着写') && q('#readOn').href === q('#leafLink').href &&
+      q('#readOn').href === new URL(publicPath, location.origin).href, '读完接着写与封面指向当前精选作品');
   };
   await cover();
   await until(() => visible('#print img.ready') && q('#print img').src.includes('/photos/cape.webp'), '首页显示编辑选定的图片');
@@ -1580,13 +1580,61 @@ async function exercise(today, admin) {
   q('#shelfToggle').click();
   q('#shelfQuery').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   check(!visible('#shelfSearch') && doc().activeElement === q('#shelfToggle'), 'Esc 收起查找并恢复焦点');
-  await post('auth/login', account);
-  await post('projects/wf-xhs-01/claim', {});
-  await post('projects/wf-xhs-01/continue', { content: '测试续写不能公开。' });
-  await load('wf.html?project=wf-xhs-01', '.js-reading-toggle');
+  const issueURL = 'shelf.html?story=wf-xhs-01';
+  const issuePath = 'projects/wf-xhs-01';
+  const opening = async () => (await fetch('/wf/api/public/stories/wf-xhs-01')).json();
+  const issue = async () => (await (await fetch('/wf/api/' + issuePath)).json()).project;
+  const trialText = '我决定把那把钥匙留在原地。';
+  await load(issueURL, '#trialText');
+  check(visible('#relayInvite') && !visible('#trialTools') && !visible('#relayRules'), '小红书开篇后直接试写，不先展示规则');
+  const inputTrial = q('#trialText');
+  inputTrial.focus();
+  inputTrial.value = trialText;
+  inputTrial.setSelectionRange(4, 6);
+  inputTrial.dispatchEvent(new Event('input', { bubbles: true }));
+  check(q('#trialNext').textContent.includes('登录') && !calls(issuePath + '/start-writing') &&
+    (await opening()).available && !decodeURIComponent(doc().URL).includes(trialText), '试写不需要账号、不进 URL、不占笔');
+  await load(issueURL, '#trialNext');
+  check(q('#trialText').value === trialText && q('#trialText').selectionStart === 4, '本标签页刷新恢复试写和光标');
+  q('#trialNext').click();
+  await until(() => visible('#loginForm') && doc().URL.includes('next='), '从试写进入登录');
+  check(!decodeURIComponent(doc().URL).includes(trialText) && q('#loginDestination').textContent.includes('不会自动接笔'),
+    '登录地址不带私人输入');
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginForm').requestSubmit();
+  await until(() => visible('#trialNext') && q('#trialNext').textContent === '接笔续写', '登录回到试写');
+  check(q('#trialText').value === trialText && doc().URL.endsWith(issueURL) && !calls(issuePath + '/start-writing') &&
+    (await opening()).available && !(await issue()).currentWriterId, '登录保留试写，不自动取得笔');
+  q('#trialText').setSelectionRange(4,6);
+  q('#trialNext').click();
+  const canEdit = () => visible('.continuation-dialog[open] .js-content') && !q('.js-content').readOnly;
+  await until(canEdit, '接笔后直接进入续写编辑器');
+  check(q('.js-content').selectionStart === 4 && q('.js-content').selectionEnd === 6, '接笔进入编辑器后恢复试写光标');
+  check(q('.js-content').value === trialText && q('.js-allow-public').checked && !q('.js-relay-byline').value &&
+    (await opening()).lines.length === 1 && !sessionStorage.getItem('wf_trial_login_v1'), '试写进私人草稿，新续写默认允许匿名公开');
+  q('.js-submit').click();
+  await until(() => visible('.js-claim') && q('.js-reading-toggle')?.textContent.includes('已公开'), '发布后沿用旧授权，仍可接笔');
+  const renewed = await opening();
+  check(renewed.lines.length === 2 && renewed.lines[1].content === trialText && renewed.lines[1].byline === '匿名' &&
+    renewed.spotlight && !JSON.stringify(renewed).includes(account.username), '同一链接自动更新，不泄露账号名');
+  q('.js-claim').click();
+  await until(canEdit, '可以再次接笔');
+  check(q('.js-allow-public').checked && q('.js-relay-byline').value === '匿名', '沿用上一笔署名');
+  q('.js-allow-public').click();
+  q('.js-content').value = '测试续写不能公开。';
+  q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
+  await until(() => q('.js-draft-tip').textContent.includes('已同步'), '仅站内选择随草稿保存');
+  localStorage.removeItem('wf_draft_' + frame.contentWindow.WF_SITE_CONFIG.currentAccount() + '_wf-xhs-01');
+  await load('wf.html?project=wf-xhs-01&resume=1', '.js-content');
+  await until(canEdit, '模拟新设备从账号草稿恢复');
+  check(!q('.js-allow-public').checked && !visible('.js-relay-byline') && q('.js-content').value === '测试续写不能公开。',
+    '恢复时保留取消公开的决定');
+  q('.js-submit').click();
+  await until(() => visible('.js-claim') && q('.js-reading-toggle')?.textContent.includes('仅开篇公开'), '同一位作者有未授权的后续');
   q('.js-reading-toggle').click();
-  check(q('.js-reading-toggle').textContent.includes('仅开篇公开') && visible('.js-reading-byline') &&
-    !q('.js-reading-decision[data-revoke]'), '接笔者只能为自己决定新版授权');
+  check(visible('.js-reading-byline') && q('.js-reading-byline').readOnly && visible('.js-reading-decision[data-revoke]') &&
+    q('#readingConsent').textContent.includes('第 2 笔'), '有权撤回自己之前的授权，未授权的段落保持站内');
   await post('auth/logout', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
   await until(() => visible('#readOn') && q('#readOn').textContent.includes('阅读开篇'), '封面区分开篇与全文');
@@ -1599,12 +1647,18 @@ async function exercise(today, admin) {
   await post('auth/login', admin);
   await load('wf.html?project=wf-xhs-01', '.js-reading-toggle');
   q('.js-reading-toggle').click();
-  check(visible('.js-reading-byline') && visible('.js-reading-decision[data-revoke]'), '保留开篇可单独撤回');
+  check(!visible('.js-reading-byline') && visible('.js-reading-decision[data-revoke]'), '开篇沿用已有授权，仍可单独撤回');
   q('.js-reading-decision[data-revoke]').click();
   await until(() => !q('.js-reading-decision[data-revoke]') && !visible('.public-reading a'), '撤回不要求填写新版笔名');
   await post('auth/logout', {});
   await load('shelf.html?story=wf-xhs-01', '#bookStatus a');
   check(!q('#bookLines').textContent && !visible('#paper'), '撤回后原链接不保留任何正文');
+  sessionStorage.setItem('wf_trial_v1:guest:wf-xhs-01', JSON.stringify({ content: '尚未交出的文字。' }));
+  await load(issueURL, '#trialText');
+  check(q('#trialText').value === '尚未交出的文字。' && !visible('#trialNext') && !visible('#relayInvite') &&
+    !visible('#paper') && !q('#bookLines').textContent, '原文撤下后只能找回本标签页自己的试写');
+  q('#trialText').value = '';
+  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 async function main() {

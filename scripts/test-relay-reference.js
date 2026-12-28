@@ -33,6 +33,7 @@ async function exercise() {
   check(editor.readOnly && q('.js-release-write').disabled,'await account before editing or releasing');
   restored({draft:{content:'旧草稿正文',handoff:{progress:'旧交接'},outlineNodeId:'old'}}); await tick();
   check(!editor.readOnly && editor.value === '旧草稿正文','restore body of legacy draft');
+  check(q('.js-allow-public').checked && q('.js-relay-byline').value === '', 'default allows anonymous public reading');
   const visible = node => node.getBoundingClientRect().width > 0;
   const mobile = innerWidth < 720;
   check(mobile ? (visible(toggle) && !visible(select)) : (!visible(toggle) && visible(select)), 'responsive default disclosure');
@@ -82,7 +83,7 @@ async function exercise() {
       check(head.top >= offsetTop - 1 && submit.bottom <= offsetTop + height + 1, 'keep return and submit above keyboard');
       if (height < 180) {
         const back = q('.js-close-write').getBoundingClientRect();
-        check(submit.left > back.right && submit.bottom < field.top && field.height >= 45, 'one unobstructed line on a landscape phone');
+        check(submit.left > back.right && submit.bottom < field.top && field.height >= 45, 'one unobstructed line on a landscape phone ' + [submit.left,back.right,submit.bottom,field.top,field.height]);
       } else check(field.top >= head.bottom && field.height >= 90 && field.bottom <= submit.top, 'reserve writing space without overlap');
       check(q('.js-writing-toast').getBoundingClientRect().bottom <= offsetTop + height, 'the message follows the keyboard without sliding under it');
       dialog.scrollTop = 1000;
@@ -142,6 +143,7 @@ async function exercise() {
   const submissions = requests.filter(([u]) => u.endsWith('/continue'));
   const submitted = submissions[0]?.[1];
   check(submissions.length === 1 && submitted.content === '新稿未发布' && /^[a-f0-9]{32}$/.test(submitted.requestId), 'submit content once with receipt');
+  check(submitted.publicReading?.approve === true && !submitted.publicReading.byline,'publication includes the choice, never the login name');
   check(requests.some(([u])=>u.endsWith('/draft?requestId=' + submitted.requestId)), 'verify missing response by receipt');
   check(!dialog.open && !localStorage.getItem('wf_draft_writer_relay'), 'confirmed submission clears matching draft');
   await tick();
@@ -162,7 +164,7 @@ async function exercise() {
   q('.js-relay-cloud').click();
   check(q('.js-content').value === '<b>另一版本</b>' && !q('.js-content').readOnly, 'reopen selected text');
   check(!requests.some(([u]) => /writing-context|handoff|outline/.test(u)), 'no retired requests');
-  check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content'),'draft saves omit retired fields');
+  check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content,readingChoice'),'draft saves a preference but never authorizes public reading');
   if (mobile) {
     el('projectDetail').replaceChildren();
     await tick();

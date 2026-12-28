@@ -84,6 +84,12 @@ function runMigrations(db) {
     db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '007_relay_issue.sql'), 'utf8'));
   }
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '008_retained_opening.sql'), 'utf8'));
+  db.transaction(() => {
+    const key = 'reading-by-line-v1';
+    if (hasMigration(db, key)) return;
+    db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '009_reading_by_line.sql'), 'utf8'));
+    markMigration(db, key);
+  }).immediate();
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
@@ -385,6 +391,7 @@ function ensureWritingDraftTables(db) {
   const columns = db.prepare('PRAGMA table_info(writing_drafts)').all();
   const names = new Set(columns.map((column) => column.name));
   const definitions = {
+    reading_choice: 'TEXT',
     handoff_progress: "TEXT NOT NULL DEFAULT ''",
     handoff_threads: "TEXT NOT NULL DEFAULT ''",
     handoff_suggestion: "TEXT NOT NULL DEFAULT ''",
