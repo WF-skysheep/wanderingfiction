@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 19:35 | `frontend` | `committed-local` | 校准书房保存提示，防止连续点击覆盖另一页的试写 | [2026-12-28-1935-wf-held-copy-review.md](./2026-12-28-1935-wf-held-copy-review.md) |
 | 2026-12-28 19:33 | `deploy` | `deployed-aliyun` | 上线本机试写与切回复核，真实执笔人和未登录访客均已验收 | [2026-12-28-1933-wf-held-trials-live.md](./2026-12-28-1933-wf-held-trials-live.md) |
 | 2026-12-28 19:30 | `fullstack` | `committed-local` | 有人续写时可先留本机稿，切回阅读页复核公开授权 | [2026-12-28-1930-wf-held-trials.md](./2026-12-28-1930-wf-held-trials.md) |
 | 2026-12-28 19:17 | `deploy` | `deployed-aliyun` | 上线署名比较修复，真实账号验证第二次接笔为空白正文 | [2026-12-28-1917-wf-signature-verified.md](./2026-12-28-1917-wf-signature-verified.md) |

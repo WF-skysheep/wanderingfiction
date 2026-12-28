@@ -1613,6 +1613,7 @@ async function exercise(today, admin) {
   q('#trialNext').click();
   check(q('#trialStatus').textContent.includes('另一页') && heldField.value === '这一页仍然在改。' &&
     JSON.parse(localStorage.getItem(keptKey)).content === otherTab.content, '另一页存稿后不能从原先页面直接覆盖');
+  check(q('#trialNext').disabled && visible('#trialStored'), '尚未看过另一页的本机稿时，不能连按覆盖');
   q('#trialStored').click();
   check(heldField.value === otherTab.content, '能看另一页留稿');
   q('#trialTools > button').click();
@@ -1645,7 +1646,14 @@ async function exercise(today, admin) {
   await post(issuePath + '/continue', {content:''});
   await post('auth/logout', {});
   await load(issueURL, '#trialText');
-  check(q('#trialText').value === heldText && q('#trialNext').textContent.includes('登录'), '交笔后仍能从访客稿继续');
+  check(q('#trialText').value === heldText && q('#trialNext').textContent.includes('登录') &&
+    q('#trialHint').textContent.includes('我的书房'), '交笔后仍能从访客稿继续，并准确显示保存位置');
+  q('#trialText').value = heldText + '改';
+  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
+  check(q('#trialHint').textContent.includes('改动') && q('#trialHint').textContent.includes('本标签页') &&
+    visible('#trialKeep'), '留稿后继续改字，明确哪些改动尚未写入本机书房');
+  q('#trialText').value = heldText;
+  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
   q('#trialRemove').click();
   q('#trialText').value = '';
   q('#trialText').dispatchEvent(new Event('input', {bubbles:true}));
@@ -1745,6 +1753,10 @@ async function exercise(today, admin) {
   await load(issueURL, '#trialText');
   check(q('#trialText').value === '尚未交出的文字。' && !visible('#trialNext') && !visible('#relayInvite') &&
     !visible('#paper') && !q('#bookLines').textContent, '原文撤下后只能找回本标签页自己的试写');
+  localStorage.setItem(keptKey, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(trialKey)), revision:'withdrawn-copy' }));
+  await load(issueURL, '#trialRemove');
+  check(q('#trialHint').textContent.includes('我的书房') && !visible('#trialNext'), '原文撤下时仍提示真实的本机稿位置');
+  q('#trialRemove').click();
   q('#trialText').value = '';
   q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
 

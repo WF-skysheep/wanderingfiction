@@ -51,17 +51,24 @@
     return !!context && context === current && !checking && !context.busy && !context.complete &&
       !!context.owner && context.owner === site.currentAccount();
   }
+  function checkCopy(context) {
+    const fresh = deviceCopy(context.owner, context.story.id);
+    if (fresh?.revision === context.kept?.revision) return true;
+    context.kept = fresh;
+    context.review = !!fresh && (field.value !== fresh.content || context.version !== fresh.version);
+    problem(fresh ? '另一页已更新本机稿。你的输入还在。' : '另一页已移除本机稿。你的输入还在。');
+    update();
+    return false;
+  }
+  window.addEventListener('storage', event => {
+    if (!canUse(current) || (event.key && event.key !== deviceKey(current.owner, current.story.id))) return;
+    checkCopy(current);
+  });
   function updateCopy(deleting = false) {
     const context = current;
     if (!canUse(context)) return;
     const { owner, story, kept } = context;
-    const fresh = deviceCopy(owner, story.id);
-    if (fresh?.revision !== kept?.revision) {
-      context.kept = fresh;
-      problem('另一页已变动本机稿。已保留你的输入。');
-      update();
-      return;
-    }
+    if (!checkCopy(context) || context.review) return;
     const name = deviceKey(owner, story.id);
     try {
       if (deleting) {
@@ -135,6 +142,7 @@
     const guest = owner === 'guest' || bindRequired;
     const changed = field.value && current.version !== story.trialVersion;
     const matches = kept && field.value === kept.content && current.version === kept.version;
+    if (matches) current.review = false;
     const waiting = pen === 'held' && story.trialVersion && !changed;
     const canKeep = !!field.value.trim() && !matches;
     const checkOnly = waiting && !canKeep;
@@ -144,7 +152,7 @@
     switchDraft.disabled = busy || checking;
     switchDraft.hidden = !current.other;
     next.disabled = busy || locked || (over && !waiting) || !story.trialVersion ||
-      !!current.complete || (checkOnly && !!current.probing);
+      !!current.complete || (checkOnly && !!current.probing) || !!(waiting && canKeep && current.review);
     next.hidden = !story.trialVersion;
     const saveLabel = kept ? '更新本机稿' : '留在本机';
     next.textContent = busy ? '接笔中…' : locked ? '确认账号中…' : changed ? '已读新一笔' :
@@ -152,10 +160,12 @@
       bindRequired ? '先绑定邮箱' : guest ? '登录 / 注册' : pen === 'mine' ? '继续写作' : '接笔续写';
     hint.textContent = unsaved && !matches ? '暂存失败，请先复制试写。' :
       changed && story.trialVersion ? '上文有更新，请重读后再接笔。' :
-      waiting && matches ? '已留在「我的书房 · 本机」。' :
+      current.review ? '请先查看另一页的本机稿。' :
+      over && !waiting ? '请缩至 ' + limit.toLocaleString('zh-CN') + ' 字以内。' :
+      matches ? '已留在「我的书房 · 本机」。' :
+      kept && canKeep ? '最新改动只在本标签页。' :
       waiting && canKeep ? (guest ? '访客稿仅存本机，共用者可见。' : '有人正在写，你可以先留稿。') :
       waiting ? '有人正在写，可以先试写。' :
-      over ? '请缩至 ' + limit.toLocaleString('zh-CN') + ' 字以内。' :
       !story.trialVersion ? '试写留在本标签页。' :
       pen === 'mine' ? '这一笔在你手里。' :
       guest ? '试写暂存本标签页，登录不占笔。' :
@@ -166,6 +176,7 @@
     remove.hidden = !matches;
     signIn.hidden = !waiting || !guest || !!field.value;
     for (const button of options.children) button.disabled = !canUse(current);
+    if (current.review) keep.disabled = true;
     if (current.probing) refresh.disabled = true;
     options.hidden = !Array.from(options.children).some(button => !button.hidden);
     if (locked && !checking && !retry && !tools.hidden) {
@@ -184,6 +195,7 @@
     const { story, owner } = context;
     // An edition refresh must not adopt an unseen revision from a second tab.
     context.kept = pending ? pending.kept : deviceCopy(owner, story.id);
+    context.review = !!pending?.review;
     let record = pending?.draft || (owner && (read(key(owner, story.id)) || context.kept));
     // A login in another tab or a shared link must never adopt a guest's text.
     const marker = read(transfer);
@@ -249,7 +261,7 @@
   function open(story) {
     const owner = checking ? null : site.currentAccount();
     const pending = current?.story.id === story.id && current.owner === owner && !current.complete && !current.busy &&
-      (field.value || current.other) ? { kept: current.kept, draft: { ...snapshot(), other: current.other } } : null;
+      (field.value || current.other) ? { kept: current.kept, review: current.review, draft: { ...snapshot(), other: current.other } } : null;
     close();
     if (story.unavailable) {
       el('relayInvite').hidden = true;
