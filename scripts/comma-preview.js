@@ -14,10 +14,11 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const { createApp } = require('../aliyun-backend/wf-app');
 const { openDatabase, runMigrations } = require('../aliyun-backend/db');
 const { nowIso, plusDays } = require('../aliyun-backend/wf-shared');
+const { renderPreviewPage } = require('./comma-preview/page');
 const { seed, roles, sampleStoryIds } = require('./comma-preview/seed');
 const { previewPage, missingDownload } = require('./comma-preview/tools');
 
-const port = Number(process.argv[2] ?? 48725);
+const port = Number(process.argv[2] ?? 48726);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error('请指定 1024 到 65535 之间的本机端口');
 }
@@ -172,30 +173,13 @@ const staticAssets = new Set([
 app.get('*', (req, res, next) => {
   const file = req.path === '/' ? '/index.html' : previewPath(req.path);
   if (!pages.has(file) && !staticAssets.has(file)) return next();
-  // This branch previews one front door, with a distinct URL for the private desk.
-  const home = ['/index.html', '/home.html', '/study.html'].includes(file);
+  // The public selection stays account-free. Only the hub and study share a template.
+  const home = ['/home.html', '/study.html'].includes(file);
   const desk = file === '/study.html' || (file === '/home.html' && ['1','drafts'].includes(req.query.desk));
   const fullPath = path.join(siteRoot, home ? 'journey.html' : file);
   if (!fs.existsSync(fullPath) || fs.realpathSync(fullPath) !== fullPath) return res.sendStatus(404);
   if (!pages.has(file)) return res.sendFile(fullPath, { cacheControl: false });
-  let html = fs.readFileSync(fullPath, 'utf8')
-    .replace(/<link\b[^>]*\brel=["'](?:preconnect|dns-prefetch)["'][^>]*>/gi, '')
-    .replace(/<head>/i, '<head><meta name="wf-local" content="preview">');
-  if (html.includes('class="home-header')) {
-    const section = desk ? 'study' : home ? 'front' : file === '/shelf.html' ? 'read' : 'inner';
-    html = html.replace('<html ', '<html data-journey="' + section + '" ')
-      .replace('</head>', '<link rel="stylesheet" href="/journey.css?v=1"></head>')
-      .replace(/<a class="home-brand"[^>]*>[\s\S]*?<\/a>/,
-        '<a class="home-brand" href="./home.html" aria-label="流浪小说首页"><span class="home-brand-mark cf-comma" aria-hidden="true"></span><b>流浪小说</b></a>')
-      .replace(/<button class="cf-book"[^>]*>书房<\/button>/, '')
-      .replace('<div class="home-tools">', `<nav aria-label="全站" class="journey-nav">
-        <a href="./home.html"${section === 'front' ? ' aria-current="page"' : ''}>首页</a>
-        <a href="./studio.html?resume=book">写作</a>
-        <a href="./study.html"${desk ? ' aria-current="page"' : ''}>书房</a>
-      </nav><div class="home-tools">`);
-    if (desk) html = html.replace('<title>流浪小说', '<title>书房 · 流浪小说');
-  }
-  res.send(html);
+  res.send(renderPreviewPage(fs.readFileSync(fullPath, 'utf8'), file, desk));
 });
 app.use(createApp({
   db, siteRoot, sampleStoryIds, aiProvider, emailProvider,

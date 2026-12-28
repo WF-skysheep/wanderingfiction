@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>流浪小说 · Wandering Fiction</title>
+  <title>站内主页 · 流浪小说</title>
   <meta name="description" content="读一个故事，或者写下它的下一笔。">
   <meta name="theme-color" content="#fbf9f3">
   <meta property="og:type" content="website">
@@ -21,17 +21,15 @@
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=3"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
-  <script defer src="./site-photos.js?v=1"></script>
-  <script defer src="./journey.js?v=1"></script>
+  <script defer src="./journey.js?v=2"></script>
   <script defer src="./comma-shell.js?v=11"></script>
   <script defer src="./site-notices.js?v=entry17"></script>
 </head>
 <body data-wf-page="home">
   <a class="skip-link" href="#main">跳到正文</a>
   <header class="home-header">
-    <a class="home-brand" href="./home.html" aria-label="流浪小说首页"><span class="home-brand-mark cf-comma" aria-hidden="true"></span><b>流浪小说</b></a>
+    <a class="home-brand" href="./" aria-label="流浪小说 · 编辑精选"><span class="home-brand-mark cf-comma" aria-hidden="true"></span><b>流浪小说</b></a>
     <div class="home-tools">
-      <button class="cf-book" type="button" aria-haspopup="dialog" aria-label="我的书房">书房</button>
       <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
         <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
         <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
@@ -47,35 +45,78 @@
   <main id="main" class="journey-main">
     <div id="front" hidden>
       <aside id="returning" aria-label="上次在这里" hidden></aside>
-      <article id="feature" aria-labelledby="featureTitle" hidden>
-        <a class="lead-read" id="readFeature">
-          <div class="lead-photo">
-            <img id="print" alt="" fetchpriority="high">
-            <span id="credit"></span>
-          </div>
-          <div class="lead-text">
-            <p class="kicker">编辑精选<span class="rule"></span><span id="series"></span></p>
-            <h1 id="featureTitle"></h1>
-            <p id="extract"></p>
-            <p id="signature"></p>
-          </div>
-        </a>
-        <div class="lead-actions">
-          <span id="relayNotice"></span>
+      <h1 class="visually-hidden">站内主页</h1>
+      <div class="dispatch">
+        <article id="feature" aria-labelledby="featureTitle" hidden>
+          <a id="readFeature">
+            <img id="keyArt" data-src="./photos/issue-01-key.webp?v=1" width="160" height="80" alt="一把旧钥匙，AI 插图" hidden>
+            <div class="lead-text">
+              <p class="eyebrow" id="series"></p>
+              <h2 id="featureTitle"></h2>
+              <p id="extract"></p>
+            </div>
+          </a>
           <a id="joinRelay" hidden>前往续写</a>
-        </div>
-      </article>
-      <div id="frontStatus" role="status">正在翻开故事…</div>
-      <section id="discover" aria-labelledby="discoverTitle">
-        <div class="section-head">
-          <h2 id="discoverTitle">更多故事</h2>
-          <div><a href="./shelf.html">公开书架</a><a href="./wf.html">作品大厅</a></div>
-        </div>
-        <div id="picks"></div>
-      </section>
-      <a id="things" href="./things.html">
-        <h2>无用之物</h2><p id="objectLine"></p><span>看征集 ↗</span>
-      </a>
+        </article>
+        <section id="encounter" aria-label="接力片段" hidden>
+          <div class="rubric">
+            <h2 id="passageTitle">等人接笔</h2>
+            <button type="button" id="shuffle" hidden>换一篇 <span aria-hidden="true">↻</span></button>
+          </div>
+          <a id="passage" aria-live="polite" aria-atomic="true">
+            <p id="sentence"></p>
+            <p id="source"></p>
+          </a>
+          <p id="passageError" role="status" hidden></p>
+        </section>
+      </div>
+      <div id="frontStatus" role="status" hidden></div>
+
+      <nav class="routes" aria-label="站内栏目">
+        <section aria-labelledby="createTitle" id="create">
+          <h2 id="createTitle">创造 <i aria-hidden="true">01</i></h2>
+          <img alt="独钓，礁石上的人把钓竿伸向海面" src="./photos/angler.webp?v=1" width="440" height="202">
+          <div class="route-list">
+            <a href="./wf.html?openOpening=1">写个开头 <small>发起接力</small></a>
+            <a href="./studio.html?resume=book">独自写作 <small>本机私稿</small></a>
+            <a href="./wf.html?next=practice.html%23write" data-target="practice.html#write">练笔工坊 <small>每日三题</small></a>
+          </div>
+        </section>
+        <section aria-labelledby="meetTitle" id="meet">
+          <h2 id="meetTitle">相遇 <i aria-hidden="true">02</i></h2>
+          <img alt="长椅，两个人并肩坐在海边" src="./photos/bench.webp?v=1" width="440" height="202">
+          <div class="route-list">
+            <a href="./shelf.html">公开书架 <small>自由阅读</small></a>
+            <a href="./wf.html">作品大厅 <small>参与接力</small></a>
+            <a href="./things.html">无用之物 <small>公开征集</small></a>
+          </div>
+        </section>
+        <section aria-labelledby="lifeTitle" id="life">
+          <h2 id="lifeTitle">生活 <i aria-hidden="true">03</i></h2>
+          <img alt="回头，石板上的猫望向身后" src="./photos/cat.webp?v=1" width="440" height="202">
+          <div class="route-list">
+            <a href="./wf.html?next=life.html%23day" data-target="life.html#day">人生进度条 <small>今日清单</small></a>
+            <a href="./studio.html?resume=journal">私人日记 <small>记一天</small></a>
+            <a href="./studio.html?resume=note">灵感笔记 <small>留一句</small></a>
+          </div>
+        </section>
+      </nav>
+
+      <div class="bulletin">
+        <section id="shelfPreview" hidden aria-labelledby="shelfPreviewTitle">
+          <div class="rubric"><h2 id="shelfPreviewTitle">新近的故事</h2><a href="./shelf.html">全部故事 <span aria-hidden="true">↗</span></a></div>
+          <div id="newBooks"></div>
+        </section>
+        <section id="things" hidden aria-labelledby="thingsTitle">
+          <a id="thingCard" href="./things.html">
+            <div class="rubric"><h2 id="thingsTitle">无用之物</h2><em>看征集 <span aria-hidden="true">↗</span></em></div>
+            <div class="thing-content">
+              <div id="objectArt" aria-hidden="true"></div>
+              <div><h3 id="objectTitle"></h3><p id="objectLine"></p><small id="objectByline"></small></div>
+            </div>
+          </a>
+        </section>
+      </div>
     </div>
 
     <section id="study" aria-label="我的书房" hidden>
@@ -99,6 +140,7 @@
   </main>
   <footer class="journey-foot">
     <span><i class="cf-seal" aria-hidden="true"></i>Wandering Fiction</span>
+    <a href="./">编辑精选</a>
     <a href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
     <a href="./help.html">反馈与申诉</a>
   </footer>

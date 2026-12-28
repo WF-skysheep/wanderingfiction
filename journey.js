@@ -29,7 +29,11 @@
   get('front').hidden = desk;
   get('study').hidden = !desk;
   const signIn = document.querySelector('[data-sign-in]');
-  if (desk) signIn.href = './wf.html?next=home.html%3Fdesk%3Ddrafts';
+  if (desk) {
+    signIn.href = './wf.html?next=home.html%3Fdesk%3Ddrafts';
+    // Older login returns keep their allowlisted route until the desk loads.
+    if (location.pathname.endsWith('/home.html')) history.replaceState(history.state, '', './study.html' + location.hash);
+  }
 
   async function read(path, personal = false) {
     const url = site.getApiBases()[0] + '/wf/api/' + path;
@@ -121,90 +125,143 @@
     return item.openingOnly ? '公开开篇' : item.status === 'completed' ? '已完结' :
       item.available ? '等人接笔' : '有人在写';
   }
-  function setPhoto(img, item) {
-    const photo = window.WF_PHOTOS.get(item.photo) || (item.issue === 1 ? {
-      src:'./photos/issue-01-door.webp?v=1', title:'门', alt:'楼梯间，一扇紧闭的门。', position:'48% 45%', drawing:true,
-    } : null);
-    img.hidden = !photo;
-    if (!photo) return null;
-    img.alt = photo.alt;
-    img.src = photo.src;
-    img.style.objectPosition = photo.position;
-    img.onerror = () => { img.hidden = true; };
-    return photo;
-  }
+  const credit = (author, item) => [author, item.ai && 'AI 辅助开篇', item.sample && '样篇'].filter(Boolean).join(' · ');
+
   function feature(item) {
-    const photo = setPhoto(get('print'), item);
-    get('credit').textContent = photo ? '《' + photo.title + '》' + (photo.drawing ? '  AI 插图' : '') : '';
+    const ongoing = item.status === 'in_progress';
+    const label = item.issue ? '小红书第' + String(item.issue).padStart(2, '0') + '期' : '';
+    get('series').textContent = label && ongoing ? label + (item.available ? '接力活动进行中' : ' · 有人在写') : state(item);
+    const art = get('keyArt');
+    art.hidden = item.issue !== 1;
+    art.onerror = () => { art.hidden = true; };
+    if (!art.hidden) art.src = art.dataset.src;
     get('readFeature').href = storyUrl(item);
     get('featureTitle').textContent = item.title;
-    const label = item.issue ? '小红书第' + String(item.issue).padStart(2, '0') + '期' : '';
-    const ongoing = item.status === 'in_progress';
-    get('series').textContent = label && ongoing ? label + '接力活动进行中' : state(item);
-    const opening = Array.from((item.content || item.excerpt).trim().replace(/\n{2,}/g,'\n'));
-    get('extract').textContent = opening.length > 125 ? opening.slice(0, 115).join('') + '…' : opening.join('');
-    get('signature').textContent = [item.bylines.slice(0, 3).join('、'), item.lineCount > 1 ? '共 ' + item.lineCount + ' 笔' : '', item.ai ? 'AI 辅助开篇' : '',
-      item.sample ? '本机样篇' : ''].filter(Boolean).join(' · ');
-    get('relayNotice').textContent = item.openingOnly ? '仅开篇公开' : !ongoing ? '' :
-      item.available ? (item.issue === 1 && item.lineCount === 1 ? '收到这张照片，你会回什么？' : '下一笔，等你来写。') : '这一笔有人在写';
+    get('extract').textContent = item.excerpt.split(/(?<=[。！？])/u)[0];
     const join = get('joinRelay');
     join.href = projectUrl(item.id) + '&from=edition';
-    join.textContent = item.openingOnly ? '去站内读后续' : item.available ? '前往续写' : '进入作品';
+    join.textContent = ongoing && !item.available ? '进入作品' : item.openingOnly ? '去站内读后续' : '前往续写';
     join.hidden = !ongoing && !item.openingOnly;
     get('feature').hidden = false;
   }
-  function selection(item) {
-    const link = node('a');
-    link.href = storyUrl(item);
-    const photo = node('img');
-    photo.loading = 'lazy';
-    setPhoto(photo, item);
-    const heading = node('div');
-    heading.append(node('h3', item.title), node('small', state(item)));
-    const excerpt = item.excerpt.split(/(?<=[。！？])/u)[0];
-    link.append(photo, heading, node('p', excerpt));
-    return link;
+
+  // The public reader supplies Beijing wall time. Avoid parsing it in the visitor's zone.
+  function displayDate(stamp, today) {
+    if (!stamp) return '';
+    const day = stamp.slice(0, 10);
+    if (day === today) return '今天 ' + stamp.slice(11, 16);
+    if (day.slice(0, 4) !== today.slice(0, 4)) return day;
+    return Number(day.slice(5, 7)) + '月' + Number(day.slice(8)) + '日';
   }
+
+  function drawShelf(stories, except) {
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone:'Asia/Shanghai' }).format();
+    const links = stories.filter(x => !x.spotlight && x.id !== except).slice(0, 3).map(item => {
+      const link = node('a');
+      link.href = storyUrl(item);
+      const line = item.latest;
+      const description = !line ? item.bylines.join('、') : line.byline +
+        (line.seq === 1 ? ' 写了开篇' : ' 接了第 ' + line.seq + ' 笔');
+      const time = node('time', displayDate(line?.createdAt, today));
+      if (line) {
+        time.dateTime = line.createdAt.replace(' ', 'T') + '+08:00';
+        time.title = line.createdAt;
+      }
+      link.append(node('h3', item.title), node('small', credit(description, item)),
+        time, node('span', state(item)));
+      return link;
+    });
+    get('newBooks').replaceChildren(...links);
+    get('shelfPreview').hidden = !links.length;
+  }
+
+  function drawThing(item) {
+    const art = get('objectArt');
+    if (item.photo) {
+      const img = node('img');
+      img.src = site.getApiBases()[0] + '/wf/api/things/' + encode(item.id) + '/photo?v=' + encode(item.updatedAt);
+      img.alt = '';
+      img.loading = 'lazy';
+      img.onerror = () => img.remove();
+      art.append(img);
+    } else if (item.sample && item.id === 'demo-ticket') {
+      const ticket = node('div');
+      ticket.className = 'ticket';
+      ticket.append(node('b','渡　船　票'), node('span','江北码头　→　南岸'), node('small','单程　　No. 0128'));
+      art.append(ticket);
+    }
+    get('objectTitle').textContent = item.label;
+    get('objectLine').textContent = item.story;
+    get('objectByline').textContent = [item.byline, item.sample && '样例'].filter(Boolean).join(' · ');
+    get('things').hidden = false;
+  }
+
   let frontId = 0;
   function clearFront() {
     frontId++;
-    get('feature').hidden = true;
-    get('readFeature').removeAttribute('href');
-    get('joinRelay').removeAttribute('href');
-    for (const key of ['featureTitle','extract','credit','signature','series','relayNotice','picks','objectLine']) get(key).replaceChildren();
-    get('print').removeAttribute('src');
+    for (const key of ['feature','encounter','things','shelfPreview','passageError','frontStatus']) get(key).hidden = true;
+    for (const key of ['readFeature','joinRelay','passage']) get(key).removeAttribute('href');
+    for (const key of ['featureTitle','extract','series','newBooks','objectArt','objectTitle',
+      'objectLine','objectByline','sentence','source']) get(key).replaceChildren();
+    get('shuffle').onclick = null;
+    get('keyArt').removeAttribute('src');
   }
-  async function load() {
-    const id = ++frontId;
-    const status = get('frontStatus');
-    status.hidden = false;
-    status.textContent = '正在翻开故事…';
-    read('things?page=1').then(({items}) => {
-      if (id !== frontId) return;
-      const item = items?.find(x => x.label);
-      if (item) get('objectLine').textContent = [item.label, item.story].filter(Boolean).join('　');
-    }).catch(() => {});
+  async function encounter(id, stories, last = '') {
+    const button = get('shuffle');
+    const omit = stories.find(x => x.spotlight)?.id || '';
+    const params = new URLSearchParams({ filter:'open', omit, except:last });
+    button.disabled = true;
+    get('passageError').hidden = true;
     try {
-      const { stories } = await read('public/stories?featured=1');
+      let result = await read('public/encounter?' + params);
+      if (!result.story && id === frontId) {
+        params.set('filter','all');
+        result = await read('public/encounter?' + params);
+      }
       if (id !== frontId) return;
-      const main = stories.find(x => x.spotlight) || stories[0];
-      if (!main) {
-        status.textContent = '这一期已经收起。';
+      const item = result.story;
+      get('encounter').hidden = !item;
+      if (!item) {
+        get('passage').removeAttribute('href');
+        get('sentence').textContent = get('source').textContent = '';
         return;
       }
-      feature(main);
-      status.hidden = true;
-      const rest = stories.filter(x => x.id !== main.id);
-      // Preserve the three black-and-white prints, only with their assigned stories.
-      const photos = ['angler','bench','cat'].map(key => rest.find(x => x.photo === key)).filter(Boolean);
-      const picks = Array.from(new Set([...photos, ...rest])).slice(0,3);
-      get('picks').replaceChildren(...picks.map(selection));
-      get('picks').hidden = !picks.length;
+      get('passageTitle').textContent = item.available ? '等人接笔' : '偶遇一段';
+      get('sentence').textContent = item.excerpt;
+      get('source').textContent = '《' + item.title + '》第 ' + item.seq + ' 笔 · ' + credit(item.byline, item);
+      get('passage').href = storyUrl(item);
+      button.hidden = !result.hasMore;
+      button.onclick = () => encounter(id, stories, item.id);
+      drawShelf(stories, item.id);
+    } catch {
+      if (id !== frontId || !last) return;
+      get('passageError').textContent = '暂时换不了，稍后再试。';
+      get('passageError').hidden = false;
+    } finally {
+      if (id === frontId) button.disabled = false;
+    }
+  }
+  async function load() {
+    clearFront();
+    const id = frontId;
+    const status = get('frontStatus');
+    read('things?page=1').then(({items}) => {
+      const item = items?.find(x => x.label);
+      if (id === frontId && item) drawThing(item);
+    }).catch(() => {});
+    try {
+      const { stories } = await read('public/stories?activity=1');
+      if (id !== frontId) return;
+      const main = stories.find(x => x.spotlight);
+      if (main) feature(main);
+      drawShelf(stories);
+      encounter(id, stories);
     } catch {
       if (id !== frontId) return;
-      const retry = node('button', '重新翻开');
+      const retry = node('button', '重试');
       retry.onclick = load;
-      status.replaceChildren('暂时无法读取精选。', retry);
+      status.replaceChildren('暂时无法读取故事。', retry);
+      status.hidden = false;
     }
   }
   window.addEventListener('pagehide', clearFront);

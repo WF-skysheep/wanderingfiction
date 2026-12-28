@@ -84,6 +84,7 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       ORDER BY spotlight DESC, position DESC, id LIMIT @limit OFFSET @offset
     )
     SELECT p.id, p.title, p.status, p.available, p.featured, p.photo, p.issue, p.spotlight, p.opening_id, c.byline, COUNT(*) AS lines,
+           MAX(c.seq) AS lastSeq, MAX(c.created_at) AS lastWritten,
            MAX(CASE WHEN c.seq = 1 AND @picks THEN c.content END) AS content,
            MAX(CASE WHEN c.seq = 1 THEN substr(c.content, 1, 96) END) AS excerpt,
            MAX(CASE WHEN c.seq = 1 THEN c.ai_assisted END) AS ai
@@ -98,6 +99,9 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     }
     const criteria = selection(req.query);
     if (!criteria) return fail(res, 400, '请检查作品状态，书名或署名限 80 字');
+    if (req.query.activity !== undefined && !['1', '0'].includes(req.query.activity)) {
+      return fail(res, 400, '动态选项无效');
+    }
     const picks = req.query.featured === '1' ? 1 : 0;
     const stories = [];
     for (const row of shelf.all({ ...criteria, picks, limit: pageSize + 1, offset: (page - 1) * pageSize })) {
@@ -111,6 +115,11 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       }
       const story = stories.at(-1);
       story.bylines.push(row.byline);
+      // The last author can also be the first author. Only consider lines
+      // included by the public edition in this very query, including retractions.
+      if (req.query.activity === '1' && (!story.latest || row.lastSeq > story.latest.seq)) {
+        story.latest = { seq: row.lastSeq, byline: row.byline, createdAt: row.lastWritten };
+      }
       story.authorCount++;
       story.lineCount += row.lines;
     }

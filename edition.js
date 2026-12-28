@@ -55,13 +55,19 @@
     image.src = photo.src;
   }
 
+  const issueNotice = relayNotice.textContent;
   function showRelay(item) {
-    // The activity stays open while someone holds the pen. The lobby handles sign-in.
+    // A live event and an available pen are separate states. Never claim on entry.
     const active = item?.issue === 1 && item.spotlight && item.status === 'in_progress';
     relay.hidden = relayNotice.hidden = !active;
-    if (active) relay.href = './wf.html?project=' + encodeURIComponent(item.id) + '&from=edition';
-    else relay.removeAttribute('href');
-    return active;
+    if (!active) {
+      relay.removeAttribute('href');
+      return false;
+    }
+    relayNotice.textContent = issueNotice + (item.available ? '' : ' · 有人在写');
+    relay.textContent = !item.available ? '进入作品' : item.openingOnly ? '去站内读后续' : '前往续写';
+    relay.href = './wf.html?project=' + encodeURIComponent(item.id) + '&from=edition';
+    return true;
   }
 
   function show(item, animate = false) {
@@ -100,11 +106,12 @@
     leaf.dataset.fit = text.length <= 14 ? 'short' : text.length <= 25 ? 'regular' : 'long';
     illustrate(item.photo, item.issue);
     const activeRelay = showRelay(item);
-    storyLink.href = activeRelay ? relay.href : './shelf.html?story=' + encodeURIComponent(item.id);
+    // The public photograph and quotation never route a reader to sign-in.
+    storyLink.href = './shelf.html?story=' + encodeURIComponent(item.id);
     leaf.querySelector('.source').hidden = false;
     $('storyTitle').textContent = '《' + item.title + '》';
     leaf.querySelector('.source span').textContent = [item.issue && !activeRelay ? '小红书 · 第 ' + nr(item.issue) + ' 期' : '',
-      item.bylines.join('、'), item.ai ? 'AI 辅助开篇' : '',
+      item.bylines.join('、'), item.openingOnly ? '仅开篇公开' : '', item.ai ? 'AI 辅助开篇' : '',
       item.sample ? '本机样篇' : ''].filter(Boolean).join('　·　');
     folio.textContent = nr(pos + 1) + ' / ' + nr(picks.length) + (more ? '+' : '');
     state.hidden = true;

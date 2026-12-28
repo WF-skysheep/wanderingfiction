@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
+const { renderPreviewPage } = require('./comma-preview/page');
 const { openDatabase, runMigrations } = require('../aliyun-backend/db');
 const { createApp } = require('../aliyun-backend/wf-app');
 const { beijingDateKey, formatBeijingTime } = require('../aliyun-backend/wf-shared');
@@ -1362,6 +1363,39 @@ async function exercise(today, admin) {
   await until(() => q('#bookFeedback').textContent.includes('置顶') && !visible('#catalogue'), '管理精选后仍停留在独立阅读页');
   check(q('#bookInfo').textContent.includes('小红书第 01 期'), '原刊期号可见');
   await post('auth/logout', {});
+  // Keep the production-template tests below, and exercise the local preview with
+  // the same released project, account boundary and browser. No real preview data.
+  const preview = async (name, ready) => {
+    await new Promise(resolve => { frame.onload = resolve; frame.src = '/preview-' + name; });
+    await until(() => visible(ready) && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest',
+      '访客可以直接进入体验版 ' + name);
+    await checkCommaTypeface(name);
+  };
+  await preview('home', '#joinRelay');
+  check(q('#readFeature').href.endsWith(publicPath) &&
+    q('#joinRelay').href.endsWith('/wf.html?project=' + edition.projectId + '&from=edition') &&
+    q('#featureTitle').textContent === '读到车站', '主页从公开置顶项目生成独立的阅读和接力入口');
+  check(q('.journey-nav [aria-current]').textContent === '主页' &&
+    q('.home-brand').href === location.origin + '/' && !visible('#study') && !calls('creator/workspace'),
+    '主页和精选分开，访客无需查站内稿件');
+  const routes = [...doc().querySelectorAll('.route-list a')];
+  check(routes.map(a => a.getAttribute('href').slice(2)).join('|') === [
+    'wf.html?openOpening=1', 'studio.html?resume=book', 'wf.html?next=practice.html%23write',
+    'shelf.html', 'wf.html', 'things.html', 'wf.html?next=life.html%23day', 'studio.html?resume=journal', 'studio.html?resume=note',
+  ].join('|'), '三栏中每个入口都直达对应页面或保留登录目标');
+  for (const width of [320, 390, 610, 741, 960, 1280]) {
+    frame.width = width;
+    await until(() => frame.contentWindow.innerWidth === width, '等待体验版窗口调整');
+    check(doc().documentElement.scrollWidth <= width && routes.every(a => a.offsetHeight >= 44),
+      width + 'px 体验版主页无横滚，九个入口都能点到');
+    if (width === 390) check(q('#lifeTitle').getBoundingClientRect().bottom < 740, '手机首屏可见三个栏目');
+  }
+  check(!visible('#passage') && !visible('#newBooks'), '唯一的公开故事不在主页重复展示');
+  frame.width = 320;
+  await preview('study', '#studyDesk .cf-choices');
+  check(!visible('#front') && !calls('public/stories') && q('.journey-nav [aria-current]').textContent === '书房' &&
+    doc().documentElement.scrollWidth <= 320 && visible('.new-book'), '书房有单独的目录，保持小屏可用');
+  frame.width = 360;
   const cover = async () => {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
     await until(() => visible('#leaf'), '访客读首页');
@@ -1370,8 +1404,8 @@ async function exercise(today, admin) {
     check(q('#quote').textContent === lastSentence && q('#opening').textContent === firstSentence &&
       q('.source').textContent.includes('等车的人'), '首页原文与公开署名');
     check(q('a#enterSite[href="./home.html"]')?.textContent.includes('进入网站'), '进入网站固定指向站内主页');
-    check(!q('#readOn') && !doc().body.textContent.includes('阅读全文') && q('#leafLink').href === q('#joinRelay').href,
-      '活动图文和唯一续写按钮直达同一作品');
+    check(!q('#readOn') && !doc().body.textContent.includes('阅读全文') &&
+      q('#leafLink').href === new URL(publicPath, location.origin).href, '活动图文指向免登录阅读页');
     check(visible('#relayNotice') && q('#relayNotice').textContent === '小红书第01期接力活动进行中' &&
       q('#joinRelay').textContent === '前往续写' &&
       q('#joinRelay').href === location.origin + '/wf.html?project=' + edition.projectId + '&from=edition',
@@ -1399,12 +1433,12 @@ async function exercise(today, admin) {
     check(img.width > 110 && img.height > 100 && (img.bottom <= quote.top || img.left >= quote.right - 1),
       w + 'px 摄影与故事不可重叠');
   }
-  q('#leafLink').click();
-  await until(() => visible('#loginForm'), '点精选图文直接到登录注册');
-  check(doc().URL.endsWith('wf.html?project=' + edition.projectId + '&from=edition') && !q('#loginDestination a') &&
-    !calls('public/stories/' + edition.projectId) && !calls('projects/' + edition.projectId), '不绕道阅读，不预先取正文');
-  await load(publicPath, '#bookLines p');
-  await until(() => visible('#bookLines p') && frame.contentWindow.WF_SITE_CONFIG.currentAccount(), '访客读全文');
+  q('#print img').click();
+  await until(() => visible('#bookLines p') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest',
+    '访客直接点精选摄影阅读公开作品');
+  check(doc().URL.endsWith(publicPath) && !visible('#loginForm') && !calls('projects/' + edition.projectId) &&
+    !calls('projects/' + edition.projectId + '/claim'), '不进入登录或站内详情，不自动接笔');
+  await checkCommaTypeface(publicPath);
   check(q('#bookLines').textContent.includes('站台上') && q('#bookLines .author').textContent.includes('等车的人') &&
     !visible('#staffPick') && !visible('#photoDesk'), '访客看到全文与逐笔署名');
   check(!visible('#catalogue') && !visible('#shelfSearch') && !calls('public/stories') &&
@@ -1668,10 +1702,14 @@ async function exercise(today, admin) {
   const issueEntry = 'wf.html?project=wf-xhs-01&from=edition';
   const trialKey = 'wf_trial_v1:guest:wf-xhs-01';
   const keptKey = 'wf_trial_kept_v1:guest:wf-xhs-01';
-  const joinFromCover = async () => {
+  const joinFromCover = async (available = true) => {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
     await until(() => visible('#joinRelay'), '第一期活动可从精选进入');
     check(q('#storyTitle').textContent === '《正好相反》' && !calls('auth/me'), '精选不预先查账号');
+    check(q('#leafLink').href.endsWith(issueURL) && q('#joinRelay').href.endsWith(issueEntry),
+      '图文通向公开阅读，独立按钮进入活动作品');
+    check(q('#joinRelay').textContent === (available ? '前往续写' : '进入作品') &&
+      q('#relayNotice').textContent.includes('有人在写') === !available, '活动仍在进行，按当前笔权提示去向');
     q('#joinRelay').click();
   };
   const detailAfterJoin = async () => {
@@ -1710,7 +1748,7 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await post('auth/login', admin);
   await post(issuePath + '/claim', {});
-  await joinFromCover();
+  await joinFromCover(false);
   await detailAfterJoin();
   check(visible('#projectDetail .js-focus-write') && !calls('messages'), '已有执笔人直接到达详情，不自动进编辑器');
   localStorage.setItem('wf_public_font', '1');
@@ -1732,6 +1770,9 @@ async function exercise(today, admin) {
   check(copied === location.origin + '/1', '第一期复制链接不携带追踪参数、试写或位置');
   check(q('#bookInfo').textContent.includes('有人在写'), '公开页先告知有人在写');
   await doc().fonts.ready;
+  // Measure the reader at rest. A fractional translateY during entry can
+  // change the reported bounding box while the viewport is being resized.
+  await Promise.all(q('main').getAnimations().filter(a => a.animationName === 'wfPageIn').map(a => a.finished));
   for (const [w,h] of [[320,568],[360,640],[390,844]]) {
     frame.width = w;
     frame.height = h;
@@ -1739,7 +1780,8 @@ async function exercise(today, admin) {
     await tick();
     const box = q('#visitDiscussion').getBoundingClientRect();
     check(box.bottom <= h + 1 && box.height >= 44 && !q('#paper textarea') &&
-      doc().documentElement.scrollWidth <= w, w + ' 首期默认字号首屏能前往详情，按钮底部 ' + Math.round(box.bottom));
+      doc().documentElement.scrollWidth <= w, w + ' 首期默认字号首屏能前往详情，按钮底部 ' + box.bottom +
+        '，高度 ' + box.height + '，页面宽度 ' + doc().documentElement.scrollWidth);
   }
   frame.width = 320;
   frame.height = 568;
@@ -1889,9 +1931,11 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
   await until(() => visible('#joinRelay'), '开篇单独获准时仍有接力入口');
-  check(!q('#readOn') && q('#leafLink').href.endsWith(issueEntry) && !calls(issuePath) &&
-    !doc().body.textContent.includes('测试续写'), '仅开篇公开时仍可通过登录去作品大厅');
-  await load(issueURL, '#visitDiscussion');
+  check(!q('#readOn') && q('#leafLink').href.endsWith(issueURL) && q('#joinRelay').href.endsWith(issueEntry) &&
+    q('#joinRelay').textContent === '去站内读后续' && q('.source').textContent.includes('仅开篇公开') &&
+    !calls(issuePath) && !doc().body.textContent.includes('测试续写'), '仅开篇公开时分开公众阅读与站内后续');
+  q('#quote').click();
+  await until(() => visible('#visitDiscussion') && doc().URL.endsWith(issueURL), '点击精选文字直达授权开篇');
   check(q('#bookInfo').textContent.includes('开篇'), '打开保留的开篇');
   check(q('#visitDiscussion').textContent.includes('去站内读后续') &&
     q('#visitDiscussion').href.endsWith(issueEntry) && !visible('#takePen') &&
@@ -2095,6 +2139,11 @@ async function main() {
       const routes = name === 'shelf' ? ['/shelf.html', '/1', '/1/'] : '/' + name + '.html';
       app.get(routes, (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
+    const template = fs.readFileSync(path.join(root, 'journey.html'), 'utf8');
+    for (const page of ['home', 'study']) {
+      const html = renderPreviewPage(template, '/' + page + '.html');
+      app.get('/preview-' + page, (_, res) => res.type('html').send(html));
+    }
     let failWorkspace = false;
     app.post('/fail-workspace-once', (_, res) => { failWorkspace = true; res.sendStatus(204); });
     app.get('/site-practice-drafts.js', (_, res, next) => {
@@ -2103,7 +2152,7 @@ async function main() {
       failWorkspace = false;
       res.sendStatus(503);
     });
-    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|home|hub|help|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|journey|home|hub|help|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });
