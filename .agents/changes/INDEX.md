@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 21:34 | `deploy` | `deployed-aliyun` | 站内主页三栏九项和书房直达已上线，访客与真实账号验收通过 | [2026-12-28-2134-wf-simple-navigation-live.md](./2026-12-28-2134-wf-simple-navigation-live.md) |
 | 2026-12-28 21:32 | `fullstack` | `committed-local` | 精简站内主页和内页导航，书房直达草稿，作品次要操作按需展开 | [2026-12-28-2132-wf-simple-navigation.md](./2026-12-28-2132-wf-simple-navigation.md) |
 | 2026-12-28 21:16 | `deploy` | `deployed-aliyun` | 撤下试写与阅读全文已上线，三处续写入口通过访客与真实账号验收 | [2026-12-28-2116-wf-retire-trial-live.md](./2026-12-28-2116-wf-retire-trial-live.md) |
 | 2026-12-28 21:14 | `fullstack` | `committed-local` | 撤下公开试写与阅读全文按钮，精选和主页置顶直达接力作品详情 | [2026-12-28-2114-wf-retire-trial.md](./2026-12-28-2114-wf-retire-trial.md) |
