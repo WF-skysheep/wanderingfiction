@@ -13,14 +13,14 @@
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
-  <link rel="stylesheet" href="./wf.css?v=65">
+  <link rel="stylesheet" href="./wf.css?v=66">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
-  <link rel="stylesheet" href="./comma-novel.css?v=4">
+  <link rel="stylesheet" href="./comma-novel.css?v=5">
   <script src="./site-config.js?v=comma2"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-tabs.js?v=4"></script>
@@ -68,6 +68,10 @@
           <p class="desc">写新开篇，或接力续写故事。</p>
           <p class="banner-pitch" id="bannerPitch">多人接力续写 · 段落评论 · 写作勋章</p>
         </div>
+        <div class="auth-choices" id="authChoices" role="group" aria-label="账号操作">
+          <button type="button" id="showLogin" aria-controls="loginPanel" aria-pressed="true">登录</button>
+          <button type="button" id="showRegister" aria-controls="registerPanel" aria-pressed="false">注册</button>
+        </div>
         <div id="accountActions" class="btn-row hidden">
           <button class="soft hidden" id="btnAdmin" type="button" aria-controls="adminPanel" aria-expanded="false">管理员台</button>
           <button class="ghost" id="btnLogout" type="button">退出登录</button>
@@ -76,20 +80,14 @@
     </section>
 
     <section id="authArea" class="auth card account-panel hidden" aria-label="账号">
-      <div class="auth-heading">
-        <div class="auth-choices" id="authChoices" role="group" aria-label="账号操作">
-          <button type="button" id="showLogin" aria-controls="loginPanel" aria-pressed="true">登录</button>
-          <button type="button" id="showRegister" aria-controls="registerPanel" aria-pressed="false">注册</button>
-        </div>
-        <p id="loginDestination" class="muted" hidden></p>
-      </div>
+      <p id="loginDestination" class="muted" hidden></p>
       <div id="loginPanel">
         <form id="loginForm" class="row" method="post" aria-label="登录">
-          <label for="loginUser">用户名或已绑定邮箱</label>
-          <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="用户名或已绑定邮箱" placeholder="用户名或邮箱地址" required />
+          <label for="loginUser">用户名或邮箱</label>
+          <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-label="用户名或邮箱" required />
           <label for="loginPass">密码</label>
           <span class="password-field">
-            <input id="loginPass" name="password" autocomplete="current-password" type="password" aria-label="密码" placeholder="输入密码" required />
+            <input id="loginPass" name="password" autocomplete="current-password" type="password" aria-label="密码" required />
             <button type="button" class="password-toggle" aria-controls="loginPass" aria-label="显示密码" title="显示密码">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true"><path d="M2 12q10-15 20 0-10 15-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
             </button>
@@ -109,8 +107,8 @@
             <input id="resetEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="注册或绑定的邮箱" placeholder="注册或绑定的邮箱" required />
             <div class="captcha-row">
               <img id="resetCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
-              <button id="btnRefreshResetCaptcha" class="ghost" type="button">换一张</button>
-              <input id="resetCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
+              <button id="btnRefreshResetCaptcha" class="ghost" type="button" aria-label="换一张图形验证码">换图</button>
+              <input id="resetCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形码" />
             </div>
             <div class="code-row">
               <input id="resetEmailCode" aria-describedby="resetEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
@@ -146,8 +144,8 @@
             <input id="regEmail" name="email" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" aria-label="主流邮箱" placeholder="QQ、163、Gmail 等邮箱" required />
             <div class="captcha-row">
               <img id="regCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
-              <button id="btnRefreshRegCaptcha" class="ghost" type="button">换一张</button>
-              <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
+              <button id="btnRefreshRegCaptcha" class="ghost" type="button" aria-label="换一张图形验证码">换图</button>
+              <input id="regCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形码" />
             </div>
             <div class="code-row">
               <input id="regEmailCode" aria-describedby="regEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
@@ -170,7 +168,7 @@
         <div class="captcha-row">
           <img id="bindCaptchaImg" class="captcha-img" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMjAiIGhlaWdodD0iNDAiLz4=" alt="图形验证码" />
           <button id="btnRefreshBindCaptcha" class="ghost" type="button">换一张</button>
-          <input id="bindCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形验证码" />
+          <input id="bindCaptchaAnswer" name="captcha" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" aria-label="图形验证码" placeholder="图形码" />
         </div>
         <div class="code-row">
           <input id="bindEmailCode" aria-describedby="bindEmailCodeHint" name="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="6 位邮件验证码" placeholder="6 位邮件验证码" required />
@@ -646,7 +644,7 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script defer src="./site-novel-tabs.js?v=1"></script>
-  <script defer src="./wf.js?v=84"></script>
+  <script defer src="./wf.js?v=85"></script>
   <script defer src="./comma-shell.js?v=8"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>

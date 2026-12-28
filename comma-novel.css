@@ -6,6 +6,89 @@ body[data-wf-page="novel"] {
 /* Keep room below the last row when a manuscript is replaced after writing. */
 body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-inset-bottom)); }
 #main .hero #whoami:empty { display: none; }
+/* 访客在同一栏里确认去向、切换登录或注册，再填表。绑定和工作区保持各自布局。 */
+#main:not(:has(> #authArea:not(.hidden))) #authChoices { display: none; }
+:root body.writing-page #main.wrap:has(> #authArea:not(.hidden)) {
+  width: min(420px, var(--cf-width));
+  grid-template-columns: minmax(0, 1fr);
+  margin: clamp(18px, 7vh, 78px) auto 0;
+  align-content: start;
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+:root body.writing-page #main:has(> #authArea:not(.hidden)) .writing-page-banner {
+  width: 100%; margin: 0; padding: 0;
+  border-bottom: 1px solid var(--cf-line);
+}
+#main:has(> #authArea:not(.hidden)) .hero .hero-top {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 8px;
+}
+:root body.writing-page #main:has(> #authArea:not(.hidden)) .writing-page-banner h1 {
+  font-size: clamp(21px, 5.7vw, 30px);
+  letter-spacing: -.015em;
+  padding-block: 7px 11px;
+}
+#main .hero #authChoices {
+  display: grid; grid-template-columns: repeat(2, minmax(46px, auto));
+  margin: 0 0 -1px; gap: 8px; border: 0; align-self: stretch;
+}
+#main #authChoices button {
+  min-height: 46px; padding-inline: 4px; font: 500 16px/1.4 var(--cf-sans);
+  margin: 0; border: none; border-bottom: 2px solid transparent;
+  border-radius: 0; box-shadow: none; transform: none;
+  background: transparent; color: var(--cf-muted);
+}
+#main #authChoices button[aria-pressed="true"] {
+  color: var(--cf-comma-ink); border-color: currentColor; font-weight: 650;
+}
+#main #authChoices button:hover { color: var(--cf-comma-ink); }
+:root body.writing-page #main #authArea {
+  width: 100%; margin: 0; border: 0; padding: 0;
+  align-content: start; gap: 8px;
+}
+#authArea #loginDestination {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; column-gap: 10px;
+  color: var(--cf-muted); min-height: 40px; font: 400 14px/1.45 var(--cf-sans);
+}
+#authArea #loginDestination a {
+  display: inline-flex; align-items: center; min-height: 44px;
+  color: var(--cf-comma-ink); text-decoration: none;
+}
+#authArea #loginDestination a:hover { text-decoration: underline; }
+#authArea #loginForm, #authArea #registerForm, #authArea #regEmailSection { gap: 7px; }
+#authArea label { font-weight: 500; }
+#authArea input { font-size: 16px; }
+#authArea .captcha-row {
+  display: grid; grid-template-columns: 126px 46px minmax(0, 1fr); gap: 7px;
+}
+#authArea .captcha-row input { grid-column: auto; padding-inline: 8px; }
+#authArea .captcha-row button { min-width: 44px; padding-inline: 4px; }
+#authArea .login-actions { align-items: center; }
+#loginForm #btnShowReset { justify-self: end; text-decoration: none; }
+#loginForm #btnShowReset:hover { text-decoration: underline; }
+@media (max-width: 310px) {
+  #authArea .captcha-row { grid-template-columns: auto 1fr; }
+  #authArea .captcha-row input { grid-column: 1 / -1; }
+}
+@media (max-height: 700px) {
+  :root body.writing-page #main.wrap:has(> #authArea:not(.hidden)) { margin-top: 12px; }
+  #authArea #registerForm, #authArea #regEmailSection {
+    grid-template-columns: 4em minmax(0, 1fr);
+    align-items: center; gap: 8px;
+  }
+  #authArea #registerForm label { margin: 0; }
+  #authArea :is(#regEmailSection, #regEmailSection > :not(label, input), #doRegister) { grid-column: 1 / -1; }
+  #authArea #doRegister { margin-top: 3px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  :root body.writing-page #main.wrap:has(> #authArea:not(.hidden)) {
+    width: min(560px, var(--cf-width)); margin-top: 3px;
+  }
+  :root body.writing-page #main:has(> #authArea:not(.hidden)) .writing-page-banner h1 { font-size: 22px; }
+  :root body.writing-page #main #authArea { gap: 0; }
+  #authArea #loginForm { row-gap: 3px; column-gap: 14px; }
+}
 #appArea :is(#projectsPanel, #projectDetailPanel, #adminPanel),
 #appArea #communitySections :is(.community-plaza-section, .community-activity-section, #communityWorksPanel) {
   padding-inline: 0;

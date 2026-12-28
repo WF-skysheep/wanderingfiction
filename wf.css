@@ -468,27 +468,6 @@ input:focus, select:focus, textarea:focus {
 }
 #main:has(#mandatoryEmailBindArea:not(.hidden)) #whoami { margin: 10px 0 0; overflow-wrap: anywhere; }
 #main:has(#mandatoryEmailBindArea:not(.hidden)) #btnLogout { padding-inline: 8px; }
-#authArea .auth-heading { display: contents; }
-#authChoices {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border-bottom: 1px solid var(--wf-border);
-}
-#authChoices button {
-  min-height: 46px;
-  background: none;
-  box-shadow: none;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  margin-bottom: -1px;
-  border-radius: 0;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--wf-muted);
-  transform: none;
-}
-#authChoices button[aria-pressed="true"] { border-bottom-color: var(--wf-primary); color: var(--wf-text); }
-#authChoices button:hover { background: var(--wf-surface); }
 #loginDestination { color: var(--wf-gold); margin: 0; }
 #authArea :is(form,.email-section), #bindEmailForm {
   display: grid;
@@ -530,44 +509,17 @@ input:focus, select:focus, textarea:focus {
   grid-template-columns: minmax(0, 1fr) auto;
 }
 @media (max-width: 660px) {
-  :is(#authArea,#bindEmailForm) .captcha-row { display: grid; grid-template-columns: auto 1fr; }
-  :is(#authArea,#bindEmailForm) .captcha-row input { grid-column: 1 / -1; }
+  #bindEmailForm .captcha-row { display: grid; grid-template-columns: auto 1fr; }
+  #bindEmailForm .captcha-row input { grid-column: 1 / -1; }
   :is(#authArea,#bindEmailForm) .code-row button { padding-inline: 8px; }
 }
 @media (orientation: portrait) and (max-height: 660px) {
-  body #main:has(#authArea:not(.hidden)) { margin-block: 8px; }
-  #main:has(#authArea:not(.hidden)) .hero { padding-block: 12px; }
-  #main #authArea { gap: 8px; }
-  #authArea #loginForm { gap: 6px; }
   #authArea #loginForm label { margin-top: 2px; }
   #loginForm #doLogin { margin-top: 4px; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
-  body #main:has(#authArea:not(.hidden)) {
-    width: min(100%, 720px);
-    grid-template-columns: minmax(0, 1fr);
-    margin-block: 8px;
-  }
-  #main:has(#authArea:not(.hidden)) .hero {
-    min-height: 0;
-    padding: 12px 18px;
-    border: 1px solid var(--wf-border);
-    border-bottom: none;
-    border-radius: var(--wf-radius-md) var(--wf-radius-md) 0 0;
-  }
-  #main:has(#authArea:not(.hidden)) .hero-top > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
-  #main:has(#authArea:not(.hidden)) .title { font-size: 22px; }
-  #main:has(#authArea:not(.hidden)) .desc { margin: 0; font-size: 13px; }
-  #main:has(#authArea:not(.hidden)) #bannerPitch { display: none; }
-  #main #authArea {
-    container: account / inline-size;
-    border-radius: 0 0 var(--wf-radius-md) var(--wf-radius-md);
-    padding: 6px 18px 14px;
-    gap: 8px;
-  }
+  #main #authArea { container: account / inline-size; }
   @container account (min-width: 24rem) {
-    #authArea .auth-heading { display: flex; align-items: center; gap: 18px; }
-    #authChoices { flex: 1; }
     #authArea #loginForm { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
     #loginForm label[for="loginPass"] { grid-area: 1 / 2; }
     #loginUserIssue { grid-area: 3 / 1; }
@@ -576,12 +528,6 @@ input:focus, select:focus, textarea:focus {
     #loginForm .login-actions { grid-column: 1 / -1; grid-template-columns: 1fr auto; align-items: center; gap: 24px; margin-top: 4px; }
     #loginForm :is(#doLogin, #btnShowReset) { margin: 0; }
     #loginStatus { grid-column: 1 / -1; }
-  }
-  @media (max-width: 660px) and (max-height: 350px) {
-    body #main:has(#authArea:not(.hidden)) { margin-block: 4px; }
-    #main:has(#authArea:not(.hidden)) .hero { padding-block: 4px; }
-    #main #authArea { padding-block: 2px 6px; gap: 4px; }
-    #authArea #loginForm { row-gap: 4px; }
   }
 }
 .auth-status { width: 100%; margin: 0; color: var(--wf-primary-ink); font-size: 14px; }

@@ -142,6 +142,21 @@ async function exercise(today, admin) {
   for (const kind of ['reg', 'reset', 'bind']) {
     if (kind === 'reg') {
       await authWindow.showAuthPanel(true);
+      const original = [frame.width, frame.height];
+      for (const [width, height] of [[320, 568], [360, 640], [390, 844]]) {
+        frame.width = width;
+        frame.height = height;
+        await until(() => authWindow.innerWidth === width && authWindow.innerHeight === height, '切换注册屏幕');
+        await tick();
+        const bottom = q('#doRegister').getBoundingClientRect().bottom;
+        const captcha = q('#regCaptchaImg').getBoundingClientRect();
+        const input = q('#regCaptchaAnswer').getBoundingClientRect();
+        const refresh = q('#btnRefreshRegCaptcha').getBoundingClientRect();
+        check(bottom <= height && input.width >= 92 && input.height >= 44 && Math.abs(input.top - captcha.top) <= 4 &&
+          captcha.right <= refresh.left && refresh.right <= input.left && refresh.width >= 44 &&
+          doc().documentElement.scrollWidth <= width, width + ' 注册首屏保留图形码、换图和提交按钮 ' + [bottom,input.width]);
+      }
+      [frame.width, frame.height] = original;
       q('#regUser').value = '界面测试';
       q('#regPass').value = crypto.randomUUID();
     } else if (kind === 'reset') {
@@ -150,7 +165,8 @@ async function exercise(today, admin) {
       q('#resetNewPass').value = crypto.randomUUID();
     } else {
       authWindow.applyMandatoryBindGate(true);
-      check(visible('#btnLogout') && !visible('#btnAdmin') && !visible('#mainNav'), '绑定时只保留退出登录，不能打开业务入口');
+      check(visible('#btnLogout') && !visible('#btnAdmin') && !visible('#mainNav') && !visible('#authChoices'),
+        '绑定时只保留退出登录，不能打开业务入口');
     }
     await tick();
     const email = q('#' + kind + 'Email'), form = email.form;
@@ -1701,6 +1717,22 @@ async function exercise(today, admin) {
   await until(() => visible('#loginForm') && doc().URL.includes('next='), '从试写进入登录');
   check(!decodeURIComponent(doc().URL).includes(trialText) && q('#loginDestination').textContent.includes('不会自动接笔'),
     '登录地址不带私人输入');
+  check(q('#doLogin').textContent.includes('返回试写') && q('#loginDestination a').href.endsWith('wf-xhs-01#write'),
+    '确认按钮与返回链接都保留这次试写');
+  const beforeSize = [frame.width, frame.height];
+  for (const [width, height] of [[320, 568], [360, 640], [390, 844], [1180, 740]]) {
+    frame.width = width;
+    frame.height = height;
+    await until(() => frame.contentWindow.innerWidth === width && frame.contentWindow.innerHeight === height, '登录尺寸变化');
+    await tick();
+    const title = q('.hero .title').getBoundingClientRect();
+    const loginArea = q('#loginForm').getBoundingClientRect();
+    const tab = q('#showRegister').getBoundingClientRect();
+    check(Math.abs(title.left - loginArea.left) < 2 && title.right < tab.left && tab.top <= title.bottom &&
+      tab.height >= 44 && loginArea.width >= Math.min(width - 32, 400) && q('#btnShowReset').getBoundingClientRect().bottom <= height,
+      width + ' 标题与登录注册同排，表单对齐，找回密码在首屏');
+  }
+  [frame.width, frame.height] = beforeSize;
   q('#loginUser').value = account.username;
   q('#loginPass').value = account.password;
   q('#loginForm').requestSubmit();

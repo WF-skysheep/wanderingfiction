@@ -6748,12 +6748,14 @@ if (authDestination) {
     else link.removeAttribute('aria-current');
   }
   el('loginDestination').textContent = authDestination.trialId
-    ? '登录后回到试写，不会自动接笔。' : '登录后返回' + authDestination.label;
+    ? '登录不会自动接笔' : '登录后返回' + authDestination.label;
   if (authDestination.trialId) {
     const back = document.createElement('a');
     back.href = authDestination.url;
     back.textContent = '返回试写';
-    el('loginDestination').append('　', back);
+    el('loginDestination').append(back);
+    el('doLogin').textContent = '登录并返回试写';
+    el('doRegister').textContent = '注册并返回试写';
   }
   el('loginDestination').hidden = false;
 } else {
