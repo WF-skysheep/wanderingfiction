@@ -170,6 +170,29 @@
       } catch { return []; }
     });
   }
+  // These are explicit local saves. Do not read session-only trials, display
+  // prose in the index, or send a visitor's copy to a signed-in account.
+  function keptTrials(owner) {
+    const prefix = 'wf_trial_kept_v1:' + owner + ':';
+    const items = [];
+    try {
+      for (const name of Object.keys(localStorage)) {
+        if (!name.startsWith(prefix)) continue;
+        const id = name.slice(prefix.length);
+        if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) continue;
+        try {
+          const item = JSON.parse(localStorage.getItem(name));
+          if (typeof item?.content === 'string' && item.content.trim()) items.push({ ...item, id });
+        } catch { /* Continue with other intact drafts. */ }
+      }
+    } catch { /* Browser storage is disabled. */ }
+    return items.sort((a, b) => b.savedAt - a.savedAt).map(draft => {
+      const words = draft.content.replace(/\s+/g, '').length;
+      return shelfRow(draft.title || '本机试写', '试写 · ' + words.toLocaleString('zh-CN') + ' 字',
+        '接着写', './shelf.html?story=' + encodeURIComponent(draft.id) + '#write');
+    });
+  }
+
   async function showList(kind) {
     const ticket = ++listId;
     const owner = site?.currentAccount?.();
@@ -182,7 +205,7 @@
     if (kind === 'local' || kind === 'marks') {
       const local = kind === 'local';
       const key = (local ? 'wf_studio_index_v1:' : 'wf_public_shelf_v1:') + owner;
-      const rows = [];
+      const rows = local ? keptTrials(owner) : [];
       try {
         const entries = JSON.parse(site.safeStorageGet(key) || '[]');
         for (const item of entries) {

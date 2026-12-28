@@ -183,6 +183,19 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     res.json(story);
   });
 
+  // Never return writer identifiers, expiry times, private drafts or the
+  // existence of any non-public passages. Checking availability is read-only.
+  const checkPen = db.transaction((id, viewer) => {
+    const story = readStory(id, false, true);
+    if (!story?.trialVersion) return null;
+    return { state: ctx.penState(id, viewer), version: story.trialVersion };
+  });
+  app.get('/wf/api/public/stories/:id/pen', (req, res) => {
+    const result = checkPen(req.params.id, req.user?.id);
+    if (!result) return fail(res, 404, '请回到故事查看最新正文。');
+    res.set('Cache-Control', 'private, no-store').json(result);
+  });
+
   // One deliberate, authenticated action reserves the pen and carries the
   // trial into a private draft. Reading, typing and signing in take no lock.
   const startWriting = db.transaction((id, owner, version, content) => {

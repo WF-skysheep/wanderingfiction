@@ -83,7 +83,9 @@ body[data-wf-page="home"] *{box-sizing:border-box}
 }
 :root #openBook #trialNext:hover{background:var(--cf-ink)}
 :root #openBook #trialNext:disabled{opacity:.7;cursor:progress}
-:root #openBook #trialTools > button{color:var(--cf-comma-ink);font-size:14px}
+#trialOptions{display:flex;gap:0 18px;align-items:center;flex-wrap:wrap}
+:root #openBook :is(#trialTools > button,#trialOptions button){color:var(--cf-muted);font:450 13px/1.4 var(--cf-sans)}
+:root #openBook :is(#trialTools > button,#trialOptions button):hover{color:var(--cf-comma-ink)}
 #trialStatus:not(:empty){margin-top:10px;overflow-wrap:anywhere;color:var(--cf-ink)}
 :root #openBook #trialStatus :is(a,button){margin-inline-end:12px;color:var(--cf-comma-ink);font-size:14px}
 #openBook #trial:not([hidden]) + #bookEnd{border-top:none;margin-top:5px;padding-top:0}

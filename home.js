@@ -25,7 +25,7 @@
     node.textContent = value;
     return node;
   };
-  const stateLabel = item => item.openingOnly ? '开篇' : item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '连载中';
+  const stateLabel = item => item.openingOnly ? '开篇' : item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : item.mine ? '你在执笔' : '有人在写';
   const issueLabel = item => item.issue ? '小红书第 ' + String(item.issue).padStart(2, '0') + ' 期' : '';
   const query = byId('shelfQuery');
   const clearQuery = byId('shelfClear');
@@ -531,6 +531,14 @@
     reader.classList.toggle('first-issue', story.issue === 1 && story.lines.length === 1);
     byId('relayInvite').hidden = !reader.classList.contains('first-issue') || !!story.openingOnly;
   }
+  window.addEventListener('wf-pen-state', ({ detail }) => {
+    if (!activeStory || activeStory.id !== detail?.id || activeStory.openingOnly) return;
+    if (activeStory.available === (detail.state === 'open') && !!activeStory.mine === (detail.state === 'mine')) return;
+    activeStory.available = detail.state === 'open';
+    activeStory.mine = detail.state === 'mine';
+    updateCredits(activeStory);
+    showRules(activeStory);
+  });
   function readPage(story) {
     activeStory = story;
     setType();
@@ -580,7 +588,32 @@
     restorePosition();
     window.WF_RELAY_TRIAL?.open(story);
   }
-  async function refresh(navigated = false) {
+  // Clear the previous public text and every generated excerpt before fetching
+  // a changed edition. Keep only the reader's own trial, even without storage.
+  function retireEdition() {
+    if (reader.classList.contains('wf-focused')) focusButton.click();
+    clearBook();
+    window.WF_RELAY_TRIAL?.open({ id: bookId, unavailable: true });
+  }
+  let resumeTimer;
+  function onResume() {
+    clearTimeout(resumeTimer);
+    if (document.hidden || !activeStory) return;
+    resumeTimer = setTimeout(() => {
+      if (!activeStory || document.hidden) return;
+      if (activeStory.trialVersion && window.WF_RELAY_TRIAL) window.WF_RELAY_TRIAL.checkPen(true);
+      else refresh(false, true);
+    }, 90);
+  }
+  document.addEventListener('visibilitychange', onResume);
+  window.addEventListener('focus', onResume);
+  window.addEventListener('online', onResume);
+  window.addEventListener('wf-edition-check', ({ detail }) => {
+    if (!activeStory || activeStory.id !== detail?.id) return;
+    retireEdition();
+    refresh();
+  });
+  async function refresh(navigated = false, background = false) {
     const ticket = ++run;
     catalogue.hidden = bookId !== null;
     if (!catalogue.hidden) {
@@ -593,14 +626,21 @@
       byId('bookStatus').textContent = '故事链接无效。';
       return;
     }
-    byId('bookStatus').textContent = '正在翻开故事…';
+    if (!background) byId('bookStatus').textContent = '正在翻开故事…';
     try {
       const result = await publicRead('/' + encodeURIComponent(bookId) + '?next=1&trial=1');
       if (ticket !== run || result.id !== bookId) return;
+      if (background && activeStory) {
+        if (activeStory.title === result.title && activeStory.openingOnly === result.openingOnly &&
+            activeStory.issue === result.issue && activeStory.status === result.status &&
+            JSON.stringify(activeStory.lines) === JSON.stringify(result.lines)) return;
+        retireEdition();
+      }
       readPage(result);
       if (navigated && !reader.contains(document.activeElement)) byId('bookName').focus({ preventScroll: true });
     } catch (error) {
-      if (ticket !== run) return;
+      if (ticket !== run || (background && error.status !== 404)) return;
+      if (activeStory) retireEdition();
       byId('bookStatus').textContent = error.status === 404 ? '这篇故事目前没有公开。' : '暂时无法打开故事，请稍后重试。';
       if (error.status === 404) {
         const visit = make('a', '去站内查看 →');
@@ -620,6 +660,12 @@
     run++;
     shelfPass++;
     reader.hidden = catalogue.hidden = true;
+    clearTimeout(resumeTimer);
+    clearBook();
+    plates.replaceChildren();
+    links.clear();
+  }
+  function clearBook() {
     document.title = '公开书架 · 流浪小说';
     byId('paper').hidden = true;
     focusButton.hidden = byId('bookSize').hidden = true;
@@ -633,9 +679,7 @@
     byId('bookName').textContent = '';
     byId('bookFeedback').textContent = '';
     byId('otherBook').hidden = true;
-    plates.replaceChildren();
     activeStory = null;
-    links.clear();
     updatePick();
   }
   window.addEventListener('pagehide', clearView);

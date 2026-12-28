@@ -609,6 +609,8 @@ test('单独保留首期只公开第一笔，续写、局部同意、搜索、�
   assert.match(trial.version, /^[0-9a-f]{64}$/);
   const holder = () => db.prepare('SELECT current_writer_id FROM projects WHERE id=?').pluck().get(id);
   assert.equal(holder(), null);
+  const pen = url + '/pen';
+  assert.deepEqual(await request(pen), { state: 'open', version: trial.version });
   await request(launch, null, trial, 401);
   await request(launch, other, { ...trial, content: '很'.repeat(12001) }, 400);
   await request(launch, other, { ...trial, content: [] }, 400);
@@ -618,6 +620,17 @@ test('单独保留首期只公开第一笔，续写、局部同意、搜索、�
   await request(launch, other, trial);
   assert.equal((await request(route + '/draft', other)).draft.content, trial.content);
   assert.equal((await request(launch, owner, trial, 409)).code, 'PEN_BUSY');
+  assert.deepEqual(await request(pen), { state: 'held', version: trial.version });
+  assert.deepEqual(await request(pen, owner), { state: 'held', version: trial.version });
+  assert.deepEqual(await request(pen, other), { state: 'mine', version: trial.version });
+  db.exec('SAVEPOINT overdue');
+  const stillHolding = holder();
+  db.prepare("UPDATE projects SET claimed_at='2020-01-01 00:00:00' WHERE id=?").run(id);
+  assert.equal((await request(pen, owner)).state, 'held', '同步时间比接笔时间新');
+  db.prepare("UPDATE writing_drafts SET updated_at='2020-01-01 00:00:00' WHERE project_id=?").run(id);
+  assert.equal((await request(pen, other)).state, 'open');
+  assert.equal(holder(), stillHolding, '只读查询不改动笔权状态');
+  db.exec('ROLLBACK TO overdue; RELEASE overdue');
   assert.equal((await request(route + '/draft', owner)).draft, null);
   assert.doesNotMatch(JSON.stringify(await request(url + '?trial=1')), /只写给自己/);
   await request(route + '/continue', other, { content: '' });
@@ -678,6 +691,7 @@ test('单独保留首期只公开第一笔，续写、局部同意、搜索、�
   db.exec('ROLLBACK TO allowed; RELEASE allowed');
   await request(publish, other, { content: '隐去第二笔。', publicReading: { approve: false } });
   assert.equal((await request(url + '?trial=1')).trialVersion, undefined);
+  await request(pen, other, null, 404);
   assert.equal((await request(launch, other, trial, 409)).code, 'READ_AGAIN');
   assert.equal(holder(), null, '旁人已接笔后不能凭旧开篇占笔');
   await request(route + '/claim', owner, {});

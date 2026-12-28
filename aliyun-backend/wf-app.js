@@ -2302,6 +2302,21 @@ function createApp({
      WHERE id = ? AND current_writer_id = ? AND status = 'in_progress'`
   );
 
+  function expiredSince(row, nowMs) {
+    const activeAt = row.draft_updated_at && beijingEpochMs(row.draft_updated_at) > beijingEpochMs(row.claimed_at || row.updated_at)
+      ? row.draft_updated_at
+      : (row.claimed_at || row.updated_at);
+    const activeMs = beijingEpochMs(activeAt);
+    return activeMs > 0 && nowMs - activeMs >= resolvedWriterLockTimeoutMs ? activeAt : null;
+  }
+
+  // Checking the pen must never reserve it, release a lock, or send a notice.
+  function penState(projectId, viewer) {
+    const row = selectExpiredLockByProjectStmt.get(projectId);
+    if (!row || expiredSince(row, Date.now())) return 'open';
+    return row.current_writer_id === viewer ? 'mine' : 'held';
+  }
+
   let lastGlobalLockSweepMs = 0;
   const GLOBAL_LOCK_SWEEP_INTERVAL_MS = Math.min(3000, Math.max(200, Math.floor(resolvedWriterLockTimeoutMs / 4)));
 
@@ -2314,11 +2329,8 @@ function createApp({
     const released = [];
     const nowText = nowIso();
     for (const row of candidates) {
-      const lastActiveText = row.draft_updated_at && beijingEpochMs(row.draft_updated_at) > beijingEpochMs(row.claimed_at || row.updated_at)
-        ? row.draft_updated_at
-        : (row.claimed_at || row.updated_at);
-      const lastActiveMs = beijingEpochMs(lastActiveText);
-      if (!lastActiveMs || nowMs - lastActiveMs < resolvedWriterLockTimeoutMs) continue;
+      const lastActiveText = expiredSince(row, nowMs);
+      if (!lastActiveText) continue;
 
       const updated = releaseLockUpdateStmt.run(nowText, row.id, row.current_writer_id);
       if (!updated.changes) continue;
@@ -2358,13 +2370,7 @@ function createApp({
       ? selectExpiredLockByProjectStmt.all(projectId)
       : selectAllExpiredLocksStmt.all();
     const nowMs = Date.now();
-    const hasExpired = candidates.some((row) => {
-      const lastActiveText = row.draft_updated_at && beijingEpochMs(row.draft_updated_at) > beijingEpochMs(row.claimed_at || row.updated_at)
-        ? row.draft_updated_at
-        : (row.claimed_at || row.updated_at);
-      const lastActiveMs = beijingEpochMs(lastActiveText);
-      return lastActiveMs > 0 && nowMs - lastActiveMs >= resolvedWriterLockTimeoutMs;
-    });
+    const hasExpired = candidates.some(row => expiredSince(row, nowMs));
     if (!hasExpired) return [];
     return releaseExpiredWriterLocksTx.immediate(projectId);
   }
@@ -2873,6 +2879,7 @@ function createApp({
     invalidatePacaReport,
     getUserActivePacaTimer,
     buildPacaReportContext,
+    penState,
     claimProjectTx,
     continueProjectTx,
     reviseContinuationTx,

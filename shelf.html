@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma10">
+  <link rel="stylesheet" href="./home.css?v=comma11">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
@@ -85,6 +85,13 @@
             <div class="trial-actions">
               <span id="trialHint"></span>
               <button type="button" id="trialNext" aria-describedby="trialHint"></button>
+            </div>
+            <div id="trialOptions" hidden>
+              <button type="button" id="trialRefresh" hidden>现在能接笔吗</button>
+              <button type="button" id="trialKeep" hidden>更新本机稿</button>
+              <button type="button" id="trialStored" hidden>查看本机稿</button>
+              <button type="button" id="trialRemove" hidden>移除本机稿</button>
+              <button type="button" id="trialLogin" hidden>我已接笔，去登录</button>
             </div>
             <p id="trialStatus" role="status"></p>
           </div>
@@ -163,9 +170,9 @@
       </nav>
     <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
   </main>
-  <script defer src="./comma-shell.js?v=5"></script>
-  <script defer src="./site-relay-trial.js?v=1"></script>
-  <script defer src="./home.js?v=8"></script>
+  <script defer src="./comma-shell.js?v=6"></script>
+  <script defer src="./site-relay-trial.js?v=2"></script>
+  <script defer src="./home.js?v=9"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>
 </html>

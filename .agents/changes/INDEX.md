@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 19:30 | `fullstack` | `committed-local` | 有人续写时可先留本机稿，切回阅读页复核公开授权 | [2026-12-28-1930-wf-held-trials.md](./2026-12-28-1930-wf-held-trials.md) |
 | 2026-12-28 19:17 | `deploy` | `deployed-aliyun` | 上线署名比较修复，真实账号验证第二次接笔为空白正文 | [2026-12-28-1917-wf-signature-verified.md](./2026-12-28-1917-wf-signature-verified.md) |
 | 2026-12-28 19:15 | `frontend` | `committed-local` | 修正沿用同篇署名时交稿后仍提示上一笔冲突 | [2026-12-28-1915-wf-relay-signature.md](./2026-12-28-1915-wf-relay-signature.md) |
 | 2026-12-28 19:12 | `deploy` | `deployed-aliyun` | 上线试写与逐笔公开，实测自动更新和撤回并记录原署名草稿问题 | [2026-12-28-1912-wf-issue-trial-live.md](./2026-12-28-1912-wf-issue-trial-live.md) |
