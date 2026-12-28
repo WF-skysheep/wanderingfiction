@@ -23,6 +23,7 @@
     return node;
   };
   const stateLabel = item => item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '连载中';
+  const issueLabel = item => item.issue ? '小红书第 ' + String(item.issue).padStart(2, '0') + ' 期' : '';
   const query = byId('shelfQuery');
   const clearQuery = byId('shelfClear');
   const chance = byId('chance');
@@ -41,10 +42,18 @@
     const link = document.createElement('a');
     link.href = storyUrl(item.id);
     const picture = item.sample && pictures.get(item.id);
-    if (picture) {
+    const keyArt = item.issue === 1;
+    if (picture || keyArt) {
       const image = document.createElement('img');
-      image.src = './docs/brand/covers/' + picture + '.svg?v=1';
-      image.alt = '';
+      image.src = keyArt ? './photos/issue-01-key.webp?v=1' : './docs/brand/covers/' + picture + '.svg?v=1';
+      image.alt = keyArt ? 'AI 插图，一把旧钥匙' : '';
+      if (keyArt) image.className = 'issue-key';
+      image.onerror = () => {
+        const cover = make('span', Array.from(item.excerpt).slice(0, 22).join(''));
+        cover.className = 'type-cover';
+        cover.setAttribute('aria-hidden', 'true');
+        image.replaceWith(cover);
+      };
       image.width = 320;
       image.height = 155;
       link.append(image);
@@ -54,8 +63,10 @@
       cover.setAttribute('aria-hidden', 'true');
       link.append(cover);
     }
-    link.append(make('strong', item.title), make('span', item.excerpt),
-      make('small', [item.sample ? '样篇' : '', item.ai ? 'AI 辅助开篇' : '', stateLabel(item),
+    const title = make('strong', item.title);
+    if (item.spotlight) title.append(make('em', '置顶'));
+    link.append(title, make('span', item.excerpt),
+      make('small', [issueLabel(item), item.sample ? '样篇' : '', item.ai ? 'AI 辅助开篇' : '', stateLabel(item),
         item.bylines.slice(0, 2).join('、') + (item.authorCount > 2 ? ' 等' : '')].filter(Boolean).join(' · ')));
     return link;
   }
@@ -209,6 +220,8 @@
   const desk = byId('photoDesk');
   const prints = byId('prints');
   const savePhoto = byId('savePhoto');
+  const issueForm = byId('issueForm');
+  const issueNumber = byId('issueNumber');
   const pick = byId('staffPick');
   let selected = '';
   function selectPhoto(key) {
@@ -220,6 +233,8 @@
     pick.hidden = !activeStory || !admin;
     pick.textContent = activeStory?.featured ? '撤下首页精选' : '选入首页';
     desk.hidden = pick.hidden || !window.WF_PHOTOS?.size;
+    issueForm.hidden = desk.hidden || !activeStory?.featured;
+    issueNumber.value = activeStory?.issue || '';
     if (desk.hidden) {
       prints.replaceChildren();
       return;
@@ -245,13 +260,38 @@
   window.addEventListener('wf-account', () => { admin = false; updatePick(); });
   pick.onclick = () => submitPick(!activeStory?.featured);
   savePhoto.onclick = () => submitPick(true);
+  issueForm.onsubmit = async e => {
+    e.preventDefault();
+    if (!admin || !activeStory?.featured || issueForm.inert) return;
+    const picked = activeStory, owner = site.currentAccount();
+    const issue = issueNumber.value === '' ? null : issueNumber.valueAsNumber;
+    issueForm.inert = pick.disabled = savePhoto.disabled = true;
+    try {
+      const result = await site.accountFetch(site.getApiBases()[0] + '/wf/api/admin/featured/' + encodeURIComponent(bookId) + '/issue', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ issue }),
+      });
+      const response = await result.json();
+      if (owner !== site.currentAccount() || activeStory !== picked || !admin) return;
+      if (!result.ok) { byId('bookFeedback').textContent = response.error || '未能保存期号。'; return; }
+      picked.issue = response.issue;
+      picked.spotlight = response.spotlight;
+      updateCredits(picked);
+      restartShelf();
+      byId('bookFeedback').textContent = !issue ? '已移除期号。' : response.spotlight ? '已在主页置顶。' : '期号已保存。在管理台置顶该作品后，可在主页展示。';
+    } catch {
+      if (owner === site.currentAccount() && activeStory === picked) byId('bookFeedback').textContent = '无法保存期号，请检查网络或编辑权限。';
+    } finally {
+      issueForm.inert = pick.disabled = savePhoto.disabled = false;
+    }
+  };
   async function submitPick(featured) {
     if (!admin || !activeStory || pick.disabled) return;
     const picked = activeStory, owner = site.currentAccount();
     const updating = picked.featured && featured;
     const request = { featured };
     if (featured && selected) request.photo = selected;
-    pick.disabled = savePhoto.disabled = prints.inert = true;
+    issueForm.inert = pick.disabled = savePhoto.disabled = prints.inert = true;
     try {
       const result = await site.accountFetch(site.getApiBases()[0] + '/wf/api/admin/featured/' + encodeURIComponent(bookId), {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
@@ -262,12 +302,23 @@
       if (owner !== site.currentAccount() || activeStory !== picked || !admin) return;
       picked.featured = response.featured;
       picked.photo = response.photo;
+      if (!picked.featured) {
+        picked.issue = null;
+        picked.spotlight = false;
+      } else {
+        const updated = await publicRead('/' + encodeURIComponent(bookId));
+        if (owner !== site.currentAccount() || activeStory !== picked || !admin) return;
+        picked.issue = updated.issue;
+        picked.spotlight = updated.spotlight;
+      }
+      updateCredits(picked);
+      restartShelf();
       updatePick();
       byId('bookFeedback').textContent = updating ? '已更换首页配图。' : picked.featured ? '已选入首页。' : '已从首页撤下。';
     } catch {
       if (owner === site.currentAccount() && activeStory === picked) byId('bookFeedback').textContent = '无法修改精选，请检查作品授权和编辑身份。';
     } finally {
-      pick.disabled = savePhoto.disabled = prints.inert = false;
+      issueForm.inert = pick.disabled = savePhoto.disabled = prints.inert = false;
     }
   }
   // One margin mark per story, local to the confirmed account. Store only
@@ -345,6 +396,11 @@
       nav.append(jump);
     }
   }
+  function updateCredits(story) {
+    byId('bookInfo').textContent = [issueLabel(story), story.sample ? '本机样篇' : '', stateLabel(story),
+      story.lines.length + ' 笔'].filter(Boolean).join(' · ');
+    byId('relayInvite').hidden = story.issue !== 1 || !story.available || story.lines.length !== 1;
+  }
   function readPage(story) {
     activeStory = story;
     setType();
@@ -353,7 +409,7 @@
     document.title = story.title + ' · 流浪小说';
     byId('bookName').textContent = story.title;
 
-    byId('bookInfo').textContent = [story.sample ? '本机样篇' : '', stateLabel(story), story.lines.length + ' 笔'].filter(Boolean).join(' · ');
+    updateCredits(story);
     lines.replaceChildren(...story.lines.map(line => {
       const section = document.createElement('section');
       section.tabIndex = -1;

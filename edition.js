@@ -31,8 +31,12 @@
   ]);
   const print = $('print');
   const frame = print.querySelector('.frame');
-  function illustrate(key) {
-    const photo = window.WF_PHOTOS?.get(key);
+  function illustrate(key, issue) {
+    const drawing = issue === 1 && !key;
+    const photo = drawing ? {
+      src: './photos/issue-01-door.webp?v=1', title: '门', position: '50% 54%',
+      alt: '一张黑白插图，楼道斜照进来的光落在一扇紧闭的门上。',
+    } : window.WF_PHOTOS?.get(key);
     frame.replaceChildren();
     print.hidden = !photo;
     if (!photo) return;
@@ -45,7 +49,7 @@
     image.onerror = () => {
       if (image.parentNode === frame) print.hidden = true;
     };
-    print.querySelector('figcaption').textContent = '《' + photo.title + '》';
+    print.querySelector('figcaption').textContent = '《' + photo.title + '》' + (drawing ? '　AI 插图' : '');
     frame.append(image);
     image.src = photo.src;
   }
@@ -54,14 +58,17 @@
     // Typeset only continuous text from the opening. Never generate a substitute quote.
     const source = Array.from(item.content.trim()).slice(0, 150).join('');
     const passage = source.split(/(?<=[。！？!?])|[\r\n]+/u).map(line => line.trim()).filter(Boolean);
-    const intro = passage.length > 1 && Array.from(passage[0]).length <= 33 ? passage.shift() : '';
-    const text = Array.from(passage[0] || source);
+    const blocks = source.split(/\r?\n\s*\r?\n/);
+    const firstIssue = item.issue === 1 && blocks[0].length <= 33 && /^「.{1,26}」$/u.test(blocks[1] || '');
+    const intro = firstIssue ? blocks[0].replace(/[\r\n]+/g, '') :
+      passage.length > 1 && Array.from(passage[0]).length <= 33 ? passage.shift() : '';
+    const text = Array.from(firstIssue ? blocks[1] : passage[0] || source);
     $('opening').textContent = intro;
     $('opening').hidden = !intro;
     const excerpt = text.length > 34 ? text.slice(0, 32).join('') + '…' : text.join('');
     const headline = $('quote');
     headline.replaceChildren();
-    const ends = item.sample && cuts.get(item.id);
+    const ends = firstIssue ? [7, 13, 21] : item.sample && cuts.get(item.id);
     const composed = ends && ends.at(-1) === text.length;
     const parts = composed
       ? ends.map((end, i) => text.slice(ends[i - 1] || 0, end).join(''))
@@ -76,11 +83,12 @@
       headline.append(span);
     }
     leaf.dataset.fit = text.length <= 14 ? 'short' : text.length <= 25 ? 'regular' : 'long';
-    illustrate(item.photo);
+    illustrate(item.photo, item.issue);
     const url = './shelf.html?story=' + encodeURIComponent(item.id);
     storyLink.href = read.href = url;
     $('storyTitle').textContent = '《' + item.title + '》';
-    leaf.querySelector('.source span').textContent = [item.bylines.join('、'), item.ai ? 'AI 辅助开篇' : '',
+    leaf.querySelector('.source span').textContent = [item.issue ? '小红书 · 第 ' + nr(item.issue) + ' 期' : '',
+      item.bylines.join('、'), item.ai ? 'AI 辅助开篇' : '',
       item.sample ? '本机样篇' : ''].filter(Boolean).join('　·　');
     folio.textContent = nr(pos + 1) + ' / ' + nr(picks.length) + (more ? '+' : '');
     state.hidden = true;

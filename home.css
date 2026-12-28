@@ -58,6 +58,12 @@ body[data-wf-page="home"] *{box-sizing:border-box}
 .plates :is(img,.type-cover){width:100%;height:auto;display:block;aspect-ratio:320/155;object-fit:cover;margin-bottom:10px}
 .plates .type-cover{display:flex;align-items:center;padding:8%;background:var(--wf-surface);color:var(--cf-ink);font:500 clamp(16px,1.7vw,22px)/1.55 var(--cf-serif);line-break:strict;overflow:hidden}
 .plates strong,.ways strong{font:640 clamp(21px,2vw,26px)/1.38 var(--cf-serif)}
+.plates strong em{color:var(--cf-comma-ink);font:500 13px/1.6 var(--cf-sans);margin-left:1em;white-space:nowrap}
+.plates img.issue-key{object-fit:contain;padding:4% 9%;background:var(--cf-paper)}
+:root:is([data-appearance=night],[data-appearance=pine],[data-appearance=indigo]) .plates img.issue-key{filter:invert(1);background:transparent}
+#openBook #relayInvite{margin:28px 0 0;font:560 18px/1.85 var(--cf-serif);color:var(--cf-comma-ink)}
+#openBook #relayInvite:not([hidden]) + #bookEnd{margin-top:17px}
+#openBook.wf-focused #relayInvite{display:none}
 .plates span:not(.type-cover){font:400 16px/1.8 var(--cf-serif);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .plates small,.ways span{color:var(--cf-muted);font:400 13px/1.6 var(--cf-sans);text-wrap:pretty}
 .samples #moreBooks{margin-top:30px}
@@ -97,6 +103,9 @@ body[data-wf-page="home"] *{box-sizing:border-box}
 #photoDesk h2,#photoDesk #savePhoto{font:500 15px/1.55 var(--cf-sans)}
 #photoDesk #savePhoto{color:var(--cf-comma-ink)}
 #photoDesk>.split{min-height:44px}
+#issueForm{display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center;font:400 14px/1.5 var(--cf-sans);margin-top:20px}
+#issueForm input{width:8em;min-height:40px;min-width:0;border:0;border-bottom:1px solid var(--cf-line);background:none;font:inherit;color:inherit}
+#issueForm button{color:var(--cf-comma-ink)}
 #prints{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
 #prints button{display:flex;flex-direction:column;gap:6px;color:var(--cf-muted);font:400 13px/1.5 var(--cf-sans)}
 #prints img{width:100%;aspect-ratio:1;object-fit:cover}

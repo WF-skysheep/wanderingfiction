@@ -232,7 +232,7 @@ function registerCommunityRoutes(app, ctx) {
 
     const openRelayProjects = db
       .prepare(
-        `SELECT p.id, p.name, p.creator_id, p.updated_at,
+        `SELECT p.id, p.name, p.creator_id, p.updated_at, p.is_pinned,
                 COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username, '已删除用户') AS creator_name,
                 COALESCE(NULLIF(TRIM(lcp.display_name), ''), lu.username, '已删除用户') AS last_author_name,
                 last.id AS last_continuation_id,
@@ -261,13 +261,14 @@ function registerCommunityRoutes(app, ctx) {
          LEFT JOIN creator_profiles lcp ON lcp.user_id = lu.id
          WHERE p.status = 'in_progress'
            AND p.current_writer_id IS NULL
-         ORDER BY COALESCE(last.created_at, p.updated_at) DESC, p.updated_at DESC, p.id DESC
+         ORDER BY p.is_pinned DESC, CASE WHEN p.is_pinned = 1 THEN p.relay_issue END DESC, p.pinned_at ASC, COALESCE(last.created_at, p.updated_at) DESC, p.updated_at DESC, p.id DESC
          LIMIT ?`
       )
       .all(viewerId, PLAZA_OPEN_PROJECT_LIMIT)
       .map((row) => ({
         id: row.id,
         name: row.name,
+        isPinned: row.is_pinned === 1,
         creatorId: row.creator_id || '',
         creatorName: row.creator_name,
         continuationCount: Number(row.continuation_count || 0),

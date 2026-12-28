@@ -3653,6 +3653,7 @@ function openRelayCardHtml(item) {
       ${storyVignette(item.name)}
       <div class="relay-card-head">
         <h4 class="relay-card-title">${name}</h4>
+        ${item.isPinned ? '<span class="relay-flag open">置顶</span>' : ''}
         ${item.isSubscribed ? '<span class="relay-flag">已追更</span>' : ''}
         <span class="meta relay-card-stats">${Number(item.continuationCount || 0)} 段 · ${formatWordNumber(item.totalWords || 0)} 字</span>
       </div>

@@ -29,10 +29,13 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const { db, requireAuth, requireSession, requireAdmin, writingWriteLimiter, writeAudit, writerLockTimeoutHours } = ctx;
   const pageSize = 20;
   const photoKeys = new Set(['angler', 'bench', 'cape', 'gate', 'window', 'cat']);
-  const catalogue = `SELECT s.*, f.photo FROM public_reading_stories s
+  const catalogue = `SELECT s.*, f.photo, CASE WHEN s.featured THEN p.relay_issue END AS issue,
+      CASE WHEN s.featured AND p.is_pinned = 1 THEN p.relay_issue END AS spotlight
+    FROM public_reading_stories s JOIN projects p ON p.id = s.id
     LEFT JOIN public_reading_features f ON f.project_id = s.id`;
-  const summary = ({ id, title, status, available, featured, photo }) => ({
+  const summary = ({ id, title, status, available, featured, photo, issue, spotlight }) => ({
     id, title, status, available: Boolean(available), featured: Boolean(featured), sample: sampleIds.has(id),
+    ...(issue ? { issue, spotlight: Boolean(spotlight) } : {}),
     ...(photo ? { photo } : {}),
   });
   // Apply the same public-only predicate before pagination and sampling.
@@ -53,16 +56,16 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     WITH page AS (
       SELECT *, CASE WHEN @picks THEN featuredAt ELSE publishedAt END AS position
       FROM (${matching}) WHERE @picks = 0 OR featured = 1
-      ORDER BY position DESC, id LIMIT @limit OFFSET @offset
+      ORDER BY spotlight DESC, position DESC, id LIMIT @limit OFFSET @offset
     )
-    SELECT p.id, p.title, p.status, p.available, p.featured, p.photo, r.byline, COUNT(*) AS lines,
+    SELECT p.id, p.title, p.status, p.available, p.featured, p.photo, p.issue, p.spotlight, r.byline, COUNT(*) AS lines,
            MAX(CASE WHEN c.seq = 1 AND @picks THEN c.content END) AS content,
            MAX(CASE WHEN c.seq = 1 THEN substr(c.content, 1, 96) END) AS excerpt,
            MAX(CASE WHEN c.seq = 1 THEN c.ai_assisted END) AS ai
     FROM page p JOIN continuations c ON c.project_id = p.id
     JOIN public_reading_consents r ON r.project_id = p.id AND r.author_id = c.author_id
     GROUP BY p.id, c.author_id
-    ORDER BY p.position DESC, p.id, MIN(c.seq)`);
+    ORDER BY p.spotlight DESC, p.position DESC, p.id, MIN(c.seq)`);
   app.get('/wf/api/public/stories', (req, res) => {
     const page = req.query.page === undefined ? 1 : parseInteger(req.query.page);
     if (!page || page < 1 || page > 1000000) return fail(res, 400, '页码无效');
@@ -88,6 +91,18 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       story.lineCount += row.lines;
     }
     res.json({ stories, hasMore: false });
+  });
+
+  // Both decisions are necessary for a public invitation. An administrative pin
+  // alone (or an ink boost) must never publish a private or unselected story.
+  const invitation = db.prepare(`SELECT s.*, c.ai_assisted, substr(c.content,1,96) AS excerpt, r.byline
+    FROM (${catalogue}) s JOIN continuations c ON c.project_id=s.id AND c.seq=1
+    JOIN public_reading_consents r ON r.project_id = s.id AND r.author_id = c.author_id
+    WHERE s.spotlight IS NOT NULL ORDER BY s.spotlight DESC LIMIT 1`);
+  app.get('/wf/api/public/spotlight', (_req, res) => {
+    const row = invitation.get();
+    res.json({ story: row ? { ...summary(row), byline: row.byline, excerpt: row.excerpt,
+      ...(row.ai_assisted ? { ai: true } : {}) } : null });
   });
 
   // Choose a work first, so a long serial has the same chance as a short one.
@@ -163,6 +178,26 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     if (photo !== undefined && !photoKeys.has(photo)) return fail(res, 400, '请选择图库中的照片');
     const result = selectStory.immediate(req.params.id, req.user.id, featured, photo);
     if (!result) return fail(res, 404, '这篇作品目前未公开');
+    res.json(result);
+  });
+
+  const setIssue = db.transaction((id, editor, issue) => {
+    const current = db.prepare(catalogue + ' WHERE s.id = ? AND s.featured = 1').get(id);
+    if (!current) return { status: 404, error: '请先选入首页，确认仍有公开授权' };
+    if (current.issue !== issue) {
+      if (issue && db.prepare('SELECT 1 FROM projects WHERE relay_issue = ?').get(issue)) {
+        return { status: 409, error: '这一期已有作品，请先核对原来的期号' };
+      }
+      db.prepare('UPDATE projects SET relay_issue = ? WHERE id = ?').run(issue, id);
+      writeAudit(editor, 'feature_story_issue', 'project', id, { from: current.issue, issue });
+    }
+    return { issue, spotlight: Boolean(issue && db.prepare('SELECT is_pinned FROM projects WHERE id = ?').get(id).is_pinned) };
+  });
+  app.post('/wf/api/admin/featured/:id/issue', requireAdmin, writingWriteLimiter, (req, res) => {
+    const issue = req.body?.issue;
+    if (issue !== null && (!Number.isInteger(issue) || issue < 1 || issue > 9999)) return fail(res, 400, '期号应为 1 至 9999 的整数');
+    const result = setIssue.immediate(req.params.id, req.user.id, issue);
+    if (result.error) return fail(res, result.status, result.error);
     res.json(result);
   });
 

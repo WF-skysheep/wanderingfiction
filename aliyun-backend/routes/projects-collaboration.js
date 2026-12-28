@@ -175,7 +175,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       LEFT JOIN users cu ON cu.id = p.creator_id
       LEFT JOIN users wu ON wu.id = p.current_writer_id
       LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id`;
-      const rankOrder = `ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+      const rankOrder = `ORDER BY p.is_pinned DESC, CASE WHEN p.is_pinned = 1 THEN p.relay_issue END DESC, p.pinned_at ASC,
                (EXISTS(SELECT 1 FROM project_boosts b
                         WHERE b.project_id = p.id AND b.revoked_at IS NULL
                           AND b.expires_at > datetime('now', '+8 hours'))) DESC,
@@ -205,7 +205,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
         .prepare(
           `WITH paged AS (
              SELECT p.id, p.name, p.status, p.creator_id, p.current_writer_id, p.claimed_at,
-                    p.worldbook_id, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+                    p.worldbook_id, p.is_pinned, p.pinned_at, p.relay_issue, p.created_at, p.updated_at,
                     cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title
              ${selection}
            )
@@ -258,7 +258,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
          LEFT JOIN users wu ON wu.id = p.current_writer_id
          LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
          WHERE ? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0
-         ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+         ORDER BY p.is_pinned DESC, CASE WHEN p.is_pinned = 1 THEN p.relay_issue END DESC, p.pinned_at ASC,
                   (EXISTS(SELECT 1 FROM project_boosts b
                            WHERE b.project_id = p.id AND b.revoked_at IS NULL
                              AND b.expires_at > datetime('now', '+8 hours'))) DESC,

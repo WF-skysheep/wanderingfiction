@@ -226,6 +226,9 @@ async function exercise(today, admin) {
       hint.textContent.includes('验证邮件可能在垃圾箱里') && hint.textContent.includes('10 分钟'),
       prefix + ' 验证码输入处应关联垃圾箱提醒及有效期');
   }
+  check(theme() === 'paper', '首次来访沿用纸色');
+  q('#appearanceToggle').click();
+  check(theme() === 'night', '可切换到暗夜');
   q('#appearanceToggle').click();
   check(theme() === 'paper', '切换纸色');
   const account = { username: 'site_ui', password: crypto.randomUUID() };
@@ -1305,6 +1308,12 @@ async function exercise(today, admin) {
   check(visible('#savePhoto'), '更换精选配图');
   q('#savePhoto').click();
   await until(() => q('#bookFeedback').textContent.includes('更换'), '编辑保存配图');
+  await post('admin/projects/' + edition.projectId + '/pin', {});
+  check(visible('#issueForm'), '编辑可标注小红书期号');
+  q('#issueNumber').value = '1';
+  q('#issueForm button').click();
+  await until(() => q('#bookFeedback').textContent.includes('置顶') && visible('.plates em'), '书架首篇标注置顶');
+  check(q('#bookInfo').textContent.includes('小红书第 01 期'), '原刊期号可见');
   await post('auth/logout', {});
   const cover = async () => {
     await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
@@ -1352,7 +1361,8 @@ async function exercise(today, admin) {
   await until(() => q('.shelf-status').textContent.includes('没找到'), '按公开署名查找空结果');
   q('#shelfQuery').value = '等车的人';
   q('[data-filter=open]').click();
-  await until(() => visible('.plates a') && q('.plates a strong').textContent === '读到车站', '等人接笔与署名搜索叠加');
+  await until(() => visible('.plates a') && q('.plates a strong').firstChild.textContent === '读到车站' &&
+    q('.plates a strong em')?.textContent === '置顶', '等人接笔与署名搜索叠加，保留置顶标签');
   q('[data-filter=ended]').click();
   q('#shelfClear').click();
   await until(() => q('.shelf-status').textContent.includes('还没有完结篇'), '清空后保留完结筛选');
@@ -1383,6 +1393,10 @@ async function exercise(today, admin) {
   q('#enterSite').click();
   await until(() => visible('#main.hub') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest', '访客直接进入站内主页');
   check(doc().URL === location.origin + '/home.html' && !visible('#openBook'), '进站不指定作品或打开阅读器');
+  await until(() => visible('#spotlight'), '主页置顶当前公开接力');
+  check(q('#spotlight').href === new URL(publicPath, location.origin).href &&
+    q('#spotlight').textContent.includes('小红书 · 第 01 期') && q('#spotlight').nextElementSibling.classList.contains('columns'),
+    '小红书接力排在主页栏目之前且跳转到公开全文');
   await checkCommaTypeface('home.html');
   const marks = '#main [data-desk="marks"]';
   const destinations = ['shelf.html', 'things.html', 'wf.html', 'wf.html#plaza', 'studio.html?new=1',

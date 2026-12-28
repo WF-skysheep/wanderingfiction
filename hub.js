@@ -27,6 +27,45 @@
     for (const action of document.querySelectorAll('[data-signed-in]')) action.hidden = !member;
   });
 
+  const invitation = byId('spotlight');
+  const art = invitation.querySelector('img');
+  let editionRequest = 0;
+  function clearIssue() {
+    editionRequest++;
+    invitation.hidden = art.hidden = true;
+    invitation.removeAttribute('href');
+    art.removeAttribute('src');
+    for (const node of invitation.querySelectorAll('small,strong,.issue-line,.issue-go')) node.textContent = '';
+  }
+  async function showIssue() {
+    clearIssue();
+    const ticket = editionRequest;
+    try {
+      const res = await fetch(site.getApiBases()[0] + '/wf/api/public/spotlight', {
+        credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return;
+      const { story } = await res.json();
+      if (ticket !== editionRequest || !story?.spotlight) return;
+      invitation.href = './shelf.html?story=' + encodeURIComponent(story.id);
+      invitation.querySelector('small').textContent = '小红书 · 第 ' + String(story.issue).padStart(2, '0') + ' 期';
+      invitation.querySelector('strong').textContent = story.title;
+      const line = story.excerpt.split('\n').filter(Boolean).at(-1) || '';
+      invitation.querySelector('.issue-line').textContent = line + '　— ' + story.byline + (story.ai ? ' · AI 辅助开篇' : '');
+      invitation.querySelector('.issue-go').textContent = story.available ? '读完接笔 ↗' : '读故事 ↗';
+      if (story.issue === 1) {
+        art.alt = '一把钥匙，AI 插图';
+        art.onerror = () => { art.hidden = true; };
+        art.src = './photos/issue-01-key.webp?v=1';
+        art.hidden = false;
+      }
+      invitation.hidden = false;
+    } catch { /* Public navigation remains available without a featured post. */ }
+  }
+  window.addEventListener('pagehide', clearIssue);
+  window.addEventListener('pageshow', event => { if (event.persisted) showIssue(); });
+  showIssue();
+
   // An optional passage should never block navigation or stay on a restored page.
   const fragment = byId('fragment');
   const link = byId('fragmentLink');

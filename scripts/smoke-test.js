@@ -61,7 +61,7 @@ async function main() {
   const mainPages = ['home.html', 'shelf.html', 'things.html', 'wf.html', 'practice.html', 'life.html'];
   for (const fileName of mainPages) {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
-    assert.ok(html.includes('src="./site-config.js?v=comma1"'), `${fileName} 跳到正文脚本缓存号不一致`);
+    assert.ok(html.includes('src="./site-config.js?v=comma2"'), `${fileName} 跳到正文脚本缓存号不一致`);
     assert.ok(html.includes('site-assistant.css') && html.includes('src="./site-assistant.js?v=reply3"'), `${fileName} 助手页面标题脚本版本不一致`);
     assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
     assert.ok(html.includes('src="./site-notices.js?v=entry15"'), `${fileName} 账号恢复脚本缓存号不一致`);
@@ -89,21 +89,21 @@ async function main() {
     }
   }
   const coverHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
-  assert.ok(coverHtml.includes('edition.js?v=2') && coverHtml.includes('edition.css?v=2'));
+  assert.ok(coverHtml.includes('edition.js?v=3') && coverHtml.includes('edition.css?v=2'));
   assert.doesNotMatch(coverHtml, /home-header|site-account|site-assistant|site-notices|我的书房|练笔工坊|人生进度条|两碗饭|wf\.html/);
   assert.match(fs.readFileSync(path.join(siteRoot, 'edition.js'), 'utf8'), /public\/stories\?featured=1/);
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'shelf.html'), 'utf8');
   assert.ok(homeHtml.includes('href="./things.html"'), '公开书架应链接独立的无用之物征集页');
-  assert.ok(homeHtml.includes('href="./home.css?v=comma6"'), '书架样式需要有明确缓存版本');
+  assert.ok(homeHtml.includes('href="./home.css?v=comma7"'), '书架样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=64"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=77"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=78"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
-  assert.ok(homeHtml.includes('src="./home.js?v=3"'), '公开阅读与书架需明确脚本版本');
+  assert.ok(homeHtml.includes('src="./home.js?v=4"'), '公开阅读与书架需明确脚本版本');
   assert.ok(homeHtml.includes('id="openBook"') && homeHtml.includes('id="meet"') && homeHtml.includes('site-focus.js?v=2'));
   const homeStyles = fs.readFileSync(path.join(siteRoot, 'home.css'), 'utf8');
   assert.doesNotMatch(homeStyles, /\.pause::after/, '标题只渲染文字本身，避免双重逗号');
@@ -121,7 +121,7 @@ async function main() {
   const archiveHtml = fs.readFileSync(path.join(siteRoot, 'worldbook.html'), 'utf8');
   assert.ok(archiveHtml.includes('src="./worldbook.js?v=17"'), '归档页邮箱提示脚本版本不一致');
   assert.ok(archiveHtml.includes('src="./site-assistant.js?v=reply3"'), '归档页助手脚本缓存号不一致');
-  assert.ok(archiveHtml.includes('src="./site-config.js?v=comma1"'), '归档页跳到正文脚本缓存号不一致');
+  assert.ok(archiveHtml.includes('src="./site-config.js?v=comma2"'), '归档页跳到正文脚本缓存号不一致');
   assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261220-light1"'), '归档页公共页头样式缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry15"'), '归档页账号恢复脚本缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-notice-targets.js?v=1"'), '归档页缺少通知定位脚本');

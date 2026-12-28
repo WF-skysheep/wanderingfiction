@@ -146,7 +146,7 @@
     }
   }
 
-  applyAppearance(safeStorageGet(appearanceKey) || (preview ? 'paper' : 'night'));
+  applyAppearance(safeStorageGet(appearanceKey) || 'paper');
   window.addEventListener('storage', event => {
     if (event.key !== appearanceKey && event.key !== null) return;
     const incoming = normalizeTheme(event.newValue);

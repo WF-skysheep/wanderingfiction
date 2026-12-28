@@ -16,11 +16,11 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma6">
+  <link rel="stylesheet" href="./home.css?v=comma7">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
-  <script src="./site-config.js?v=comma1"></script>
+  <script src="./site-config.js?v=comma2"></script>
   <script defer src="./site-photos.js?v=1"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=2"></script>
@@ -75,6 +75,7 @@
         </div>
         <nav id="chapterLinks" aria-label="逐笔目录" hidden></nav>
         <div id="bookLines"></div>
+        <p id="relayInvite" hidden>假如手机就在你手里，你会回什么？</p>
         <footer class="book-line" id="bookEnd">
           <button type="button" id="saveBook" aria-pressed="false">收入书房</button>
           <button type="button" id="copyBook">复制链接</button>
@@ -93,6 +94,11 @@
             <button type="button" id="savePhoto" hidden>保存配图</button>
           </div>
           <div id="prints" role="group" aria-label="挑选首页照片"></div>
+          <form id="issueForm" hidden>
+            <label for="issueNumber">小红书期号</label>
+            <input id="issueNumber" type="number" min="1" max="9999" step="1" placeholder="留空移除">
+            <button type="submit">保存期号</button>
+          </form>
         </section>
         <a id="otherBook" hidden>遇见另一篇 →</a>
       </div>
@@ -134,7 +140,7 @@
     <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
   </main>
   <script defer src="./comma-shell.js?v=5"></script>
-  <script defer src="./home.js?v=3"></script>
+  <script defer src="./home.js?v=4"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>
 </html>

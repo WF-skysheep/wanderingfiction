@@ -29,6 +29,11 @@ const db = openDatabase(path.join(dataRoot, 'preview-' + port + '.db'));
 runMigrations(db);
 seed(db);
 require('./comma-preview/seed-things')(db, roles);
+const issueFile = path.join(dataRoot, 'issue-01.txt');
+if (fs.existsSync(issueFile) && fs.realpathSync(issueFile) === issueFile) {
+  const { readIssue, publishIssue } = require('./first-issue');
+  publishIssue(db, readIssue(fs.readFileSync(issueFile, 'utf8')), { preview: true, editor: roles.admin.name });
+}
 
 Object.assign(process.env, {
   NODE_ENV: 'development',
@@ -136,11 +141,12 @@ app.get('/downloads/WanderingFiction-latest.apk', (_req, res) => {
   res.download(file, { cacheControl: false });
 });
 
-// Serve only the chosen WebP copies. Never mount a directory containing
+// Serve only selected images. Never mount a directory containing
 // local databases, camera originals, outtakes or other preview material.
-for (const photo of ['angler', 'bench', 'cape', 'gate', 'window', 'cat']) {
-  app.get('/photos/' + photo + '.webp', (_, res) => {
-    const file = path.join(dataRoot, 'photos', photo + '.webp');
+for (const photo of ['angler.webp', 'bench.webp', 'cape.webp', 'gate.webp', 'window.webp', 'cat.webp',
+  'issue-01-door.webp', 'issue-01-key.webp']) {
+  app.get('/photos/' + photo, (_, res) => {
+    const file = path.join(dataRoot, 'photos', photo);
     if (!fs.existsSync(file) || fs.realpathSync(file) !== file) return res.sendStatus(404);
     res.sendFile(file, { cacheControl: false });
   });

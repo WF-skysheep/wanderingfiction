@@ -510,7 +510,7 @@ function registerWritingAdminRoutes(app, ctx) {
          WHERE @query = '' OR instr(lower(p.name), lower(@query)) > 0
             OR instr(lower(u.username), lower(@query)) > 0
             OR instr(lower(w.username), lower(@query)) > 0
-         ORDER BY p.is_pinned DESC, p.pinned_at ASC,
+         ORDER BY p.is_pinned DESC, CASE WHEN p.is_pinned = 1 THEN p.relay_issue END DESC, p.pinned_at ASC,
                   (EXISTS(SELECT 1 FROM project_boosts b
                            WHERE b.project_id = p.id AND b.revoked_at IS NULL
                              AND b.expires_at > datetime('now', '+8 hours'))) DESC,
