@@ -1,12 +1,28 @@
 /* A punctuation-only face leaves text, line-breaking classes and editing intact. */
 @font-face {
   font-family:"WF Comma";
-  src:url("./docs/brand/marks/wf-comma.woff2?v=1") format("woff2");
+  src:url("./docs/brand/marks/wf-comma.woff2?v=2") format("woff2");
   unicode-range:U+002C,U+FE10,U+FE50,U+FF0C;
   font-weight:1 1000;
   font-display:swap;
 }
-/* One silhouette, shared across the five surfaces. Keep the four ink themes' original palettes. */
+/* The font carries the SVG red in palette 0. Only the comma face switches ink. */
+@font-palette-values --wf-comma-night {
+  font-family:"WF Comma";
+  base-palette:1;
+}
+:root{--cf-comma-ink:#b53b20}
+:root:is([data-appearance="night"],[data-appearance="pine"],[data-appearance="indigo"]){
+  --cf-comma-ink:#db805e;
+  font-palette:--wf-comma-night;
+}
+/* Keep the custom themes' other accent colors. */
+.cf-comma{--cf-red:var(--cf-comma-ink)}
+.wfai-message-user .wfai-bubble{
+  color:var(--cf-ink);
+  background:color-mix(in srgb,var(--cf-comma-ink) 9%,var(--cf-paper));
+  border-color:color-mix(in srgb,var(--cf-comma-ink) 25%,var(--cf-paper));
+}
 html:root[data-appearance] {
   --cf-paper:var(--wf-bg); --cf-ink:var(--wf-text); --cf-line:var(--wf-border);
   --cf-muted:var(--wf-muted); --cf-red:var(--wf-primary-ink);

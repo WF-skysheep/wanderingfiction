@@ -306,22 +306,49 @@ async function exercise(today, admin) {
   const entries = [...doc().querySelectorAll('.banner-actions a')];
   const headline = q('#writingTitle');
   check(getComputedStyle(headline).marginBlockStart === '0px' && getComputedStyle(headline).marginBlockEnd === '0px' &&
-    getComputedStyle(headline.querySelector('span')).color === getComputedStyle(headline).color &&
+    getComputedStyle(q('.pause')).color === 'rgb(181, 59, 32)' &&
+    getComputedStyle(q('.pause')).color !== getComputedStyle(headline).color &&
     headline.querySelector('.pause').textContent === '，' && getComputedStyle(q('.pause'), '::after').content === 'none',
-  '首页标题无默认边距，使用原文同色的单枚逗号');
-  const ctx = doc().createElement('canvas').getContext('2d');
-  // Canvas uses either tight curve bounds or the Bézier control box, depending on the platform.
-  for (const [selector, punctuation, advance, tight, control] of [
-    ['.pause', '，', 1000, 281, 293], ['.prelude', ',', 278, 205, 213],
-    ['.paragraph', '﹐', 500, 225, 234], ['.paragraph', '︐', 1000, 281, 293],
+  '首页标题无默认边距，保留单枚朱砂红逗号');
+  const ctx = doc().createElement('canvas').getContext('2d', { willReadFrequently: true });
+  ctx.canvas.width = ctx.canvas.height = 1024;
+  // Include only actually painted pixels, excluding the transparent padding on COLR layers.
+  for (const [selector, punctuation, advance, width] of [
+    ['.pause', '，', 1000, 281], ['.prelude', ',', 278, 205],
+    ['.paragraph', '﹐', 500, 225], ['.paragraph', '︐', 1000, 281],
   ]) {
     const style = getComputedStyle(q(selector));
     ctx.font = style.fontWeight + ' 1000px ' + style.fontFamily;
     const box = ctx.measureText(punctuation);
-    const ink = box.actualBoundingBoxRight + box.actualBoundingBoxLeft;
-    check(Math.abs(box.width - advance) < 1 && Math.min(Math.abs(ink - tight), Math.abs(ink - control)) < 3,
-      selector + ' 实际字形或占位不匹配 ' + [box.width, ink]);
+    ctx.clearRect(0, 0, 1024, 1024);
+    ctx.fillStyle = '#0044ff';
+    ctx.fillText(punctuation, 0, 866);
+    const pixels = ctx.getImageData(0, 0, 1024, 1024).data;
+    let red = 0, left = 1024, right = -1;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] < 128) continue;
+      const x = (i / 4) % 1024;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      if (pixels[i] === 181 && pixels[i + 1] === 59 && pixels[i + 2] === 32) red++;
+    }
+    check(Math.abs(box.width - advance) < 1 && Math.abs(right - left + 1 - width) < 4,
+      selector + ' 实际字形或占位不匹配 ' + [box.width, right - left + 1]);
+    check(red > 10000, selector + ' 逗号未使用原稿朱砂红 ' + [punctuation, red]);
   }
+  const initialTheme = theme();
+  for (const key of ['night', 'pine', 'indigo', 'paper', 'celadon', 'parchment']) {
+    doc().documentElement.dataset.appearance = key;
+    const dark = ['night', 'pine', 'indigo'].includes(key);
+    const color = dark ? 'rgb(219, 128, 94)' : 'rgb(181, 59, 32)';
+    check(getComputedStyle(q('.home-brand-mark')).backgroundColor === color && getComputedStyle(q('.pause')).color === color,
+      key + ' 标识与标题逗号配色');
+    for (const selector of ['.prelude', '.paragraph', '.pause']) {
+      const palette = getComputedStyle(q(selector)).fontPalette;
+      check(palette === (dark ? '--wf-comma-night' : 'normal'), key + ' 逗号调色板 ' + [selector, palette]);
+    }
+  }
+  doc().documentElement.dataset.appearance = initialTheme;
   check(getComputedStyle(q('.banner-actions')).borderTopWidth === '1px' &&
     entries.every(link => getComputedStyle(link).borderBottomWidth === '1px'), '首页入口分隔线应实际绘制');
   check(entries.map(link => link.getAttribute('href')).join(',') === 'wf.html,practice.html,life.html', '首页保留三个直达入口');

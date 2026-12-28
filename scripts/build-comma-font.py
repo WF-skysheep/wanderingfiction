@@ -4,6 +4,7 @@
 # dependencies = ["fonttools==4.69.1", "brotli==1.2.1"]
 # ///
 """Rebuild the small webfont directly from the approved SVG. No system fonts."""
+from copy import deepcopy
 from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
@@ -27,6 +28,10 @@ GLYPHS = (
 )
 
 
+def rgba(hex_color):
+    return tuple(channel / 255 for channel in bytes.fromhex(hex_color.removeprefix("#"))) + (1.0,)
+
+
 def build():
     path, = ElementTree.parse(SOURCE).findall("{http://www.w3.org/2000/svg}path")
     names = {code: name for code, name, *_ in GLYPHS}
@@ -39,6 +44,15 @@ def build():
         chars[name] = pen.getCharString()
         metrics[name] = (width, left)
 
+    # Unmapped COLR v0 layers keep a normal outline fallback for each character.
+    layers = {}
+    for name in names.values():
+        layer = name + ".ink"
+        chars[layer] = deepcopy(chars[name])
+        metrics[layer] = metrics[name]
+        layers[name] = [(layer, 0)]
+    colors = [path.attrib["fill"], "#DB805E"]
+
     font = FontBuilder(1000, isTTF=False)
     font.setupGlyphOrder(list(chars))
     font.setupCharacterMap(names)
@@ -46,13 +60,15 @@ def build():
     font.setupHorizontalHeader(ascent=880, descent=-144, lineGap=0)
     font.setupNameTable({
         "familyName": "WF Comma", "styleName": "Regular", "fullName": "WF Comma Regular",
-        "uniqueFontIdentifier": "Wandering Fiction WF Comma 1.0",
-        "psName": "WFComma-Regular", "version": "Version 1.0",
+        "uniqueFontIdentifier": "Wandering Fiction WF Comma 1.1",
+        "psName": "WFComma-Regular", "version": "Version 1.1",
     })
     font.setupOS2(sTypoAscender=880, sTypoDescender=-144, usWinAscent=880, usWinDescent=144)
     font.setupPost()
     font.setupCFF("WFComma-Regular", {"FullName": "WF Comma Regular",
                                       "FamilyName": "WF Comma", "Weight": "Regular"}, chars, {})
+    font.setupCOLR(layers, version=0)
+    font.setupCPAL([[rgba(color)] for color in colors])
     font.font.recalcTimestamp = False
     font.font["head"].created = font.font["head"].modified = 3786912000
     font.font.flavor = "woff2"
@@ -62,6 +78,8 @@ def build():
     with TTFont(output) as result:
         assert result.getBestCmap() == names
         assert dict(result["hmtx"].metrics) == metrics
+        assert set(result["COLR"].ColorLayers) == set(names.values())
+        assert [palette[0].hex() for palette in result["CPAL"].palettes] == [c + "FF" for c in colors]
     return output.getvalue()
 
 

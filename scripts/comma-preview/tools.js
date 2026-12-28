@@ -6,7 +6,7 @@ function page(title, content) {
 <head><meta name="wf-local" content="preview">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} · 流浪小说</title>
-  <link rel="stylesheet" href="/comma-shell.css?v=2">
+  <link rel="stylesheet" href="/comma-shell.css?v=3">
   <link rel="icon" href="/docs/brand/marks/wf-comma.svg">
   <style>
     *{box-sizing:border-box}
