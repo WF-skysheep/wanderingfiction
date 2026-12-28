@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma12">
+  <link rel="stylesheet" href="./home.css?v=comma13">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
@@ -67,10 +67,7 @@
       </div>
       <p role="status" id="bookStatus"></p>
       <div id="paper" hidden>
-        <div class="book-title">
-          <h1 id="bookName" tabindex="-1"></h1>
-          <button type="button" id="trialJump" aria-controls="trialText" hidden>试写 <span aria-hidden="true">↓</span></button>
-        </div>
+        <h1 id="bookName" tabindex="-1"></h1>
         <div class="book-line credits">
           <span id="bookInfo"></span>
           <button type="button" id="bookIndex" hidden aria-expanded="false" aria-controls="chapterLinks">目录</button>
@@ -78,27 +75,6 @@
         </div>
         <nav id="chapterLinks" aria-label="逐笔目录" hidden></nav>
         <div id="bookLines"></div>
-        <section id="trial" aria-label="试写下一笔" hidden>
-          <label for="trialText" id="relayInvite" hidden>假如手机就在你手里，你会回什么？</label>
-          <div class="trial-line">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-5L17 3a2.8 2.8 0 0 1 4 4L9 19l-5 1ZM15 5l4 4M4 20h16"/></svg>
-            <textarea id="trialText" rows="1" aria-label="接着写" placeholder="在这里接着写…" maxlength="24000" autocomplete="off" spellcheck="false"></textarea>
-          </div>
-          <div id="trialTools" hidden>
-            <div class="trial-actions">
-              <span id="trialHint"></span>
-              <button type="button" id="trialNext" aria-describedby="trialHint"></button>
-            </div>
-            <div id="trialOptions" hidden>
-              <button type="button" id="trialRefresh" hidden>现在能接笔吗</button>
-              <button type="button" id="trialKeep" hidden>更新本机稿</button>
-              <button type="button" id="trialStored" hidden>查看本机稿</button>
-              <button type="button" id="trialRemove" hidden>移除本机稿</button>
-              <button type="button" id="trialLogin" hidden>我已接笔，去登录</button>
-            </div>
-            <p id="trialStatus" role="status"></p>
-          </div>
-        </section>
         <footer class="book-line" id="bookEnd">
           <button type="button" id="saveBook" aria-pressed="false">收入书房</button>
           <button type="button" id="copyBook">复制链接</button>
@@ -110,7 +86,6 @@
         <section id="relayRules" aria-label="接笔规则" hidden>
           <p id="relayLimit"></p>
           <p>草稿仅自己可见。发布后站内按用户名署名，默认允许对外公开，可取消。每一笔都获准才展示全文。</p>
-          <a id="penVisit">去作品页 →</a>
         </section>
         <section id="photoDesk" hidden aria-labelledby="photoDeskTitle">
           <div class="split">
@@ -173,9 +148,8 @@
       </nav>
     <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
   </main>
-  <script defer src="./comma-shell.js?v=8"></script>
-  <script defer src="./site-relay-trial.js?v=3"></script>
-  <script defer src="./home.js?v=11"></script>
+  <script defer src="./comma-shell.js?v=9"></script>
+  <script defer src="./home.js?v=12"></script>
   <script defer src="./site-focus.js?v=2"></script>
   <script defer src="./site-notices.js?v=entry17"></script>
 </body>

@@ -1827,7 +1827,7 @@ function bindProjectActions(pid) {
     function effectiveChoice(draft) {
       if (!draft?.content?.trim()) return null;
       if (draft.readingChoice?.approve === false) return { approve: false };
-      // An untouched trial (or an old draft) inherits this author's fixed
+      // A draft without a preference inherits this author's fixed
       // signature. A different explicitly entered pen name still conflicts.
       return { approve: true, byline: draft.readingChoice?.byline ||
         (publicByline?.readOnly ? publicByline.value : '') };
@@ -1968,13 +1968,6 @@ function bindProjectActions(pid) {
 
     function acceptAccountDraft(snapshot, cursor = null) {
       baseVersion = snapshot.version;
-      // Carry only the selection into the full editor, never a copy of the text.
-      try {
-        const key = 'wf_trial_cursor_v1:' + draftOwnerId + ':' + pid;
-        const fromTrial = JSON.parse(sessionStorage.getItem(key));
-        if (fromTrial?.version && fromTrial.version === baseVersion) cursor = fromTrial;
-        if (fromTrial) sessionStorage.removeItem(key);
-      } catch { /* Draft content is restored independently of session storage. */ }
       const next = snapshot.draft ? normalizedContinuationDraft({ ...snapshot.draft, baseVersion, cursor }) : null;
       pendingDraft = null;
       applyContinuationDraft(next);
@@ -6386,7 +6379,6 @@ async function submitAuth(event) {
     }
     const loginRes = await api('/auth/login', { method: 'POST', body: { username, password } });
     window.WF_SITE_CONFIG?.notifyAccountChange?.();
-    recordTrialLogin(loginRes?.user?.id);
     el('loginPass').value = '';
     if (loginRes?.emailBindRequired === true) {
       // 未绑定邮箱：先留在本页完成强制绑定，保留 ?next= 以便绑定后无缝回跳
@@ -6688,23 +6680,15 @@ async function showAuthPanel(registering) {
   }
 }
 // 登录、注册和邮箱绑定共用同一份站内回跳目标和提示。
-// Only a sign-in completed in this tab can attach a guest trial to an account.
-// A link or an existing login in a different tab is never enough.
-function recordTrialLogin(owner) {
-  if (!authDestination?.trialId || !owner) return;
-  try {
-    const name = 'wf_trial_login_v1';
-    const intent = JSON.parse(sessionStorage.getItem(name));
-    if (intent?.id === authDestination.trialId && !intent.owner && Date.now() - intent.at < 3600000) {
-      sessionStorage.setItem(name, JSON.stringify({ ...intent, owner }));
-    }
-  } catch { /* Login still works when storage is unavailable. */ }
-}
-
 function getAuthDestination() {
   const next = new URLSearchParams(location.search).get('next') || '';
-  const trial = /^shelf\.html\?story=([A-Za-z0-9_-]{1,128})#write$/.exec(next);
-  if (trial) return { url: './' + next, page: 'shelf.html', label: '刚才的试写', trialId: trial[1] };
+  // Old bookmarks may still carry the former public writing anchor.
+  const legacy = /^shelf\.html\?story=([A-Za-z0-9_-]{1,128})#write$/.exec(next);
+  if (legacy) {
+    const url = './wf.html?project=' + encodeURIComponent(legacy[1]) + '&from=edition';
+    try { history.replaceState(history.state, '', url); } catch { location.replace(url); }
+    return null;
+  }
   const labels = {
     'help.html': '反馈与申诉',
     'help.html#mine': '我的反馈',
@@ -6735,7 +6719,6 @@ const authDestination = getAuthDestination();
 if (authDestination) {
   const context = {
     'help.html': ['反馈与申诉', '在「我的记录」中查看处理依据或申请复核。', ''],
-    'shelf.html': ['接着写', '登录或注册后回到刚才的故事。', ''],
     'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],
     'practice.html': ['练笔工坊', '选一道题，写一段故事。', '每日三题 · 自选出题 · AI 批改'],
     'things.html': ['无用之物', '一件舍不得丢的东西。', '公开征集 · 私人草稿'],
@@ -6750,31 +6733,22 @@ if (authDestination) {
     if (link.getAttribute('href') === authDestination.page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  el('loginDestination').textContent = authDestination.trialId
-    ? '登录不会自动接笔' : '登录后返回' + authDestination.label;
-  if (authDestination.trialId) {
-    const back = document.createElement('a');
-    back.href = authDestination.url;
-    back.textContent = '返回试写';
-    el('loginDestination').append(back);
-    el('doLogin').textContent = '登录并返回试写';
-    el('doRegister').textContent = '注册并返回试写';
-  }
+  el('loginDestination').textContent = '登录后返回' + authDestination.label;
   el('loginDestination').hidden = false;
 } else {
   // Keep the URL intact across sign-in, registration and email binding.
   const entry = new URLSearchParams(location.search);
   const destination = el('loginDestination');
-  const freeRead = document.createElement('a');
-  freeRead.href = './shelf.html';
-  freeRead.textContent = '免登录读故事 →';
-  if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
-  else if (entry.get('project') && entry.get('from') === 'edition') {
-    destination.textContent = '登录后进入作品详情';
-    freeRead.href = './shelf.html?story=' + encodeURIComponent(entry.get('project'));
-    freeRead.textContent = '先读故事 →';
-  } else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
-  destination.append(freeRead);
+  if (entry.get('project') && entry.get('from') === 'edition') {
+    destination.textContent = '登录或注册后进入作品详情';
+  } else {
+    if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
+    else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
+    const freeRead = document.createElement('a');
+    freeRead.href = './shelf.html';
+    freeRead.textContent = '免登录读故事 →';
+    destination.append(freeRead);
+  }
   destination.hidden = false;
 }
 
@@ -6843,7 +6817,6 @@ el('bindEmailForm').addEventListener('submit', async (event) => {
     window.WF_SITE_CONFIG?.notifyAccountChange?.();
     if (result?.ok !== true) throw new Error('绑定结果异常，请刷新重试');
     state.emailBindRequired = false;
-    recordTrialLogin(state.user?.id);
     if (state.user) {
       state.user.emailBound = true;
       state.user.emailMasked = result?.emailMasked || null;

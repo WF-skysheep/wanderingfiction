@@ -25,9 +25,9 @@ test('练笔工作台的两种布局和批改按钮状态', async () => {
   }
 });
 
-test('摄影封面进站与阅读全文分别打开站内主页和当前故事', async () => {
+test('编辑精选保留独立的进站和活动续写入口', async () => {
   for (const text of [CORE_GUIDE, await ask('首页的进站入口在哪里？'), await ask('阅读全文和进入网站有什么区别？')]) {
-    assert.match(text, /进入网站」打开站内主页（home\.html）。.*阅读全文.*当前故事/);
+    assert.match(text, /进入网站」打开站内主页（home\.html）。.*前往续写.*作品详情.*其他精选.*公开故事/);
     assert.match(text, /「相遇」.*「公开书架」（shelf\.html）.*无用之物/);
     assert.doesNotMatch(text, /进入网站」(?:直达|打开)公开书架/);
   }
@@ -44,12 +44,12 @@ test('网站助手区分公开阅读和仅存本机的私人写作', async () =>
   assert.match(await ask('怎么选入首页精选？'), /免登录读完.*全体作者同意.*管理员.*撤回授权.*墨滴置顶不影响精选/);
   assert.match(await ask('我在哪里写私稿？'), /我的书房.*当前浏览器.*导出/);
   assert.match(await ask('怎么导出私稿？'), /章节.*完整备份.*未加密.*另存为新稿/);
-  assert.match(await ask('正好相反已经有人在写了怎么办？'), /留在本机.*我的书房.*共用设备可见.*只查笔权/);
-  assert.match(await ask('小红书第一期在哪里接笔？'), /正好相反.*直接试写.*接笔续写.*领笔/);
+  assert.match(await ask('正好相反已经有人在写了怎么办？'), /等对方交稿或让笔.*作品详情.*接力续写.*继续写作/);
+  assert.match(await ask('小红书第一期在哪里接笔？'), /正好相反.*接力续写.*领笔/);
   assert.match(await ask('小红书接力怎么参加？'), /编辑精选.*前往续写.*登录或注册.*作品大厅.*正好相反.*详情/);
   assert.match(await ask('正好相反有了新续写，开篇授权能撤回吗？'), /每一笔都获准.*更新全文.*去站内读后续.*撤回开篇授权/);
   assert.match(await ask('站内主页怎么打开 AI 助手？'), /工具与账号.*AI 助手/);
-  assert.match(await ask('注册入口在哪？'), /标题右侧.*注册.*换图.*发送验证码.*原故事.*不会自动接笔/);
+  assert.match(await ask('注册入口在哪？'), /标题右侧.*注册.*换图.*发送验证码.*作品详情.*不会自动接笔/);
   assert.match(await ask('写了一半怎么让笔？'), /存稿并让笔.*仅自己可见.*我的书房.*草稿.*取回.*只让笔/);
   assert.match(await ask('续写默认公开吗？'), /默认勾选.*可取消.*匿名.*旧段落沿用许可.*撤回授权/);
   assert.match(await ask('如何退出专注模式？'), /正文颜色.*页边标记.*退出专注/);
@@ -154,9 +154,14 @@ test('续写参考不展示评审或评论', async () => {
   assert.match(await ask('沉浸阅读怎么查看评论？'), /作品详情/);
 });
 
-test('公开全文可从首屏到文末试写', async () => {
+test('接力直达作品详情，旧稿只在本机取回', async () => {
   for (const text of [CORE_GUIDE, await ask('正好相反在哪里接着写？')]) {
-    assert.match(text, /首屏看不到输入框.*标题旁的「试写」直达文末/);
+    assert.match(text, /前往续写.*作品大厅.*正好相反.*详情/);
+    assert.doesNotMatch(text, /试写|阅读全文|先读故事|接笔续写/);
+  }
+  assert.match(await ask('试写入口在哪？'), /前往续写.*详情.*接力续写/);
+  for (const text of [CORE_GUIDE, await ask('以前的试写怎么找回？')]) {
+    assert.match(text, /原浏览器、原身份.*我的书房 → 本机.*下载.*原标签页/);
   }
 });
 

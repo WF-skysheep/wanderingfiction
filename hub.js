@@ -42,12 +42,14 @@
       if (!res.ok) return;
       const { story } = await res.json();
       if (ticket !== editionRequest || !story?.spotlight) return;
-      invitation.href = './shelf.html?story=' + encodeURIComponent(story.id);
+      const ongoing = story.status === 'in_progress';
+      const id = encodeURIComponent(story.id);
+      invitation.href = ongoing ? './wf.html?project=' + id + '&from=edition' : './shelf.html?story=' + id;
       invitation.querySelector('small').textContent = '小红书 · 第 ' + String(story.issue).padStart(2, '0') + ' 期';
       invitation.querySelector('strong').textContent = story.title;
       const line = story.excerpt.split(/\n|(?<=[。！？])/u).find(part => part.trim()) || '';
       invitation.querySelector('.issue-line').textContent = line + '　— ' + story.byline + (story.ai ? ' · AI 辅助开篇' : '');
-      invitation.querySelector('.issue-go').textContent = story.openingOnly ? '读开篇 ↗' : story.status === 'in_progress' ? '试写一笔 ↗' : '读故事 ↗';
+      invitation.querySelector('.issue-go').textContent = ongoing ? '前往续写 ↗' : story.openingOnly ? '读开篇 ↗' : '读故事 ↗';
       if (story.issue === 1) {
         art.alt = '一把钥匙，AI 插图';
         art.onerror = () => { art.hidden = true; };

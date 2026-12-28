@@ -1375,12 +1375,12 @@ async function exercise(today, admin) {
     check(q('#quote').textContent === lastSentence && q('#opening').textContent === firstSentence &&
       q('.source').textContent.includes('等车的人'), '首页原文与公开署名');
     check(q('a#enterSite[href="./home.html"]')?.textContent.includes('进入网站'), '进入网站固定指向站内主页');
-    check(q('a#readOn')?.textContent.includes('阅读全文') && q('#readOn').href === q('#leafLink').href &&
-      q('#readOn').href === new URL(publicPath, location.origin).href, '阅读与封面指向当前精选的公开作品');
+    check(!q('#readOn') && !doc().body.textContent.includes('阅读全文') && q('#leafLink').href === q('#joinRelay').href,
+      '活动图文和唯一续写按钮直达同一作品');
     check(visible('#relayNotice') && q('#relayNotice').textContent === '小红书第01期接力活动进行中' &&
       q('#joinRelay').textContent === '前往续写' &&
       q('#joinRelay').href === location.origin + '/wf.html?project=' + edition.projectId + '&from=edition',
-      '活动入口使用本期真实作品编号，与公开阅读分开');
+      '活动入口使用本期真实作品编号');
   };
   await cover();
   await until(() => visible('#print img.ready') && q('#print img').src.includes('/photos/cape.webp'), '首页显示编辑选定的图片');
@@ -1394,7 +1394,7 @@ async function exercise(today, admin) {
     check(doc().documentElement.scrollWidth <= w, w + 'px 精选无需横滚');
     check(q('#relayNotice').getBoundingClientRect().bottom <= q('#joinRelay').getBoundingClientRect().top &&
       q('#joinRelay').offsetHeight >= 44, w + 'px 活动文字在续写按钮上方');
-    for (const id of ['#enterSite', '#readOn', '#joinRelay']) {
+    for (const id of ['#enterSite', '#joinRelay']) {
       const link = q(id);
       const rect = link.getBoundingClientRect();
       check(rect.left >= 0 && rect.right <= w + 1 && rect.top >= 0 && rect.bottom <= h + 1 &&
@@ -1404,7 +1404,11 @@ async function exercise(today, admin) {
     check(img.width > 110 && img.height > 100 && (img.bottom <= quote.top || img.left >= quote.right - 1),
       w + 'px 摄影与故事不可重叠');
   }
-  q('#readOn').click();
+  q('#leafLink').click();
+  await until(() => visible('#loginForm'), '点精选图文直接到登录注册');
+  check(doc().URL.endsWith('wf.html?project=' + edition.projectId + '&from=edition') && !q('#loginDestination a') &&
+    !calls('public/stories/' + edition.projectId) && !calls('projects/' + edition.projectId), '不绕道阅读，不预先取正文');
+  await load(publicPath, '#bookLines p');
   await until(() => visible('#bookLines p') && frame.contentWindow.WF_SITE_CONFIG.currentAccount(), '访客读全文');
   check(q('#bookLines').textContent.includes('站台上') && q('#bookLines .author').textContent.includes('等车的人') &&
     !visible('#staffPick') && !visible('#photoDesk'), '访客看到全文与逐笔署名');
@@ -1414,10 +1418,10 @@ async function exercise(today, admin) {
   check(!visible('#relayRules') && visible('#takePen'), '读者可选择是否了解接力规则');
   q('#takePen').click();
   check(visible('#relayRules') && q('#relayRules').textContent.includes('用户名') &&
-    q('#relayLimit').textContent.includes('24 小时') && q('#penVisit').href.endsWith('wf.html?project=' + edition.projectId) &&
+    q('#relayLimit').textContent.includes('24 小时') && q('#visitDiscussion').href.endsWith('wf.html?project=' + edition.projectId + '&from=edition') &&
     !calls('projects/' + edition.projectId + '/claim') && doc().URL.endsWith(publicPath), '无需登录即能了解接笔规则且不领笔');
-  check(q('#penVisit').getBoundingClientRect().bottom <= frame.contentWindow.innerHeight, '规则在屏内展开');
-  q('#penVisit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  check(q('#relayRules').getBoundingClientRect().bottom <= frame.contentWindow.innerHeight, '规则在屏内展开');
+  q('#takePen').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   check(!visible('#relayRules') && doc().activeElement === q('#takePen'), '收起接笔规则，焦点回到原按钮');
   q('#shelfBack').click();
   await until(() => visible('.plates em') && !visible('#openBook'), '从精选进入的文章可回公开书架');
@@ -1456,7 +1460,7 @@ async function exercise(today, admin) {
   const bookmark = '#bookLines button[data-position="1-1"][aria-pressed=true]';
   check(visible(bookmark), '选择第二段放置红逗号');
   q('#openBook [data-focus]').click();
-  check(!visible(bookmark) && !visible('#bookEnd') && !visible('#relayInvite') &&
+  check(!visible(bookmark) && !visible('#bookEnd') && !visible('#visitDiscussion') &&
     getComputedStyle(q('#bookLines p')).fontFamily.includes('WF Comma Ink'), '专注时正文同色、页边标记与接笔工具隐去');
   q('#openBook [data-focus]').click();
   check(visible(bookmark) && visible('#takePen') && !getComputedStyle(q('#bookLines p')).fontFamily.includes('WF Comma Ink'), '退出专注恢复逗号与位置');
@@ -1474,19 +1478,19 @@ async function exercise(today, admin) {
   await fetch('/fail-once/photo', { method: 'POST' });
   await cover();
   await until(() => !visible('#print'), '图片缺失时保留文章并还原纯文字构图');
-  check(visible('#readOn'), '图片缺失时仍可读全文');
+  check(visible('#joinRelay'), '图片缺失时仍可前往续写');
   q('#enterSite').click();
   await until(() => visible('#main.hub') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest', '访客直接进入站内主页');
   check(doc().URL === location.origin + '/home.html' && !visible('#openBook'), '进站不指定作品或打开阅读器');
   await until(() => visible('#spotlight'), '主页置顶当前公开接力');
-  check(q('#spotlight').href === new URL(publicPath, location.origin).href &&
+  check(q('#spotlight').href === location.origin + '/wf.html?project=' + edition.projectId + '&from=edition' &&
     q('#spotlight').textContent.includes('小红书 · 第 01 期') && q('#spotlight').nextElementSibling.classList.contains('columns'),
-    '小红书接力排在主页栏目之前且跳转到公开全文');
+    '小红书接力排在主页栏目之前且直达作品详情');
   await checkCommaTypeface('home.html');
   check(doc().querySelectorAll('.hub-header [data-sign-in], .hub [data-sign-in]').length === 1 &&
     doc().querySelectorAll('.hub-header a[href="./"], .hub a[href="./"]').length === 1 &&
     !q('#hubAssistant') && visible('.hub .tools #assistantToggle'), '登录、编辑精选和助手各保留一个入口');
-  check(q('.issue-go').textContent.includes('试写一笔'), '未完结全文可以先试写');
+  check(q('.issue-go').textContent.includes('前往续写'), '主页和编辑精选使用同一续写入口');
   for (const [section, print] of [['create', 'angler'], ['meet', 'bench'], ['life', 'cat']]) {
     const photo = q('#' + section + ' .plate img');
     check(photo.src.endsWith('/photos/' + print + '.webp?v=1') && getComputedStyle(photo).objectFit === 'cover',
@@ -1541,7 +1545,9 @@ async function exercise(today, admin) {
   await post('auth/login', admin);
   await post('admin/projects/' + edition.projectId + '/unpin', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
-  await until(() => visible('#leaf') && visible('#readOn'), '取消置顶后仍可阅读授权精选');
+  await until(() => visible('#leaf') && visible('#leafLink[href]'), '取消置顶后仍可阅读授权精选');
+  check(q('#leafLink').href === new URL(publicPath, location.origin).href && !q('#readOn') &&
+    !visible('.edition footer'), '单篇普通精选的图文直接打开公开作品，不留空的底栏');
   check(!visible('#relayNotice') && !q('#joinRelay[href]'), '已取消置顶的期号不再招募续写');
   await post('admin/featured/' + edition.projectId + '/issue', { issue: null });
   await post('auth/logout', {});
@@ -1610,13 +1616,9 @@ async function exercise(today, admin) {
   frame.height = 568;
   await load('shelf.html?story=' + serial.projectId, '#bookIndex');
   await doc().fonts.ready;
-  await until(() => visible('#trialJump'), '长篇首屏可直达试写');
-  q('#trialJump').click();
-  check(doc().activeElement === q('#trialText') && q('#trialText').getBoundingClientRect().top < frame.height &&
-    !calls(bookRoute + '/start-writing') && !calls(bookRoute + '/draft') && !doc().URL.includes('#write'),
-    '试写入口在当前页面落笔，不查账号草稿、不登录、不接笔');
-  q('#trialText').blur();
-  frame.contentWindow.scrollTo({ top: 0, behavior: 'instant' });
+  check(!q('#trial, #trialJump, #paper textarea') && visible('#visitDiscussion') &&
+    q('#visitDiscussion').href.endsWith('wf.html?project=' + serial.projectId + '&from=edition') &&
+    !calls(bookRoute + '/start-writing') && !calls(bookRoute + '/draft'), '长文只有详情入口，不查草稿、不接笔');
   check(!q('#chapterLinks').childElementCount, '目录按需生成');
   check(visible('#bookNames'), '多人接力仍可收起署名');
   const lineAnchor = doc().createRange();
@@ -1629,7 +1631,7 @@ async function exercise(today, admin) {
   check(Math.abs(start - y()) <= 54, '单段长文换字号后保持原句在屏内');
   q('#openBook [data-focus]').click();
   await tick();
-  check(Math.abs(start - y()) <= 60 && !visible('#trialJump'), '进入专注时保持原句在屏内并收起试写入口');
+  check(Math.abs(start - y()) <= 60 && !visible('#visitDiscussion'), '进入专注时保持原句在屏内并收起续写入口');
   q('#openBook [data-focus]').click();
   await tick();
   frame.contentWindow.scrollTo({ top: 0, behavior: 'instant' });
@@ -1650,7 +1652,8 @@ async function exercise(today, admin) {
   const issuePath = 'projects/wf-xhs-01';
   const opening = async () => (await fetch('/wf/api/public/stories/wf-xhs-01')).json();
   const issue = async () => (await (await fetch('/wf/api/' + issuePath)).json()).project;
-  const trialText = '我决定把那把钥匙留在原地。';
+  const continuationText = '我决定把那把钥匙留在原地。';
+  const issueEntry = 'wf.html?project=wf-xhs-01&from=edition';
   const trialKey = 'wf_trial_v1:guest:wf-xhs-01';
   const keptKey = 'wf_trial_kept_v1:guest:wf-xhs-01';
   const joinFromCover = async () => {
@@ -1670,8 +1673,8 @@ async function exercise(today, admin) {
   // Register and finish the mandatory binding in the isolated test server.
   await joinFromCover();
   await until(() => visible('#loginForm'), '未登录先进入账号页');
-  check(visible('#showRegister') && q('#loginDestination a').href.endsWith(issueURL) && !calls(issuePath),
-    '登录前仍可回到同一篇公开故事，不读取站内正文');
+  check(visible('#showRegister') && !q('#loginDestination a') && !calls(issuePath) && doc().URL.endsWith(issueEntry) &&
+    q('#loginDestination').textContent === '登录或注册后进入作品详情', '登录去向明确，不请求正文也不绕回阅读页');
   q('#showRegister').click();
   await until(() => visible('#registerForm') && !visible('#regEmailSection'), '可以直接切换注册');
   q('#regUser').value = 'relay_reader';
@@ -1699,13 +1702,15 @@ async function exercise(today, admin) {
   await detailAfterJoin();
   check(visible('#projectDetail .js-focus-write') && !calls('messages'), '已有执笔人直接到达详情，不自动进编辑器');
   localStorage.setItem('wf_public_font', '1');
-  await load('1', '#trialText');
+  await load('1', '#visitDiscussion');
   check(doc().URL === location.origin + '/1' && !visible('.entry-notices'), '短链原址直读，不弹站内提示');
-  await until(() => visible('#trialNext') && q('#trialNext').textContent === '继续写作' &&
-    q('#bookInfo').textContent.includes('你在执笔'), '本人再次打开公开页可回到已有稿件');
-  check(!calls(issuePath + '/draft') && !calls(issuePath + '/start-writing'), '检查状态不读取账号草稿或自动领笔');
+  check(!q('#trial, #trialJump, #paper textarea') && q('#visitDiscussion').href.endsWith(issueEntry) &&
+    !calls(issuePath + '/draft') && !calls(issuePath + '/start-writing'), '短链只读，不查询私稿、展示试写或自动领笔');
+  q('#visitDiscussion').click();
+  await detailAfterJoin();
+  check(visible('#projectDetail .js-focus-write'), '本人从短链返回执笔中的详情');
   await post('auth/logout', {});
-  await load('1/?story=other&ref=xhs', '#trialText');
+  await load('1/?story=other&ref=xhs', '#visitDiscussion');
   check(doc().URL.endsWith('/1/?story=other&ref=xhs') && q('#bookLines').textContent.includes('原刊开篇') &&
     q('#shelfBack').href === location.origin + '/shelf.html' && q('.home-brand').href === location.origin + '/home.html' &&
     !calls('public/stories/other'), '尾斜杠短链不被附带参数改写，资源和返回导航正常');
@@ -1718,101 +1723,61 @@ async function exercise(today, admin) {
   for (const [w,h] of [[320,568],[360,640],[390,844]]) {
     frame.width = w;
     frame.height = h;
-    await until(() => frame.contentWindow.innerWidth === w && frame.contentWindow.innerHeight === h, '试写视口');
+    await until(() => frame.contentWindow.innerWidth === w && frame.contentWindow.innerHeight === h, '阅读视口');
     await tick();
-    const box = q('#trialText').getBoundingClientRect();
-    check(box.top + 36 <= h && !visible('#trialJump') && box.height >= 44 &&
-      doc().documentElement.scrollWidth <= w, w + ' 首期默认字号首屏能落笔且不重复显示入口，输入区底部 ' + Math.round(box.bottom));
+    const box = q('#visitDiscussion').getBoundingClientRect();
+    check(box.bottom <= h + 1 && box.height >= 44 && !q('#paper textarea') &&
+      doc().documentElement.scrollWidth <= w, w + ' 首期默认字号首屏能前往详情，按钮底部 ' + Math.round(box.bottom));
   }
   frame.width = 320;
   frame.height = 568;
-  q('#bookSize').click();
-  await until(() => visible('#trialJump'), '大字号看不到文末时提供跳转入口');
-  q('#bookSize').click();
-  q('#bookSize').click();
-  await until(() => !visible('#trialJump'), '原字号还原，首屏只留一个输入位置');
-  const heldText = '这把旧钥匙，后来去了哪里？';
-  const heldField = q('#trialText');
-  heldField.focus();
-  heldField.value = heldText;
-  heldField.dispatchEvent(new Event('input', {bubbles:true}));
-  check(!localStorage.getItem(keptKey) && q('#trialNext').textContent === '留在本机' &&
-    q('#trialHint').textContent.includes('共用者可见'), '未明确选择时不把访客试写持久化');
-  q('#trialNext').click();
-  check(JSON.parse(localStorage.getItem(keptKey)).content === heldText && !calls(issuePath + '/start-writing') &&
-    !calls(issuePath + '/draft') && q('#trialHint').textContent.includes('我的书房'), '有人执笔时访客可以先留稿，不上送、不跳登录');
-  const otherTab = { ...JSON.parse(localStorage.getItem(keptKey)), content: '另一页保存的试写。', revision: 'other-tab' };
-  localStorage.setItem(keptKey, JSON.stringify(otherTab));
-  heldField.value = '这一页仍然在改。';
-  heldField.dispatchEvent(new Event('input', { bubbles: true }));
-  q('#trialNext').click();
-  check(q('#trialStatus').textContent.includes('另一页') && heldField.value === '这一页仍然在改。' &&
-    JSON.parse(localStorage.getItem(keptKey)).content === otherTab.content, '另一页存稿后不能从原先页面直接覆盖');
-  check(q('#trialNext').disabled && visible('#trialStored'), '尚未看过另一页的本机稿时，不能连按覆盖');
-  q('#trialStored').click();
-  check(heldField.value === otherTab.content, '能看另一页留稿');
-  q('#trialTools > button').click();
-  check(heldField.value === '这一页仍然在改。', '切回本页原稿');
-  heldField.value = heldText;
-  heldField.dispatchEvent(new Event('input', { bubbles: true }));
-  q('#trialNext').click();
-  q('#trialRemove').click();
-  check(!localStorage.getItem(keptKey) && heldField.value === heldText, '移除本机稿不清除标签页内的文字');
-  q('#trialNext').click();
+  q('#visitDiscussion').click();
+  await until(() => visible('#loginForm') && doc().URL.endsWith(issueEntry), '有人执笔时仍直达本期登录注册');
+
+  // Previously saved drafts are recoverable offline only, and cannot grant a pen.
+  const guestDraft = { title: '第一份旧稿', content: '这把旧钥匙，后来去了哪里？', revision: 'guest' };
+  localStorage.setItem(keptKey, JSON.stringify(guestDraft));
+  sessionStorage.setItem(trialKey, JSON.stringify({ content: '未保存的修改', other: guestDraft }));
   await load('shelf.html', '#chance');
-  sessionStorage.removeItem(trialKey); // A new tab has no session-only trial.
   q('.cf-book').click();
-  const fromStudy = '.cf-pages a[href="./' + issueURL + '#write"]';
-  await until(() => visible(fromStudy), '书房本机页可找回访客主动保存的试写');
-  check(!q('.cf-pages').textContent.includes(heldText) && q(fromStudy).textContent.includes('试写'), '书房目录不展示试写正文');
-  q(fromStudy).click();
-  await until(() => q('#trialText')?.value === heldText && doc().activeElement === q('#trialText'), '从书房回到未接笔的文字');
-  q('#trialNext').click();
-  await until(() => q('#trialStatus').textContent.includes('还没写完'), '可再次检查笔权，不必登录');
-  check(!calls(issuePath + '/start-writing') && !calls('auth/login'), '查笔不占笔');
-  await post('auth/login', account);
-  await load(issueURL, '#trialText');
-  check(!q('#trialText').value, '从别处登录不会自动认领访客稿');
-  q('.cf-book').click();
-  check(!visible(fromStudy), '另一账号看不到访客留稿');
-  q('.cf-index .cf-close').click();
-  await post('auth/logout', {});
+  const oldCopy = '.cf-pages .cf-bookmark a';
+  await until(() => visible(oldCopy), '本机能找回以前保存的访客稿');
+  check(q('.cf-pages').textContent.includes('下载') && q('.cf-pages').textContent.includes('本标签页旧稿') &&
+    !q('.cf-pages').textContent.includes(guestDraft.content) && !q('.cf-pages a[href*="#write"]') &&
+    doc().querySelectorAll('.cf-pages a[href="#"]').length === 2, '区分标签页与持久稿，去重且目录不显示正文');
+  let blob;
+  const browser = frame.contentWindow;
+  const originalClick = browser.HTMLAnchorElement.prototype.click;
+  browser.URL.createObjectURL = value => { blob = value; return 'blob:local'; };
+  browser.HTMLAnchorElement.prototype.click = function() {
+    if (!this.download) return originalClick.call(this);
+  };
+  q(oldCopy).click();
+  check(await blob.text() === guestDraft.content && !calls(issuePath + '/draft') &&
+    !calls(issuePath + '/claim'), '本机下载逐字保留原稿，未发往作品');
+  browser.HTMLAnchorElement.prototype.click = originalClick;
+  const changedCopy = JSON.stringify({ ...guestDraft, revision: 'other-tab' });
+  localStorage.setItem(keptKey, changedCopy);
+  q('.cf-bookmark button').click();
+  check(localStorage.getItem(keptKey) === changedCopy, '原页不能移除另一页刚更新的旧稿');
+  q('.cf-bookmark button').click();
+  check(!localStorage.getItem(keptKey) && sessionStorage.getItem(trialKey), '移除本机稿不清空标签页');
+  q('.cf-bookmark button').click();
+  check(localStorage.getItem(keptKey) === changedCopy, '可撤销移除');
   await post('auth/login', admin);
+  await load(issueURL, '#visitDiscussion');
+  q('.cf-book').click();
+  check(!q('.cf-pages').textContent.includes('旧稿'), '登录后不会认领访客或其他身份的稿件');
+  q('.cf-index .cf-close').click();
   await post(issuePath + '/continue', {content:''});
+  frame.contentWindow.dispatchEvent(new Event('focus'));
+  await until(() => visible('#takePen') && q('#bookInfo').textContent.includes('等人接笔'), '交笔后重查公开状态');
   await post('auth/logout', {});
-  await load(issueURL, '#trialText');
-  check(q('#trialText').value === heldText && q('#trialNext').textContent.includes('登录') &&
-    q('#trialHint').textContent.includes('我的书房'), '交笔后仍能从访客稿继续，并准确显示保存位置');
-  q('#trialText').value = heldText + '改';
-  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
-  check(q('#trialHint').textContent.includes('改动') && q('#trialHint').textContent.includes('本标签页') &&
-    visible('#trialKeep'), '留稿后继续改字，明确哪些改动尚未写入本机书房');
-  q('#trialText').value = heldText;
-  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
-  q('#trialRemove').click();
-  q('#trialText').value = '';
-  q('#trialText').dispatchEvent(new Event('input', {bubbles:true}));
-  check(!localStorage.getItem(keptKey) && !sessionStorage.getItem(trialKey), '自建试写已从两个存储移除');
-  await load(issueURL, '#trialText');
-  check(visible('#relayInvite') && !visible('#trialTools') && !visible('#relayRules'), '小红书开篇后直接试写，不先展示规则');
-  const inputTrial = q('#trialText');
-  inputTrial.focus();
-  inputTrial.value = trialText;
-  inputTrial.setSelectionRange(4, 6);
-  inputTrial.dispatchEvent(new Event('input', { bubbles: true }));
-  check(q('#trialNext').textContent.includes('登录') && !calls(issuePath + '/start-writing') &&
-    (await opening()).available && !decodeURIComponent(doc().URL).includes(trialText), '试写不需要账号、不进 URL、不占笔');
-  await load(issueURL, '#trialNext');
-  check(q('#trialText').value === trialText && q('#trialText').selectionStart === 4, '本标签页刷新恢复试写和光标');
-  // The saved visitor copy and the resumed tab now refer to the same trial.
-  localStorage.setItem(keptKey, JSON.stringify({ ...otherTab, ...JSON.parse(sessionStorage.getItem(trialKey)), revision: 'guest-copy' }));
-  await load('1/', '#trialRemove');
-  q('#trialNext').click();
-  await until(() => visible('#loginForm') && doc().URL.includes('next='), '从试写进入登录');
-  check(!decodeURIComponent(doc().URL).includes(trialText) && q('#loginDestination').textContent.includes('不会自动接笔'),
-    '登录地址不带私人输入');
-  check(q('#doLogin').textContent.includes('返回试写') && q('#loginDestination a').href.endsWith('wf-xhs-01#write'),
-    '确认按钮与返回链接都保留这次试写');
+  for (const oldUrl of [issueURL + '#write', '1/?story=other#write', 'wf.html?next=' + encodeURIComponent(issueURL + '#write')]) {
+    await load(oldUrl, '#loginForm');
+    check(doc().URL.endsWith(issueEntry) && !q('#loginDestination a') && !calls(issuePath) &&
+      !q('#trialText') && !doc().body.textContent.includes(guestDraft.content), '旧续写链接直接回到对应的活动登录 ' + oldUrl);
+  }
   const beforeSize = [frame.width, frame.height];
   for (const [width, height] of [[320, 568], [360, 640], [390, 844], [1180, 740]]) {
     frame.width = width;
@@ -1830,41 +1795,36 @@ async function exercise(today, admin) {
   q('#loginUser').value = account.username;
   q('#loginPass').value = account.password;
   q('#loginForm').requestSubmit();
-  await until(() => visible('#trialNext') && q('#trialNext').textContent === '接笔续写', '登录回到试写');
-  check(q('#trialText').value === trialText && doc().URL.endsWith(issueURL) && !calls(issuePath + '/start-writing') &&
-    (await opening()).available && !(await issue()).currentWriterId, '登录保留试写，不自动取得笔');
-  const ownKeptKey = keptKey.replace(':guest:', ':' + frame.contentWindow.WF_SITE_CONFIG.currentAccount() + ':');
-  check(!localStorage.getItem(keptKey) && JSON.parse(localStorage.getItem(ownKeptKey))?.content === trialText,
-    '从试写主动登录后，完全匹配的访客本机稿移至本人书房');
-  q('#trialText').setSelectionRange(4,6);
-  q('#trialNext').click();
+  await detailAfterJoin();
+  check((await opening()).available && !(await issue()).currentWriterId && localStorage.getItem(keptKey) === changedCopy,
+    '旧入口登录后保持访客稿隔离，不自动领笔');
   const canEdit = () => visible('.continuation-dialog[open] .js-content') && !q('.js-content').readOnly;
-  await until(canEdit, '接笔后直接进入续写编辑器');
-  check(!localStorage.getItem(ownKeptKey) && !localStorage.getItem(keptKey), '私人草稿写入成功后清理同一份本机试写');
-  check(q('.js-content').selectionStart === 4 && q('.js-content').selectionEnd === 6, '接笔进入编辑器后恢复试写光标');
-  check(q('.js-content').value === trialText && q('.js-allow-public').checked && !q('.js-relay-byline').value &&
-    (await opening()).lines.length === 1 && !sessionStorage.getItem('wf_trial_login_v1'), '试写进私人草稿，新续写默认允许匿名公开');
+  q('#projectDetail .js-claim').click();
+  await until(canEdit, '从详情主动接笔后直接进入续写编辑器');
+  check(!q('.js-content').value && q('.js-allow-public').checked && !q('.js-relay-byline').value &&
+    (await opening()).lines.length === 1 && !sessionStorage.getItem('wf_trial_login_v1'), '空白续写默认允许匿名公开');
+  q('.js-content').value = continuationText;
+  q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
   q('.js-submit').click();
   await until(() => visible('.js-claim') && q('.js-reading-toggle')?.textContent.includes('已公开'), '发布后沿用旧授权，仍可接笔');
   const renewed = await opening();
-  check(renewed.lines.length === 2 && renewed.lines[1].content === trialText && renewed.lines[1].byline === '匿名' &&
+  check(renewed.lines.length === 2 && renewed.lines[1].content === continuationText && renewed.lines[1].byline === '匿名' &&
     renewed.spotlight && !JSON.stringify(renewed).includes(account.username), '同一链接自动更新，不泄露账号名');
-  // With an existing signature, an untouched trial has no stored preference.
-  // The read-only byline on the publish form must still match that draft.
-  await load(issueURL, '#trialText');
-  await until(() => !!frame.contentWindow.WF_SITE_CONFIG.currentAccount() && frame.contentWindow.WF_SITE_CONFIG.currentAccount() !== 'guest', '在原账号中试写');
-  q('#trialText').focus();
-  q('#trialText').value = '这回我没有换笔名。';
-  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
-  q('#trialNext').click();
-  await until(canEdit, '同一作者从公开页接笔');
+  await new Promise(resolve => { frame.onload = resolve; frame.src = '/home.html'; });
+  await until(() => visible('#spotlight'), '已登录作者也能从主页置顶栏进入作品');
+  q('#spotlight').click();
+  await detailAfterJoin();
+  q('#projectDetail .js-claim').click();
+  await until(canEdit, '同一作者从主页置顶作品进入详情后主动接笔');
+  q('.js-content').value = '这回我没有换笔名。';
+  q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
   check(q('.js-relay-byline').readOnly && q('.js-relay-byline').value === '匿名', '同篇署名不可在交稿时被覆盖');
   const localKey = 'wf_draft_' + frame.contentWindow.WF_SITE_CONFIG.currentAccount() + '_wf-xhs-01';
-  check(JSON.parse(localStorage.getItem(localKey))?.content === '这回我没有换笔名。', '账号试写已经保留本机副本');
+  check(JSON.parse(localStorage.getItem(localKey))?.content === '这回我没有换笔名。', '续写已经保留本机副本');
   q('.js-submit').click();
-  await until(() => visible('.js-claim') && q('.js-reading-toggle')?.textContent.includes('已公开'), '试写按原署名交稿');
+  await until(() => visible('.js-claim') && q('.js-reading-toggle')?.textContent.includes('已公开'), '续写按原署名交稿');
   check(!localStorage.getItem(localKey) && (await opening()).lines.length === 3,
-    '发表已沿用署名的试写后清理本机副本，不应在下一笔误报草稿冲突');
+    '发表已沿用署名的续写后清理本机副本，不应在下一笔误报草稿冲突');
   q('.js-claim').click();
   await until(canEdit, '可以再次接笔');
   check(!q('.js-content').value && q('.js-allow-public').checked && q('.js-relay-byline').value === '匿名', '沿用上一笔署名且无旧稿');
@@ -1915,13 +1875,14 @@ async function exercise(today, admin) {
     q('#readingConsent').textContent.includes('第 2、3 笔'), '有权撤回自己之前的授权，未授权的段落保持站内');
   await post('auth/logout', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
-  await until(() => visible('#readOn') && q('#readOn').textContent.includes('阅读开篇'), '封面区分开篇与全文');
-  check(visible('#joinRelay') && !calls(issuePath), '仅开篇公开时仍可通过登录去作品大厅');
-  q('#readOn').click();
-  await until(() => visible('#visitDiscussion') && q('#bookInfo').textContent.includes('开篇'), '打开保留的开篇');
+  await until(() => visible('#joinRelay'), '开篇单独获准时仍有接力入口');
+  check(!q('#readOn') && q('#leafLink').href.endsWith(issueEntry) && !calls(issuePath) &&
+    !doc().body.textContent.includes('测试续写'), '仅开篇公开时仍可通过登录去作品大厅');
+  await load(issueURL, '#visitDiscussion');
+  check(q('#bookInfo').textContent.includes('开篇'), '打开保留的开篇');
   check(q('#visitDiscussion').textContent.includes('去站内读后续') &&
-    q('#visitDiscussion').href.endsWith('wf.html?project=wf-xhs-01') && !visible('#takePen') &&
-    !visible('#relayInvite') && !visible('#trialJump') && q('#bookLines').textContent.includes('原刊开篇') &&
+    q('#visitDiscussion').href.endsWith(issueEntry) && !visible('#takePen') &&
+    !q('#paper textarea') && q('#bookLines').textContent.includes('原刊开篇') &&
     !doc().body.textContent.includes('测试续写') && !calls('projects/wf-xhs-01'), '公开页不请求或展示站内续写');
   await load('1', '#visitDiscussion');
   check(!visible('#trialText') && q('#bookLines').textContent.includes('原刊开篇') &&
@@ -1938,33 +1899,22 @@ async function exercise(today, admin) {
   await load('1/', '#bookStatus a');
   check(!q('#bookLines').textContent && !visible('#paper') && !doc().body.textContent.includes('原刊开篇'),
     '第一期撤回后短链也不残留正文');
-  sessionStorage.setItem('wf_trial_v1:guest:wf-xhs-01', JSON.stringify({ content: '尚未交出的文字。' }));
-  await load(issueURL, '#trialText');
-  check(q('#trialText').value === '尚未交出的文字。' && !visible('#trialNext') && !visible('#relayInvite') &&
-    !visible('#paper') && !q('#bookLines').textContent, '原文撤下后只能找回本标签页自己的试写');
-  localStorage.setItem(keptKey, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(trialKey)), revision:'withdrawn-copy' }));
-  await load(issueURL, '#trialRemove');
-  check(q('#trialHint').textContent.includes('我的书房') && !visible('#trialNext'), '原文撤下时仍提示真实的本机稿位置');
-  q('#trialRemove').click();
-  q('#trialText').value = '';
-  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
+  check(!q('#trialText') && !doc().body.textContent.includes(guestDraft.content), '撤回页不会展示本机文字');
+  q('.cf-book').click();
+  await until(() => visible(oldCopy), '原文撤回后仍可从书房下载自己的旧稿');
+  localStorage.removeItem(keptKey);
+  sessionStorage.removeItem(trialKey);
 
   // The reader can be in a long-lived webview while an author publishes or revokes.
-  await load('shelf.html?story=' + serial.projectId, '#trialText');
+  await load('shelf.html?story=' + serial.projectId, '#visitDiscussion');
   const returnToPage = () => frame.contentWindow.dispatchEvent(new Event('focus'));
-  q('#trialText').focus();
-  q('#trialText').value = trialText;
-  q('#trialText').dispatchEvent(new Event('input', { bubbles: true }));
   await post('auth/login', admin);
   await post(bookRoute + '/claim', {});
   await post(bookRoute + '/continue', { content: '一片雪落在手背上。', publicReading: { approve: true } });
   await post('auth/logout', {});
   returnToPage();
-  await until(() => q('#bookLines')?.textContent.includes('一片雪落在手背上。') && q('#trialNext')?.textContent === '已读新一笔',
-    '回到页面时更新全文，要求先读新一笔');
-  check(q('#trialText').value === trialText && !calls(bookRoute + '/start-writing'), '新一笔不干扰自己的试写或擅自接笔');
-  q('#trialNext').click();
-  check(q('#trialNext').textContent.includes('登录'), '读过后才允许在最新版本上接笔');
+  await until(() => q('#bookLines')?.textContent.includes('一片雪落在手背上。'), '回到页面时更新已获准的全文');
+  check(!q('#trialText') && !calls(bookRoute + '/start-writing') && !calls(bookRoute + '/claim'), '新一笔不会擅自接笔');
   q('#bookIndex').click();
   q('#openBook [data-focus]').click();
   check(q('#chapterLinks').textContent.includes('一片雪') && doc().documentElement.dataset.wfFocus, '撤回前有目录和专注模式');
@@ -1973,9 +1923,9 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   doc().dispatchEvent(new Event('visibilitychange'));
   await until(() => visible('#bookStatus a') && !visible('#paper'), '当前页面恢复时重新核对授权');
-  check(q('#trialText').value === trialText && !visible('#trialNext') && !doc().documentElement.dataset.wfFocus &&
+  check(!q('#visitDiscussion[href]') && !doc().documentElement.dataset.wfFocus &&
     !q('#bookLines').textContent && !q('#chapterLinks').textContent && !q('#bookName').textContent &&
-    !doc().body.textContent.includes('一片雪') && !doc().title.includes('长段落'), '撤销时清除正文、目录、标题和专注，只留下自己的试写');
+    !doc().body.textContent.includes('一片雪') && !doc().title.includes('长段落'), '撤销时清除正文、目录、标题和专注');
 
   // All support submissions stay inside the disposable test database.
   await load('help.html', '#login');

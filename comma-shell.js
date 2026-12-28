@@ -121,9 +121,20 @@
     const position = site.safeStorageGet('wf_public_position_v1:' + owner + ':' + item.id);
     const mark = /^(\d+)-(\d+)$/.exec(position);
     const caption = mark ? '第 ' + mark[1] + ' 笔 · 第 ' + (Number(mark[2]) + 1) + ' 段' : '本机收藏';
+    const link = shelfRow(item.title, caption, mark ? '续读' : '阅读', './shelf.html?story=' + encodeURIComponent(item.id));
+    return removableRow(link, '收藏', current, restore => {
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      const rest = saved.filter(book => book?.id !== item.id);
+      if (restore) rest.unshift({ id: item.id, title: item.title });
+      localStorage.setItem(key, JSON.stringify(rest));
+      window.dispatchEvent(new Event('wf-bookmarks-changed'));
+    });
+  }
+
+  function removableRow(link, label, current, change) {
     const row = document.createElement('div');
     row.className = 'cf-bookmark';
-    const link = shelfRow(item.title, caption, mark ? '续读' : '阅读', './shelf.html?story=' + encodeURIComponent(item.id));
+    const title = link.querySelector('strong').textContent;
     const action = document.createElement('button');
     action.type = 'button';
     const hint = document.createElement('span');
@@ -131,20 +142,15 @@
     function toggle(removed) {
       link.hidden = removed;
       hint.hidden = !removed;
-      hint.textContent = removed ? '已移出收藏' : '';
+      hint.textContent = removed ? '已移出' + label : '';
       action.textContent = removed ? '撤销' : '移除';
-      action.setAttribute('aria-label', (removed ? '撤销移除' : '移出收藏') + '《' + item.title + '》');
+      action.setAttribute('aria-label', (removed ? '撤销移除' : '移出' + label) + '《' + title + '》');
     }
     toggle(false);
     action.onclick = () => {
       if (!current() || !dialog.open) return;
       try {
-        const saved = JSON.parse(localStorage.getItem(key) || '[]');
-        const rest = saved.filter(book => book?.id !== item.id);
-        if (link.hidden) rest.unshift({ id: item.id, title: item.title });
-        localStorage.setItem(key, JSON.stringify(rest));
-        toggle(!link.hidden);
-        window.dispatchEvent(new Event('wf-bookmarks-changed'));
+        if (change(link.hidden) !== false) toggle(!link.hidden);
       } catch {
         hint.hidden = false;
         hint.textContent = '本机未能保存';
@@ -171,26 +177,56 @@
       } catch { return []; }
     });
   }
-  // These are explicit local saves. Do not read session-only trials, display
-  // prose in the index, or send a visitor's copy to a signed-in account.
-  function keptTrials(owner) {
-    const prefix = 'wf_trial_kept_v1:' + owner + ':';
+  // Old browser drafts are for local recovery only. Never move them between
+  // owners, display their text in the index, or post them to a project.
+  function oldDrafts(owner, current) {
     const items = [];
-    try {
-      for (const name of Object.keys(localStorage)) {
-        if (!name.startsWith(prefix)) continue;
-        const id = name.slice(prefix.length);
+    function collect(storage, prefix, persistent) {
+      for (const key of Object.keys(storage)) {
+        if (!key.startsWith(prefix)) continue;
+        const id = key.slice(prefix.length);
         if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) continue;
         try {
-          const item = JSON.parse(localStorage.getItem(name));
-          if (typeof item?.content === 'string' && item.content.trim()) items.push({ ...item, id });
+          const raw = storage.getItem(key);
+          // A tab could hold several versions of the same draft.
+          for (let draft = JSON.parse(raw); draft; draft = draft.other) {
+            const { content, title } = draft;
+            if (typeof content !== 'string' || !content.trim() ||
+                items.some(item => item.id === id && item.content === content)) continue;
+            items.push({ id, title, content, persistent, storage, key, raw });
+          }
         } catch { /* Continue with other intact drafts. */ }
       }
-    } catch { /* Browser storage is disabled. */ }
-    return items.sort((a, b) => b.savedAt - a.savedAt).map(draft => {
-      const words = draft.content.replace(/\s+/g, '').length;
-      return shelfRow(draft.title || '本机试写', '试写 · ' + words.toLocaleString('zh-CN') + ' 字',
-        '接着写', './shelf.html?story=' + encodeURIComponent(draft.id) + '#write');
+    }
+    try { collect(localStorage, 'wf_trial_kept_v1:' + owner + ':', true); } catch { /* disabled */ }
+    try { collect(sessionStorage, 'wf_trial_v1:' + owner + ':', false); } catch { /* disabled */ }
+    return items.map(({ id, title, content, persistent, storage, key, raw }) => {
+      const words = content.replace(/\s+/g, '').length;
+      const label = persistent ? '本机旧稿' : '本标签页旧稿';
+      const name = title || items.find(item => item.id === id && item.title)?.title || '未命名';
+      const link = shelfRow(name, label + ' · ' + words.toLocaleString('zh-CN') + ' 字', '下载', '#');
+      link.onclick = event => {
+        event.preventDefault();
+        if (!current() || !dialog.open) return;
+        try {
+          if (storage.getItem(key) !== raw) return showList('local');
+          const file = document.createElement('a');
+          file.download = name + '-旧稿.txt';
+          file.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
+          file.click();
+          setTimeout(() => URL.revokeObjectURL(file.href), 1000);
+        } catch { link.querySelector('small').textContent = '未能下载，请重试'; }
+      };
+      if (!persistent) return link;
+      return removableRow(link, '本机', current, restore => {
+        // A stale tab must not overwrite or remove a newer saved copy.
+        if (storage.getItem(key) !== (restore ? null : raw)) {
+          showList('local');
+          return false;
+        }
+        if (restore) storage.setItem(key, raw);
+        else storage.removeItem(key);
+      });
     });
   }
 
@@ -206,7 +242,7 @@
     if (kind === 'local' || kind === 'marks') {
       const local = kind === 'local';
       const key = (local ? 'wf_studio_index_v1:' : 'wf_public_shelf_v1:') + owner;
-      const rows = local ? keptTrials(owner) : [];
+      const rows = local ? oldDrafts(owner, current) : [];
       try {
         const entries = JSON.parse(site.safeStorageGet(key) || '[]');
         for (const item of entries) {

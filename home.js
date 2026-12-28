@@ -11,7 +11,15 @@
   const firstIssue = root.dataset.commaPreview ? 'preview-xhs-01' : 'wf-xhs-01';
   const currentId = () => /^\/1\/?$/.test(location.pathname)
     ? firstIssue : new URL(location.href).searchParams.get('story');
+  const validId = id => !!id && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+  const detailUrl = id => './wf.html?project=' + encodeURIComponent(id) + '&from=edition';
+  function forwardWritingLink(id) {
+    if (location.hash !== '#write' || !validId(id)) return false;
+    location.replace(new URL(detailUrl(id), document.baseURI));
+    return true;
+  }
   let bookId = currentId();
+  if (forwardWritingLink(bookId)) return;
   const reader = byId('openBook');
   const focusButton = reader.querySelector('[data-focus]');
   const catalogue = byId('catalogue');
@@ -29,7 +37,7 @@
     node.textContent = value;
     return node;
   };
-  const stateLabel = item => item.openingOnly ? '开篇' : item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : item.mine ? '你在执笔' : '有人在写';
+  const stateLabel = item => item.openingOnly ? '开篇' : item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '有人在写';
   const issueLabel = item => item.issue ? '小红书第 ' + String(item.issue).padStart(2, '0') + ' 期' : '';
   const query = byId('shelfQuery');
   const clearQuery = byId('shelfClear');
@@ -228,7 +236,7 @@
   };
   function changeView() {
     const id = currentId();
-    if (id === bookId) return;
+    if (forwardWritingLink(id) || id === bookId) return;
     clearView();
     bookId = id;
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -495,18 +503,15 @@
   function showRules(story) {
     expand(take, false);
     take.hidden = !!story.openingOnly || !story.available || !story.relay;
-    const destination = 'wf.html?project=' + encodeURIComponent(story.id);
     const discussion = byId('visitDiscussion');
-    discussion.hidden = !take.hidden;
-    if (take.hidden) {
-      discussion.textContent = story.openingOnly ? '去站内读后续 →' : '站内讨论 →';
-      discussion.href = destination;
-      return;
-    }
+    const ongoing = story.status === 'in_progress';
+    discussion.hidden = false;
+    discussion.textContent = story.openingOnly ? '去站内读后续 →' : ongoing ? '前往续写 →' : '站内讨论 →';
+    discussion.href = detailUrl(story.id);
+    if (take.hidden) return;
     const { timeoutHours, limit } = story.relay;
     byId('relayLimit').textContent = '登录后主动接笔，每次一人，限 ' +
       limit.toLocaleString('zh-CN') + ' 字（不计空白）。' + timeoutHours + ' 小时未同步会让笔，已同步的草稿保留。';
-    byId('penVisit').href = destination;
   }
   function buildIndex(nav) {
     const current = lines.querySelector('[aria-pressed=true]')?.dataset.position.split('-')[0];
@@ -529,35 +534,11 @@
       nav.append(jump);
     }
   }
-  const trialJump = byId('trialJump');
-  const trialField = byId('trialText');
-  function placeTrialLink() {
-    // Only one writing invitation on the first screen. Check the page
-    // position, independent of any paragraph the reader scrolled to.
-    trialJump.hidden = !activeStory?.trialVersion || !trialField.getClientRects().length ||
-      trialField.getBoundingClientRect().top + scrollY + 44 <= innerHeight;
-  }
-  if (typeof ResizeObserver === 'function') new ResizeObserver(placeTrialLink).observe(byId('paper'));
-  window.addEventListener('resize', placeTrialLink);
-  trialJump.onclick = () => {
-    if (!activeStory?.trialVersion || !trialField.getClientRects().length) return;
-    trialField.focus({ preventScroll: true });
-    byId('trial').scrollIntoView({ block: 'center', behavior: 'instant' });
-  };
   function updateCredits(story) {
     byId('bookInfo').textContent = [issueLabel(story), story.sample ? '本机样篇' : '', stateLabel(story),
       story.lines.length > 1 ? story.lines.length + ' 笔' : ''].filter(Boolean).join(' · ');
     reader.classList.toggle('first-issue', story.issue === 1 && story.lines.length === 1);
-    byId('relayInvite').hidden = !reader.classList.contains('first-issue') || !!story.openingOnly;
   }
-  window.addEventListener('wf-pen-state', ({ detail }) => {
-    if (!activeStory || activeStory.id !== detail?.id || activeStory.openingOnly) return;
-    if (activeStory.available === (detail.state === 'open') && !!activeStory.mine === (detail.state === 'mine')) return;
-    activeStory.available = detail.state === 'open';
-    activeStory.mine = detail.state === 'mine';
-    updateCredits(activeStory);
-    showRules(activeStory);
-  });
   function readPage(story) {
     activeStory = story;
     setType();
@@ -605,15 +586,11 @@
     if (story.nextId) byId('otherBook').href = storyUrl(story.nextId);
     byId('paper').hidden = false;
     restorePosition();
-    window.WF_RELAY_TRIAL?.open(story);
-    placeTrialLink();
   }
-  // Clear the previous public text and every generated excerpt before fetching
-  // a changed edition. Keep only the reader's own trial, even without storage.
+  // Remove the superseded public text, including generated excerpts and the title.
   function retireEdition() {
     if (reader.classList.contains('wf-focused')) focusButton.click();
     clearBook();
-    window.WF_RELAY_TRIAL?.open({ id: bookId, unavailable: true });
   }
   let resumeTimer;
   function onResume() {
@@ -621,18 +598,12 @@
     if (document.hidden || !activeStory) return;
     resumeTimer = setTimeout(() => {
       if (!activeStory || document.hidden) return;
-      if (activeStory.trialVersion && window.WF_RELAY_TRIAL) window.WF_RELAY_TRIAL.checkPen(true);
-      else refresh(false, true);
+      refresh(false, true);
     }, 90);
   }
   document.addEventListener('visibilitychange', onResume);
   window.addEventListener('focus', onResume);
   window.addEventListener('online', onResume);
-  window.addEventListener('wf-edition-check', ({ detail }) => {
-    if (!activeStory || activeStory.id !== detail?.id) return;
-    retireEdition();
-    refresh();
-  });
   async function refresh(navigated = false, background = false) {
     const ticket = ++run;
     catalogue.hidden = bookId !== null;
@@ -642,18 +613,27 @@
       return;
     }
     reader.hidden = false;
-    if (!bookId || !/^[A-Za-z0-9_-]{1,128}$/.test(bookId)) {
+    if (!validId(bookId)) {
       byId('bookStatus').textContent = '故事链接无效。';
       return;
     }
     if (!background) byId('bookStatus').textContent = '正在翻开故事…';
     try {
-      const result = await publicRead('/' + encodeURIComponent(bookId) + '?next=1&trial=1');
+      const result = await publicRead('/' + encodeURIComponent(bookId) + '?next=1');
       if (ticket !== run || result.id !== bookId) return;
       if (background && activeStory) {
         if (activeStory.title === result.title && activeStory.openingOnly === result.openingOnly &&
             activeStory.issue === result.issue && activeStory.status === result.status &&
-            JSON.stringify(activeStory.lines) === JSON.stringify(result.lines)) return;
+            JSON.stringify(activeStory.lines) === JSON.stringify(result.lines)) {
+          // A change of writer should not move the reader or reset the paragraph marker.
+          if (activeStory.available !== result.available) {
+            activeStory.available = result.available;
+            activeStory.relay = result.relay;
+            updateCredits(activeStory);
+            showRules(activeStory);
+          }
+          return;
+        }
         retireEdition();
       }
       readPage(result);
@@ -666,8 +646,6 @@
         const visit = make('a', '去站内查看 →');
         visit.href = 'wf.html?project=' + encodeURIComponent(bookId);
         byId('bookStatus').append(visit);
-        // If the edition changed during sign-in, return only this reader's own local trial.
-        window.WF_RELAY_TRIAL?.open({ id: bookId, unavailable: true });
       } else {
         const retry = make('button', '重试');
         retry.onclick = () => refresh();
@@ -676,7 +654,6 @@
     }
   }
   function clearView() {
-    window.WF_RELAY_TRIAL?.close();
     run++;
     shelfPass++;
     reader.hidden = catalogue.hidden = true;
@@ -687,13 +664,12 @@
   }
   function clearBook() {
     document.title = '公开书架 · 流浪小说';
-    byId('paper').hidden = trialJump.hidden = true;
+    byId('paper').hidden = true;
     focusButton.hidden = byId('bookSize').hidden = true;
     byId('chapterLinks').replaceChildren();
     byId('bookInfo').textContent = '';
     byId('bookStatus').textContent = '';
     byId('visitDiscussion').removeAttribute('href');
-    byId('penVisit').removeAttribute('href');
     byId('otherBook').removeAttribute('href');
     byId('bookLines').replaceChildren();
     byId('bookName').textContent = '';

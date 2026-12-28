@@ -12,7 +12,6 @@
   const state = $('editionState');
   const folio = document.querySelector('.folio');
   const storyLink = $('leafLink');
-  const read = $('readOn');
   const relay = $('joinRelay');
   const relayNotice = $('relayNotice');
   const prev = $('prev');
@@ -100,11 +99,8 @@
     }
     leaf.dataset.fit = text.length <= 14 ? 'short' : text.length <= 25 ? 'regular' : 'long';
     illustrate(item.photo, item.issue);
-    const url = './shelf.html?story=' + encodeURIComponent(item.id);
-    storyLink.href = read.href = url;
     const activeRelay = showRelay(item);
-    read.firstChild.textContent = item.openingOnly ? '阅读开篇 ' :
-      !activeRelay && item.issue && item.available ? '读完，接着写 ' : '阅读全文 ';
+    storyLink.href = activeRelay ? relay.href : './shelf.html?story=' + encodeURIComponent(item.id);
     leaf.querySelector('.source').hidden = false;
     $('storyTitle').textContent = '《' + item.title + '》';
     leaf.querySelector('.source span').textContent = [item.issue && !activeRelay ? '小红书 · 第 ' + nr(item.issue) + ' 期' : '',
@@ -112,8 +108,9 @@
       item.sample ? '本机样篇' : ''].filter(Boolean).join('　·　');
     folio.textContent = nr(pos + 1) + ' / ' + nr(picks.length) + (more ? '+' : '');
     state.hidden = true;
-    leaf.hidden = footer.hidden = false;
+    leaf.hidden = false;
     $('browse').hidden = picks.length < 2 && !more;
+    footer.hidden = !activeRelay && $('browse').hidden;
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       leaf.animate?.([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 220 });
     }
@@ -122,7 +119,6 @@
     showRelay(null);
     state.hidden = footer.hidden = $('opening').hidden = leaf.querySelector('.source').hidden = true;
     storyLink.removeAttribute('href');
-    read.removeAttribute('href');
     $('quote').textContent = '待续';
     leaf.dataset.fit = 'short';
     illustrate('cape');
@@ -176,7 +172,6 @@
   next.onclick = () => turn(1);
   $('enterSite').addEventListener('click', remember);
   relay.addEventListener('click', remember);
-  read.addEventListener('click', remember);
   storyLink.addEventListener('click', event => {
     if (getSelection()?.toString()) event.preventDefault();
     else remember();
@@ -203,7 +198,6 @@
     showRelay(null);
     leaf.hidden = footer.hidden = state.hidden = true;
     storyLink.removeAttribute('href');
-    read.removeAttribute('href');
     waiting = more = false;
     origin = null;
     picks = [];
