@@ -1,6 +1,8 @@
 # WanderingFiction
 
-[WF 品牌构建路径 · v1.0](./docs/brand/wf-roadmap-v1.md) · [品牌纲领 · 讨论稿 v0.1](./docs/brand/wf-charter-v0.1.md) · [纲领 PDF 阅读版](./output/pdf/wf-charter-v0.1.pdf) · [视觉共识 · v1.0](./docs/brand/wf-visual-principles-v1.md)
+[WF 品牌构建路径 · v1.0](./docs/brand/wf-roadmap-v1.md) · [品牌纲领 · 讨论稿 v0.1](./docs/brand/wf-charter-v0.1.md) · [纲领 PDF 阅读版](./output/pdf/wf-charter-v0.1.pdf)
+
+[视觉共识 · v1.1](./docs/brand/wf-visual-principles-v1.md) · [红逗号与街头大字 · 四页印样](./output/pdf/type-specimens-v0.4.pdf) · [交互总览 · 下载后打开](./output/html/wf-comma-in-print-v0.4.html)
 
 WF 以流浪小说为核心，给每个人留下用自己的方式理解和使用 WF 的空间。
 
