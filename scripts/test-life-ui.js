@@ -194,7 +194,7 @@ async function runBrowser(width, today, withComma) {
     input(name, '书房切换测试');
     for (const tab of ['goals', 'day']) {
       click('.home-tools .cf-jump');
-      click('.cf-index[open] a[href="life.html#' + tab + '"]');
+      click('.cf-index[open] .cf-map:not([hidden]) a[href="life.html#' + tab + '"]');
       await until(() => q('#tab-' + tab)?.getAttribute('aria-selected') === 'true', '书房入口未切换到 ' + tab);
       check(frame.contentDocument === doc && !q('.cf-index').open, '切换分区时意外重载或书房未关闭');
     }

@@ -296,6 +296,47 @@
     loadPage();
   }
 
+  // 只记住这台设备上已确认账号的选择。未读状态仍由消息中心管理。
+  const modes = ['dot', 'off', 'popup'];
+  const labels = { dot: '仅红点', off: '已关闭', popup: '进站弹窗' };
+  const preference = document.createElement('button');
+  preference.id = 'noticePreference';
+  preference.type = 'button';
+  preference.hidden = true;
+  document.querySelector('#accountMenu #btnProfile')?.after(preference);
+  let modeKey = null;
+  let mode = 'dot';
+  const nextMode = () => modes[(modes.indexOf(mode) + 1) % modes.length];
+
+  function applyMode(value) {
+    mode = modes.includes(value) ? value : 'dot';
+    document.documentElement.dataset.noticeMode = mode;
+    const dot = document.getElementById('msgDot');
+    if (dot) dot.hidden = mode === 'off';
+    if (mode !== 'popup' && dialog.open) dialog.close();
+    const next = nextMode();
+    preference.textContent = '提醒 · ' + labels[mode];
+    preference.title = '本机消息提醒，点击' + (next === 'off' ? '关闭提醒' : '切换到' + labels[next]);
+    preference.setAttribute('aria-label', preference.textContent + '，' + preference.title);
+  }
+  function syncMode(me) {
+    const id = window.WF_SITE_CONFIG?.currentAccount?.();
+    const key = me.loggedIn && !me.emailBindRequired && id && id !== 'guest' ? 'wf_notice_mode:' + id : null;
+    preference.hidden = !key;
+    if (key !== modeKey) {
+      modeKey = key;
+      applyMode(key && safeStorageGet(key));
+    }
+  }
+  preference.onclick = () => {
+    if (!modeKey || guard.open || modeKey !== 'wf_notice_mode:' + window.WF_SITE_CONFIG?.currentAccount?.()) return;
+    applyMode(nextMode());
+    try { localStorage.setItem(modeKey, mode); } catch { preference.title = '浏览器未保存此选择，仅本页生效'; }
+  };
+  window.addEventListener('storage', event => {
+    if (modeKey && (event.key === modeKey || event.key === null)) applyMode(safeStorageGet(modeKey));
+  });
+
   async function check(session, quiet = false) {
     const id = ++generation;
     let me = session;
@@ -305,10 +346,14 @@
       if (!session && !verifyAccount(me)) return;
       overviewFailed = false;
       if (isHome) {
-        // 首页没有自己的账号客户端，这里顺带同步会话与跨设备主题，不额外发起请求。
+        // 公开书架复用这里的会话与跨设备主题，不额外发起请求。
         window.WF_SITE_CONFIG?.announceSession?.(me);
+        window.dispatchEvent(new CustomEvent('wf-shelf-session', {
+          detail: !!(me.loggedIn && !me.emailBindRequired && me.user?.role === 'admin'),
+        }));
         renderOverview(me.loggedIn && !me.emailBindRequired ? me.overview : null);
       }
+      syncMode(me);
       // 未绑定邮箱的用户会被业务门禁 403 拦下，这里直接静默，避免触发 /wf/api/messages
       if (!me.loggedIn || me.emailBindRequired) { dialog.close(); return; }
       // A link in the unread list should land on the story. Leave the unread
@@ -321,9 +366,13 @@
           try { history.replaceState(history.state, '', url); } catch { /* Restricted frames. */ }
           return;
         }
+        if (['openOpening', 'read', 'resume'].some(key => url.searchParams.get(key) === '1')) return;
       }
-      if (!me.unreadCount) { dialog.close(); return; }
-      // Refreshing the home summary should preserve an open list's page and scroll position.
+      if (!me.unreadCount || mode !== 'popup') { dialog.close(); return; }
+      if (guard.open || document.querySelector('dialog[open]:not(.entry-notices)')) return;
+      const params = new URLSearchParams(location.search);
+      if ((isHome && params.has('story')) || (document.body.dataset.wfPage === 'worldbook' && params.has('book'))) return;
+      // 书架刷新时保留未读消息的页码和滚动位置。
       if (!quiet || (dialog.open && me.unreadCount !== noticeTotal)) showUnread(me.unreadCount);
     } catch {
       if (id !== generation) return;

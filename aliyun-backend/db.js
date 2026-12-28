@@ -71,6 +71,14 @@ function runMigrations(db) {
   ensureEmailAuthTables(db);
   ensurePracticeAndPerksTables(db);
   ensureOperationalIndexes(db);
+  // Older published openings do not carry reliable source metadata. Keep them unknown.
+  if (!db.prepare('PRAGMA table_info(continuations)').all().some(c => c.name === 'ai_assisted')) {
+    db.exec('ALTER TABLE continuations ADD COLUMN ai_assisted INTEGER CHECK (ai_assisted IN (0, 1))');
+  }
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '004_public_reading.sql'), 'utf8'));
+  if (!db.prepare('PRAGMA table_info(public_reading_features)').all().some(c => c.name === 'photo')) {
+    db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '005_featured_photo.sql'), 'utf8'));
+  }
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`

@@ -32,7 +32,7 @@ def rgba(hex_color):
     return tuple(channel / 255 for channel in bytes.fromhex(hex_color.removeprefix("#"))) + (1.0,)
 
 
-def build():
+def build(color=True):
     path, = ElementTree.parse(SOURCE).findall("{http://www.w3.org/2000/svg}path")
     names = {code: name for code, name, *_ in GLYPHS}
     chars = {".notdef": T2CharStringPen(500, None).getCharString()}
@@ -46,11 +46,12 @@ def build():
 
     # Unmapped COLR v0 layers keep a normal outline fallback for each character.
     layers = {}
-    for name in names.values():
-        layer = name + ".ink"
-        chars[layer] = deepcopy(chars[name])
-        metrics[layer] = metrics[name]
-        layers[name] = [(layer, 0)]
+    if color:
+        for name in names.values():
+            layer = name + ".ink"
+            chars[layer] = deepcopy(chars[name])
+            metrics[layer] = metrics[name]
+            layers[name] = [(layer, 0)]
     colors = [path.attrib["fill"], "#DB805E"]
 
     font = FontBuilder(1000, isTTF=False)
@@ -58,17 +59,19 @@ def build():
     font.setupCharacterMap(names)
     font.setupHorizontalMetrics(metrics)
     font.setupHorizontalHeader(ascent=880, descent=-144, lineGap=0)
+    family = "WF Comma" if color else "WF Comma Ink"
     font.setupNameTable({
-        "familyName": "WF Comma", "styleName": "Regular", "fullName": "WF Comma Regular",
-        "uniqueFontIdentifier": "Wandering Fiction WF Comma 1.1",
-        "psName": "WFComma-Regular", "version": "Version 1.1",
+        "familyName": family, "styleName": "Regular", "fullName": family + " Regular",
+        "uniqueFontIdentifier": "Wandering Fiction " + family + " 1.1",
+        "psName": family.replace(" ", "") + "-Regular", "version": "Version 1.1",
     })
     font.setupOS2(sTypoAscender=880, sTypoDescender=-144, usWinAscent=880, usWinDescent=144)
     font.setupPost()
-    font.setupCFF("WFComma-Regular", {"FullName": "WF Comma Regular",
-                                      "FamilyName": "WF Comma", "Weight": "Regular"}, chars, {})
-    font.setupCOLR(layers, version=0)
-    font.setupCPAL([[rgba(color)] for color in colors])
+    font.setupCFF(family.replace(" ", "") + "-Regular", {"FullName": family + " Regular",
+                                      "FamilyName": family, "Weight": "Regular"}, chars, {})
+    if color:
+        font.setupCOLR(layers, version=0)
+        font.setupCPAL([[rgba(color)] for color in colors])
     font.font.recalcTimestamp = False
     font.font["head"].created = font.font["head"].modified = 3786912000
     font.font.flavor = "woff2"
@@ -78,11 +81,13 @@ def build():
     with TTFont(output) as result:
         assert result.getBestCmap() == names
         assert dict(result["hmtx"].metrics) == metrics
-        assert set(result["COLR"].ColorLayers) == set(names.values())
-        assert [palette[0].hex() for palette in result["CPAL"].palettes] == [c + "FF" for c in colors]
+        if color:
+            assert set(result["COLR"].ColorLayers) == set(names.values())
+            assert [palette[0].hex() for palette in result["CPAL"].palettes] == [c + "FF" for c in colors]
     return output.getvalue()
 
 
 if __name__ == "__main__":
     OUTPUT.write_bytes(build())
+    (MARKS / "wf-comma-ink.woff2").write_bytes(build(color=False))
     print(f"{OUTPUT.name}: {OUTPUT.stat().st_size} bytes")

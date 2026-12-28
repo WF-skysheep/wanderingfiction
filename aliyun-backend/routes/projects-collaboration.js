@@ -1,3 +1,4 @@
+const { readingPermission } = require('./public-reading');
 const { v4: uuidv4, v5: uuidv5 } = require('uuid');
 const {
   MAX_PROJECT_NAME_LENGTH,
@@ -72,6 +73,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       authorNamecard: describeNamecardPerk(line.author_namecard_key),
       giftSummary: giftSummary || { totalCount: 0, totalInk: 0, items: [] },
       content: line.content,
+      ...(line.ai_assisted ? { ai: true } : {}),
       seq: line.seq,
       revisionCount: Number(line.revision_count || 0),
       revisedAt: line.revised_at || '',
@@ -277,7 +279,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       const projectIds = projects.map((project) => project.id);
       const placeholders = projectIds.map(() => '?').join(', ');
       allLines = db.prepare(
-          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at,
+          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
                 u.username AS author_name,
                 CASE
@@ -416,7 +418,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
 
     const continuations = db
       .prepare(
-          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at,
+          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
                 u.username AS author_name,
                 CASE
@@ -468,6 +470,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       giftSummaries,
     });
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
+    payload.publicReading = readingPermission(db, project, continuations, req.user.id);
     payload.hasMyContinuationDraft = Boolean(project.my_draft);
     if (req.user.id === project.creator_id || req.user.role === 'admin') payload.lockVersion = project.lock_version;
     const legacyWorldbook = getProjectLegacyWorldbookNote(project);

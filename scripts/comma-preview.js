@@ -14,7 +14,7 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const { createApp } = require('../aliyun-backend/wf-app');
 const { openDatabase, runMigrations } = require('../aliyun-backend/db');
 const { nowIso, plusDays } = require('../aliyun-backend/wf-shared');
-const { seed, roles } = require('./comma-preview/seed');
+const { seed, roles, sampleStoryIds } = require('./comma-preview/seed');
 const { previewPage, missingDownload } = require('./comma-preview/tools');
 
 const port = Number(process.argv[2] ?? 48637);
@@ -103,19 +103,16 @@ function switchRole(req, res, role) {
   return true;
 }
 
-const pages = new Set(['/index.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const pages = new Set(['/index.html', '/shelf.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
   const browser = previous || randomUUID();
   req.cookies = { wf_sid: req.cookies[sidCookie] };
   const cookie = res.cookie.bind(res);
   res.cookie = (key, ...args) => cookie(key === 'wf_sid' ? sidCookie : key, ...args);
-  if (!previous && (req.path === '/' || pages.has(req.path) || req.path === '/__preview' || req.path === '/wf/api/auth/email/send-code')) {
+  if (!previous && ((pages.has(req.path) && req.path !== '/index.html') || req.path === '/__preview' || req.path === '/wf/api/auth/email/send-code')) {
     res.cookie(browserCookie, browser, { ...localCookie, maxAge: 30 * 86400000 });
-    // The browser marker survives logout. Reloading therefore keeps the login form open.
-    if (req.method === 'GET' && !req.cookies.wf_sid && (req.path === '/' || pages.has(req.path))) {
-      switchRole(req, res, 'writer');
-    }
+    // A first visit is a real guest session. Switch to a sample author only by choice.
   }
   browserContext.run(browser, next);
 });
@@ -130,7 +127,7 @@ app.post('/__preview', express.urlencoded({ extended: false, limit: '1kb' }), (r
   const role = req.body.role;
   if (typeof role !== 'string' || (role !== 'guest' && !Object.hasOwn(roles, role))) return res.sendStatus(400);
   if (!switchRole(req, res, role)) return res.status(410).send('这个本机账号已经删除，请返回选择其他账号。');
-  res.redirect(303, role === 'guest' ? '/wf.html' : '/');
+  res.redirect(303, '/shelf.html');
 });
 app.get('/downloads/WanderingFiction-latest.apk', (_req, res) => {
   const file = path.join(dataRoot, 'WanderingFiction-latest.apk');
@@ -138,17 +135,26 @@ app.get('/downloads/WanderingFiction-latest.apk', (_req, res) => {
   res.download(file, { cacheControl: false });
 });
 
+// Serve only the chosen WebP copies. Never mount a directory containing
+// local databases, camera originals, outtakes or other preview material.
+for (const photo of ['angler', 'bench', 'cape', 'gate', 'window', 'cat']) {
+  app.get('/photos/' + photo + '.webp', (_, res) => {
+    const file = path.join(dataRoot, 'photos', photo + '.webp');
+    if (!fs.existsSync(file) || fs.realpathSync(file) !== file) return res.sendStatus(404);
+    res.sendFile(file, { cacheControl: false });
+  });
+}
 // Do not expose scripts/, work/, backend files, .git, backups or other project folders.
 const staticAssets = new Set([
-  'home', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'home', 'edition', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
-  '/site-account.js', '/site-config.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
+  '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
   '/site-novel-tabs.js', '/site-practice-drafts.js', '/site-practice-ledger.js', '/site-tabs.js',
   '/site-workspace.js', '/site-motion.css', '/site-tokens.css', '/site-ui.css', '/site-writing.css',
   '/school-of-athens-bg-1366.webp', '/school-of-athens-bg-mobile.webp', '/school-of-athens-bg-mobile.jpg',
   '/school-of-athens-bg.jpg', '/school-of-athens-home.jpg', '/school-of-athens-home-mobile.jpg',
-  '/docs/brand/marks/wf-comma.woff2', '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
+  '/docs/brand/marks/wf-comma-ink.woff2', '/docs/brand/marks/wf-book-seal.svg', '/docs/brand/marks/wf-comma.woff2', '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
   ...['rail', 'door', 'note', 'place', 'bowl', 'comb'].map(name => '/docs/brand/covers/' + name + '.svg'),
 ]));
 app.get('*', (req, res, next) => {
@@ -163,7 +169,7 @@ app.get('*', (req, res, next) => {
   res.send(html);
 });
 app.use(createApp({
-  db, siteRoot, aiProvider, emailProvider,
+  db, siteRoot, sampleStoryIds, aiProvider, emailProvider,
   requireRegisterEmail: true,
   requireEmailBinding: true,
   maxRegistrationsPerIp24h: 20,

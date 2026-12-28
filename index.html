@@ -1,111 +1,45 @@
 <!doctype html>
 <html lang="zh-CN" data-appearance="paper">
 <head>
-  <meta charset="UTF-8">
-  <link rel="stylesheet" href="./scroll-hint.css?v=2">
-  <script defer src="./scroll-hint.js?v=2"></script>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>流浪小说 · Wandering Fiction</title>
-  <meta name="description" content="在流浪小说写新故事、和他人接力续写，去练笔工坊练习写作，或用人生进度条安排今天的清单和长期目标。">
+  <meta name="description" content="流浪小说编辑精选，读一篇由不同的人接笔写成的故事。">
   <meta name="theme-color" content="#fbf9f3">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="流浪小说 · Wandering Fiction">
-  <meta property="og:description" content="接力续写小说，每天练笔，记录清单与目标的进展。">
+  <link rel="icon" href="./docs/brand/marks/wf-comma.svg?v=1" type="image/svg+xml">
   <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
-  <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
-  <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
-  <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma3">
-  <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
-  <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
-  <link rel="stylesheet" href="./comma-shell.css?v=3">
+  <link rel="stylesheet" href="./comma-shell.css?v=4">
+  <link rel="stylesheet" href="./edition.css?v=1">
   <script src="./site-config.js?v=comma1"></script>
-  <script defer src="./site-assistant.js?v=reply3"></script>
-  <script defer src="./site-account.js?v=1"></script>
-  <script defer src="./site-notice-targets.js?v=1"></script>
-  <script defer src="./site-notices.js?v=entry14"></script>
+  <script defer src="./site-photos.js?v=1"></script>
+  <script defer src="./edition.js?v=1"></script>
 </head>
-<body data-wf-page="home">
-  <a class="skip-link" href="#main">跳到正文</a>
-  <header class="home-header">
-    <a class="home-brand" href="./" title="流浪小说首页" aria-label="流浪小说首页">
-      <span class="home-brand-mark cf-comma" aria-hidden="true"></span>
-    </a>
-    <nav class="home-nav" aria-label="主导航">
-      <a href="wf.html">流浪小说</a>
-      <a class="cf-plaza" href="wf.html#plaza">接力广场</a>
-      <a href="practice.html">练笔工坊</a>
-      <a href="life.html">人生进度条</a>
-    </nav>
-    <div class="home-tools">
-      <button class="cf-book" type="button" aria-haspopup="dialog">我的书房</button>
-      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
-        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
-        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
-      </button>
-      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
-        AI 助手
-      </button>
-      <button class="cf-jump" type="button" aria-label="全部入口" title="全部入口" aria-haspopup="dialog"><svg width="20" height="18" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 6h18M1 12h18"/></svg></button>
-      <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
-        <span>下载安卓版</span>
-      </a>
-    </div>
-  </header>
-
-  <main class="home-main" id="main">
-    <section class="front writing-banner" aria-label="两碗饭" data-chapter="1">
-      <a id="cfResume" hidden></a>
-      <article data-part="1">
-        <p class="prelude">他们站在门口，<span>郑重地拥抱了对方。</span></p>
-        <h1 id="writingTitle">他们约定<span class="pause">，</span><br>这辈子就<br class="narrow-break">见到这里了。</h1>
-      </article>
-      <article data-part="2" hidden>
-        <p class="prelude has-pause"><span class="cf-comma" aria-hidden="true"></span>十分钟后，他又敲响了房门。</p>
-        <h2>他忘记拿<br class="narrow-break">电饭锅了。</h2>
-      </article>
-      <article class="ending" data-part="3" hidden>
-        <p>她打开锅盖，<span>里面还剩下两碗饭。</span></p>
-        <p>于是他们又坐下来，<span>一起吃了最后一顿晚饭。</span></p>
-        <p class="has-pause"><span class="cf-comma" aria-hidden="true"></span>吃完，他把锅带走了。</p>
-      </article>
-      <article class="short-story" data-part="4" hidden>
-        <h2>两碗饭</h2>
-        <div class="byline"><small>WF 样篇　·　三笔</small><button type="button" id="fontStep">字号 · 中</button></div>
-        <button type="button" class="paragraph" aria-pressed="true"><span class="cf-comma" aria-hidden="true"></span>他们站在门口，郑重地拥抱了对方。他们约定，这辈子就见到这里了。</button>
-        <button type="button" class="paragraph" aria-pressed="false"><span class="cf-comma" aria-hidden="true"></span>十分钟后，他又敲响了房门。他忘记拿电饭锅了。</button>
-        <button type="button" class="paragraph" aria-pressed="false"><span class="cf-comma" aria-hidden="true"></span>她打开锅盖，里面还剩下两碗饭。于是他们又坐下来，一起吃了最后一顿晚饭。吃完，他把锅带走了。</button>
-      </article>
-      <footer class="turn">
-        <button type="button" id="fullStory" aria-label="两碗饭，读全文">两碗饭 <small>WF 样篇</small></button>
-        <button type="button" id="turnBack" hidden aria-label="上一笔"><svg class="cf-arrow" aria-hidden="true"><use href="#cfArrow"/></svg></button>
-        <button type="button" id="turnForward"><span>下一笔</span><svg class="cf-arrow" aria-hidden="true"><use href="#cfArrow"/></svg></button>
-        <a id="meetStory" hidden href="wf.html#plaza">遇见另一篇<svg class="cf-arrow" aria-hidden="true"><use href="#cfArrow"/></svg></a>
-      </footer>
-      <span class="visually-hidden" aria-live="polite" id="storyLocation"></span>
-    </section>
-    <div class="home-tail">
-      <section class="samples" aria-labelledby="cfStories" hidden>
-        <div class="split"><h2 id="cfStories">等人接笔</h2><a href="wf.html#plaza">接力广场<svg class="cf-arrow" aria-hidden="true"><use href="#cfArrow"/></svg></a></div>
-        <div class="plates">
-          <a href="wf.html?project=preview-train"><img src="./docs/brand/covers/rail.svg?v=1" width="320" height="155" alt=""><strong>沿线停靠</strong><small>列车的终点站已经拆了。</small></a>
-          <a href="wf.html?project=preview-key"><img src="./docs/brand/covers/door.svg?v=1" width="320" height="155" alt=""><strong>无用之物</strong><small>一把钥匙，等来了一扇门。</small></a>
-          <a href="wf.html?project=preview-music"><img src="./docs/brand/covers/note.svg?v=1" width="320" height="155" alt=""><strong>第五小节</strong><small>隔壁又有人练琴了。</small></a>
+<body data-wf-page="edition">
+  <main id="main" class="edition">
+    <header><i class="cf-comma" aria-hidden="true"></i><span>流浪小说　·　编辑精选</span><span class="folio" aria-hidden="true"></span></header>
+    <p id="editionState" role="status">正在翻开故事…</p>
+    <article id="leaf" hidden aria-live="polite" aria-atomic="true">
+      <a id="leafLink">
+        <div class="passage">
+          <p id="opening"></p>
+          <h1 id="quote"></h1>
+          <div class="source"><strong></strong><span></span></div>
         </div>
-      </section>
-      <nav class="banner-actions" aria-label="今天">
-        <a class="home-button" href="wf.html"><strong>流浪小说</strong><small id="homeWriting">发起故事，或接力续写</small></a>
-        <a class="home-button" href="practice.html"><strong>练笔工坊</strong><small id="homePractice">每日练笔与 AI 批改</small></a>
-        <a class="home-button" href="life.html"><strong>人生进度条</strong><small id="homeTasks">清单、目标与复盘</small></a>
-      </nav>
-      <footer class="split colophon"><small><b>WF</b> Wandering Fiction</small><a href="wf.html?openOpening=1">写个开头<svg class="cf-arrow" aria-hidden="true"><use href="#cfArrow"/></svg></a></footer>
-    </div>
-    <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
+        <figure id="print" hidden>
+          <div class="frame"></div>
+          <figcaption></figcaption>
+        </figure>
+      </a>
+    </article>
+    <footer hidden>
+      <a id="readOn" href="shelf.html">读下去 <svg width="37" height="16" viewBox="0 0 37 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M0 8h35m-7-7 7 7-7 7"/></svg></a>
+      <div id="browse">
+        <button type="button" id="prev" aria-label="上一篇">←</button>
+        <button type="button" id="next" aria-label="下一篇">下一篇 <span aria-hidden="true">→</span></button>
+      </div>
+    </footer>
+    <noscript><a href="./shelf.html">公开书架</a></noscript>
   </main>
-  <script defer src="./comma-shell.js?v=1"></script>
-  <script defer src="./home.js?v=1"></script>
 </body>
 </html>

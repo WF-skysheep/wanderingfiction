@@ -1,0 +1,311 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { test } = require('node:test');
+const Database = require('better-sqlite3');
+const { runMigrations } = require('../aliyun-backend/db');
+const { createApp } = require('../aliyun-backend/wf-app');
+const { seed, sampleStoryIds } = require('./comma-preview/seed');
+
+test('公开书架只展示每位作者同意的当前版本，私有数据始终留在工作区', async t => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  runMigrations(db);
+  const server = createApp({
+    db, aiProvider: { name: 'test' }, requireEmailBinding: false, requireRegisterEmail: false,
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    db.close();
+  });
+  const base = 'http://127.0.0.1:' + server.address().port + '/wf/api';
+  async function request(path, cookie, body, status = 200) {
+    const response = await fetch(base + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { ...(cookie && { cookie }), ...(body && { 'Content-Type': 'application/json' }) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await response.json();
+    assert.equal(response.status, status, path + ' ' + JSON.stringify(data));
+    if (path.startsWith('/public/')) assert.equal(response.headers.get('cache-control'), 'no-store');
+    if (path === '/auth/login') return response.headers.get('set-cookie').split(';')[0];
+    return data;
+  }
+  const login = async username => {
+    const fields = { username, password: 'OnlyInTest123' };
+    await request('/auth/register', null, fields);
+    return request('/auth/login', null, fields);
+  };
+  const a = await login('first_writer');
+  const b = await login('next_writer');
+  const visitor = await login('only_reader');
+  const admin = await login('editor');
+  db.prepare("UPDATE users SET role = 'admin' WHERE username = 'editor'").run();
+  const openingText = '在屋里，静静等着，远处传来了敲门声。';
+  const second = '她在数，究竟是第二声、第三声，还是第一声的回音。';
+  const { projectId: id } = await request('/projects', a, { name: '门口', openingMode: 'manual', openingText });
+  const path = '/projects/' + id;
+  const access = async who => (await request(path, who)).project.publicReading;
+  const stories = '/public/stories';
+  const publicPath = stories + '/' + id;
+  const picks = stories + '?featured=1';
+  const feature = (actor, featured, status = 200) => request('/admin/featured/' + id, actor, { featured }, status);
+  const grant = async (who, byline, version, status = 200) =>
+    request(path + '/public-reading', who, { approve: true, byline, version }, status);
+  const empty = async () => {
+    assert.deepEqual(await request(stories), { stories: [], hasMore: false });
+    assert.deepEqual(await request(picks), { stories: [], hasMore: false });
+    await request(publicPath, null, null, 404);
+  };
+
+  await empty();
+  await request(path, null, null, 401);
+  await request(stories + '?page=-1', null, null, 400);
+  await request(stories + '?featured=yes', null, null, 400);
+  await feature(null, true, 401);
+  await feature(a, true, 403);
+  await feature(admin, true, 404);
+  await feature(admin, '1', 400);
+  assert.equal(await access(visitor), null);
+  const first = await access(a);
+  assert.equal(first.total, 1);
+  assert.equal(first.agreed, 0);
+  await grant(null, '甲', first.version, 401);
+  await grant(visitor, '甲', first.version, 403);
+  await grant(a, '  ', first.version, 400);
+  await grant(a, '换\n行', first.version, 400);
+  await grant(a, '新'.repeat(25), first.version, 400);
+  await grant(a, '甲', undefined, 409);
+  await request(path + '/public-reading', a, { approve: 'yes' }, 400);
+  assert.equal((await grant(a, '门内', first.version)).published, true);
+  assert.equal((await grant(a, '门内', first.version)).agreed, 1);
+  await grant(a, '意外修改', first.version, 409);
+  await feature(admin, true);
+  assert.equal((await request(publicPath)).featured, true);
+  runMigrations(db);
+  await request(path + '/claim', b, {});
+  assert.equal((await request(publicPath)).available, false);
+  assert.equal((await request(stories)).stories[0].available, false);
+  await request(path + '/draft', b, { content: '这句还没有决定公开。' });
+  const held = await request(publicPath);
+  assert.equal(held.lines[0].byline, '门内', '领取续写权不改变正文');
+  assert.equal(held.lines.length, 1);
+  assert.doesNotMatch(JSON.stringify(held), /这句还没有决定公开|next_writer/);
+  assert.doesNotMatch(JSON.stringify(await request(stories)), /这句还没有决定公开|next_writer/);
+  await request(path + '/continue', b, { content: second });
+  await empty();
+  await grant(a, '门内', first.version, 409);
+
+  const current = await access(b);
+  assert.equal(current.total, 2);
+  assert.equal(current.agreed, 0);
+  assert.equal((await grant(b, '门外', current.version)).published, false);
+  assert.equal((await access(a)).byline, '', '不返回其他作者的署名选择');
+  await empty();
+  await grant(a, '门内', current.version);
+  assert.deepEqual(await request(stories), { stories: [{
+    id, title: '门口', status: 'in_progress', available: true, sample: false, featured: false, excerpt: openingText,
+    authorCount: 2, lineCount: 2, bylines: ['门内', '门外'],
+  }], hasMore: false });
+  const visible = await request(publicPath);
+  assert.deepEqual(Object.keys(visible).sort(), ['available', 'featured', 'id', 'lines', 'sample', 'status', 'title']);
+  for (const line of visible.lines) assert.deepEqual(Object.keys(line).sort(), ['byline', 'content', 'createdAt', 'seq']);
+  assert.deepEqual(visible.lines.map(line => [line.byline, line.content]), [['门内', openingText], ['门外', second]]);
+  assert.doesNotMatch(JSON.stringify(visible), /first_writer|next_writer|only_reader/);
+
+  // Editorial placement does not inherit from a paid/pinned placement or vice versa.
+  db.prepare(`INSERT INTO project_boosts
+    (id, project_id, booster_id, tier_key, cost_ink, started_at, expires_at, created_at)
+    SELECT 'test-boost', ?, id, 'boost_24h', 200, '2020-01-01 00:00:00', '2099-01-01 00:00:00',
+           '2020-01-01 00:00:00' FROM users WHERE username = 'first_writer'`).run(id);
+  assert.deepEqual(await request(picks), { stories: [], hasMore: false });
+  await request('/admin/projects/' + id + '/pin', admin, {});
+  assert.deepEqual(await request(picks), { stories: [], hasMore: false });
+  await feature(a, true, 403);
+  assert.deepEqual(await feature(admin, true), { featured: true });
+  assert.deepEqual(await feature(admin, true), { featured: true });
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action = 'feature_story' AND target_id = ?")
+    .get(id).n, 2, '重复设置不增加相同版本的审计记录');
+  assert.equal((await request(picks)).stories[0].content, openingText);
+  assert.equal((await request(stories)).stories[0].featured, true);
+  const changePhoto = (photo, status = 200) =>
+    request('/admin/featured/' + id, admin, { featured: true, photo }, status);
+  for (const value of ['', null, 1, ['cat'], 'cat.jpg', '../gate', 'https://example.invalid/']) {
+    await changePhoto(value, 400);
+  }
+  assert.equal((await request(publicPath)).photo, undefined);
+  // A different timestamp ensures this check detects changes even in the same second.
+  db.prepare("UPDATE public_reading_features SET selected_at = '2021-02-01 00:00:00' WHERE project_id = ?").run(id);
+  const readSelection = () => db.prepare('SELECT selected_by, selected_at FROM public_reading_features WHERE project_id = ?').get(id);
+  const before = readSelection();
+  assert.deepEqual(await changePhoto('gate'), { featured: true, photo: 'gate' });
+  assert.equal((await request(picks)).stories[0].photo, 'gate');
+  assert.equal((await request(publicPath)).photo, 'gate');
+  assert.deepEqual(await feature(admin, true), { featured: true, photo: 'gate' }, '旧界面重复选入，保留配图');
+  await changePhoto('cat');
+  await changePhoto('cat');
+  assert.deepEqual(readSelection(), before, '换图保留精选次序与原编辑');
+  assert.equal((await request(publicPath)).photo, 'cat');
+  assert.equal((await request(stories)).stories[0].photo, 'cat');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_logs WHERE action = 'feature_story_photo' AND target_id = ?")
+    .get(id).n, 2);
+  assert.equal((await request(publicPath)).featured, true);
+  await request('/admin/projects/' + id + '/unpin', admin, {});
+  assert.equal((await request(publicPath)).featured, true);
+  assert.deepEqual(await feature(admin, false), { featured: false });
+  assert.equal((await request(publicPath)).featured, false);
+  assert.equal(db.prepare("SELECT cost_ink FROM project_boosts WHERE id = 'test-boost'").get().cost_ink, 200);
+  assert.equal((await request(publicPath)).photo, undefined, '撤销精选同时取消配图');
+  await changePhoto('angler');
+  assert.equal((await request(publicPath)).photo, 'angler', '首次精选也可指定配图');
+  await request(path + '/public-reading', b, { approve: false });
+  await empty();
+  await grant(b, '门外', current.version);
+  assert.equal((await request(publicPath)).lines.length, 2);
+  assert.equal((await request(publicPath)).featured, false, '撤回后再次授权不能直接恢复精选');
+  await feature(admin, true);
+  db.prepare('UPDATE continuations SET content = ? WHERE project_id = ? AND seq = 2').run('改稿后。', id);
+  await empty();
+  assert.equal((await access(a)).agreed, 0);
+  await grant(b, '门外', current.version, 409);
+  const edited = await access(a);
+  await grant(a, '门内', edited.version);
+  await grant(b, '门外', edited.version);
+  assert.equal((await request(publicPath)).featured, false, '改稿后再次授权不能直接恢复精选');
+  db.prepare('UPDATE projects SET name = ? WHERE id = ?').run('新标题', id);
+  await empty();
+  assert.equal((await access(a)).agreed, 0);
+  const renamed = await access(a);
+  await grant(a, '门内', renamed.version);
+  await grant(b, '门外', renamed.version);
+  db.prepare('UPDATE users SET deleted_at = ? WHERE username = ?').run(new Date().toISOString(), 'next_writer');
+  await empty();
+  assert.equal((await access(a)).eligible, false);
+  db.prepare('UPDATE users SET deleted_at = NULL WHERE username = ?').run('next_writer');
+  assert.equal((await access(a)).eligible, true);
+  assert.equal((await access(a)).agreed, 1, '旧同意不会随账号恢复自动生效');
+  await empty();
+  db.prepare('DELETE FROM continuations WHERE project_id = ? AND seq = 2').run(id);
+  assert.equal((await access(a)).agreed, 0);
+  await empty();
+
+  const ai = await request('/projects', a, { name: '番外', openingMode: 'ai', openingText, aiRequirement: '私人提示词' });
+  const aiPath = '/projects/' + ai.projectId;
+  const { project } = await request(aiPath, a);
+  assert.equal(project.continuations[0].ai, true);
+  await request(aiPath + '/public-reading', a, { approve: true, byline: '开篇人', version: project.publicReading.version });
+  const aiVisible = await request(stories + '/' + ai.projectId);
+  assert.equal(aiVisible.lines[0].ai, true);
+  assert.doesNotMatch(JSON.stringify(aiVisible), /私人提示词|first_writer/);
+  assert.equal((await request(stories)).stories[0].ai, true);
+  db.prepare('UPDATE continuations SET ai_assisted = NULL WHERE project_id = ?').run(ai.projectId);
+  await empty();
+});
+
+test('预览样篇只初始化一次，旧库改稿及撤回决定不被覆盖，分页以整部作品为单位', async t => {
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  runMigrations(db);
+  seed(db);
+  const server = createApp({ db, sampleStoryIds, aiProvider: { name: 'test' } }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    db.close();
+  });
+  const base = 'http://127.0.0.1:' + server.address().port + '/wf/api/public/stories';
+  const read = async (suffix = '') => {
+    const response = await fetch(base + suffix);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const shelf = await read();
+  assert.equal(shelf.stories.length, 6);
+  const picks = await read('?featured=1');
+  assert.deepEqual(picks.stories.map(story => [story.title, story.photo]), [
+    ['沿线停靠', 'cape'], ['无用之物', 'gate'], ['两碗饭', 'bench'],
+    ['理发', 'angler'], ['第五小节', 'window'], ['验房', 'cat'],
+  ]);
+  assert.equal(picks.stories.every(story => story.featured && story.sample && story.content), true);
+  assert.equal(picks.stories[0].content, (await read('/preview-train')).lines[0].content);
+  db.exec("DELETE FROM public_reading_features WHERE project_id = 'preview-key'");
+  seed(db);
+  assert.equal((await read('?featured=1')).stories.length, 5, '重启不恢复编辑已撤销的精选');
+  assert.ok(shelf.stories.every(story => story.sample && story.lineCount === 3));
+  assert.equal((await read('/preview-bowls')).photo, 'bench');
+  assert.equal(shelf.stories.find(story => story.id === 'preview-comb').available, false);
+  const key = shelf.stories.find(story => story.id === 'preview-key');
+  assert.equal(key.authorCount, 2);
+  assert.deepEqual(key.bylines, ['远站台', '白榆']);
+  const visible = await read('/preview-train');
+  assert.equal(visible.sample, true);
+  assert.deepEqual(visible.lines.map(line => line.byline), ['白榆', '编辑室', '远站台']);
+  assert.doesNotMatch(JSON.stringify(visible), /preview-writer|售票员的视角|站台上等候的人/);
+
+  // Re-create a pre-upgrade demo with edits and a renamed story.
+  db.exec(`DELETE FROM public_reading_consents;
+    DELETE FROM schema_migrations WHERE key IN ('demo-public-shelf-v1', 'demo-featured-photos-v1');
+    UPDATE continuations SET content = '已有用户修改' WHERE id = 'preview-key-3';
+    UPDATE projects SET name = '改名' WHERE id = 'preview-train';`);
+  seed(db);
+  assert.equal((await read()).stories.length, 4);
+  assert.deepEqual((await read('?featured=1')).stories.map(item => item.id), ['preview-bowls', 'preview-comb', 'preview-music', 'preview-flat']);
+  db.exec("DELETE FROM public_reading_consents WHERE project_id = 'preview-music' AND author_id = 'preview-writer'");
+  runMigrations(db);
+  seed(db);
+  const after = await read();
+  assert.equal(after.stories.length, 3);
+  for (const id of ['preview-key', 'preview-train', 'preview-music']) {
+    assert.equal((await fetch(base + '/' + id)).status, 404);
+  }
+  assert.equal(db.prepare("SELECT content FROM continuations WHERE id = 'preview-key-3'").get().content, '已有用户修改');
+  for (let i = 0; i < 20; i++) {
+    const id = 'fresh-' + i;
+    const author = 'preview-writer';
+    const at = '2020-01-01 04:30:00';
+    db.prepare('INSERT INTO projects (id, name, creator_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, '短篇', author, at, at);
+    db.prepare('INSERT INTO continuations (id, project_id, author_id, content, seq, created_at) VALUES (?, ?, ?, ?, 1, ?)')
+      .run(id + '-1', id, author, '壹'.repeat(120), at);
+    db.prepare('INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at) VALUES (?, ?, ?, ?)')
+      .run(id, author, '落款', at);
+  }
+  const first = await read('?page=1');
+  const second = await read('?page=2');
+  assert.equal(first.stories.length, 20);
+  assert.equal(first.hasMore, true);
+  assert.equal(second.stories.length, 3);
+  assert.equal(second.hasMore, false);
+  const all = first.stories.concat(second.stories);
+  assert.equal(new Set(all.map(story => story.id)).size, 23);
+  assert.equal(all.filter(story => !story.sample && story.excerpt.length === 96).length, 20);
+});
+
+test('旧 004 库仅为仍精选的原样篇补图，保留顺序、撤下、撤权与后续换图', t => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  db.pragma('foreign_keys = ON');
+  runMigrations(db);
+  seed(db);
+  db.exec(`DELETE FROM schema_migrations WHERE key = 'demo-featured-photos-v1';
+    DELETE FROM public_reading_consents WHERE project_id = 'preview-bowls';
+    DELETE FROM public_reading_features WHERE project_id IN ('preview-music', 'preview-flat');
+    DELETE FROM public_reading_features WHERE project_id = 'preview-key';
+    DELETE FROM public_reading_consents WHERE project_id = 'preview-comb' AND author_id = 'preview-writer';
+    ALTER TABLE public_reading_features DROP COLUMN photo;`);
+  const grants = () => db.prepare('SELECT * FROM public_reading_consents ORDER BY project_id, author_id').all();
+  const remaining = grants();
+  const feature = db.prepare('SELECT selected_at FROM public_reading_features WHERE project_id = ?').get('preview-train');
+  runMigrations(db);
+  seed(db);
+  assert.deepEqual(grants(), remaining);
+  const chosen = () => db.prepare('SELECT project_id, selected_at, photo FROM public_reading_features').all();
+  assert.deepEqual(chosen(), [{ project_id: 'preview-train', selected_at: feature.selected_at, photo: 'cape' }]);
+  assert.throws(() => db.exec("UPDATE public_reading_features SET photo = 'not-allowed'"), /CHECK/);
+  db.exec("UPDATE public_reading_features SET photo = 'gate'");
+  runMigrations(db);
+  seed(db);
+  assert.deepEqual(chosen(), [{ project_id: 'preview-train', selected_at: feature.selected_at, photo: 'gate' }]);
+});

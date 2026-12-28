@@ -1121,7 +1121,7 @@ function relayReference(lines) {
     <div class="relay-reference-body" id="relayReferenceBody">
       <div class="relay-story-body">
         ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
-          `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(line.authorName || '已删除用户')}</option>`
+          `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(segmentCredit(line))}</option>`
         ).join('')}</select></label>` : ''}
         <div class="relay-reference-text" role="region" aria-label="上文正文" tabindex="0">${last < 0 ? '暂无上文。' : escapeHtml(lines[last].content)}</div>
       </div>
@@ -1238,6 +1238,86 @@ function projectIcon(key) {
   return `<svg aria-hidden="true" viewBox="0 0 16 16"><path d="${projectIcons[key]}"/></svg>`;
 }
 
+function segmentCredit(line) {
+  return (line.authorName || '已删除用户') + (line.ai ? ' · AI 辅助开篇' : '');
+}
+
+// Authorization is a separate, per-author decision about this edition only.
+function renderPublicReading(id, permission, open = false) {
+  if (!permission) return '';
+  const { agreed, total, eligible, published, byline } = permission;
+  const stateLabel = published ? '已公开' : !eligible ? '暂不可公开' :
+    agreed ? `${agreed} / ${total} 位作者同意` : '仅站内';
+  return `<section class="public-reading" aria-label="公开阅读授权">
+    <details${open ? ' open' : ''}>
+      <summary class="js-reading-toggle">公开阅读 · ${stateLabel}</summary>
+      <div id="readingConsent">
+        <p>所有执笔者同意后，访客可免登录阅读本版书名、全文、每段署名和日期，编辑可选登首页。草稿与讨论不会公开。</p>
+        <p>任一作者撤回授权，或作品改名、修订、增删段落后，公开页即下架。新版需重新征得所有作者同意。</p>
+        <p>出版、改编和广告须另谈用途、署名与报酬，分别征得同意。不授权仍能接力。</p>
+        ${!eligible ? '<p>有作者信息缺失，暂时无法公开。</p>' : ''}
+        ${byline ? `<p>我的公开署名　${escapeHtml(byline)}</p>
+          <button type="button" class="ghost js-reading-decision">撤回授权</button>` : eligible ? `
+          <div class="byline-actions">
+            <label>公开署名 <input type="text" class="js-reading-byline" autocomplete="off" placeholder="填入你的笔名" required></label>
+            <button type="button" class="js-reading-decision">同意公开当前版本</button>
+          </div>` : ''}
+        <p role="status"></p>
+      </div>
+    </details>
+    ${published ? `<a href="./shelf.html?story=${encodeURIComponent(id)}">查看公开页 ↗</a>` : ''}
+  </section>`;
+}
+
+function bindPublicReading(card, project) {
+  const section = card.querySelector('.public-reading');
+  if (!section) return;
+  const decision = section.querySelector('.js-reading-decision');
+  if (!decision) return;
+  const input = section.querySelector('.js-reading-byline');
+  const notice = section.querySelector('[role="status"]');
+  const owner = state.user.id;
+  async function decide(event) {
+    event.preventDefault();
+    if (decision.disabled || state.user?.id !== owner || state.detail !== project) return;
+    const byline = input?.value.trim();
+    if (input && (!byline || [...byline].length > 24)) {
+      notice.textContent = '请填写 1 至 24 字的公开署名。';
+      input.focus();
+      return;
+    }
+    decision.disabled = true;
+    if (input) input.disabled = true;
+    notice.textContent = '正在保存…';
+    try {
+      const result = await api('/projects/' + encodeURIComponent(project.id) + '/public-reading', {
+        method: 'POST',
+        body: input ? { approve: true, byline, version: project.publicReading.version } : { approve: false },
+      });
+      if (!section.isConnected || state.detail !== project || state.user?.id !== owner) return;
+      project.publicReading = result;
+      section.outerHTML = renderPublicReading(project.id, result, true);
+      bindPublicReading(card, project);
+      card.querySelector('.js-reading-toggle').focus({ preventScroll: true });
+      toast(!input ? '已撤回，访客无法阅读此版' : result.published ? '已开放访客阅读' : '已同意，等待其他作者确认');
+    } catch (error) {
+      notice.textContent = userErrorMessage(error);
+      if (error.status === 409 && input) {
+        const refresh = document.createElement('button');
+        refresh.type = 'button';
+        refresh.className = 'ghost';
+        refresh.textContent = '重读最新版本';
+        refresh.onclick = () => selectProjectById(project.id);
+        notice.append(' ', refresh);
+      } else {
+        decision.disabled = false;
+        if (input) input.disabled = false;
+      }
+    }
+  }
+  decision.onclick = decide;
+}
+
 function renderProjectDetail(p) {
   const isCreator = state.user && p.creatorId === state.user.id;
   const isAdmin = state.user && state.user.role === 'admin';
@@ -1257,8 +1337,8 @@ function renderProjectDetail(p) {
   let penBanner = '';
   if (canWrite) {
     penBanner = lockDeadline
-      ? `<p class="pen-banner">你正在执笔。若连续 ${timeoutHours} 小时无编辑将自动释放（当前保留至 ${escapeHtml(lockDeadline)}），草稿仍会保存在账号中。</p>`
-      : `<p class="pen-banner">你正在执笔。若连续 ${timeoutHours} 小时无编辑将自动释放，草稿会自动保存。</p>`;
+      ? `<p class="pen-banner">你正在执笔至 ${escapeHtml(lockDeadline)}。${timeoutHours} 小时无编辑将自动释放，按同步时间计算。草稿仅自己可见。</p>`
+      : `<p class="pen-banner">你正在执笔，${timeoutHours} 小时未同步新稿会让出笔。草稿仅自己可见，发布后站内署名。</p>`;
   } else if (p.status === 'in_progress' && p.currentWriterId) {
     penBanner = lockDeadline
       ? `<p class="pen-banner occupied">${escapeHtml(p.currentWriterName || '有人')} 正在执笔（若无更新最晚 ${escapeHtml(lockDeadline)} 自动释放）。</p>`
@@ -1288,10 +1368,11 @@ function renderProjectDetail(p) {
     ${renderLegacyWorldbookNote(p)}
     ${penBanner}
     ${boostBanner}
+    ${canClaim ? `<p class="pen-rules" id="penRules">一次一人，${timeoutHours} 小时未同步新稿会让出笔。草稿仅自己可见，发布后按用户名署名，站内成员可读。</p>` : ''}
 
     <div class="project-reading-actions" role="toolbar" aria-label="作品操作">
       <div class="story-primary">
-        ${canWrite || canClaim ? `<button type="button" class="${canWrite ? 'js-focus-write' : 'js-claim'}">${projectIcon('pen')}<span class="action-label">${canWrite ? '继续写作' : '接力续写'}</span></button>` : ''}
+        ${canWrite || canClaim ? `<button type="button" class="${canWrite ? 'js-focus-write' : 'js-claim'}"${canClaim ? ' aria-describedby="penRules"' : ''}>${projectIcon('pen')}<span class="action-label">${canWrite ? '继续写作' : '接力续写'}</span></button>` : ''}
         <button type="button" class="js-reader" aria-haspopup="dialog" aria-controls="readerMask">${projectIcon('book')}<span class="action-label">${readerActionLabel(p)}</span></button>
       </div>
       <div class="story-tools">
@@ -1307,6 +1388,7 @@ function renderProjectDetail(p) {
       <button class="danger js-del-project" type="button">删除项目</button>
     </div>` : ''}
 
+    ${renderPublicReading(p.id, p.publicReading)}
     <div class="project-lines"></div>
 
     ${canWrite ? `
@@ -1343,7 +1425,7 @@ function renderProjectDetail(p) {
             <div class="focus-editor-actions">
               <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span> <button class="ghost js-retry-draft" type="button" hidden>重试读取</button></p>
               <div class="row continuation-buttons">
-                <button class="js-submit" type="button">提交续写</button>
+                <button class="js-submit" type="button">发布续写</button>
                 <button class="ghost js-release-write" type="button">只移交续写权</button>
               </div>
             </div>
@@ -1401,6 +1483,7 @@ function renderLineGroup(container, p, requested) {
           ${line.authorId
             ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(line.authorId)}">${escapeHtml(line.authorName)}</button>`
             : escapeHtml(line.authorName)}
+          ${line.ai ? '<span class="source-credit">AI 辅助开篇</span>' : ''}
           ${line.authorAward ? awardPillHtml(line.authorAward, 'author-award-pill') : ''}
           ${line.authorPracticeTitle ? practiceTitlePillHtml(line.authorPracticeTitle, 'author-practice-pill') : ''}
           · ${fmtTime(line.createdAt)}
@@ -1598,6 +1681,7 @@ function bindProjectActions(pid) {
   const card = document.querySelector('#projectDetail .project[data-id="' + pid + '"]');
   if (!card) return;
   bindStoryToolbar(card.querySelector('.project-reading-actions'));
+  bindPublicReading(card, state.detail);
   const writingDialog = card.querySelector('.continuation-dialog');
 
     card.querySelectorAll('.project-byline .js-creator-profile').forEach((button) => {
@@ -1717,7 +1801,7 @@ function bindProjectActions(pid) {
     }
 
     function readCursor() {
-      return { start: contentEl.selectionStart, end: contentEl.selectionEnd,
+      return { start: contentEl.selectionStart, end: contentEl.selectionEnd, direction: contentEl.selectionDirection,
         top: contentEl.scrollTop, width: contentEl.clientWidth };
     }
 
@@ -1733,7 +1817,7 @@ function bindProjectActions(pid) {
       if (!writingDialog.open || !savedCursor) return;
       const { start, end, top, width } = savedCursor;
       if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end > contentEl.value.length) return;
-      contentEl.setSelectionRange(start, end);
+      contentEl.setSelectionRange(start, end, savedCursor.direction || 'none');
       if (width === contentEl.clientWidth && Number.isFinite(top)) contentEl.scrollTop = top;
     }
 
@@ -1758,15 +1842,7 @@ function bindProjectActions(pid) {
     function readContinuationDraft() {
       try {
         let raw = localStorage.getItem(draftKey);
-        if (!raw) {
-          raw = localStorage.getItem(legacyDraftKey);
-          if (raw) {
-            try {
-              localStorage.setItem(draftKey, raw);
-              localStorage.removeItem(legacyDraftKey);
-            } catch { /* 迁移失败时保留原稿 */ }
-          }
-        }
+        if (!raw) raw = migrateOwnedDraft(legacyDraftKey, draftKey, draftOwnerId);
         if (!raw) return null;
         try {
           const parsed = JSON.parse(raw);
@@ -1889,7 +1965,7 @@ function bindProjectActions(pid) {
         retryDraftBtn.hidden = false;
         retryDraftBtn.textContent = '重试同步';
         setContinuationDraftTip(localCopySaved
-          ? (error.status === 409 ? '已存本机，请返回作品核对续写权' : '已保存在本机，账号尚未同步')
+          ? (error.status === 409 ? '已存本机，返回作品可取回' : '仅存本机，在此浏览器重开本作找回')
           : '本机和账号均未保存，请保留此页并复制正文');
       }).finally(() => {
         clearTimeout(timeout);
@@ -1955,12 +2031,13 @@ function bindProjectActions(pid) {
       } catch {
         accountReadFailed = true;
         retryDraftBtn.hidden = false;
+        // Permit a new device-only draft. Reconnection must reconcile the unseen account version first.
+        enableContinuationEditing(true);
         if (localDraft) {
-          enableContinuationEditing(true);
           setContinuationDraftTip(localCopySaved ? '已恢复本机草稿，账号暂未连接' : '本机和账号均未保存，请保留此页并复制正文');
           if (localDraft.pendingSync) pendingDraft = localDraft;
         } else {
-          setContinuationDraftTip('暂时无法读取账号草稿');
+          setContinuationDraftTip('账号未连接，可先在本机写');
         }
       } finally {
         clearTimeout(timeout);
@@ -1980,7 +2057,9 @@ function bindProjectActions(pid) {
       pendingDraft = currentContinuationDraft();
       pendingDraft.pendingSync = true;
       localCopySaved = storeContinuationDraft(pendingDraft);
-      setContinuationDraftTip(localCopySaved ? '已保存在本机' : '本机保存失败，等待账号同步');
+      setContinuationDraftTip(accountReadFailed
+        ? localCopySaved ? '仅存本机，在此浏览器重开本作找回' : '未保存，请保留此页并复制正文'
+        : localCopySaved ? '已保存在本机' : '本机保存失败，等待账号同步');
       scheduleContinuationDraft();
     }
 
@@ -4815,7 +4894,7 @@ function storyText(p) {
   return [
     p.name,
     '',
-    ...(p.continuations || []).map((l) => String(l.content || '').trim()),
+    ...(p.continuations || []).map((line, i) => `第 ${i + 1} 段 · ${segmentCredit(line)}\n${String(line.content || '').trim()}`),
     '',
     `—— 来自 WanderingFiction · ${projectStats(p).authors} 位作者接力创作 ——`,
   ].join('\n\n');
@@ -4835,7 +4914,7 @@ function syncReaderAuthors() {
     if (next?.dataset.segment === segment || next?.classList.contains('reader-author-mark')) continue;
     const credit = document.createElement('span');
     credit.className = 'reader-author-mark';
-    credit.textContent = readerProject.continuations[segment].authorName;
+    credit.textContent = segmentCredit(readerProject.continuations[segment]);
     node.after(credit);
   }
 }
@@ -5043,7 +5122,7 @@ function openReader(pid, p = projectById(pid)) {
   const st = projectStats(p);
   el('readerTitle').textContent = p.name;
   el('readerBookTitle').textContent = p.name;
-  el('readerMeta').textContent = `${st.segs} 段 · 约 ${st.chars} 字 · ${st.authors} 位作者 · ${p.status === 'completed' ? '已完结' : '连载中'}`;
+  el('readerMeta').textContent = `${st.segs} 段 · 约 ${st.chars} 字 · ${st.authors} 位作者 · ${p.status === 'completed' ? '已完结' : '连载中'}${p.continuations[0]?.ai ? ' · AI 辅助开篇' : ''}`;
   // 版权保护：复制与导出仅管理员可用
   const canExport = state.user && state.user.role === 'admin';
   el('readerCopy').style.display = canExport ? '' : 'none';
@@ -5594,6 +5673,27 @@ let openingDraftSubmitted = false;
 let openingLoadToken = 0;
 let openingBaseVersion;
 let openingConflict = null;
+let lastOpeningField = '';
+const openingEditors = { manual: ['newProjectName', 'openingText'], ai: ['aiRequirement', 'aiProjectName', 'aiOpeningText'] };
+
+// The caret belongs to this device and this exact revision. Never send it to the draft API.
+function readOpeningCursor() {
+  const field = el(lastOpeningField);
+  if (!field || !openingEditors[el('openingMode').value]?.includes(field.id)) return null;
+  return {
+    field: field.id, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection,
+    top: field.scrollTop, width: field.clientWidth, page: el('composerShell').scrollTop,
+  };
+}
+
+function rememberOpeningCursor() {
+  if (!el('composerMask').open || !state.user || el('openingFields').disabled || openingConflict || openingDraftSubmitted) return;
+  const current = currentOpeningDraft();
+  if (!current.cursor) return;
+  if (pendingOpeningDraft && sameOpening(current, pendingOpeningDraft)) pendingOpeningDraft.cursor = current.cursor;
+  const saved = readOpeningDraft(false);
+  if (saved && sameOpening(current, saved)) writeOpeningRecord({ ...saved, cursor: current.cursor });
+}
 
 function openingCountRefresh() {
   const n = countEffectiveChars(el('openingText').value);
@@ -5630,6 +5730,7 @@ function currentOpeningDraft() {
     manualContent,
     aiTitle,
     aiContent,
+    cursor: readOpeningCursor(),
     updatedAtEpochMs: Date.now(),
   };
 }
@@ -5641,18 +5742,25 @@ function openingDraftHasContent(draft) {
   );
 }
 
+// A shared device can contain unscoped drafts from before account keys were introduced.
+// Leave unidentifiable originals untouched. Never attach them to whoever signs in next.
+function migrateOwnedDraft(legacyKey, scopedKey, owner) {
+  const raw = localStorage.getItem(legacyKey);
+  if (!raw || !owner) return null;
+  try {
+    if (JSON.parse(raw)?.ownerId !== owner) return null;
+  } catch { return null; }
+  try {
+    localStorage.setItem(scopedKey, raw);
+    localStorage.removeItem(legacyKey);
+  } catch { /* The original stays available if the device is full. */ }
+  return raw;
+}
+
 function readOpeningDraft(migrateLegacy = true) {
   try {
     let raw = localStorage.getItem(openingDraftKey());
-    if (!raw && migrateLegacy) {
-      raw = localStorage.getItem(LEGACY_OPENING_DRAFT_KEY);
-      if (raw) {
-        try {
-          localStorage.setItem(openingDraftKey(), raw);
-          localStorage.removeItem(LEGACY_OPENING_DRAFT_KEY);
-        } catch { /* 存储不足时仍可从原位置恢复 */ }
-      }
-    }
+    if (!raw && migrateLegacy) raw = migrateOwnedDraft(LEGACY_OPENING_DRAFT_KEY, openingDraftKey(), state.user?.id);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return null;
@@ -5678,6 +5786,7 @@ function readOpeningDraft(migrateLegacy = true) {
 function applyOpeningDraft(draft) {
   if (!draft) return;
   const mode = draft.openingMode === 'ai' ? 'ai' : 'manual';
+  lastOpeningField = '';
   el('openingMode').value = mode;
   if (Object.prototype.hasOwnProperty.call(draft, 'manualTitle')) {
     el('newProjectName').value = draft.manualTitle || '';
@@ -5740,9 +5849,23 @@ function retainOpeningSubmission(record) {
   return !preserveOtherEdit && writeOpeningRecord(record);
 }
 
-function focusOpeningFields() {
+function focusOpeningFields(cursor) {
   el('openingFields').disabled = false;
-  const ai = el('openingMode').value === 'ai';
+  const mode = el('openingMode').value;
+  if (cursor && openingEditors[mode].includes(cursor.field)) {
+    const field = el(cursor.field);
+    const { start, end, direction, top, width, page } = cursor;
+    if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end >= start && end <= field.value.length) {
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(start, end, direction || 'none');
+      if (width === field.clientWidth && Number.isFinite(top) && Number.isFinite(page)) {
+        field.scrollTop = top;
+        el('composerShell').scrollTop = page;
+      } else field.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+  }
+  const ai = mode === 'ai';
   const title = el(ai ? 'aiProjectName' : 'newProjectName');
   (title.value ? el(ai ? 'aiOpeningText' : 'openingText') : title).focus({ preventScroll: true });
 }
@@ -5799,7 +5922,7 @@ function resolveOpeningConflict(keepLocal) {
   } else {
     receiveCloudOpening(snapshot);
   }
-  focusOpeningFields();
+  focusOpeningFields(keepLocal ? local.cursor : null);
 }
 function scheduleOpeningDraft() {
   if (openingConflict) return;
@@ -5815,7 +5938,9 @@ function scheduleOpeningDraft() {
   }
   pendingOpeningDraft = draft;
   const stored = writeOpeningRecord(pendingOpeningDraft);
-  setOpeningDraftTip(stored ? '已保存在本机' : '本机存储不可用，等待账号同步');
+  setOpeningDraftTip(openingAccountReadFailed
+    ? stored ? '仅存本机，在此浏览器重开「写新开篇」找回' : '未保存，请保留此页并复制正文'
+    : stored ? '已保存在本机' : '本机存储不可用，等待账号同步');
   openingCloudTimer = setTimeout(syncOpeningDraft, 1200);
 }
 
@@ -5850,6 +5975,7 @@ function syncOpeningDraft() {
         if (openingDraftSubmitted) return;
         const saved = readOpeningDraft();
         if (!saved || openingDraftEpoch(saved) <= openingDraftEpoch(draft)) {
+          if (saved?.cursor && sameOpening(saved, draft)) draft.cursor = saved.cursor;
           draft.needsSync = false;
           draft.baseVersion = data.version;
           draft.updatedAtEpochMs = data.draft?.updatedAtEpochMs || draft.updatedAtEpochMs;
@@ -5876,7 +6002,7 @@ function syncOpeningDraft() {
         }
         const saved = readOpeningDraft(false);
         const retained = openingDraftEpoch(saved) > openingDraftEpoch(pendingOpeningDraft) || writeOpeningRecord(pendingOpeningDraft);
-        setOpeningDraftTip(retained ? '已保存在本机，等待同步' : '草稿未保存，请保留此页');
+        setOpeningDraftTip(retained ? '仅存本机，在此浏览器重开「写新开篇」找回' : '未保存，请保留此页并复制正文');
         el('retryOpeningDraft').textContent = '重试同步';
         el('retryOpeningDraft').hidden = false;
         return;
@@ -5965,17 +6091,18 @@ async function restoreOpeningDraft() {
     if (token !== openingLoadToken) return;
     openingAccountReadFailed = true;
     el('retryOpeningDraft').hidden = false;
-    setOpeningDraftTip(localDraft ? '已恢复本机草稿，账号暂未连接' : '暂时无法读取账号草稿');
+    setOpeningDraftTip(localDraft ? '已恢复本机草稿，账号暂未连接' : '账号未连接，可先在本机写');
   } finally {
     clearTimeout(timeout);
     if (openingRestoreController === controller) openingRestoreController = null;
-    if (token === openingLoadToken && !openingConflict && (localDraft || !openingAccountReadFailed)) {
-      focusOpeningFields();
+    if (token === openingLoadToken && !openingConflict) {
+      focusOpeningFields(localDraft && sameOpening(localDraft, currentOpeningDraft()) ? localDraft.cursor : null);
     }
   }
 }
 
 function closeComposer() {
+  rememberOpeningCursor();
   ++openingLoadToken;
   openingRestoreController?.abort();
   el('composerMask').close();
@@ -5994,7 +6121,7 @@ function setButtonBusy(button, busy, text) {
 }
 
 function syncCreateButton(retryId) {
-  const text = el('openingMode').value === 'ai' ? '用这版草稿创建项目' : '创建项目';
+  const text = el('openingMode').value === 'ai' ? '以 AI 辅助开篇发布到站内' : '发布到站内';
   const button = el('createProject');
   const label = retryId ? '重试创建' : text;
   if (button.textContent !== label) button.textContent = label;
@@ -6042,7 +6169,6 @@ function clearCreateFields(publishId) {
   try {
     // A neighbouring tab may have started a new draft during the request.
     if (readOpeningDraft(false)?.publishId === publishId) localStorage.removeItem(openingDraftKey());
-    localStorage.removeItem(LEGACY_OPENING_DRAFT_KEY);
   } catch { /* 忽略 */ }
   setOpeningDraftTip('账号草稿会自动同步');
 }
@@ -6487,6 +6613,17 @@ if (authDestination) {
   }
   el('loginDestination').textContent = '登录后返回' + authDestination.label;
   el('loginDestination').hidden = false;
+} else {
+  // Keep the URL intact across sign-in, registration and email binding.
+  const entry = new URLSearchParams(location.search);
+  const destination = el('loginDestination');
+  const freeRead = document.createElement('a');
+  freeRead.href = './shelf.html';
+  freeRead.textContent = '免登录读故事 →';
+  if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
+  else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
+  destination.append(freeRead);
+  destination.hidden = false;
 }
 
 el('showLogin').onclick = () => showAuthPanel(false);
@@ -6757,8 +6894,14 @@ function bindComposerActions() {
     event.preventDefault();
     if (!openingDraftSubmitted) closeComposer();
   });
-  ['newProjectName', 'openingText', 'aiRequirement', 'aiProjectName', 'aiOpeningText'].forEach((id) => {
+  window.addEventListener('pagehide', rememberOpeningCursor);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) rememberOpeningCursor();
+  });
+  Object.values(openingEditors).flat().forEach((id) => {
+    el(id).addEventListener('focus', () => { lastOpeningField = id; });
     el(id).addEventListener('input', () => {
+      lastOpeningField = id;
       if (id === 'openingText') openingCountRefresh();
       scheduleOpeningDraft();
     });
@@ -6807,7 +6950,7 @@ function bindComposerActions() {
         const requirement = el('aiRequirement').value.trim();
         if (!requirement) throw new Error('请填写 AI 创作要求');
         if (!el('aiProjectName').value.trim() || !el('aiOpeningText').value.trim()) {
-          await generateProjectDraft();
+          throw new Error('请先生成并核对标题与开篇，再决定是否发布');
         }
         body = {
           name: el('aiProjectName').value.trim(),

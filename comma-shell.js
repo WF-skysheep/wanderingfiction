@@ -13,42 +13,54 @@
       <button type="button" class="cf-switch">全部入口</button>
       <button type="button" class="cf-close" aria-label="关闭书房" autofocus>×</button></header>
     <div class="cf-study" hidden>
+      <div class="cf-quick">
+        <a href="studio.html?new=1">写一篇私稿 <span aria-hidden="true">↗</span></a>
+        <a href="studio.html?kind=note">记灵感</a>
+        <a href="studio.html?kind=journal">写日记</a>
+      </div>
       <div class="cf-choices" role="group" aria-label="我的书房分类">
+        <button type="button" data-list="local">本机</button>
         <button type="button" data-list="drafts">草稿</button>
+        <button type="button" data-list="marks">收藏</button>
         <button type="button" data-list="recent">读过</button>
         <button type="button" data-list="saved">追更</button>
         <button type="button" data-list="mine">我写的</button>
       </div>
       <div class="cf-pages" aria-live="polite"></div>
-      <div class="cf-more"><a href="wf.html?openOpening=1">写个开头</a>
-        <a href="practice.html#history">练笔档案</a><a href="wf.html#activity">追更动态</a>
-        <a href="wf.html#works">全部作品</a></div>
+      <div class="cf-more"><a href="studio.html?library=1">全部私稿</a><a href="wf.html?openOpening=1">写个开头</a>
+        <a href="practice.html#history">练笔档案</a><a href="life.html#day">人生进度条</a></div>
     </div>
-    <a hidden class="cf-desk"><strong></strong><span>接着写 →</span></a>
     <div class="cf-map">
-      <section><h3>流浪小说</h3><div>
-        <a href="wf.html">作品大厅</a><a href="wf.html#plaza">接力广场</a>
-        <a href="wf.html#activity">追更动态</a><a href="wf.html#works">我的作品</a>
-        <a href="wf.html?openOpening=1">写个开头</a>
-      </div></section>
-      <section><h3>练笔工坊</h3><div>
-        <a href="practice.html#write">今日练笔</a><a href="practice.html#history">练笔档案</a>
+      <section data-group="create"><h3>创造</h3><div>
+        <a href="studio.html?new=1">独自写作</a><a href="wf.html?openOpening=1">写接力开篇</a>
+        <a href="wf.html#works">我的作品</a>
+        <a href="practice.html#write">练笔工坊</a><a href="practice.html#history">练笔档案</a>
         <a href="practice.html#store">墨滴商城</a><a href="practice.html#ledger">墨滴流水</a>
       </div></section>
-      <section><h3>人生进度条</h3><div>
-        <a href="life.html#day">今日清单</a><a href="life.html#goals">目标</a>
+      <section data-group="meet"><h3>相遇</h3><div>
+        <a href="./shelf.html">公开书架</a><a href="wf.html">作品大厅</a>
+        <a href="wf.html#plaza">接力广场</a><a href="wf.html#activity">追更动态</a>
+      </div></section>
+      <section data-group="life"><h3>生活</h3><div>
+        <a href="studio.html?kind=journal">私人日记</a><a href="studio.html?kind=note">灵感笔记</a>
+        <a href="life.html#day">人生进度条</a><a href="life.html#goals">目标</a>
         <a href="life.html#review">复盘</a><a href="life.html#shop">生命商店</a>
       </div></section>
-      <section><h3>个人</h3><div>
+      <section data-group="personal"><h3>个人</h3><div>
         <a data-member href="wf.html?panel=profile">个人资料</a>
         <a data-member href="wf.html?panel=messages">消息中心</a>
         <a data-guest href="wf.html">登录或注册</a>
         <a data-archive hidden href="worldbook.html">世界书归档</a><button hidden type="button" data-click="btnAdmin">管理台</button>
       </div></section>
     </div>
-    <footer><a href="./">首页</a><button type="button" data-click="assistantToggle">AI 助手</button>
+    <footer><a href="./">编辑精选</a><button type="button" data-click="assistantToggle">AI 助手</button>
       <a href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a></footer>`;
   document.body.append(dialog);
+  const overview = document.getElementById('privateDay');
+  if (overview) {
+    dialog.querySelector('.cf-study').append(overview);
+    overview.hidden = false;
+  }
 
   if (local) {
     const foot = document.createElement('footer');
@@ -61,20 +73,6 @@
     dialog.querySelector('footer').append(foot.querySelector('a').cloneNode(true));
   }
 
-  const resume = document.getElementById('cfResume');
-  const desk = dialog.querySelector('.cf-desk');
-  let epoch = 0;
-  function clearDesk() {
-    epoch++;
-    desk.hidden = true;
-    desk.removeAttribute('href');
-    desk.querySelector('strong').textContent = '';
-    if (resume) {
-      resume.hidden = true;
-      resume.removeAttribute('href');
-      resume.textContent = '';
-    }
-  }
   async function request(path, options = {}) {
     const base = site.getApiBases()[0];
     const response = await site.accountFetch(base + '/wf/api/' + path, {
@@ -131,6 +129,30 @@
     const owner = site?.currentAccount?.();
     const current = () => ticket === listId && owner === site.currentAccount() && !study.hidden;
     for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.list === kind));
+    if (!owner) {
+      list.textContent = '暂时无法确认账号。';
+      return;
+    }
+    if (kind === 'local' || kind === 'marks') {
+      const local = kind === 'local';
+      const key = (local ? 'wf_studio_index_v1:' : 'wf_public_shelf_v1:') + owner;
+      const rows = [];
+      try {
+        const entries = JSON.parse(site.safeStorageGet(key) || '[]');
+        for (const item of entries) {
+          if (!/^[a-zA-Z0-9_-]{1,128}$/.test(item?.id || '')) continue;
+          const category = { book: '私稿', journal:'日记', note:'灵感' }[item.kind] || '私稿';
+          const caption = local ? category + ' · ' + (Number(item.words) || 0).toLocaleString('zh-CN') + ' 字' : '本机收藏';
+          rows.push(shelfRow(item.title || '无题', caption, local ? '接着写' : '阅读',
+            (local ? 'studio.html?id=' : './shelf.html?story=') + encodeURIComponent(item.id)));
+        }
+      } catch { list.textContent = '暂时无法读取本机目录。'; return; }
+      if (!rows.length) rows.push(local
+        ? shelfRow('一张白纸', '仅存此浏览器，不会自动发表', '开始写', 'studio.html?new=1')
+        : shelfRow('还没有收藏', '在公开作品末尾点「收入书房」', '去读', './shelf.html'));
+      list.replaceChildren(...rows);
+      return;
+    }
     if (!member()) {
       list.replaceChildren(shelfRow('登录或注册', '保存作品与练笔', '前往', 'wf.html'));
       return;
@@ -185,48 +207,34 @@
     }
     list.replaceChildren(...rows);
   }
-  function showView(personal) {
+  function showView(personal, group) {
     listId++;
     list.replaceChildren();
-    dialog.querySelector('h2').textContent = personal ? '我的书房' : '全部入口';
-    switcher.textContent = personal ? '全部入口' : '我的书房';
+    const label = group && map.querySelector('[data-group="' + group + '"] h3');
+    dialog.querySelector('h2').textContent = personal ? '我的书房' : label?.textContent || '全部入口';
+    switcher.textContent = personal || group ? '全部入口' : '我的书房';
+    switcher.onclick = () => showView(!personal && !group);
     study.hidden = !personal;
     map.hidden = personal;
+    map.classList.toggle('one-space', Boolean(group));
+    map.querySelectorAll('section').forEach(section => {
+      section.hidden = Boolean(group && section.dataset.group !== group);
+    });
     dialog.scrollTop = 0;
-    if (personal) showList('drafts');
-    else updateDesk();
+    if (personal) showList('local');
   }
-  switcher.onclick = () => showView(study.hidden);
+  function openIndex(personal, group) {
+    showLinks();
+    showView(personal, group);
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+  }
   choices.forEach(button => { button.onclick = () => showList(button.dataset.list); });
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     listId++;
     list.replaceChildren();
   });
-
-  async function updateDesk() {
-    if (!member()) return clearDesk();
-    const owner = site.currentAccount();
-    const turn = ++epoch;
-    try {
-      const { workspace } = await request('creator/workspace', { signal: AbortSignal.timeout(8000) });
-      if (turn !== epoch || owner !== site.currentAccount()) return;
-      const active = workspace?.activeWriting?.[0];
-      const opening = workspace?.openingDraft;
-      if (!active && !opening) return clearDesk();
-      const name = active?.projectName || opening?.title || opening?.preview?.slice(0, 16) || '未命名开篇';
-      desk.href = active ? writeUrl(active.projectId) : 'wf.html?openOpening=1';
-      desk.querySelector('strong').textContent = name;
-      desk.hidden = false;
-      if (resume) {
-        resume.href = desk.href;
-        resume.textContent = '续写《' + name + '》 →';
-        resume.hidden = false;
-      }
-    } catch {
-      if (turn === epoch) clearDesk();
-    }
-  }
 
   function showLinks() {
     for (const link of dialog.querySelectorAll('[data-member]')) link.hidden = !member();
@@ -238,26 +246,34 @@
     }
   }
   window.addEventListener('wf-account', () => {
-    clearDesk();
     listId++;
     list.replaceChildren();
     if (dialog.open) dialog.close();
   });
-  window.addEventListener('pagehide', () => { dialog.close(); clearDesk(); });
+  window.addEventListener('pagehide', () => { dialog.close(); });
   window.addEventListener('wf-session', ({ detail }) => {
     needsBinding = !!detail.emailBindRequired;
     if (dialog.open) showLinks();
-    if (!detail.loggedIn || detail.emailBindRequired) clearDesk();
-    else if (resume || dialog.open) updateDesk();
   });
-  if (resume && member()) updateDesk();
-
-  for (const button of tools.querySelectorAll('.cf-book,.cf-jump')) {
-    button.addEventListener('click', () => {
-      showLinks();
-      showView(button.classList.contains('cf-book'));
-      dialog.showModal();
-      dialog.scrollTop = 0;
+  const requestedDesk = page === 'home' && new URL(location.href).searchParams.get('desk') === '1';
+  function openRequested() {
+    if (requestedDesk && site.currentAccount()) {
+      history.replaceState(null, '', './shelf.html');
+      openIndex(true);
+    }
+  }
+  if (requestedDesk) {
+    if (site.currentAccount()) openRequested();
+    else window.addEventListener('wf-session', openRequested, { once:true });
+  }
+  for (const button of document.querySelectorAll('.cf-book,.cf-jump')) {
+    button.addEventListener('click', () => openIndex(button.classList.contains('cf-book')));
+  }
+  for (const link of document.querySelectorAll('.home-nav [data-space]')) {
+    link.addEventListener('click', event => {
+      if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      openIndex(false, link.dataset.space);
     });
   }
   dialog.querySelector('.cf-close').onclick = () => dialog.close();

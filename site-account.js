@@ -55,7 +55,7 @@
     }
   });
   menu.addEventListener('click', event => {
-    if (event.target.closest('button, a')) toggle(false, true);
+    if (event.target.closest('button, a') && !event.target.closest('#noticePreference')) toggle(false, true);
   }, true);
   for (const type of ['pointerdown', 'focusin']) {
     document.addEventListener(type, event => {

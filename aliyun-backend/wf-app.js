@@ -46,6 +46,7 @@ const { registerCommunityRoutes } = require('./routes/community');
 const { registerWorldbookRoutes } = require('./routes/worldbooks');
 const { registerPacaRoutes } = require('./routes/paca');
 const { registerLifeRoutes, getTodayCounts } = require('./routes/life');
+const { registerPublicReadingRoutes } = require('./routes/public-reading');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 const {
@@ -78,6 +79,7 @@ function createApp({
   maxDailyCustomPrompts,
   projectBoostCooldownHours,
   maxDailyGiftInkToSameAuthor,
+  sampleStoryIds,
 } = {}) {
   if (!db) throw new Error('db is required');
   if (typeof db.function === 'function') {
@@ -2862,6 +2864,7 @@ function createApp({
   registerPacaRoutes(app, routeContext);
   registerLifeRoutes(app, routeContext);
   registerProjectsCollaborationRoutes(app, routeContext);
+  registerPublicReadingRoutes(app, routeContext, sampleStoryIds);
   registerWritingAdminRoutes(app, routeContext);
   registerPracticeRoutes(app, routeContext);
 

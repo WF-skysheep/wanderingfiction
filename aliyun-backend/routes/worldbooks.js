@@ -168,8 +168,8 @@ function registerWorldbookRoutes(app, ctx) {
       ).run(projectId, name, req.user.id, t, t);
 
       db.prepare(
-        'INSERT INTO continuations (id, project_id, author_id, content, effective_chars, seq, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)'
-      ).run(uuidv4(), projectId, req.user.id, trimmedOpening, countEffectiveChars(trimmedOpening), t);
+        'INSERT INTO continuations (id, project_id, author_id, content, effective_chars, seq, created_at, ai_assisted) VALUES (?, ?, ?, ?, ?, 1, ?, ?)'
+      ).run(uuidv4(), projectId, req.user.id, trimmedOpening, countEffectiveChars(trimmedOpening), t, openingMode === 'ai' ? 1 : 0);
       deleteWritingDraft(req.user.id, 'opening');
     });
 

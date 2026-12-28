@@ -6,6 +6,19 @@
   font-weight:1 1000;
   font-display:swap;
 }
+@font-face {
+  font-family:"WF Comma Ink";
+  src:url("./docs/brand/marks/wf-comma-ink.woff2?v=1") format("woff2");
+  unicode-range:U+002C,U+FE10,U+FE50,U+FF0C;
+  font-weight:1 1000;
+  font-display:swap;
+}
+:root[data-wf-focus=true] {
+  --cf-glyph:"WF Comma Ink";
+  font-palette:normal;
+}
+:root[data-wf-focus=true] .cf-comma{visibility:hidden}
+:root[data-notice-mode=off] #msgDot.show{display:none!important}
 /* The font carries the SVG red in palette 0. Only the comma face switches ink. */
 @font-palette-values --wf-comma-night {
   font-family:"WF Comma";
@@ -26,11 +39,11 @@
 html:root[data-appearance] {
   --cf-paper:var(--wf-bg); --cf-ink:var(--wf-text); --cf-line:var(--wf-border);
   --cf-muted:var(--wf-muted); --cf-red:var(--wf-primary-ink);
-  --cf-sans:"WF Comma","Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  --cf-serif:"WF Comma","Songti SC",STSong,"Source Han Serif SC","Noto Serif CJK SC",serif;
+  --cf-sans:var(--cf-glyph,"WF Comma"),"Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --cf-serif:var(--cf-glyph,"WF Comma"),"Songti SC",STSong,"Source Han Serif SC","Noto Serif CJK SC",serif;
   --cf-width:min(1190px,90vw);
   --wf-font-sans:var(--cf-sans);--wf-font-serif:var(--cf-serif);
-  --wf-font-mono:"WF Comma",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --wf-font-mono:var(--cf-glyph,"WF Comma"),ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --wf-radius-sm:4px;--wf-radius-md:6px;--wf-shadow-sm:none;--wf-shadow-md:0 6px 18px #18120d09;
 }
 html:root[data-appearance="paper"] {
@@ -55,9 +68,9 @@ html:root[data-appearance="night"] {
   -webkit-font-smoothing:antialiased;
 }
 /* Legacy components with a local font stack and the PACA redirect. */
-:where(body:not([data-wf-page])){font-family:"WF Comma",serif}
-.wfai-root{font-family:"WF Comma","PingFang SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-body[data-wf-page] button.ghost:is(.reply-disclosure,.root-disclosure){font-family:"WF Comma",system-ui,sans-serif}
+:where(body:not([data-wf-page])){font-family:var(--cf-glyph,"WF Comma"),serif}
+.wfai-root{font-family:var(--cf-glyph,"WF Comma"),"PingFang SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body[data-wf-page] button.ghost:is(.reply-disclosure,.root-disclosure){font-family:var(--cf-glyph,"WF Comma"),system-ui,sans-serif}
 body[data-wf-page] :is(option,optgroup),body[data-wf-page] ::placeholder{font-family:inherit}
 :root body[data-wf-page]::before,:root body[data-wf-page]::after{display:none}
 body[data-wf-page] ::selection{background:color-mix(in srgb,var(--cf-red) 17%,var(--cf-paper));color:var(--cf-ink)}
@@ -84,7 +97,7 @@ html[data-comma-in-page] .home-header::after{display:none}
   display:flex;align-items:center;white-space:nowrap;letter-spacing:0;text-decoration:none;min-width:44px;
 }
 :root .home-header .home-nav a::after{content:none}
-:root .home-header .home-nav a[aria-current],:root body[data-wf-page=home] .home-nav a:first-child{font-weight:650;color:var(--cf-ink)}
+:root .home-header .home-nav a[aria-current],:root body[data-wf-page=home] .home-nav a[aria-current]{font-weight:650;color:var(--cf-ink)}
 :root .home-header .home-nav a:hover{color:var(--cf-red)}
 :root .home-header .home-tools{margin-left:auto;display:flex;gap:2px;align-items:center;min-width:0}
 :root body[data-wf-page] .home-tools>:is(button,a),:root body[data-wf-page] #accountTools>:is(button,a){
@@ -125,7 +138,7 @@ html[data-comma-in-page] .home-header::after{display:none}
 }
 .cf-index::backdrop{background:rgb(20 18 14 / 43%)}
 .cf-index:not([open]){display:none}
-.cf-index :is(header,footer,.cf-desk){display:flex;align-items:center;gap:16px;justify-content:space-between}
+.cf-index :is(header,footer){display:flex;align-items:center;gap:16px;justify-content:space-between}
 .cf-index header{margin:0 0 19px}
 .cf-index h2{font:700 clamp(26px,4vw,37px)/1.25 var(--cf-sans);margin:0;letter-spacing:-.04em;color:var(--cf-ink)}
 .cf-index .cf-map{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 30px}
@@ -139,10 +152,6 @@ html[data-comma-in-page] .home-header::after{display:none}
 .cf-index section>div,.cf-index footer{display:flex;align-items:center;flex-wrap:wrap;gap:1px 21px}
 :root body[data-wf-page] .cf-index .cf-close{font-size:26px;justify-content:center}
 .cf-index footer{border-top:1px solid var(--cf-line);padding-top:10px;justify-content:flex-start}
-:root body[data-wf-page] .cf-index .cf-desk{display:flex;justify-content:space-between;padding:10px 0;gap:12px;color:var(--cf-ink);border-top:1px solid var(--cf-line)}
-.cf-index .cf-desk strong{font:550 18px/1.45 var(--cf-serif);overflow-wrap:anywhere}
-.cf-index .cf-desk span{flex-shrink:0}
-.cf-index .cf-desk[hidden]{display:none!important}
 :root body[data-wf-page] .cf-local{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 18px;max-width:var(--cf-width);margin:32px auto 0;padding:22px 0 28px;text-align:center;color:var(--cf-muted);font:400 12px/1.6 var(--cf-sans);letter-spacing:.02em}
 :root body[data-wf-page] .cf-local a{color:inherit;text-decoration:underline;text-underline-offset:4px}
 :root body[data-wf-page] .cf-local a:hover{color:var(--cf-red)}
@@ -251,7 +260,6 @@ html[data-wf-page] .hidden,body[data-wf-page] .home-header [hidden],body[data-wf
 
 /* 我的书房 */
 :root body[data-wf-page] .cf-index .cf-switch{margin-left:auto}
-:root body[data-wf-page] .cf-index .cf-study:not([hidden]) + .cf-desk{display:none}
 .cf-index :is(.cf-choices,.cf-more){display:flex;gap:clamp(10px,3.4vw,32px);align-items:center;flex-wrap:wrap}
 .cf-index .cf-more{padding:6px 0}
 :root body[data-wf-page] .cf-index .cf-choices button{justify-content:center;font-size:16px}
@@ -286,3 +294,34 @@ body[data-wf-page="worldbook"]{--border:var(--cf-line);--border-strong:var(--wf-
 #appShell input{border:0;border-radius:0;border-bottom:1px solid var(--cf-line);padding-inline:2px;background:none;color:var(--cf-ink)}
 html[data-appearance="celadon"] .to-paper,html[data-appearance="parchment"] .to-paper,
 html[data-appearance="pine"] .to-night,html[data-appearance="indigo"] .to-night{display:none}
+
+/* The seal signs the colophon. It never takes the place of a byline. */
+.cf-seal{
+  display:inline-block;width:34px;height:34px;vertical-align:middle;margin-right:11px;background:var(--cf-ink);
+  -webkit-mask:url("./docs/brand/marks/wf-book-seal.svg?v=1") center/contain no-repeat;
+  mask:url("./docs/brand/marks/wf-book-seal.svg?v=1") center/contain no-repeat
+}
+.cf-index .one-space{display:block}
+.cf-index .one-space h3{display:none}
+:root body[data-wf-page] .cf-index .one-space a{font:500 18px/1.5 var(--cf-serif);color:var(--cf-ink)}
+.cf-index .one-space section>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px}
+.cf-index .cf-quick{display:flex;gap:6px 24px;align-items:center;flex-wrap:wrap;padding:7px 0 14px;border-top:1px solid var(--cf-line)}
+:root body[data-wf-page] .cf-index .cf-quick a{font:600 clamp(16px,2vw,19px)/1.5 var(--cf-serif);color:var(--cf-ink)}
+:root body[data-wf-page] .cf-index .cf-quick a:first-child{gap:10px;margin-right:auto;color:var(--cf-comma-ink)}
+.cf-index .cf-choices{gap:5px clamp(10px,2vw,23px)}
+.cf-index .cf-day{border-top:1px solid var(--cf-line);padding-top:10px;margin-top:12px}
+:root body[data-wf-page] .cf-index .cf-day a{display:flex;justify-content:space-between;gap:12px}
+.cf-day strong{color:var(--cf-ink);font-weight:500;flex-shrink:0}
+.cf-day small{text-align:right;font-size:13px}
+.cf-index .cf-pages{min-height:99px;max-height:40svh;overflow:auto;overscroll-behavior:contain}
+:root body[data-wf-page=home] .home-header .home-nav a:first-child:not([aria-current]){color:var(--cf-muted);font-weight:400}
+:root body[data-wf-page] #accountTools #noticePreference{white-space:nowrap;font-size:14px}
+@media(max-width:530px){
+  .cf-index .cf-quick{gap:6px 12px}
+  .cf-index .cf-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
+  .cf-index .cf-more{display:grid;grid-template-columns:1fr 1fr;gap:2px 9px}
+  :root body[data-wf-page] .cf-index .cf-choices button{font-size:14px}
+  .cf-index .cf-quick a span{display:none}
+  .cf-index .cf-pages strong{font-size:18px}
+  .cf-seal{width:28px;height:28px;margin-right:6px}
+}

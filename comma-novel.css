@@ -197,6 +197,50 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 #appArea .creator-link { color: var(--cf-ink); text-decoration-color: var(--cf-line); }
 #appArea .creator-link:hover { color: var(--cf-red); }
 #projectDetail .project-reading-actions { margin-block: clamp(15px, 2vw, 26px); }
+#loginDestination a, #projectDetail .public-reading a {
+  color: var(--cf-red);
+  text-underline-offset: .24em;
+}
+#loginDestination a { display: inline-block; white-space: nowrap; }
+#projectDetail .pen-rules, #openingFields .pen-rules, #projectDetail .public-reading {
+  color: var(--cf-muted);
+  font: 400 13px/1.75 var(--cf-sans);
+}
+#openingFields .pen-rules { margin: 10px 0 0; }
+#projectDetail .pen-rules { margin: 12px 0 0; }
+#projectDetail .source-credit { color: var(--cf-muted); }
+#projectDetail .public-reading {
+  display: flex;
+  align-items: start;
+  gap: 0 18px;
+  margin-top: -6px;
+  flex-wrap: wrap;
+}
+#projectDetail .public-reading details { min-width: 0; }
+#projectDetail .public-reading details[open] { width: 100%; }
+#projectDetail .public-reading :is(summary,a) {
+  cursor: pointer;
+  width: fit-content;
+  min-height: 44px;
+  line-height: 44px;
+}
+#projectDetail .public-reading summary:hover { color: var(--cf-red); }
+#readingConsent {
+  border-inline-start: 2px solid var(--cf-line);
+  padding: 2px 14px;
+  overflow-wrap: anywhere;
+}
+#readingConsent p { margin: 0 0 6px; }
+#readingConsent [role=status] { color: var(--wf-danger); margin: 0; }
+#readingConsent .byline-actions, #readingConsent label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#readingConsent .byline-actions { margin: 12px 0 6px; }
+#readingConsent input { min-width: 0; width: min(100%, 14em); margin: 0; }
+#readingConsent :is(input,button) { min-height: 44px; }
 #projectDetail .story-primary .js-reader:not(:only-child) {
   border-color: var(--cf-line);
   color: var(--cf-ink);

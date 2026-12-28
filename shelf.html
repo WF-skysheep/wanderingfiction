@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN" data-appearance="paper">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="./scroll-hint.css?v=2">
+  <script defer src="./scroll-hint.js?v=2"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>公开书架 · 流浪小说</title>
+  <meta name="description" content="读一篇共同写成的小说。也可以独自写作，或把下一笔留给别人。">
+  <meta name="theme-color" content="#fbf9f3">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="流浪小说 · Wandering Fiction">
+  <meta property="og:description" content="接力续写小说，每天练笔，记录清单与目标的进展。">
+  <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
+  <link rel="stylesheet" href="./home.css?v=comma4">
+  <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
+  <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
+  <link rel="stylesheet" href="./comma-shell.css?v=4">
+  <script src="./site-config.js?v=comma1"></script>
+  <script defer src="./site-photos.js?v=1"></script>
+  <script defer src="./site-assistant.js?v=reply3"></script>
+  <script defer src="./site-account.js?v=2"></script>
+  <script defer src="./site-notice-targets.js?v=1"></script>
+  <script defer src="./site-notices.js?v=entry15"></script>
+  <link rel="stylesheet" href="./site-focus.css?v=1">
+</head>
+<body data-wf-page="home">
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="home-header">
+    <a class="home-brand" href="./" title="流浪小说首页" aria-label="流浪小说首页">
+      <span class="home-brand-mark cf-comma" aria-hidden="true"></span>
+    </a>
+    <nav class="home-nav" aria-label="主导航">
+      <a href="wf.html">流浪小说</a>
+      <a href="practice.html" data-space="create" aria-haspopup="dialog">创造</a>
+      <a href="./shelf.html#meet" class="cf-plaza" aria-current="page">相遇</a>
+      <a href="life.html" data-space="life" aria-haspopup="dialog">生活</a>
+    </nav>
+    <div class="home-tools">
+      <button class="cf-book" type="button" aria-haspopup="dialog">我的书房</button>
+      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
+        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      </button>
+      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
+        AI 助手
+      </button>
+      <button class="cf-jump" type="button" aria-label="全部入口" title="全部入口" aria-haspopup="dialog"><svg width="20" height="18" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 6h18M1 12h18"/></svg></button>
+      <a class="home-action" href="/downloads/WanderingFiction-latest.apk" download aria-label="下载安卓版" title="下载安卓版">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+        <span>下载安卓版</span>
+      </a>
+    </div>
+  </header>
+
+  <main class="home-main" id="main">
+    <section id="openBook" aria-label="公开阅读" hidden>
+      <div class="book-line">
+        <a href="./shelf.html#meet">←　公开书架</a>
+        <button type="button" data-focus>专注</button>
+        <button type="button" id="bookSize">字号 · 中</button>
+      </div>
+      <p role="status" id="bookStatus"></p>
+      <div id="paper" hidden>
+        <h1 id="bookName"></h1>
+        <div class="book-line credits">
+          <span id="bookInfo"></span>
+          <button type="button" id="bookNames" aria-pressed="true">收起署名</button>
+        </div>
+        <div id="bookLines"></div>
+        <footer class="book-line" id="bookEnd">
+          <button type="button" id="saveBook" aria-pressed="false">收入书房</button>
+          <button type="button" id="copyBook">复制链接</button>
+          <button type="button" id="staffPick" hidden>选入首页</button>
+          <a id="takePen" hidden>接下一笔 →</a>
+        </footer>
+        <p class="book-feedback" role="status" id="bookFeedback"></p>
+        <section id="photoDesk" hidden aria-labelledby="photoDeskTitle">
+          <div class="split">
+            <h2 id="photoDeskTitle">首页配图</h2>
+            <button type="button" id="savePhoto" hidden>保存配图</button>
+          </div>
+          <div id="prints" role="group" aria-label="挑选首页照片"></div>
+        </section>
+        <a id="otherBook" hidden>遇见另一篇 →</a>
+      </div>
+    </section>
+    <div class="home-tail">
+      <section class="samples writing-banner" id="meet" aria-labelledby="cfStories">
+        <div class="split"><h2 id="cfStories">公开书架</h2><button type="button" id="chance" hidden>随便读一篇 <span aria-hidden="true">↗</span></button></div>
+        <div class="shelf-tabs" role="group" aria-label="按作品状态筛选">
+          <button type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" data-filter="open" aria-pressed="false">等人接笔</button>
+          <button type="button" data-filter="ended" aria-pressed="false">已完结</button>
+          <a href="wf.html#plaza">接力广场 →</a>
+        </div>
+        <div class="plates"></div>
+        <p class="shelf-status" role="status"></p>
+        <button type="button" id="moreBooks" hidden>再看几篇</button>
+      </section>
+      <nav class="ways" aria-label="在这里">
+        <a href="studio.html?new=1"><span>创造</span><strong>写一篇私稿</strong></a>
+        <a href="wf.html?openOpening=1"><span>相遇</span><strong>留个开头</strong></a>
+        <a href="studio.html?kind=journal"><span>生活</span><strong>记下今天</strong></a>
+      </nav>
+      <footer class="split colophon">
+        <small><i class="cf-seal" aria-hidden="true"></i>Wandering Fiction</small>
+        <button type="button" class="cf-book" aria-haspopup="dialog">我的书房 <span aria-hidden="true">↗</span></button>
+      </footer>
+    </div>
+      <nav class="cf-day" id="privateDay" hidden aria-label="今天">
+        <a class="day-link" href="wf.html"><strong>流浪小说</strong><small id="homeWriting">发起故事，或接力续写</small></a>
+        <a class="day-link" href="practice.html"><strong>练笔工坊</strong><small id="homePractice">每日练笔与 AI 批改</small></a>
+        <a class="day-link" href="life.html"><strong>人生进度条</strong><small id="homeTasks">清单、目标与复盘</small></a>
+      </nav>
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
+  </main>
+  <script defer src="./comma-shell.js?v=2"></script>
+  <script defer src="./home.js?v=2"></script>
+  <script defer src="./site-focus.js?v=1"></script>
+</body>
+</html>

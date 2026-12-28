@@ -19,16 +19,17 @@
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./practice.css?v=20">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
-  <link rel="stylesheet" href="./comma-shell.css?v=3">
+  <link rel="stylesheet" href="./comma-shell.css?v=4">
   <link rel="stylesheet" href="./comma-daily.css?v=1">
   <script src="./site-config.js?v=comma1"></script>
   <script defer src="./site-tabs.js?v=4"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
-  <script defer src="./site-account.js?v=1"></script>
+  <script defer src="./site-account.js?v=2"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
-  <script defer src="./site-notices.js?v=entry14"></script>
+  <script defer src="./site-notices.js?v=entry15"></script>
   <script defer src="./site-workspace.js?v=2" data-src="./practice.js?v=20"
     data-modules="./site-practice-drafts.js?v=1 ./site-practice-ledger.js?v=1"></script>
+  <link rel="stylesheet" href="./site-focus.css?v=1">
 </head>
 <body data-wf-page="practice" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -38,9 +39,9 @@
     </a>
     <nav class="home-nav" aria-label="主导航">
       <a href="wf.html">流浪小说</a>
-      <a class="cf-plaza" href="wf.html#plaza">接力广场</a>
-      <a href="practice.html" aria-current="page">练笔工坊</a>
-      <a href="life.html">人生进度条</a>
+      <a href="practice.html" aria-current="page" data-space="create" aria-haspopup="dialog">创造</a>
+      <a href="./shelf.html#meet" class="cf-plaza">相遇</a>
+      <a href="life.html" data-space="life" aria-haspopup="dialog">生活</a>
     </nav>
     <div class="home-tools">
       <button class="cf-book" type="button" aria-haspopup="dialog">我的书房</button>
@@ -347,7 +348,7 @@
     </section>
 
     <footer class="site-footer" aria-label="站点说明">
-      <h2>WF　Wandering Fiction</h2>
+      <h2><i class="cf-seal" aria-hidden="true"></i>Wandering Fiction</h2>
       <p>每题写 100–1500 字，可修订两次。满 60 分可获得墨滴。</p>
       <div class="site-footer-links">
         <a href="wf.html">前往流浪小说</a>
@@ -447,7 +448,8 @@
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script defer src="./comma-shell.js?v=1"></script>
+  <script defer src="./comma-shell.js?v=2"></script>
   <script defer src="./comma-daily.js?v=1"></script>
+  <script defer src="./site-focus.js?v=1"></script>
 </body>
 </html>

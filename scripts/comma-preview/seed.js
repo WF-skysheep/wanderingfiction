@@ -75,9 +75,67 @@ function ago(minutes) {
   return formatBeijingTime(new Date(Date.now() - minutes * 60000));
 }
 
+const sampleStoryIds = new Set(stories.map(story => story.id));
+
+// Only the six unmodified fictional works qualify, in this initial editorial order.
+// After initialization, author consent and editorial choices always take priority.
+const samplePhotos = new Map([
+  ['preview-train', 'cape'], ['preview-key', 'gate'], ['preview-bowls', 'bench'],
+  ['preview-comb', 'angler'], ['preview-music', 'window'], ['preview-flat', 'cat'],
+]);
+
+function seedPublicShelf(db) {
+  const shelfKey = 'demo-public-shelf-v1';
+  const photoKey = 'demo-featured-photos-v1';
+  const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE key = ?');
+  if (applied.get(photoKey)) return;
+  const legacy = Boolean(applied.get(shelfKey));
+  const bylines = new Map(Object.values(roles).map(role => [role.id, role.name]));
+  const add = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
+    VALUES (?, ?, ?, ?)`);
+  const match = db.prepare(`SELECT p.updated_at FROM projects p
+    WHERE id = ? AND name = ? AND creator_id = ? AND status = ?
+      AND NOT EXISTS (SELECT 1 FROM continuation_revisions WHERE project_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE target_type = 'project' AND target_id = p.id
+        AND action IN ('feature_story', 'unfeature_story', 'feature_story_photo'))`);
+  const read = db.prepare(`SELECT c.id, c.seq, c.content, c.author_id, c.ai_assisted, u.username
+    FROM continuations c LEFT JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
+    WHERE c.project_id = ? ORDER BY c.seq`);
+  const consent = db.prepare('SELECT 1 FROM public_reading_consents WHERE project_id = ? LIMIT 1');
+  const addPhoto = db.prepare(`UPDATE public_reading_features SET photo = ?
+    WHERE project_id = ? AND photo IS NULL AND selected_by = ?
+      AND EXISTS (SELECT 1 FROM public_reading_stories WHERE id = public_reading_features.project_id)`);
+  const feature = db.prepare(`INSERT INTO public_reading_features (project_id, selected_by, selected_at, photo)
+    SELECT id, ?, ?, ? FROM public_reading_stories WHERE id = ?`);
+  let index = 0;
+  for (const [id, photo] of samplePhotos) {
+    const { title, authors, lines, ended } = stories.find(story => story.id === id);
+    const project = match.get(id, title, authors[0], ended ? 'completed' : 'in_progress');
+    if (!project) continue;
+    const saved = read.all(id);
+    if (saved.length !== lines.length || !saved.every((line, i) =>
+      line.id === id + '-' + (i + 1) && line.seq === i + 1 && line.author_id === authors[i] &&
+      line.username === bylines.get(authors[i]) && line.content === lines[i] && line.ai_assisted == null)) continue;
+    if (legacy) {
+      // A previous installation may have had a grant withdrawn or a story removed.
+      // Fill only missing photos on still-featured samples, preserving their order.
+      addPhoto.run(photo, id, editor);
+    } else if (!consent.get(id)) {
+      for (const author of new Set(authors)) add.run(id, author, bylines.get(author), project.updated_at);
+      feature.run(editor, ago(index++), photo, id);
+    }
+  }
+  const mark = db.prepare('INSERT INTO schema_migrations (key, applied_at) VALUES (?, ?)');
+  if (!legacy) mark.run(shelfKey, ago(0));
+  mark.run(photoKey, ago(0));
+}
+
 function seed(db) {
   // Only bootstrap a brand new preview database. Never overwrite work on restart.
-  if (db.prepare('SELECT 1 FROM users LIMIT 1').get()) return;
+  if (db.prepare('SELECT 1 FROM users LIMIT 1').get()) {
+    db.transaction(seedPublicShelf).immediate(db);
+    return;
+  }
   function add(table, row) {
     const columns = Object.keys(row);
     const params = columns.map(() => '?');
@@ -108,6 +166,7 @@ function seed(db) {
     seedStories(add);
     seedPractice(add, db);
     seedLife(add);
+    seedPublicShelf(db);
   })();
 }
 
@@ -289,4 +348,4 @@ function seedLife(add) {
   }
 }
 
-module.exports = { seed, roles };
+module.exports = { seed, roles, sampleStoryIds };

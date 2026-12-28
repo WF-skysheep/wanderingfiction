@@ -25,10 +25,18 @@ test('练笔工作台的两种布局和批改按钮状态', async () => {
   }
 });
 
-test('网页三大入口和桌面、手机导航与实际顺序相符', async () => {
-  assert.match(await ask('网站有哪些功能？'), /流浪小说、练笔工坊和人生进度条/);
+test('网站助手区分公开阅读和仅存本机的私人写作', async () => {
+  assert.match(CORE_GUIDE, /首页只展示站内公开故事.*入口.*内页/);
+  assert.match(CORE_GUIDE, /管理员.*首页配图.*保存配图.*撤下首页精选/);
+  assert.match(await ask('怎么选入首页精选？'), /免登录读完.*全体作者同意.*管理员.*撤回授权.*墨滴置顶不影响精选/);
+  assert.match(await ask('我在哪里写私稿？'), /我的书房.*当前浏览器.*导出/);
+  assert.match(await ask('如何退出专注模式？'), /正文颜色.*页边标记.*退出专注/);
+});
+
+test('精选内页和练笔工作区的导航与实际顺序相符', async () => {
+  assert.match(await ask('网站有哪些功能？'), /首页.*故事.*内页.*创造.*练笔工坊.*相遇.*生活.*人生进度条.*流浪小说/);
   for (const text of [CORE_GUIDE, await ask('练笔工坊在哪里？')]) {
-    assert.match(text, /练笔工坊.*流浪小说.*人生进度条.*之间/);
+    assert.match(text, /练笔工坊.*内页的「创造」或「全部入口」打开/);
     assert.match(text, /电脑和手机.*「今日练笔」「练笔档案」「墨滴商城」「墨滴流水」/);
     assert.match(text, /精选已练.*复评不重复计题.*剩余.*批改次数.*墨滴余额.*墨滴商城/);
   }
