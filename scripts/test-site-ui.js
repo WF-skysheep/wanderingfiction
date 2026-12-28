@@ -63,6 +63,30 @@ async function exercise(today, admin) {
       }
     }
   }
+  async function checkCommaTypeface(url) {
+    const family = 'WF Comma';
+    const source = '我写，故我在。Ink, paper, 1,234。';
+    const faces = await doc().fonts.load('400 24px "WF Comma"', source);
+    check(faces.length === 1 && faces[0].status === 'loaded', url + ' 逗号字体未加载');
+    check((await doc().fonts.load('400 24px "WF Comma"', '故事、正文。abc123')).length === 0,
+      url + ' 标点专字不能覆盖正文或顿号');
+    const usesMark = (node, pseudo) => getComputedStyle(node, pseudo).fontFamily.split(',')[0].replace(/["']/g, '') === family;
+    // Check the computed stack after each workspace's own CSS and markup have loaded.
+    for (const node of doc().body.querySelectorAll('*:not(script,style,svg,svg *)')) {
+      if (![...node.childNodes].some(child => child.nodeType === 3 && /[，,﹐︐]/.test(child.nodeValue)) &&
+          !node.matches('input:not([type]),input[type=text],textarea,[contenteditable=true],.wfai-root,select')) continue;
+      check(usesMark(node), url + ' 标点字体漏用 ' + node.tagName + '#' + node.id + '.' + node.className);
+      if (node.placeholder) check(usesMark(node, '::placeholder'), url + ' 占位符漏用标点字体 ' + node.id);
+    }
+    const input = doc().createElement('textarea');
+    input.value = source;
+    doc().body.append(input);
+    const index = source.indexOf('，');
+    input.setSelectionRange(index, index + 1);
+    check(usesMark(input) && input.value === source && input.value.slice(input.selectionStart, input.selectionEnd) === '，',
+      url + ' 逗号选区或原文有误');
+    input.remove();
+  }
   async function load(url, ready) {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error(url + ' 未触发页面加载')), 7000);
@@ -75,6 +99,7 @@ async function exercise(today, admin) {
     await tick();
     check(doc().documentElement.scrollWidth <= Number(frame.width), url + ' 横向溢出');
     checkEntry('.writing-banner, .writing-page-banner');
+    await checkCommaTypeface(url);
     check(calls('auth/me') === 1, url + ' 登录状态应只查一次');
   }
   async function post(route, data) {
@@ -281,8 +306,22 @@ async function exercise(today, admin) {
   const entries = [...doc().querySelectorAll('.banner-actions a')];
   const headline = q('#writingTitle');
   check(getComputedStyle(headline).marginBlockStart === '0px' && getComputedStyle(headline).marginBlockEnd === '0px' &&
-    getComputedStyle(headline.querySelector('span')).color !== getComputedStyle(headline).color,
-  '首页标题不用浏览器默认边距，标点保留主题色');
+    getComputedStyle(headline.querySelector('span')).color === getComputedStyle(headline).color &&
+    headline.querySelector('.pause').textContent === '，' && getComputedStyle(q('.pause'), '::after').content === 'none',
+  '首页标题无默认边距，使用原文同色的单枚逗号');
+  const ctx = doc().createElement('canvas').getContext('2d');
+  // Canvas uses either tight curve bounds or the Bézier control box, depending on the platform.
+  for (const [selector, punctuation, advance, tight, control] of [
+    ['.pause', '，', 1000, 281, 293], ['.prelude', ',', 278, 205, 213],
+    ['.paragraph', '﹐', 500, 225, 234], ['.paragraph', '︐', 1000, 281, 293],
+  ]) {
+    const style = getComputedStyle(q(selector));
+    ctx.font = style.fontWeight + ' 1000px ' + style.fontFamily;
+    const box = ctx.measureText(punctuation);
+    const ink = box.actualBoundingBoxRight + box.actualBoundingBoxLeft;
+    check(Math.abs(box.width - advance) < 1 && Math.min(Math.abs(ink - tight), Math.abs(ink - control)) < 3,
+      selector + ' 实际字形或占位不匹配 ' + [box.width, ink]);
+  }
   check(getComputedStyle(q('.banner-actions')).borderTopWidth === '1px' &&
     entries.every(link => getComputedStyle(link).borderBottomWidth === '1px'), '首页入口分隔线应实际绘制');
   check(entries.map(link => link.getAttribute('href')).join(',') === 'wf.html,practice.html,life.html', '首页保留三个直达入口');
@@ -661,7 +700,7 @@ async function exercise(today, admin) {
   frame.width = 360;
   frame.height = 740;
   const novelName = '来自链接的书' + 'W'.repeat(74);
-  const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '小船离岸。\n'.repeat(48) });
+  const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '风起，小船离岸。\n'.repeat(48) });
   await hold('projects');
   await load('wf.html?project=' + novel.projectId, '.js-reader');
   await until(() => doc().activeElement === q('#projectDetailTitle'), '手机直链不必等待慢书架');
@@ -697,6 +736,8 @@ async function exercise(today, admin) {
       Math.abs(storyTop() - firstTop) <= 2, '书架就绪后转屏仍对齐直链正文');
   }
   q('.js-reader').click();
+  await until(() => q('#readerBody p')?.textContent.includes('风起，小船离岸。'), '带标点的原文已载入阅读器');
+  await checkCommaTypeface('作品正文');
   check(q('#readerShell').clientWidth <= Number(frame.width) && q('#readerClose').getBoundingClientRect().right <= Number(frame.width),
     '无空格长书名也能在手机上读到完整一行并点到关闭');
   const resizeReader = async (width, height) => {
@@ -781,11 +822,13 @@ async function exercise(today, admin) {
   };
   q('.js-comment-line').click();
   await until(() => visible('#continuationCommentContent'), '段落评论可输入');
-  edit('#continuationCommentContent', '保留我的评论');
+  await checkCommaTypeface('评论区');
+  edit('#continuationCommentContent', '保留，我的评论, 1,234');
   q('#continuationCommentsModal').close();
   q('.js-revise-line').click();
   await until(() => visible('#revisionContent'), '作者可修订');
-  edit('#revisionContent', '留下这一句');
+  await checkCommaTypeface('修订弹窗');
+  edit('#revisionContent', '留下，这一句');
   edit('#revisionNote', '补充');
   const revisionRoute = 'projects/' + novel.projectId + '/continuations/' + q('.js-revise-line').dataset.lineId + '/revisions';
   await post(revisionRoute, { content: '新的线上版本', note: '另一台设备', baseRevisionCount: 0 });
@@ -796,12 +839,12 @@ async function exercise(today, admin) {
   check(q('.js-comment-line').textContent === '继续评论' && q('.js-revise-line').textContent === '继续修订', '未提交的段落操作可辨认');
   q('.js-comment-line').click();
   await until(() => visible('#continuationCommentContent'), '重开评论');
-  check(q('#continuationCommentContent').value === '保留我的评论', '重开后未发评论保留');
+  check(q('#continuationCommentContent').value === '保留，我的评论, 1,234', '重开后未发评论保留');
   edit('#continuationCommentContent', '');
   q('#continuationCommentsModal').close();
   q('.js-revise-line').click();
   await until(() => visible('#revisionConflict'), '重开冲突未消失');
-  check(q('#revisionContent').value === '留下这一句' && q('#revisionNote').value === '补充', '未发修订和说明保留');
+  check(q('#revisionContent').value === '留下，这一句' && q('#revisionNote').value === '补充', '未发修订和说明保留');
   q('#keepRevision').click();
   q('#saveRevision').click();
   await until(() => q('#revisionMeta').textContent.includes('2 次修订') && !visible('#revisionEditor'), '核对后保存为新版本');
@@ -1268,6 +1311,7 @@ async function main() {
       db.prepare("UPDATE projects SET updated_at=? WHERE id='fixture_1'").run(stamp);
       res.sendStatus(204);
     });
+    app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get(/^\/docs\/brand\/(?:covers|marks)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
     for (const name of ['index', 'wf', 'practice', 'life', 'worldbook']) {

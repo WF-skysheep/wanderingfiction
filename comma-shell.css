@@ -1,11 +1,20 @@
+/* A punctuation-only face leaves text, line-breaking classes and editing intact. */
+@font-face {
+  font-family:"WF Comma";
+  src:url("./docs/brand/marks/wf-comma.woff2?v=1") format("woff2");
+  unicode-range:U+002C,U+FE10,U+FE50,U+FF0C;
+  font-weight:1 1000;
+  font-display:swap;
+}
 /* One silhouette, shared across the five surfaces. Keep the four ink themes' original palettes. */
 html:root[data-appearance] {
   --cf-paper:var(--wf-bg); --cf-ink:var(--wf-text); --cf-line:var(--wf-border);
   --cf-muted:var(--wf-muted); --cf-red:var(--wf-primary-ink);
-  --cf-sans:"Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-  --cf-serif:"Songti SC",STSong,"Source Han Serif SC","Noto Serif CJK SC",serif;
+  --cf-sans:"WF Comma","Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --cf-serif:"WF Comma","Songti SC",STSong,"Source Han Serif SC","Noto Serif CJK SC",serif;
   --cf-width:min(1190px,90vw);
   --wf-font-sans:var(--cf-sans);--wf-font-serif:var(--cf-serif);
+  --wf-font-mono:"WF Comma",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --wf-radius-sm:4px;--wf-radius-md:6px;--wf-shadow-sm:none;--wf-shadow-md:0 6px 18px #18120d09;
 }
 html:root[data-appearance="paper"] {
@@ -29,6 +38,11 @@ html:root[data-appearance="night"] {
   margin:0;padding:0;min-height:100svh;box-sizing:border-box;letter-spacing:0;
   -webkit-font-smoothing:antialiased;
 }
+/* Legacy components with a local font stack and the PACA redirect. */
+:where(body:not([data-wf-page])){font-family:"WF Comma",serif}
+.wfai-root{font-family:"WF Comma","PingFang SC","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body[data-wf-page] button.ghost:is(.reply-disclosure,.root-disclosure){font-family:"WF Comma",system-ui,sans-serif}
+body[data-wf-page] :is(option,optgroup),body[data-wf-page] ::placeholder{font-family:inherit}
 :root body[data-wf-page]::before,:root body[data-wf-page]::after{display:none}
 body[data-wf-page] ::selection{background:color-mix(in srgb,var(--cf-red) 17%,var(--cf-paper));color:var(--cf-ink)}
 .cf-comma,body[data-wf-page] .home-brand-mark.cf-comma{
@@ -249,7 +263,7 @@ body[data-wf-page="worldbook"]{--border:var(--cf-line);--border-strong:var(--wf-
 #appShell .book-item.active{color:var(--cf-ink);box-shadow:inset 2px 0 var(--cf-red);padding-inline:12px;background:var(--wf-primary-soft)}
 #appShell .archive-pill{color:var(--cf-muted);border:0;background:none}
 #main .site-footer{padding-inline:0;border:0;border-top:1px solid var(--cf-line);border-radius:0;background:transparent}
-#main .site-footer h2{font:600 14px/1.45 Georgia,serif;letter-spacing:.01em}
+#main .site-footer h2{font:600 14px/1.45 "WF Comma",Georgia,serif;letter-spacing:.01em}
 #main .site-footer .site-footer-links{border:0;padding:0;margin:0}
 #main .site-footer a:hover{color:var(--cf-red)}
 #appShell :is(input,button){min-height:44px}

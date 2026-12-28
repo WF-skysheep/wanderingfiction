@@ -8,7 +8,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=64','wf.js?v=75','comma-shell.css?v=1','comma-novel.css?v=1']) {
+for (const asset of ['wf.css?v=64','wf.js?v=75','comma-shell.css?v=2','comma-novel.css?v=1']) {
   assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 }
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
@@ -625,9 +625,10 @@ async function browserTest() {
 }
 
 const styles = [...html.matchAll(/<link rel="stylesheet" href="\.\/([^"?]+)/g)].map(match=>read(match[1])).join('\n')
+  .replaceAll('./docs/brand/marks/wf-comma.woff2?v=1', 'data:font/woff2;base64,' + fs.readFileSync(path.join(root, 'docs/brand/marks/wf-comma.woff2')).toString('base64'))
   .replaceAll('./docs/brand/marks/wf-comma.svg?v=1', 'data:image/svg+xml;base64,' + Buffer.from(read('docs/brand/marks/wf-comma.svg')).toString('base64'));
 const fixture = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '')
-  .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
+  .replace('</head>', () => '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; font-src data:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">' +
     '<style>' + styles + '</style><script>' + before + '</script></head>')
   .replace('</body>', () => '<script>' + require('./novel-fixture')(read) + '</script><script>window.onload=async()=>{try {await ('+
     browserTest.toString()+')();parent.postMessage("WF_UI_PASS","*")}catch(e){parent.postMessage("WF_UI_FAIL: "+e.stack,"*")}}</script></body>');

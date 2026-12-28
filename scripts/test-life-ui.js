@@ -1185,6 +1185,7 @@ async function main() {
       : fs.readFileSync(path.join(root, name), 'utf8');
     const html = asset('life.html').replace('<head>', '<head><script src="/ui-network.js"></script>');
     app.get('/life.html', (_, res) => res.type('html').send(html));
+    app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get('/docs/brand/marks/wf-comma.svg', (_, res) => res.type('svg').send(asset('docs/brand/marks/wf-comma.svg')));
     app.get('/ui-network.js', (_, res) => res.type('js').send(`(${observeNetwork})();`));
     for (const name of ['life.js', 'life.css']) app.get('/' + name, (_, res) => res.type(name.split('.')[1]).send(asset(name)));

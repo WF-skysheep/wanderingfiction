@@ -929,6 +929,7 @@ async function main() {
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
     app.get(/^\/(?:site-[a-z-]+|comma-[a-z-]+|home|wf|life|worldbook|practice|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get(/^\/docs\/brand\/(?:marks|covers)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });

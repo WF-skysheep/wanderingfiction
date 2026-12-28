@@ -148,7 +148,7 @@ const staticAssets = new Set([
   '/site-workspace.js', '/site-motion.css', '/site-tokens.css', '/site-ui.css', '/site-writing.css',
   '/school-of-athens-bg-1366.webp', '/school-of-athens-bg-mobile.webp', '/school-of-athens-bg-mobile.jpg',
   '/school-of-athens-bg.jpg', '/school-of-athens-home.jpg', '/school-of-athens-home-mobile.jpg',
-  '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
+  '/docs/brand/marks/wf-comma.woff2', '/docs/brand/marks/wf-comma.svg', '/docs/brand/marks/wf-comma-square.svg',
   ...['rail', 'door', 'note', 'place', 'bowl', 'comb'].map(name => '/docs/brand/covers/' + name + '.svg'),
 ]));
 app.get('*', (req, res, next) => {

@@ -1,0 +1,70 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["fonttools==4.69.1", "brotli==1.2.1"]
+# ///
+"""Rebuild the small webfont directly from the approved SVG. No system fonts."""
+from io import BytesIO
+from pathlib import Path
+from xml.etree import ElementTree
+
+from fontTools.fontBuilder import FontBuilder
+from fontTools.pens.t2CharStringPen import T2CharStringPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.svgLib.path import parse_path
+from fontTools.ttLib import TTFont
+
+MARKS = Path(__file__).resolve().parents[1] / "docs" / "brand" / "marks"
+SOURCE = MARKS / "wf-comma.svg"
+OUTPUT = MARKS / "wf-comma.woff2"
+# (unicode, glyph name, advance, left, bottom, scale). Coordinates use 1000 units/em.
+# Keep the Chinese cell intact and leave room for a descender in Latin text.
+GLYPHS = (
+    (0x002C, "comma", 278, 28, -144, 1.02),
+    (0xFF0C, "uniFF0C", 1000, 72, -66, 1.40),
+    (0xFE50, "uniFE50", 500, 64, -65, 1.12),
+    (0xFE10, "uniFE10", 1000, 618, 504, 1.40),
+)
+
+
+def build():
+    path, = ElementTree.parse(SOURCE).findall("{http://www.w3.org/2000/svg}path")
+    names = {code: name for code, name, *_ in GLYPHS}
+    chars = {".notdef": T2CharStringPen(500, None).getCharString()}
+    metrics = {".notdef": (500, 0)}
+    for _, name, width, left, bottom, scale in GLYPHS:
+        # Preserve the cubic curves. The design is drawn downwards from the top.
+        pen = T2CharStringPen(width, None)
+        parse_path(path.attrib["d"], TransformPen(pen, (scale, 0, 0, -scale, left, bottom + scale * 255)))
+        chars[name] = pen.getCharString()
+        metrics[name] = (width, left)
+
+    font = FontBuilder(1000, isTTF=False)
+    font.setupGlyphOrder(list(chars))
+    font.setupCharacterMap(names)
+    font.setupHorizontalMetrics(metrics)
+    font.setupHorizontalHeader(ascent=880, descent=-144, lineGap=0)
+    font.setupNameTable({
+        "familyName": "WF Comma", "styleName": "Regular", "fullName": "WF Comma Regular",
+        "uniqueFontIdentifier": "Wandering Fiction WF Comma 1.0",
+        "psName": "WFComma-Regular", "version": "Version 1.0",
+    })
+    font.setupOS2(sTypoAscender=880, sTypoDescender=-144, usWinAscent=880, usWinDescent=144)
+    font.setupPost()
+    font.setupCFF("WFComma-Regular", {"FullName": "WF Comma Regular",
+                                      "FamilyName": "WF Comma", "Weight": "Regular"}, chars, {})
+    font.font.recalcTimestamp = False
+    font.font["head"].created = font.font["head"].modified = 3786912000
+    font.font.flavor = "woff2"
+    output = BytesIO()
+    font.save(output)
+    output.seek(0)
+    with TTFont(output) as result:
+        assert result.getBestCmap() == names
+        assert dict(result["hmtx"].metrics) == metrics
+    return output.getvalue()
+
+
+if __name__ == "__main__":
+    OUTPUT.write_bytes(build())
+    print(f"{OUTPUT.name}: {OUTPUT.stat().st_size} bytes")

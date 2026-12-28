@@ -89,7 +89,7 @@ async function main() {
     }
   }
   const homeHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
-  assert.ok(homeHtml.includes('href="./home.css?v=comma1"'), '首页样式需要有明确缓存版本');
+  assert.ok(homeHtml.includes('href="./home.css?v=comma2"'), '首页样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
@@ -101,7 +101,12 @@ async function main() {
   assert.ok(homeHtml.includes('src="./home.js?v=1"'), '首页翻页与段落定位需明确脚本版本');
   assert.equal((homeHtml.match(/data-part="[1-4]"/g) || []).length, 4, '三笔与完整样篇');
   const homeStyles = fs.readFileSync(path.join(siteRoot, 'home.css'), 'utf8');
-  assert.match(homeStyles, /\.pause::after\s*\{[^}]*wf-comma\.svg\?v=1/, '标题标点应使用品牌原稿');
+  assert.doesNotMatch(homeStyles, /\.pause::after/, '标题只渲染文字本身，避免双重逗号');
+  const punctuation = fs.readFileSync(path.join(siteRoot, 'docs/brand/marks/wf-comma.woff2'));
+  assert.equal(punctuation.toString('ascii', 0, 4), 'wOF2');
+  assert.ok(punctuation.length < 4096, '逗号专字应保持轻量');
+  const sharedStyle = fs.readFileSync(path.join(siteRoot, 'comma-shell.css'), 'utf8');
+  assert.match(sharedStyle, /@font-face\s*\{[^}]*wf-comma\.woff2\?v=1[^}]*unicode-range:U\+002C,U\+FE10,U\+FE50,U\+FF0C;/);
   for (const imageName of ['rail', 'door', 'note', 'place', 'comb', 'bowl']) {
     const cover = 'docs/brand/covers/' + imageName + '.svg';
     const svg = fs.readFileSync(path.join(siteRoot, cover), 'utf8');
@@ -139,7 +144,8 @@ async function main() {
     const html = fs.readFileSync(path.join(siteRoot, page), 'utf8');
     assert.doesNotMatch(html, /(?:href|src)\s*=\s*["'](?:[^"']*\/)?trade(?:[/?#"'\s])/i, `${page} 不应引用模拟盘`);
     assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
-    for (const name of ['comma-shell.css', 'comma-shell.js', 'docs/brand/marks/wf-comma.svg']) {
+    assert.equal(html.split('comma-shell.css?v=2"').length, 2, page + ' 公共字体版本一致');
+    for (const name of ['docs/brand/marks/wf-comma.woff2', 'comma-shell.js', 'docs/brand/marks/wf-comma.svg']) {
       assert.equal(html.split('./' + name + '?v=1"').length, 2, page + ' 应加载一份 ' + name);
     }
     for (const sheet of ['site-tokens', 'site-ui', 'site-motion']) {

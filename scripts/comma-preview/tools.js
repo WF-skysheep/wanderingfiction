@@ -6,13 +6,14 @@ function page(title, content) {
 <head><meta name="wf-local" content="preview">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${title} · 流浪小说</title>
+  <link rel="stylesheet" href="/comma-shell.css?v=2">
   <link rel="icon" href="/docs/brand/marks/wf-comma.svg">
   <style>
     *{box-sizing:border-box}
-    body{margin:0;color:#2d2925;background:#faf8f2;font:15px/1.8 system-ui,sans-serif}
+    body{margin:0;color:#2d2925;background:#faf8f2;font:15px/1.8 "WF Comma",system-ui,sans-serif}
     main{margin:auto;max-width:34rem;padding:clamp(3rem,12vh,8rem) 1.6rem}
     a{color:#9e3828;text-decoration-thickness:1px;text-underline-offset:.3em}
-    h1,strong,button{font:600 1.25rem/1.6 "Songti SC","STSong",serif}
+    h1,strong,button{font:600 1.25rem/1.6 "WF Comma","Songti SC","STSong",serif}
     h1{font-size:2rem;margin:1.2em 0 .5em}
     h1 img{width:1.3em;vertical-align:middle}
     p,small{color:#766b61}
@@ -20,8 +21,8 @@ function page(title, content) {
     button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:.9rem 0;cursor:pointer;color:inherit;border:0;border-top:1px solid #ddd6ca;background:none}
     button:last-child{border-bottom:1px solid #ddd6ca}
     button:hover,button[aria-current=true],strong{color:#b13525}
-    small{font:14px/1.6 system-ui,sans-serif}
-    strong{font:600 1.45rem/1.5 ui-monospace,monospace;letter-spacing:.12em}
+    small{font:14px/1.6 "WF Comma",system-ui,sans-serif}
+    strong{font:600 1.45rem/1.5 "WF Comma",ui-monospace,monospace;letter-spacing:.12em}
     footer{display:flex;align-items:center;justify-content:space-between}
   </style>
 </head>
