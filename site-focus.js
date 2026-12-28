@@ -58,6 +58,8 @@
     }
   }
   attach(q('#openBook'));
+  attach(q('#thingEditor'));
+  attach(q('#thingDetail'));
   if (q('#readerMask')) {
     q('#readerMeta').before(button('enter'));
     q('#readerClose').before(button('exit'));

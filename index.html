@@ -10,21 +10,24 @@
   <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=4">
-  <link rel="stylesheet" href="./edition.css?v=1">
+  <link rel="stylesheet" href="./edition.css?v=2">
   <script src="./site-config.js?v=comma1"></script>
   <script defer src="./site-photos.js?v=1"></script>
-  <script defer src="./edition.js?v=1"></script>
+  <script defer src="./edition.js?v=2"></script>
 </head>
 <body data-wf-page="edition">
   <main id="main" class="edition">
-    <header><i class="cf-comma" aria-hidden="true"></i><span>流浪小说　·　编辑精选</span><span class="folio" aria-hidden="true"></span></header>
-    <p id="editionState" role="status">正在翻开故事…</p>
+    <header>
+      <i class="cf-comma" aria-hidden="true"></i><span>流浪小说　·　编辑精选</span>
+      <a id="enterSite" href="./shelf.html" title="进入公开书架">进入网站<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 14 14 2M4 2h10v10"/></svg></a>
+    </header>
+    <p id="editionState" role="status" hidden>正在翻开故事…</p>
     <article id="leaf" hidden aria-live="polite" aria-atomic="true">
       <a id="leafLink">
         <div class="passage">
           <p id="opening"></p>
           <h1 id="quote"></h1>
-          <div class="source"><strong></strong><span></span></div>
+          <div class="source"><strong id="storyTitle"></strong><span></span></div>
         </div>
         <figure id="print" hidden>
           <div class="frame"></div>
@@ -33,13 +36,14 @@
       </a>
     </article>
     <footer hidden>
-      <a id="readOn" href="shelf.html">读下去 <svg width="37" height="16" viewBox="0 0 37 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M0 8h35m-7-7 7 7-7 7"/></svg></a>
-      <div id="browse">
-        <button type="button" id="prev" aria-label="上一篇">←</button>
-        <button type="button" id="next" aria-label="下一篇">下一篇 <span aria-hidden="true">→</span></button>
+      <a id="readOn" aria-describedby="storyTitle">阅读全文 <svg width="37" height="16" viewBox="0 0 37 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M0 8h35m-7-7 7 7-7 7"/></svg></a>
+      <div id="browse" role="group" aria-label="翻阅精选">
+        <button type="button" id="prev" aria-label="上一篇"><span aria-hidden="true">←</span><span class="turn-label">上一篇</span></button>
+        <span class="folio" aria-hidden="true"></span>
+        <button type="button" id="next" aria-label="下一篇"><span class="turn-label">下一篇</span><span aria-hidden="true">→</span></button>
       </div>
     </footer>
-    <noscript><a href="./shelf.html">公开书架</a></noscript>
+    <noscript>请启用 JavaScript 阅读首页精选。</noscript>
   </main>
 </body>
 </html>

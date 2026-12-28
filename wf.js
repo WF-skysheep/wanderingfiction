@@ -987,7 +987,7 @@ function bookSpine(name) {
 
 // Only the illustrated titles have a vignette. Leave other manuscripts typographic.
 const storyVignettes = new Map([
-  ['两碗饭', 'bowl'], ['沿线停靠', 'rail'], ['无用之物', 'door'],
+  ['两碗饭', 'bowl'], ['沿线停靠', 'rail'], ['门背后', 'door'],
   ['第五小节', 'note'], ['验房', 'place'], ['理发', 'comb'],
 ]);
 function storyVignette(title) {
@@ -6578,6 +6578,10 @@ async function showAuthPanel(registering) {
 function getAuthDestination() {
   const next = new URLSearchParams(location.search).get('next') || '';
   const labels = {
+    'things.html': '无用之物',
+    'things.html#drafts': '无用之物草稿',
+    'things.html#new': '无用之物',
+    'things.html#mine': '无用之物 · 我的发表',
     'life.html': '人生进度条',
     'life.html#day': '今日清单',
     'life.html#goals': '目标',
@@ -6600,6 +6604,7 @@ if (authDestination) {
   const context = {
     'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],
     'practice.html': ['练笔工坊', '选一道题，写一段故事。', '每日三题 · 自选出题 · AI 批改'],
+    'things.html': ['无用之物', '一件舍不得丢的东西。', '公开征集 · 私人草稿'],
     'worldbook.html': ['个人归档', '查看已保存的资料。', ''],
   }[authDestination.page];
   const [title, description, pitch] = context;

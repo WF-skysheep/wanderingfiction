@@ -47,6 +47,7 @@ const { registerWorldbookRoutes } = require('./routes/worldbooks');
 const { registerPacaRoutes } = require('./routes/paca');
 const { registerLifeRoutes, getTodayCounts } = require('./routes/life');
 const { registerPublicReadingRoutes } = require('./routes/public-reading');
+const { registerThingRoutes } = require('./routes/things');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 const {
@@ -2865,6 +2866,7 @@ function createApp({
   registerLifeRoutes(app, routeContext);
   registerProjectsCollaborationRoutes(app, routeContext);
   registerPublicReadingRoutes(app, routeContext, sampleStoryIds);
+  registerThingRoutes(app, routeContext);
   registerWritingAdminRoutes(app, routeContext);
   registerPracticeRoutes(app, routeContext);
 

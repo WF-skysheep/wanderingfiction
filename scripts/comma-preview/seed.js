@@ -13,6 +13,8 @@ const roles = {
 const writer = roles.writer.id;
 const partner = roles.partner.id;
 const editor = roles.admin.id;
+const doorTitle = '门背后';
+const doorMessage = title => '远站台 续写了你关注的《' + title + '》。';
 
 const stories = [
   {
@@ -25,7 +27,7 @@ const stories = [
     comment: '为什么偏偏是星期五？我想让乘客在这一站多等一会儿。',
   },
   {
-    id: 'preview-key', title: '无用之物', authors: [partner, writer, partner],
+    id: 'preview-key', title: doorTitle, authors: [partner, writer, partner],
     lines: [
       '我往「无用之物」征集箱里投了一把钥匙。它原来开的那扇门，去年连同整栋楼一起拆了。',
       '第二天，箱子旁边多了一扇门，靠两个啤酒箱撑着。',
@@ -84,23 +86,85 @@ const samplePhotos = new Map([
   ['preview-comb', 'angler'], ['preview-music', 'window'], ['preview-flat', 'cat'],
 ]);
 
-function seedPublicShelf(db) {
-  const shelfKey = 'demo-public-shelf-v1';
-  const photoKey = 'demo-featured-photos-v1';
-  const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE key = ?');
-  if (applied.get(photoKey)) return;
-  const legacy = Boolean(applied.get(shelfKey));
-  const bylines = new Map(Object.values(roles).map(role => [role.id, role.name]));
-  const add = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
-    VALUES (?, ?, ?, ?)`);
-  const match = db.prepare(`SELECT p.updated_at FROM projects p
+const bylines = new Map(Object.values(roles).map(role => [role.id, role.name]));
+
+function originalSample(db, { id, authors, lines, ended, title }, expectedTitle = title) {
+  const project = db.prepare(`SELECT p.updated_at FROM projects p
     WHERE id = ? AND name = ? AND creator_id = ? AND status = ?
       AND NOT EXISTS (SELECT 1 FROM continuation_revisions WHERE project_id = p.id)
       AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE target_type = 'project' AND target_id = p.id
-        AND action IN ('feature_story', 'unfeature_story', 'feature_story_photo'))`);
-  const read = db.prepare(`SELECT c.id, c.seq, c.content, c.author_id, c.ai_assisted, u.username
+        AND action IN ('feature_story', 'unfeature_story', 'feature_story_photo'))`)
+    .get(id, expectedTitle, authors[0], ended ? 'completed' : 'in_progress');
+  if (!project) return null;
+  const saved = db.prepare(`SELECT c.id, c.seq, c.content, c.author_id, c.ai_assisted, u.username
     FROM continuations c LEFT JOIN users u ON u.id = c.author_id AND u.deleted_at IS NULL
-    WHERE c.project_id = ? ORDER BY c.seq`);
+    WHERE c.project_id = ? ORDER BY c.seq`).all(id);
+  if (saved.length !== lines.length || !saved.every((line, i) =>
+    line.id === id + '-' + (i + 1) && line.seq === i + 1 && line.author_id === authors[i] &&
+    line.username === bylines.get(authors[i]) && line.content === lines[i] && line.ai_assisted == null)) return null;
+  return project;
+}
+
+// Only the original, still-published demo qualifies. Ordinary renames always
+// invalidate grants. This isolated upgrade preserves the original rows verbatim
+// within the preview seed transaction, never synthesizing a missing decision.
+function renameDoorSample(db) {
+  const oldTitle = '无用之物';
+  const story = stories.find(item => item.id === 'preview-key');
+  const project = originalSample(db, story, oldTitle);
+  if (!project) return;
+  const id = story.id;
+  const role = db.prepare(`SELECT 1 FROM users WHERE id = ? AND username = ? AND role = ?
+    AND email_normalized = ? AND email = email_normalized AND deleted_at IS NULL`);
+  if (!Object.entries(roles).every(([key, user]) =>
+    role.get(user.id, user.name, key === 'admin' ? 'admin' : 'user', key + '@example.invalid'))) return;
+  // In the six-photo fixture this was the second pick, dated one minute
+  // before initialization. Allow the original seed to cross a second boundary.
+  const pick = db.prepare(`SELECT f.selected_by, f.selected_at, f.photo
+    FROM public_reading_features f JOIN projects p ON p.id = f.project_id
+    JOIN schema_migrations m ON m.key = 'demo-featured-photos-v1'
+    WHERE p.id = ? AND f.photo = 'gate' AND f.selected_by = ?
+      AND unixepoch(m.applied_at) - unixepoch(f.selected_at) BETWEEN 60 AND 62
+      AND p.lock_version = 0 AND p.current_writer_id IS NULL AND p.is_pinned = 0
+      AND p.collaboration_brief = '' AND p.pinned_at IS NULL
+      AND unixepoch(p.updated_at) - unixepoch(p.created_at) BETWEEN 86400 AND 86402
+      AND NOT EXISTS (SELECT 1 FROM continuations c WHERE c.project_id = p.id AND (
+        c.handoff_progress <> '' OR c.handoff_threads <> '' OR c.handoff_suggestion <> ''
+        OR c.outline_node_id IS NOT NULL))
+      AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE target_type = 'project' AND target_id = p.id)`).get(id, editor);
+  if (!pick) return;
+  const grants = db.prepare(`SELECT author_id, byline, agreed_at FROM public_reading_consents
+    WHERE project_id = ?`).all(id);
+  const authors = new Set(story.authors);
+  if (grants.length !== authors.size || !grants.every(row => authors.has(row.author_id) &&
+      row.byline === bylines.get(row.author_id) && row.agreed_at === project.updated_at)) return;
+
+  db.prepare('UPDATE projects SET name = ? WHERE id = ?').run(doorTitle, id);
+  const restore = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
+    VALUES (?, ?, ?, ?)`);
+  for (const row of grants) restore.run(id, row.author_id, row.byline, row.agreed_at);
+  db.prepare(`INSERT INTO public_reading_features (project_id, selected_by, selected_at, photo)
+    VALUES (?, ?, ?, ?)`).run(id, pick.selected_by, pick.selected_at, pick.photo);
+  db.prepare(`UPDATE messages SET content = ? WHERE id = 'preview-message-2' AND project_id = ?
+    AND user_id = ? AND kind = 'continuation' AND action = 'project' AND content = ?`)
+    .run(doorMessage(doorTitle), id, writer, doorMessage(oldTitle));
+}
+
+function seedPublicShelf(db) {
+  const shelfKey = 'demo-public-shelf-v1';
+  const photoKey = 'demo-featured-photos-v1';
+  const doorKey = 'demo-door-title-v1';
+  const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE key = ?');
+  const mark = db.prepare('INSERT INTO schema_migrations (key, applied_at) VALUES (?, ?)');
+  const legacy = Boolean(applied.get(shelfKey));
+  const hasPhotos = Boolean(applied.get(photoKey));
+  if (!applied.get(doorKey)) {
+    if (legacy && hasPhotos) renameDoorSample(db);
+    mark.run(doorKey, ago(0));
+  }
+  if (hasPhotos) return;
+  const add = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
+    VALUES (?, ?, ?, ?)`);
   const consent = db.prepare('SELECT 1 FROM public_reading_consents WHERE project_id = ? LIMIT 1');
   const addPhoto = db.prepare(`UPDATE public_reading_features SET photo = ?
     WHERE project_id = ? AND photo IS NULL AND selected_by = ?
@@ -109,23 +173,18 @@ function seedPublicShelf(db) {
     SELECT id, ?, ?, ? FROM public_reading_stories WHERE id = ?`);
   let index = 0;
   for (const [id, photo] of samplePhotos) {
-    const { title, authors, lines, ended } = stories.find(story => story.id === id);
-    const project = match.get(id, title, authors[0], ended ? 'completed' : 'in_progress');
+    const story = stories.find(item => item.id === id);
+    const project = originalSample(db, story);
     if (!project) continue;
-    const saved = read.all(id);
-    if (saved.length !== lines.length || !saved.every((line, i) =>
-      line.id === id + '-' + (i + 1) && line.seq === i + 1 && line.author_id === authors[i] &&
-      line.username === bylines.get(authors[i]) && line.content === lines[i] && line.ai_assisted == null)) continue;
     if (legacy) {
       // A previous installation may have had a grant withdrawn or a story removed.
       // Fill only missing photos on still-featured samples, preserving their order.
       addPhoto.run(photo, id, editor);
     } else if (!consent.get(id)) {
-      for (const author of new Set(authors)) add.run(id, author, bylines.get(author), project.updated_at);
+      for (const author of new Set(story.authors)) add.run(id, author, bylines.get(author), project.updated_at);
       feature.run(editor, ago(index++), photo, id);
     }
   }
-  const mark = db.prepare('INSERT INTO schema_migrations (key, applied_at) VALUES (?, ?)');
   if (!legacy) mark.run(shelfKey, ago(0));
   mark.run(photoKey, ago(0));
 }
@@ -232,7 +291,7 @@ function seedStories(add) {
   });
   add('messages', {
     id: 'preview-message-2', user_id: writer, title: '作品迎来新一笔', kind: 'continuation',
-    project_id: 'preview-key', action: 'project', content: '远站台 续写了你关注的《无用之物》。',
+    project_id: 'preview-key', action: 'project', content: doorMessage(doorTitle),
     is_read: 1, created_at: ago(760), read_at: ago(754),
   });
   add('writing_drafts', {

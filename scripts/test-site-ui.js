@@ -1306,6 +1306,9 @@ async function exercise(today, admin) {
       calls('public/stories') === 1 && !calls('messages'), '封面只读取精选，不显示功能入口');
     check(q('#quote').textContent === lastSentence && q('#opening').textContent === firstSentence &&
       q('.source').textContent.includes('等车的人'), '首页原文与公开署名');
+    check(q('a#enterSite[href="./shelf.html"]')?.textContent.includes('进入网站'), '进入网站固定指向公开书架');
+    check(q('a#readOn')?.textContent.includes('阅读全文') && q('#readOn').href === q('#leafLink').href &&
+      q('#readOn').href === new URL(publicPath, location.origin).href, '阅读全文与封面指向当前精选作品');
   };
   await cover();
   await until(() => visible('#print img.ready') && q('#print img').src.includes('/photos/cape.webp'), '首页显示编辑选定的图片');
@@ -1316,8 +1319,14 @@ async function exercise(today, admin) {
     await until(() => frame.contentWindow.innerWidth === w, '精选页尺寸');
     const img = q('#print img').getBoundingClientRect();
     const quote = q('#quote').getBoundingClientRect();
-    check(doc().documentElement.scrollWidth <= w && q('#readOn').getBoundingClientRect().bottom <= h + 1,
-      w + 'px 精选无需横滚即可看到阅读入口 ' + q('#readOn').getBoundingClientRect().bottom);
+    check(doc().documentElement.scrollWidth <= w, w + 'px 精选无需横滚');
+    for (const id of ['#enterSite', '#readOn']) {
+      const link = q(id);
+      const rect = link.getBoundingClientRect();
+      check(rect.left >= 0 && rect.right <= w + 1 && rect.top >= 0 && rect.bottom <= h + 1 &&
+        link.contains(doc().elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)),
+        w + 'px 首屏入口可直接点击 ' + id);
+    }
     check(img.width > 110 && img.height > 100 && (img.bottom <= quote.top || img.left >= quote.right - 1),
       w + 'px 摄影与故事不可重叠');
   }
@@ -1342,6 +1351,9 @@ async function exercise(today, admin) {
   await cover();
   await until(() => !visible('#print'), '图片缺失时保留文章并还原纯文字构图');
   check(visible('#readOn'), '图片缺失时仍可读全文');
+  q('#enterSite').click();
+  await until(() => visible('#cfStories') && frame.contentWindow.WF_SITE_CONFIG.currentAccount() === 'guest', '访客直接进入公开书架');
+  check(!new URL(doc().URL).searchParams.has('story') && !visible('#openBook'), '进入网站不指定作品');
 }
 
 async function main() {

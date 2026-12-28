@@ -225,7 +225,7 @@ test('预览样篇只初始化一次，旧库改稿及撤回决定不被覆盖�
   assert.equal(shelf.stories.length, 6);
   const picks = await read('?featured=1');
   assert.deepEqual(picks.stories.map(story => [story.title, story.photo]), [
-    ['沿线停靠', 'cape'], ['无用之物', 'gate'], ['两碗饭', 'bench'],
+    ['沿线停靠', 'cape'], ['门背后', 'gate'], ['两碗饭', 'bench'],
     ['理发', 'angler'], ['第五小节', 'window'], ['验房', 'cat'],
   ]);
   assert.equal(picks.stories.every(story => story.featured && story.sample && story.content), true);
@@ -308,4 +308,79 @@ test('旧 004 库仅为仍精选的原样篇补图，保留顺序、撤下、撤
   runMigrations(db);
   seed(db);
   assert.deepEqual(chosen(), [{ project_id: 'preview-train', selected_at: feature.selected_at, photo: 'gate' }]);
+});
+
+test('仅完整的原样演示《无用之物》一次性更名为《门背后》，保留授权、配图和阅读链接', t => {
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  db.pragma('foreign_keys = ON');
+  runMigrations(db);
+  seed(db);
+  const state = () => ({
+    project: db.prepare("SELECT * FROM projects WHERE id = 'preview-key'").get(),
+    published: db.prepare("SELECT * FROM public_reading_stories WHERE id = 'preview-key'").get(),
+    grants: db.prepare('SELECT * FROM public_reading_consents ORDER BY project_id, author_id').all(),
+    features: db.prepare('SELECT * FROM public_reading_features ORDER BY selected_at DESC').all(),
+    lines: db.prepare("SELECT * FROM continuations WHERE project_id = 'preview-key' ORDER BY seq").all(),
+    drafts: db.prepare("SELECT * FROM writing_drafts WHERE project_id = 'preview-key'").all(),
+    subscriptions: db.prepare("SELECT * FROM project_subscriptions WHERE project_id = 'preview-key'").all(),
+    message: db.prepare("SELECT * FROM messages WHERE id = 'preview-message-2'").get(),
+  });
+  const expected = state();
+  assert.equal(expected.published.title, '门背后');
+  assert.match(expected.message.content, /《门背后》/);
+  assert.match(expected.lines[0].content, /「无用之物」/);
+  // Build the previous fixture only in memory. The ordinary title trigger
+  // clears grants, so reinsert the original rows when recreating that fixture.
+  function oldFixture() {
+    db.exec(`UPDATE projects SET name = '无用之物' WHERE id = 'preview-key';
+      UPDATE messages SET content = '远站台 续写了你关注的《无用之物》。' WHERE id = 'preview-message-2'`);
+    const add = db.prepare(`INSERT INTO public_reading_consents (project_id, author_id, byline, agreed_at)
+      VALUES (@project_id, @author_id, @byline, @agreed_at)`);
+    for (const row of expected.grants) if (row.project_id === 'preview-key') add.run(row);
+    db.prepare(`INSERT INTO public_reading_features (project_id, selected_by, selected_at, photo)
+      VALUES (@project_id, @selected_by, @selected_at, @photo)`)
+      .run(expected.features.find(row => row.project_id === 'preview-key'));
+  }
+  db.exec("DELETE FROM schema_migrations WHERE key = 'demo-door-title-v1'");
+  oldFixture();
+  const old = state();
+  for (const [label, change] of [
+    ['撤回授权', "DELETE FROM public_reading_consents WHERE project_id = 'preview-key' AND author_id = 'preview-writer'"],
+    ['撤下精选', "DELETE FROM public_reading_features WHERE project_id = 'preview-key'"],
+    ['重新授权', "UPDATE public_reading_consents SET agreed_at = '2020-01-01' WHERE project_id = 'preview-key'"],
+    ['改变署名', "UPDATE public_reading_consents SET byline = '自定义' WHERE project_id = 'preview-key'"],
+    ['更换配图', "UPDATE public_reading_features SET photo = 'cat' WHERE project_id = 'preview-key'"],
+    ['换回配图', `INSERT INTO audit_logs (id, action, target_type, target_id, created_at)
+      VALUES ('log', 'feature_story_photo', 'project', 'preview-key', '2020-01-01')`],
+    ['编辑修订', `INSERT INTO continuation_revisions (id, project_id, continuation_id, editor_id,
+      before_content, after_content, note, created_at) VALUES
+      ('rev', 'preview-key', 'preview-key-3', 'preview-writer', '甲', '乙', '', '2020-01-01')`],
+    ['改动正文', "UPDATE continuations SET content = '修改' WHERE id = 'preview-key-1'"],
+    ['追加续写', `INSERT INTO continuations (id, project_id, author_id, content, seq, created_at)
+      VALUES ('new', 'preview-key', 'preview-writer', '第四笔', 4, '2020-01-01')`],
+    ['私人改名', "UPDATE projects SET name = '自己的标题' WHERE id = 'preview-key'"],
+    ['手动重选', "UPDATE public_reading_features SET selected_at = '2020-01-01' WHERE project_id = 'preview-key'"],
+    ['交接调整', "UPDATE continuations SET handoff_threads = '记得这把钥匙' WHERE id = 'preview-key-2'"],
+    ['已在续写', "UPDATE projects SET lock_version = 1 WHERE id = 'preview-key'"],
+    ['非演示作者', "UPDATE users SET email_normalized = 'personal@example.invalid' WHERE id = 'preview-writer'"],
+  ]) {
+    db.exec('SAVEPOINT changed');
+    db.exec(change);
+    const before = state();
+    seed(db);
+    assert.deepEqual(state(), before, label);
+    db.exec('ROLLBACK TO changed; RELEASE changed');
+  }
+  db.exec(`SAVEPOINT fault;
+    CREATE TRIGGER deny_restore BEFORE INSERT ON public_reading_features WHEN NEW.project_id = 'preview-key'
+    BEGIN SELECT RAISE(ABORT, 'reject restore'); END`);
+  assert.throws(() => seed(db), /reject restore/);
+  assert.deepEqual(state(), old, '异常时连同标题和授权一起回滚');
+  db.exec('ROLLBACK TO fault; RELEASE fault');
+  seed(db);
+  assert.deepEqual(state(), expected);
+  oldFixture();
+  seed(db);
+  assert.deepEqual(state(), old, '只执行一次');
 });

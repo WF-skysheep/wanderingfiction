@@ -27,7 +27,7 @@
         <button type="button" data-list="mine">我写的</button>
       </div>
       <div class="cf-pages" aria-live="polite"></div>
-      <div class="cf-more"><a href="studio.html?library=1">全部私稿</a><a href="wf.html?openOpening=1">写个开头</a>
+      <div class="cf-more"><a href="studio.html?library=1">全部私稿</a><a href="things.html#drafts">无用之物草稿</a><a href="wf.html?openOpening=1">写个开头</a>
         <a href="practice.html#history">练笔档案</a><a href="life.html#day">人生进度条</a></div>
     </div>
     <div class="cf-map">
@@ -38,7 +38,7 @@
         <a href="practice.html#store">墨滴商城</a><a href="practice.html#ledger">墨滴流水</a>
       </div></section>
       <section data-group="meet"><h3>相遇</h3><div>
-        <a href="./shelf.html">公开书架</a><a href="wf.html">作品大厅</a>
+        <a href="./shelf.html">公开书架</a><a href="things.html">无用之物</a><a href="wf.html">作品大厅</a>
         <a href="wf.html#plaza">接力广场</a><a href="wf.html#activity">追更动态</a>
       </div></section>
       <section data-group="life"><h3>生活</h3><div>
@@ -318,7 +318,7 @@
     }
   });
 
-  if (page === 'home') {
+  if (page === 'home' || page === 'things') {
     window.WF_ACCOUNT?.bindLogout(() => request('auth/logout', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
     }), () => window.alert('未能退出登录，请重试。'));

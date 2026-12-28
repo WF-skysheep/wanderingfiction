@@ -13,7 +13,6 @@
   const folio = document.querySelector('.folio');
   const storyLink = $('leafLink');
   const read = $('readOn');
-  const fullText = [...read.childNodes];
   const prev = $('prev');
   const next = $('next');
   let picks = [];
@@ -51,13 +50,6 @@
     image.src = photo.src;
   }
 
-  function offerShelf() {
-    footer.hidden = false;
-    $('browse').hidden = true;
-    read.textContent = '读其他故事 →';
-    read.removeAttribute('aria-label');
-    read.href = './shelf.html';
-  }
   function show(item, animate = false) {
     // Typeset only continuous text from the opening. Never generate a substitute quote.
     const source = Array.from(item.content.trim()).slice(0, 150).join('');
@@ -87,12 +79,10 @@
     illustrate(item.photo);
     const url = './shelf.html?story=' + encodeURIComponent(item.id);
     storyLink.href = read.href = url;
-    if (read.firstChild !== fullText[0]) read.replaceChildren(...fullText);
-    read.setAttribute('aria-label', '读完《' + item.title + '》');
-    leaf.querySelector('strong').textContent = '《' + item.title + '》';
+    $('storyTitle').textContent = '《' + item.title + '》';
     leaf.querySelector('.source span').textContent = [item.bylines.join('、'), item.ai ? 'AI 辅助开篇' : '',
       item.sample ? '本机样篇' : ''].filter(Boolean).join('　·　');
-    folio.textContent = nr(pos + 1) + '　/　' + nr(picks.length) + (more ? '+' : '');
+    folio.textContent = nr(pos + 1) + ' / ' + nr(picks.length) + (more ? '+' : '');
     state.hidden = true;
     leaf.hidden = footer.hidden = false;
     $('browse').hidden = picks.length < 2 && !more;
@@ -125,7 +115,6 @@
       if (!picks.length) {
         state.textContent = '此刻没有入选的故事。';
         state.hidden = false;
-        offerShelf();
         return;
       }
       if (append) pos = index % picks.length;
@@ -140,7 +129,6 @@
       retry.onclick = () => fetchPage(append);
       state.append(retry);
       state.hidden = false;
-      if (!picks.length) offerShelf();
     } finally {
       if (step === generation) waiting = false;
     }
@@ -150,6 +138,7 @@
   };
   prev.onclick = () => turn(-1);
   next.onclick = () => turn(1);
+  $('enterSite').addEventListener('click', remember);
   read.addEventListener('click', remember);
   storyLink.addEventListener('click', event => {
     if (getSelection()?.toString()) event.preventDefault();
@@ -180,8 +169,9 @@
     $('quote').replaceChildren();
     illustrate(null);
     $('opening').textContent = folio.textContent = '';
-    leaf.querySelector('strong').textContent = leaf.querySelector('.source span').textContent = '';
+    $('storyTitle').textContent = leaf.querySelector('.source span').textContent = '';
   });
   window.addEventListener('pageshow', e => { if (e.persisted) fetchPage(false); });
+  state.hidden = false;
   fetchPage(false);
 })();

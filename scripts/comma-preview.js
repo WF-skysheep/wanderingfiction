@@ -28,6 +28,7 @@ const dataRoot = path.join(siteRoot, 'work', 'comma-preview');
 const db = openDatabase(path.join(dataRoot, 'preview-' + port + '.db'));
 runMigrations(db);
 seed(db);
+require('./comma-preview/seed-things')(db, roles);
 
 Object.assign(process.env, {
   NODE_ENV: 'development',
@@ -103,7 +104,7 @@ function switchRole(req, res, role) {
   return true;
 }
 
-const pages = new Set(['/index.html', '/shelf.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const pages = new Set(['/index.html', '/shelf.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
   const browser = previous || randomUUID();
@@ -146,7 +147,7 @@ for (const photo of ['angler', 'bench', 'cape', 'gate', 'window', 'cat']) {
 }
 // Do not expose scripts/, work/, backend files, .git, backups or other project folders.
 const staticAssets = new Set([
-  'home', 'edition', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'home', 'edition', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
   '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',

@@ -1,4 +1,4 @@
-/* A single page of the current selection. Only the text, its credit and page turns. */
+/* A single page of the current selection. The site entrance is independent of the featured story. */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{scrollbar-gutter:stable}
@@ -16,7 +16,14 @@ html{scrollbar-gutter:stable}
   color:var(--cf-muted);letter-spacing:.095em
 }
 .edition .cf-comma{font-size:clamp(23px,2.65vw,35px)}
-.edition .folio{margin-left:auto;font:400 14px/1.6 var(--cf-serif);font-variant-numeric:tabular-nums;letter-spacing:.1em}
+.edition #enterSite{
+  margin-left:auto;display:inline-flex;align-items:center;gap:10px;min-height:44px;
+  color:var(--cf-ink);letter-spacing:.04em;font-weight:600;white-space:nowrap
+}
+.edition #enterSite svg{color:var(--cf-comma-ink);transition:transform .2s}
+.edition #enterSite:hover{color:var(--cf-comma-ink)}
+.edition #enterSite:hover svg{transform:translate(2px,-2px)}
+.edition .folio{white-space:nowrap;word-spacing:.35em;font:400 14px/1.6 var(--cf-serif);font-variant-numeric:tabular-nums;letter-spacing:.1em}
 .edition #editionState{margin:auto 0;font:400 22px/1.7 var(--cf-serif)}
 #editionState button{padding:12px;color:var(--cf-red)}
 .edition article{margin:auto 0;padding:clamp(42px,8svh,104px) 0;overflow-wrap:anywhere;line-break:strict}
@@ -35,9 +42,9 @@ html{scrollbar-gutter:stable}
 .source span{font:400 13px/1.7 var(--cf-sans);letter-spacing:.025em;min-width:0}
 .edition footer{justify-content:space-between;border-top:1px solid var(--cf-line);padding:clamp(14px,2.4svh,33px) 0 clamp(24px,4.5svh,52px);font-size:16px}
 .edition footer :is(a,button){min-height:44px;min-width:44px;letter-spacing:.04em}
-.edition #browse{gap:clamp(10px,3vw,48px);color:var(--cf-muted)}
-#browse span{margin-left:8px}
-.edition #prev,#browse span{font:400 22px/1 var(--cf-sans)}
+.edition #browse{gap:clamp(12px,2vw,32px);color:var(--cf-muted)}
+#browse button{display:inline-flex;align-items:center;gap:9px;justify-content:center;font-size:14px}
+#browse button [aria-hidden]{font:400 22px/1 var(--cf-sans)}
 .edition #readOn{font-weight:600;gap:19px}
 .edition #readOn svg{color:var(--cf-comma-ink);transition:transform .2s}
 .edition:has(#leafLink:hover) #readOn svg,.edition #readOn:hover svg{transform:translateX(6px)}
@@ -45,8 +52,13 @@ html{scrollbar-gutter:stable}
 .edition :focus-visible{outline:2px solid var(--cf-comma-ink);outline-offset:6px}
 @media(max-width:700px){
   .edition{width:84vw}
-  .edition header{gap:12px;padding-top:29px;font-size:12px}
-  .edition .folio{font-size:12px}
+  .edition header{padding-top:21px;font-size:12px}
+  .edition .folio{font-size:13px;letter-spacing:.03em;word-spacing:.09em}
+  .edition #browse{gap:1px;margin-right:-9px}
+  #browse .turn-label{display:none}
+  .edition #enterSite{gap:7px;font-size:14px}
+  .edition #enterSite svg{width:13px}
+  .edition header{letter-spacing:.03em;gap:10px}
   #opening{font-size:clamp(16px,4.55vw,22px)}
   #quote,#leaf[data-fit=long] #quote{font-size:clamp(31px,9.45vw,58px);line-height:1.32}
   #leaf[data-fit=short] #quote{font-size:clamp(35px,11vw,62px)}
@@ -57,7 +69,7 @@ html{scrollbar-gutter:stable}
   .edition #readOn{gap:11px}
 }
 @media(orientation:landscape) and (max-height:540px){
-  .edition header{padding-top:12px}
+  .edition header{padding-top:2px}
   .edition .cf-comma{font-size:17px}
   .edition article{padding:14px 0}
   #opening{font-size:16px;margin:0 0 8px}
@@ -65,7 +77,7 @@ html{scrollbar-gutter:stable}
   .edition .source{margin-top:12px;display:flex;gap:8px 16px}
   .edition footer{padding:4px 0}
 }
-@media(prefers-reduced-motion:reduce){.edition #readOn svg{transition:none}}
+@media(prefers-reduced-motion:reduce){.edition #readOn svg,.edition #enterSite svg{transition:none}}
 
 /* One story and one photograph share the link. A missing print restores
    the full text column, with no empty frame or substitute image. */
@@ -129,3 +141,8 @@ html{scrollbar-gutter:stable}
 }
 @media(prefers-reduced-motion:reduce){#print .frame img{transition:none}}
 body[data-wf-page=edition] :where(input,textarea,select){font:inherit}
+@media(max-width:360px){
+  .edition header{gap:7px;letter-spacing:0}
+  .edition #readOn svg{width:25px}
+  .edition #readOn{gap:8px}
+}

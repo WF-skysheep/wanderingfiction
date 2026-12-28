@@ -79,6 +79,7 @@ function runMigrations(db) {
   if (!db.prepare('PRAGMA table_info(public_reading_features)').all().some(c => c.name === 'photo')) {
     db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '005_featured_photo.sql'), 'utf8'));
   }
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '006_things.sql'), 'utf8'));
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`

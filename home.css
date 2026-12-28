@@ -44,7 +44,12 @@ body[data-wf-page="home"] *{box-sizing:border-box}
 #chance,.samples #moreBooks{font:500 15px/1.5 var(--cf-sans)}
 #chance span,.colophon button span{color:var(--cf-comma-ink)}
 .samples .shelf-tabs{gap:0 clamp(12px,2.5vw,34px);margin:18px 0 30px;border-bottom:1px solid var(--cf-line);font:400 15px/1.5 var(--cf-sans);color:var(--cf-muted)}
-.shelf-tabs a{margin-left:auto}
+.shelf-tabs a:first-of-type{margin-left:auto}
+.samples .shelf-tabs a:first-of-type{gap:6px;color:var(--cf-ink)}
+.samples .shelf-tabs a span{color:var(--cf-comma-ink)}
+@media(max-width:430px){
+  .samples .shelf-tabs a:last-child{display:none}
+}
 .samples .shelf-tabs button[aria-pressed=true]{border-bottom:2px solid var(--cf-comma-ink);font-weight:600;color:var(--cf-ink)}
 .shelf-status:not(:empty){font:400 17px/1.8 var(--cf-serif);color:var(--cf-muted);margin-top:25px}
 .home-main :is(.plates,.ways){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:46px clamp(18px,3vw,46px)}

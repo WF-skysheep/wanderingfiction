@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 16:32 | `fullstack` | `committed-local` | 首页分开进站和全文，新增无用之物公开征集、私人草稿与撤回 | [2026-12-28-1632-wf-things-and-entry.md](./2026-12-28-1632-wf-things-and-entry.md) |
 | 2026-12-28 16:18 | `fullstack` | `committed-local` | 首页只刊站内授权故事与黑白摄影，内页接入公开阅读、私人书房和专注写作 | [2026-12-28-1618-wf-editorial-spaces.md](./2026-12-28-1618-wf-editorial-spaces.md) |
 | 2026-12-28 15:49 | `tooling` | `committed-local` | 固定 WF 视觉共识 v1.2，原版红逗号负责品牌识别，棱角版书页圆印负责正式署名，两枚标识独立使用 | [2026-12-28-1549-wf-independent-marks.md](./2026-12-28-1549-wf-independent-marks.md) |
 | 2026-12-28 15:41 | `frontend` | `committed-local` | 全站逗号改用朱砂红彩色字体，六种主题统一标识与正文配色 | [2026-12-28-1541-wf-comma-ink.md](./2026-12-28-1541-wf-comma-ink.md) |
