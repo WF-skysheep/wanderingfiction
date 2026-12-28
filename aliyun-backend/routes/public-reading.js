@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { nowIso, parseInteger, fail } = require('../wf-shared');
+const { nowIso, parseInteger, fail, MAX_CONTINUATION_LENGTH } = require('../wf-shared');
 
 // Only the title, prose and its attribution bind a consent. Locks, notes, comments,
 // readership and commercial settings may change without changing the edition.
@@ -26,7 +26,7 @@ function readingPermission(db, project, lines, account) {
 }
 
 function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
-  const { db, requireAuth, requireSession, requireAdmin, writingWriteLimiter, writeAudit } = ctx;
+  const { db, requireAuth, requireSession, requireAdmin, writingWriteLimiter, writeAudit, writerLockTimeoutHours } = ctx;
   const pageSize = 20;
   const photoKeys = new Set(['angler', 'bench', 'cape', 'gate', 'window', 'cat']);
   const catalogue = `SELECT s.*, f.photo FROM public_reading_stories s
@@ -35,12 +35,24 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     id, title, status, available: Boolean(available), featured: Boolean(featured), sample: sampleIds.has(id),
     ...(photo ? { photo } : {}),
   });
+  // Apply the same public-only predicate before pagination and sampling.
+  // Never look up account names, private drafts or unpublished opening text.
+  const matching = `SELECT * FROM (${catalogue}) AS story
+    WHERE (@filter = 'all' OR (@filter = 'open' AND available = 1) OR (@filter = 'ended' AND status = 'completed'))
+      AND (@q = '' OR instr(lower(title), lower(@q)) > 0 OR EXISTS (
+        SELECT 1 FROM public_reading_consents r WHERE r.project_id = story.id
+          AND instr(lower(r.byline), lower(@q)) > 0))`;
+  function selection({ filter = 'all', q = '' }) {
+    if (!['all', 'open', 'ended'].includes(filter) || typeof q !== 'string' ||
+        [...q].length > 80 || /[\p{Cc}]/u.test(q)) return null;
+    return { filter, q: q.trim() };
+  }
   // Page by work, not by author or paragraph. Use one consistent read, and order
   // signed names by their first contribution, even if two authors use one pen name.
   const shelf = db.prepare(`
     WITH page AS (
       SELECT *, CASE WHEN @picks THEN featuredAt ELSE publishedAt END AS position
-      FROM (${catalogue}) WHERE @picks = 0 OR featured = 1
+      FROM (${matching}) WHERE @picks = 0 OR featured = 1
       ORDER BY position DESC, id LIMIT @limit OFFSET @offset
     )
     SELECT p.id, p.title, p.status, p.available, p.featured, p.photo, r.byline, COUNT(*) AS lines,
@@ -57,9 +69,11 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     if (req.query.featured !== undefined && !['1', '0'].includes(req.query.featured)) {
       return fail(res, 400, '精选筛选条件无效');
     }
+    const criteria = selection(req.query);
+    if (!criteria) return fail(res, 400, '请检查作品状态，书名或署名限 80 字');
     const picks = req.query.featured === '1' ? 1 : 0;
     const stories = [];
-    for (const row of shelf.all({ picks, limit: pageSize + 1, offset: (page - 1) * pageSize })) {
+    for (const row of shelf.all({ ...criteria, picks, limit: pageSize + 1, offset: (page - 1) * pageSize })) {
       if (stories.at(-1)?.id !== row.id) {
         if (stories.length === pageSize) return res.json({ stories, hasMore: true });
         stories.push({
@@ -76,6 +90,36 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     res.json({ stories, hasMore: false });
   });
 
+  // Choose a work first, so a long serial has the same chance as a short one.
+  // The invitation quotes the latest signed contribution in waiting stories.
+  const encounter = db.prepare(`
+    WITH choice AS (
+      SELECT *, COUNT(*) OVER () AS total FROM (${matching})
+      ORDER BY (id = @except), random() LIMIT 1
+    )
+    SELECT p.id, p.title, p.status, p.available, p.featured, p.total,
+           c.seq, c.ai_assisted AS ai, r.byline, substr(c.content, 1, 97) AS excerpt
+    FROM choice p JOIN continuations c ON c.project_id = p.id
+    JOIN public_reading_consents r ON r.project_id = p.id AND r.author_id = c.author_id
+    WHERE c.seq = CASE WHEN @filter = 'open' THEN
+      (SELECT MAX(last.seq) FROM continuations last WHERE last.project_id = p.id)
+      ELSE 1 END`);
+  app.get('/wf/api/public/encounter', (req, res) => {
+    const criteria = selection(req.query);
+    const { except = '' } = req.query;
+    if (!criteria || typeof except !== 'string' || !/^[\w-]{0,128}$/.test(except)) {
+      return fail(res, 400, '请检查书架筛选条件');
+    }
+    const item = encounter.get({ ...criteria, except });
+    if (!item) return res.json({ story: null, hasMore: false });
+    const chars = [...item.excerpt];
+    const excerpt = chars.slice(0, 96).join('').replace(/\s+/g, ' ').trim() + (chars.length > 96 ? '…' : '');
+    res.json({
+      story: { ...summary(item), seq: item.seq, excerpt, byline: item.byline, ...(item.ai ? { ai: true } : {}) },
+      hasMore: item.total > 1,
+    });
+  });
+
   // The grant check and body must share a snapshot. Never consult profiles,
   // return login names, or fall back to a member-only project when unavailable.
   const readStory = db.transaction(id => {
@@ -85,7 +129,8 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       FROM continuations c JOIN public_reading_consents r
         ON r.project_id = c.project_id AND r.author_id = c.author_id
       WHERE c.project_id = ? ORDER BY c.seq`).all(id);
-    return { ...summary(story), lines: lines.map(({ ai_assisted, ...line }) =>
+    const relay = story.available ? { relay: { timeoutHours: writerLockTimeoutHours, limit: MAX_CONTINUATION_LENGTH } } : {};
+    return { ...summary(story), ...relay, lines: lines.map(({ ai_assisted, ...line }) =>
       ai_assisted ? { ...line, ai: true } : line) };
   });
   app.get('/wf/api/public/stories/:id', (req, res) => {

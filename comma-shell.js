@@ -113,6 +113,45 @@
     link.append(copy, go);
     return link;
   }
+  // A withdrawn story might have no public page left. Its reader can still
+  // remove the bookmark here, without requesting the work or its contents.
+  function bookmarkRow(item, owner, current) {
+    const key = 'wf_public_shelf_v1:' + owner;
+    const position = site.safeStorageGet('wf_public_position_v1:' + owner + ':' + item.id);
+    const mark = /^(\d+)-(\d+)$/.exec(position);
+    const caption = mark ? '第 ' + mark[1] + ' 笔 · 第 ' + (Number(mark[2]) + 1) + ' 段' : '本机收藏';
+    const row = document.createElement('div');
+    row.className = 'cf-bookmark';
+    const link = shelfRow(item.title, caption, mark ? '续读' : '阅读', './shelf.html?story=' + encodeURIComponent(item.id));
+    const action = document.createElement('button');
+    action.type = 'button';
+    const hint = document.createElement('span');
+    hint.setAttribute('role', 'status');
+    function toggle(removed) {
+      link.hidden = removed;
+      hint.hidden = !removed;
+      hint.textContent = removed ? '已移出收藏' : '';
+      action.textContent = removed ? '撤销' : '移除';
+      action.setAttribute('aria-label', (removed ? '撤销移除' : '移出收藏') + '《' + item.title + '》');
+    }
+    toggle(false);
+    action.onclick = () => {
+      if (!current() || !dialog.open) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(key) || '[]');
+        const rest = saved.filter(book => book?.id !== item.id);
+        if (link.hidden) rest.unshift({ id: item.id, title: item.title });
+        localStorage.setItem(key, JSON.stringify(rest));
+        toggle(!link.hidden);
+        window.dispatchEvent(new Event('wf-bookmarks-changed'));
+      } catch {
+        hint.hidden = false;
+        hint.textContent = '本机未能保存';
+      }
+    };
+    row.append(link, hint, action);
+    return row;
+  }
   function recentBooks(account) {
     const last = site.safeStorageGet('wf_reader_last:' + account);
     let recent = [];
@@ -149,9 +188,9 @@
         for (const item of entries) {
           if (!/^[a-zA-Z0-9_-]{1,128}$/.test(item?.id || '')) continue;
           const category = { book: '私稿', journal:'日记', note:'灵感' }[item.kind] || '私稿';
-          const caption = local ? category + ' · ' + (Number(item.words) || 0).toLocaleString('zh-CN') + ' 字' : '本机收藏';
-          rows.push(shelfRow(item.title || '无题', caption, local ? '接着写' : '阅读',
-            (local ? 'studio.html?id=' : './shelf.html?story=') + encodeURIComponent(item.id)));
+          const caption = category + ' · ' + (Number(item.words) || 0).toLocaleString('zh-CN') + ' 字';
+          rows.push(local ? shelfRow(item.title || '无题', caption, '接着写',
+            'studio.html?id=' + encodeURIComponent(item.id)) : bookmarkRow(item, owner, current));
         }
       } catch { list.textContent = '暂时无法读取本机目录。'; return; }
       if (!rows.length) rows.push(local

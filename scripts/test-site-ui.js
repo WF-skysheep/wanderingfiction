@@ -1341,6 +1341,23 @@ async function exercise(today, admin) {
   await until(() => visible('#bookLines p') && frame.contentWindow.WF_SITE_CONFIG.currentAccount(), '访客读全文');
   check(q('#bookLines').textContent.includes('站台上') && q('#bookLines .author').textContent.includes('等车的人') &&
     !visible('#staffPick') && !visible('#photoDesk'), '访客看到全文与逐笔署名');
+  check(!visible('#relayRules') && visible('#takePen'), '读者可选择是否了解接力规则');
+  q('#takePen').click();
+  check(visible('#relayRules') && q('#relayRules').textContent.includes('用户名') &&
+    q('#relayLimit').textContent.includes('24 小时') && q('#penVisit').href.endsWith('wf.html?project=' + edition.projectId) &&
+    !calls('projects/' + edition.projectId + '/claim') && doc().URL.endsWith(publicPath), '无需登录即能了解接笔规则且不领笔');
+  q('#takePen').click();
+  q('#shelfQuery').value = '不会匹配的笔名';
+  q('#shelfSearch button[type=submit]').click();
+  await until(() => q('.shelf-status').textContent.includes('没找到'), '按公开署名查找空结果');
+  q('#shelfQuery').value = '等车的人';
+  q('[data-filter=open]').click();
+  await until(() => visible('.plates a') && q('.plates a strong').textContent === '读到车站', '等人接笔与署名搜索叠加');
+  q('[data-filter=ended]').click();
+  q('#shelfClear').click();
+  await until(() => q('.shelf-status').textContent.includes('还没有完结篇'), '清空后保留完结筛选');
+  q('[data-filter=all]').click();
+  await until(() => visible('.plates a'), '恢复书架');
   q('#bookLines .passage + .passage p').click();
   const bookmark = '#bookLines button[data-position="1-1"][aria-pressed=true]';
   check(visible(bookmark), '选择第二段放置红逗号');
@@ -1352,6 +1369,11 @@ async function exercise(today, admin) {
   q('.cf-book').click();
   q('[data-list="marks"]').click();
   await until(() => visible('.cf-pages a') && q('.cf-pages').textContent.includes('读到车站'), '访客本机收藏');
+  check(q('.cf-bookmark small').textContent.includes('第 2 段'), '收藏保留上次标记的位置');
+  q('.cf-bookmark button').click();
+  check(!visible('.cf-bookmark a') && q('#saveBook').getAttribute('aria-pressed') === 'false', '直接移除本机收藏');
+  q('.cf-bookmark button').click();
+  check(visible('.cf-bookmark a') && q('#saveBook').getAttribute('aria-pressed') === 'true', '可撤销移除收藏');
   await load(publicPath, bookmark);
   check(!visible('#otherBook'), '仅一部作品时不显示下一篇');
   await fetch('/fail-once/photo', { method: 'POST' });
@@ -1394,6 +1416,9 @@ async function exercise(today, admin) {
   await until(() => visible('#fragmentLink'), '站内主页显示已授权的故事摘选');
   check(q('#fragmentLink').href === new URL(publicPath, location.origin).href &&
     q('#source').textContent.includes('读到车站'), '摘选点击进入该作品的公开全文');
+  q('[data-passage=open]').click();
+  await until(() => visible('#fragmentLink') && q('#source').textContent.includes('等车的人'), '等人接笔标注最后执笔者的公开署名');
+  check(!visible('#shuffle') && !calls('projects/' + edition.projectId + '/claim'), '只有一篇时无需换篇，访客不自动领笔');
   q(marks).click();
   await until(() => visible('.cf-index[open] [data-list="marks"][aria-pressed="true"]') &&
     visible('.cf-pages a') && q('.cf-pages').textContent.includes('读到车站'), '主页收藏直达书房，并保留访客之前收藏的故事');

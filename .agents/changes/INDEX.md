@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 17:04 | `fullstack` | `committed-local` | 合入完整体验版，公开书架支持全库查找、逐笔目录与免登录接力规则 | [2026-12-28-1704-wf-public-encounters.md](./2026-12-28-1704-wf-public-encounters.md) |
 | 2026-12-28 16:50 | `fullstack` | `committed-local` | 进站打开独立主页，按创造、相遇、生活展开各栏目和书房入口 | [2026-12-28-1650-wf-site-home.md](./2026-12-28-1650-wf-site-home.md) |
 | 2026-12-28 16:32 | `fullstack` | `committed-local` | 首页分开进站和全文，新增无用之物公开征集、私人草稿与撤回 | [2026-12-28-1632-wf-things-and-entry.md](./2026-12-28-1632-wf-things-and-entry.md) |
 | 2026-12-28 16:18 | `fullstack` | `committed-local` | 首页只刊站内授权故事与黑白摄影，内页接入公开阅读、私人书房和专注写作 | [2026-12-28-1618-wf-editorial-spaces.md](./2026-12-28-1618-wf-editorial-spaces.md) |

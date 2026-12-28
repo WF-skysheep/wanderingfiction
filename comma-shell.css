@@ -268,6 +268,10 @@ html[data-wf-page] .hidden,body[data-wf-page] .home-header [hidden],body[data-wf
 :root body[data-wf-page] .cf-index .cf-pages a{display:flex;gap:20px;justify-content:space-between;color:var(--cf-ink);padding:18px 0;border-bottom:1px solid var(--cf-line)}
 .cf-pages a>span:first-child{min-width:0}
 .cf-pages a>span:last-child{flex-shrink:0}
+.cf-index .cf-bookmark{display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--cf-line)}
+:root body[data-wf-page] .cf-index .cf-bookmark a{flex:1;min-width:0;gap:10px;border:0}
+.cf-index .cf-bookmark>button{margin-left:auto}
+.cf-index .cf-bookmark>[role=status]{flex:1;min-width:0}
 .cf-pages a:hover>span:last-child{color:var(--cf-red)}
 .cf-pages strong{font:620 21px/1.45 var(--cf-serif);overflow-wrap:anywhere}
 .cf-pages small{display:block;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--cf-muted);font:400 14px/1.65 var(--cf-serif)}

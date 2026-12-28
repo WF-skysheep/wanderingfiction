@@ -16,14 +16,14 @@
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
-  <link rel="stylesheet" href="./comma-shell.css?v=4">
-  <link rel="stylesheet" href="./hub.css?v=1">
+  <link rel="stylesheet" href="./comma-shell.css?v=5">
+  <link rel="stylesheet" href="./hub.css?v=2">
   <script src="./site-config.js?v=comma1"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=2"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
-  <script defer src="./hub.js?v=1"></script>
-  <script defer src="./comma-shell.js?v=4"></script>
+  <script defer src="./hub.js?v=2"></script>
+  <script defer src="./comma-shell.js?v=5"></script>
   <script defer src="./site-notices.js?v=entry15"></script>
 </head>
 <body data-wf-page="home">
@@ -104,11 +104,18 @@
       </div>
     </nav>
     <aside id="fragment" aria-label="故事摘选" hidden>
+      <div class="fragment-head">
+        <div role="group" aria-label="翻阅公开故事">
+          <button type="button" data-passage="all" aria-pressed="true">随便读一段</button>
+          <button type="button" data-passage="open" aria-pressed="false">等人接笔</button>
+        </div>
+        <button id="shuffle" type="button" hidden>换一篇 <span aria-hidden="true">↻</span></button>
+      </div>
       <a id="fragmentLink" aria-live="polite" aria-atomic="true">
         <span id="sentence"></span>
         <cite id="source"></cite>
       </a>
-      <button id="shuffle" type="button" hidden>换一篇 <span aria-hidden="true">↻</span></button>
+      <p id="fragmentStatus" role="status"></p>
     </aside>
   </main>
   <nav class="cf-day" id="privateDay" hidden aria-label="今天">

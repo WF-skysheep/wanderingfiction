@@ -20,44 +20,57 @@
   const fragment = byId('fragment');
   const link = byId('fragmentLink');
   const shuffle = byId('shuffle');
-  let generation = 0;
+  const modes = fragment.querySelectorAll('[data-passage]');
+  const status = byId('fragmentStatus');
+  let generation = 0, mode = 'all', last = '';
   function clearPassage() {
     generation++;
-    fragment.hidden = true;
-    shuffle.onclick = null;
+    link.hidden = true;
     link.removeAttribute('href');
     byId('sentence').textContent = '';
     byId('source').textContent = '';
+    status.textContent = '';
   }
 
-  async function readPassage() {
-    const request = ++generation;
+  async function readPassage(filter = mode) {
+    const initial = fragment.hidden;
+    clearPassage();
+    const request = generation;
+    mode = filter;
+    for (const button of modes) button.setAttribute('aria-pressed', String(button.dataset.passage === filter));
+    const params = new URLSearchParams({ filter, except: last });
+    shuffle.disabled = true;
+    status.textContent = '正在翻阅…';
     try {
-      const response = await fetch(site.getApiBases()[0] + '/wf/api/public/stories?page=1', {
+      const response = await fetch(site.getApiBases()[0] + '/wf/api/public/encounter?' + params, {
         cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(8000),
       });
-      if (!response.ok) return;
-      const { stories } = await response.json();
+      if (!response.ok) throw Error();
+      const { story, hasMore } = await response.json();
       if (request !== generation) return;
-      const pages = stories.filter(item => item.id && item.title && item.excerpt);
-      if (!pages.length) return;
-      let current = Math.floor(Math.random() * pages.length);
-      function next() {
-        const item = pages[current];
-        byId('sentence').textContent = item.excerpt;
-        byId('source').textContent = '《' + item.title + '》';
-        link.href = './shelf.html?story=' + encodeURIComponent(item.id);
-        current = (current + 1) % pages.length;
+      shuffle.hidden = !hasMore;
+      if (!story) {
+        status.textContent = mode === 'open' ? '暂时没有空着的下一笔。' : '暂时没有公开的故事。';
+        return;
       }
-      next();
-      shuffle.hidden = pages.length < 2;
-      shuffle.onclick = next;
-      fragment.hidden = false;
+      last = story.id;
+      byId('sentence').textContent = story.excerpt;
+      byId('source').textContent = ['《' + story.title + '》第 ' + story.seq + ' 笔', story.byline,
+        story.ai ? 'AI 辅助开篇' : '', story.sample ? '本机样篇' : ''].filter(Boolean).join('　·　');
+      link.href = './shelf.html?story=' + encodeURIComponent(story.id);
+      status.textContent = '';
+      link.hidden = fragment.hidden = false;
     } catch {
-      // All sections and direct links remain usable when reading is unavailable.
+      if (request !== generation || initial) return;
+      status.textContent = '暂时无法翻阅，请重试。';
+      shuffle.hidden = false;
+    } finally {
+      if (request === generation) shuffle.disabled = false;
     }
   }
-  window.addEventListener('pagehide', clearPassage);
+  for (const button of modes) button.onclick = () => readPassage(button.dataset.passage);
+  shuffle.onclick = () => readPassage();
+  window.addEventListener('pagehide', () => { clearPassage(); fragment.hidden = true; last = ''; });
   window.addEventListener('pageshow', event => { if (event.persisted) readPassage(); });
   readPassage();
 })();

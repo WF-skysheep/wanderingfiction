@@ -16,10 +16,10 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma5">
+  <link rel="stylesheet" href="./home.css?v=comma6">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
-  <link rel="stylesheet" href="./comma-shell.css?v=4">
+  <link rel="stylesheet" href="./comma-shell.css?v=5">
   <script src="./site-config.js?v=comma1"></script>
   <script defer src="./site-photos.js?v=1"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
@@ -70,16 +70,23 @@
         <h1 id="bookName"></h1>
         <div class="book-line credits">
           <span id="bookInfo"></span>
+          <button type="button" id="bookIndex" hidden aria-expanded="false" aria-controls="chapterLinks">目录</button>
           <button type="button" id="bookNames" aria-pressed="true">收起署名</button>
         </div>
+        <nav id="chapterLinks" aria-label="逐笔目录" hidden></nav>
         <div id="bookLines"></div>
         <footer class="book-line" id="bookEnd">
           <button type="button" id="saveBook" aria-pressed="false">收入书房</button>
           <button type="button" id="copyBook">复制链接</button>
           <button type="button" id="staffPick" hidden>选入首页</button>
-          <a id="takePen" hidden>接下一笔 →</a>
+          <button id="takePen" type="button" aria-controls="relayRules" aria-expanded="false" hidden>看看接笔规则</button>
         </footer>
         <p class="book-feedback" role="status" id="bookFeedback"></p>
+        <section id="relayRules" aria-label="接笔规则" hidden>
+          <p id="relayLimit"></p>
+          <p>草稿仅自己可见。提交后按用户名署名，站内成员能读。新版向访客公开前，要重新征得每位作者同意。</p>
+          <a id="penVisit">去作品页 →</a>
+        </section>
         <section id="photoDesk" hidden aria-labelledby="photoDeskTitle">
           <div class="split">
             <h2 id="photoDeskTitle">首页配图</h2>
@@ -93,6 +100,11 @@
     <div class="home-tail">
       <section class="samples writing-banner" id="meet" aria-labelledby="cfStories">
         <div class="split"><h2 id="cfStories">公开书架</h2><button type="button" id="chance" hidden>随便读一篇 <span aria-hidden="true">↗</span></button></div>
+        <form id="shelfSearch" role="search" aria-label="搜索公开作品">
+          <input id="shelfQuery" type="search" maxlength="80" placeholder="书名或公开署名" aria-label="书名或公开署名" autocomplete="off">
+          <button type="button" id="shelfClear" hidden>清空</button>
+          <button type="submit">查找</button>
+        </form>
         <div class="shelf-tabs" role="group" aria-label="按作品状态筛选">
           <button type="button" data-filter="all" aria-pressed="true">全部</button>
           <button type="button" data-filter="open" aria-pressed="false">等人接笔</button>
@@ -121,8 +133,8 @@
       </nav>
     <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
   </main>
-  <script defer src="./comma-shell.js?v=4"></script>
-  <script defer src="./home.js?v=2"></script>
+  <script defer src="./comma-shell.js?v=5"></script>
+  <script defer src="./home.js?v=3"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>
 </html>

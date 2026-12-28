@@ -23,13 +23,15 @@
     return node;
   };
   const stateLabel = item => item.status === 'completed' ? '已完结' : item.available ? '等人接笔' : '连载中';
-  let filter = 'all';
+  const query = byId('shelfQuery');
+  const clearQuery = byId('shelfClear');
+  const chance = byId('chance');
+  let filter = 'all', phrase = '', shelfPass = 0;
   let cursor = 0;
   let run = 0;
-  let visibleBooks = [];
   let activeStory;
-  async function publicRead(path) {
-    const res = await fetch(site.getApiBases()[0] + '/wf/api/public/stories' + path, {
+  async function publicRead(path, route = 'stories') {
+    const res = await fetch(site.getApiBases()[0] + '/wf/api/public/' + route + path, {
       cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(9000),
     });
     if (!res.ok) throw Object.assign(new Error('读取失败'), { status: res.status });
@@ -62,47 +64,83 @@
     return pool.length ? storyUrl(pool[Math.floor(Math.random() * pool.length)].id) : '';
   }
   function renderShelf() {
-    visibleBooks = [...links.values()].filter(item => filter === 'all' ||
-      (filter === 'open' ? item.available : item.status === 'completed'));
+    const visibleBooks = [...links.values()];
     plates.replaceChildren(...visibleBooks.map(card));
-    feedback.textContent = visibleBooks.length ? '' : filter === 'open' ? '暂时没有空着的下一笔。'
+    feedback.textContent = visibleBooks.length ? '' : phrase ? '没找到相符的公开作品。' : filter === 'open' ? '暂时没有空着的下一笔。'
       : filter === 'ended' ? '这里还没有完结篇。' : '还没有作者授权公开的故事。';
-    byId('chance').hidden = !visibleBooks.some(book => book.id !== bookId);
-    const nextStory = choose([...links.values()]);
+    chance.hidden = !visibleBooks.some(book => book.id !== bookId);
+    const nextStory = choose(visibleBooks);
     byId('otherBook').hidden = !nextStory;
     if (nextStory) byId('otherBook').href = nextStory;
-    for (const btn of shelf.querySelectorAll('[data-filter]')) btn.setAttribute('aria-pressed', String(btn.dataset.filter === filter));
   }
-  async function loadShelf(ticket) {
+  function criteria() {
+    const params = new URLSearchParams({ filter });
+    if (phrase) params.set('q', phrase);
+    return params;
+  }
+  async function loadShelf() {
+    const ticket = ++shelfPass;
     const more = byId('moreBooks');
     more.disabled = true;
+    chance.disabled = true;
+    const params = criteria();
+    params.set('page', cursor + 1);
     feedback.textContent = '正在翻书…';
     try {
-      const response = await publicRead('?page=' + (cursor + 1));
-      if (ticket !== run) return;
+      const response = await publicRead('?' + params);
+      if (ticket !== shelfPass) return;
       for (const item of response.stories) links.set(item.id, item);
       cursor++;
       more.hidden = !response.hasMore;
       more.textContent = '再看几篇';
       renderShelf();
     } catch {
-      if (ticket !== run) return;
+      if (ticket !== shelfPass) return;
       more.hidden = false;
       more.textContent = '重新加载';
       feedback.textContent = '书架暂时打不开，请检查网络。';
     } finally {
-      if (ticket === run) more.disabled = false;
+      if (ticket === shelfPass) more.disabled = chance.disabled = false;
     }
   }
-  byId('moreBooks').onclick = () => loadShelf(run);
-  byId('chance').onclick = () => {
-    const next = choose(visibleBooks);
-    if (next) location.href = next;
+  function restartShelf() {
+    for (const btn of shelf.querySelectorAll('[data-filter]')) btn.setAttribute('aria-pressed', String(btn.dataset.filter === filter));
+    cursor = 0;
+    links.clear();
+    plates.replaceChildren();
+    chance.hidden = byId('otherBook').hidden = byId('moreBooks').hidden = true;
+    loadShelf();
+  }
+  byId('moreBooks').onclick = loadShelf;
+  chance.onclick = async () => {
+    const ticket = shelfPass;
+    const params = criteria();
+    if (bookId && /^[\w-]{1,128}$/.test(bookId)) params.set('except', bookId);
+    chance.disabled = true;
+    try {
+      const { story } = await publicRead('?' + params, 'encounter');
+      if (ticket !== shelfPass) return;
+      if (story && story.id !== bookId) location.assign(storyUrl(story.id));
+      else restartShelf();
+    } catch {
+      if (ticket === shelfPass) feedback.textContent = '没能翻开故事，请重试。';
+    } finally {
+      if (ticket === shelfPass) chance.disabled = false;
+    }
   };
-  for (const btn of shelf.querySelectorAll('[data-filter]')) btn.onclick = () => {
-    filter = btn.dataset.filter;
-    renderShelf();
+  function search(next = filter) {
+    filter = next;
+    phrase = query.value.trim();
+    clearQuery.hidden = !phrase;
+    restartShelf();
+  }
+  byId('shelfSearch').onsubmit = event => { event.preventDefault(); search(); };
+  clearQuery.onclick = () => { query.value = ''; search(); query.focus(); };
+  query.oninput = () => {
+    clearQuery.hidden = !query.value;
+    if (!query.value && phrase) search();
   };
+  for (const btn of shelf.querySelectorAll('[data-filter]')) btn.onclick = () => search(btn.dataset.filter);
 
   // Explicit bookmarks are local to this browser profile. Don't store any prose.
   const pin = byId('saveBook');
@@ -125,6 +163,10 @@
     byId('bookFeedback').textContent = '';
     showPin();
     if (activeStory) restorePosition();
+  });
+  window.addEventListener('wf-bookmarks-changed', showPin);
+  window.addEventListener('storage', event => {
+    if (!event.key || event.key === 'wf_public_shelf_v1:' + site.currentAccount()) showPin();
   });
   pin.onclick = () => {
     const record = savedList();
@@ -238,6 +280,10 @@
   function setPosition(button) {
     lines.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed', 'false');
     button?.setAttribute('aria-pressed', 'true');
+    for (const entry of byId('chapterLinks').children) {
+      if (entry.dataset.line === button?.dataset.position.split('-')[0]) entry.setAttribute('aria-current', 'location');
+      else entry.removeAttribute('aria-current');
+    }
   }
   function restorePosition() {
     const key = positionKey();
@@ -256,6 +302,49 @@
     if (!key) return;
     try { localStorage.setItem(key, button.dataset.position); } catch { /* session only */ }
   });
+  const take = byId('takePen');
+  const index = byId('bookIndex');
+  function expand(control, open) {
+    byId(control.getAttribute('aria-controls')).hidden = !open;
+    control.setAttribute('aria-expanded', String(open));
+  }
+  for (const control of [take, index]) {
+    control.onclick = () => expand(control, control.getAttribute('aria-expanded') !== 'true');
+  }
+  // Opening the rules or reading a contribution never claims the pen.
+  function showRules(story) {
+    expand(take, false);
+    take.hidden = !story.available || !story.relay;
+    if (take.hidden) return;
+    const { timeoutHours, limit } = story.relay;
+    byId('relayLimit').textContent = '登录后在作品页主动接笔，一次一人。每笔最多 ' +
+      limit.toLocaleString('zh-CN') + ' 个非空白字符。' + timeoutHours + ' 小时未同步新稿，笔会让给下一位，已同步的草稿仍会保留。';
+    byId('penVisit').href = 'wf.html?project=' + encodeURIComponent(story.id);
+  }
+  function showIndex(story) {
+    expand(index, false);
+    index.hidden = story.lines.length < 2;
+    const nav = byId('chapterLinks');
+    nav.replaceChildren();
+    if (index.hidden) return;
+    for (const line of story.lines) {
+      const jump = make('button', '第 ' + line.seq + ' 笔');
+      jump.type = 'button';
+      jump.dataset.line = line.seq;
+      const name = make('span', line.byline);
+      name.className = 'author';
+      jump.append(name, make('span', Array.from(line.content.trim().replace(/\s+/g, ' ')).slice(0, 72).join('')));
+      jump.onclick = () => {
+        expand(index, false);
+        const target = lines.querySelector('[data-position="' + line.seq + '-0"]');
+        if (!target) return;
+        const section = target.closest('section');
+        section.focus({ preventScroll: true });
+        section.scrollIntoView({ block: 'start', behavior: 'instant' });
+      };
+      nav.append(jump);
+    }
+  }
   function readPage(story) {
     activeStory = story;
     setType();
@@ -267,6 +356,8 @@
     byId('bookInfo').textContent = [story.sample ? '本机样篇' : '', stateLabel(story), story.lines.length + ' 笔'].filter(Boolean).join(' · ');
     lines.replaceChildren(...story.lines.map(line => {
       const section = document.createElement('section');
+      section.tabIndex = -1;
+      section.setAttribute('aria-label', '第 ' + line.seq + ' 笔');
       line.content.split(/\r?\n\s*\r?\n/).forEach((text, index) => {
         const passage = document.createElement('div');
         passage.className = 'passage';
@@ -286,19 +377,15 @@
       if (line.ai) section.append(make('small', '　AI 辅助开篇'));
       return section;
     }));
-    const take = byId('takePen');
-    take.href = 'wf.html?project=' + encodeURIComponent(story.id);
-    take.hidden = !story.available;
-    take.textContent = '看看接笔规则 →';
+    showRules(story);
+    showIndex(story);
     showPin();
     byId('paper').hidden = false;
     restorePosition();
   }
   async function refresh() {
     const ticket = ++run;
-    cursor = 0;
-    links.clear();
-    loadShelf(ticket);
+    restartShelf();
     if (bookId === null) return;
     if (!bookId || !/^[A-Za-z0-9_-]{1,128}$/.test(bookId)) return;
     reader.hidden = false;
@@ -318,7 +405,13 @@
   }
   window.addEventListener('pagehide', () => {
     run++;
+    shelfPass++;
+    document.title = '公开书架 · 流浪小说';
     byId('paper').hidden = true;
+    byId('chapterLinks').replaceChildren();
+    byId('bookInfo').textContent = '';
+    byId('penVisit').removeAttribute('href');
+    byId('otherBook').removeAttribute('href');
     byId('bookLines').replaceChildren();
     byId('bookName').textContent = '';
     byId('bookFeedback').textContent = '';

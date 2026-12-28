@@ -14,6 +14,7 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   runMigrations(db);
   const server = createApp({
     db, aiProvider: { name: 'test' }, requireEmailBinding: false, requireRegisterEmail: false,
+    writerLockTimeoutMs: 6 * 3600000,
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => {
@@ -58,12 +59,19 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
     assert.deepEqual(await request(stories), { stories: [], hasMore: false });
     assert.deepEqual(await request(picks), { stories: [], hasMore: false });
     await request(publicPath, null, null, 404);
+    assert.deepEqual(await request('/public/encounter'), { story: null, hasMore: false });
   };
 
   await empty();
   await request(path, null, null, 401);
   await request(stories + '?page=-1', null, null, 400);
   await request(stories + '?featured=yes', null, null, 400);
+  for (const url of [stories, '/public/encounter']) {
+    await request(url + '?filter=private', null, null, 400);
+    await request(url + '?q=a&q=b', null, null, 400);
+    await request(url + '?q=' + '字'.repeat(81), null, null, 400);
+  }
+  await request('/public/encounter?except=bad%2Fpath', null, null, 400);
   await feature(null, true, 401);
   await feature(a, true, 403);
   await feature(admin, true, 404);
@@ -90,6 +98,8 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   assert.equal((await request(stories)).stories[0].available, false);
   await request(path + '/draft', b, { content: '这句还没有决定公开。' });
   const held = await request(publicPath);
+  assert.equal(held.relay, undefined);
+  assert.equal((await request('/public/encounter?filter=open')).story, null);
   assert.equal(held.lines[0].byline, '门内', '领取续写权不改变正文');
   assert.equal(held.lines.length, 1);
   assert.doesNotMatch(JSON.stringify(held), /这句还没有决定公开|next_writer/);
@@ -110,7 +120,19 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
     authorCount: 2, lineCount: 2, bylines: ['门内', '门外'],
   }], hasMore: false });
   const visible = await request(publicPath);
-  assert.deepEqual(Object.keys(visible).sort(), ['available', 'featured', 'id', 'lines', 'sample', 'status', 'title']);
+  assert.deepEqual(Object.keys(visible).sort(), ['available', 'featured', 'id', 'lines', 'relay', 'sample', 'status', 'title']);
+  assert.deepEqual(visible.relay, { timeoutHours: 6, limit: 12000 });
+  const invitation = await request('/public/encounter?filter=open');
+  assert.equal(invitation.hasMore, false);
+  assert.deepEqual(invitation.story, {
+    id, title: '门口', status: 'in_progress', available: true, sample: false, featured: false,
+    seq: 2, byline: '门外', excerpt: second,
+  });
+  assert.equal((await request('/public/encounter')).story.byline, '门内');
+  assert.equal((await request(stories + '?q=first_writer')).stories.length, 0);
+  assert.equal((await request(stories + '?q=门外')).stories[0].id, id);
+  assert.equal((await request(stories + '?q=门口')).stories[0].id, id);
+  assert.equal((await request(stories + '?q=%25')).stories.length, 0);
   for (const line of visible.lines) assert.deepEqual(Object.keys(line).sort(), ['byline', 'content', 'createdAt', 'seq']);
   assert.deepEqual(visible.lines.map(line => [line.byline, line.content]), [['门内', openingText], ['门外', second]]);
   assert.doesNotMatch(JSON.stringify(visible), /first_writer|next_writer|only_reader/);
@@ -200,6 +222,7 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   assert.equal(aiVisible.lines[0].ai, true);
   assert.doesNotMatch(JSON.stringify(aiVisible), /私人提示词|first_writer/);
   assert.equal((await request(stories)).stories[0].ai, true);
+  assert.equal((await request('/public/encounter')).story.ai, true);
   db.prepare('UPDATE continuations SET ai_assisted = NULL WHERE project_id = ?').run(ai.projectId);
   await empty();
 });
@@ -281,6 +304,16 @@ test('预览样篇只初始化一次，旧库改稿及撤回决定不被覆盖�
   const all = first.stories.concat(second.stories);
   assert.equal(new Set(all.map(story => story.id)).size, 23);
   assert.equal(all.filter(story => !story.sample && story.excerpt.length === 96).length, 20);
+  db.prepare("UPDATE projects SET status = 'completed' WHERE id = 'fresh-9'").run();
+  const complete = await read('?filter=ended');
+  assert.ok(complete.stories.some(item => item.id === 'fresh-9'), '先筛选再分页，最后一页的完结作品也能找到');
+  assert.ok(complete.stories.every(item => item.status === 'completed'));
+  assert.equal((await read('?filter=ended&q=落款')).stories.length, 1);
+  assert.equal((await read('?filter=open&q=落款')).stories.length, 19);
+  const next = await (await fetch(base.replace('/stories', '/encounter') + '?filter=ended&except=preview-bowls')).json();
+  assert.equal(next.hasMore, true);
+  assert.equal(next.story.id, 'fresh-9', '换篇可选到第二页而且不重复');
+  assert.equal(next.story.excerpt, '壹'.repeat(96) + '…');
 });
 
 test('旧 004 库仅为仍精选的原样篇补图，保留顺序、撤下、撤权与后续换图', t => {
