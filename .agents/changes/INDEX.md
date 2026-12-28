@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 19:12 | `deploy` | `deployed-aliyun` | 上线试写与逐笔公开，实测自动更新和撤回并记录原署名草稿问题 | [2026-12-28-1912-wf-issue-trial-live.md](./2026-12-28-1912-wf-issue-trial-live.md) |
 | 2026-12-28 19:07 | `fullstack` | `committed-local` | 首期短链直达试写，续写默认允许公开并逐笔核验授权 | [2026-12-28-1907-wf-direct-relay.md](./2026-12-28-1907-wf-direct-relay.md) |
 | 2026-12-28 18:36 | `deploy` | `deployed-aliyun` | 上线简版书架和征集页本机暂存，回读验证私人草稿清理 | [2026-12-28-1836-wf-drafts-shelf-live.md](./2026-12-28-1836-wf-drafts-shelf-live.md) |
 | 2026-12-28 18:34 | `fullstack` | `committed-local` | 无用之物增加本机暂存、草稿找回与空页征集票根 | [2026-12-28-1834-wf-things-recovery.md](./2026-12-28-1834-wf-things-recovery.md) |
