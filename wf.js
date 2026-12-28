@@ -176,8 +176,10 @@ async function bootstrap() {
   el('adminPanel').classList.add('hidden');
   el('btnAdmin').setAttribute('aria-expanded', 'false');
   const app = el('appArea');
-  const direct = requestedProjectId && !location.hash && window.scrollY < 4 &&
-    document.activeElement === document.body && !window.matchMedia('(min-width: 980px)').matches;
+  // A completed sign-in can leave focus and scroll at the bottom of the form.
+  // The explicit invitation always lands at the chosen work, never in the editor.
+  const direct = requestedProjectId && !location.hash && (params.get('from') === 'edition' ||
+    (window.scrollY < 4 && document.activeElement === document.body && !window.matchMedia('(min-width: 980px)').matches));
   app.classList.toggle('story-entry', Boolean(direct));
   // The first lobby rows and the writing progress arrive independently.
   // Reserve their space before painting, without delaying a usable story.
@@ -339,6 +341,7 @@ async function selectProjectById(projectId) {
 function consumeStoryEntry() {
   const url = new URL(location.href);
   const params = new URLSearchParams(url.search);
+  if (params.get('from') === 'edition') url.searchParams.delete('from');
   for (const key of ['openOpening', 'read', 'resume', 'draft']) {
     if (params.get(key) === '1') url.searchParams.delete(key);
   }
@@ -6766,7 +6769,11 @@ if (authDestination) {
   freeRead.href = './shelf.html';
   freeRead.textContent = '免登录读故事 →';
   if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
-  else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
+  else if (entry.get('project') && entry.get('from') === 'edition') {
+    destination.textContent = '登录后进入作品详情';
+    freeRead.href = './shelf.html?story=' + encodeURIComponent(entry.get('project'));
+    freeRead.textContent = '先读故事 →';
+  } else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
   destination.append(freeRead);
   destination.hidden = false;
 }

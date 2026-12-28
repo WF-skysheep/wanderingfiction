@@ -13,6 +13,8 @@
   const folio = document.querySelector('.folio');
   const storyLink = $('leafLink');
   const read = $('readOn');
+  const relay = $('joinRelay');
+  const relayNotice = $('relayNotice');
   const prev = $('prev');
   const next = $('next');
   let picks = [];
@@ -54,16 +56,30 @@
     image.src = photo.src;
   }
 
+  function showRelay(item) {
+    // The activity stays open while someone holds the pen. The lobby handles sign-in.
+    const active = item?.issue === 1 && item.spotlight && item.status === 'in_progress';
+    relay.hidden = relayNotice.hidden = !active;
+    if (active) relay.href = './wf.html?project=' + encodeURIComponent(item.id) + '&from=edition';
+    else relay.removeAttribute('href');
+    return active;
+  }
+
   function show(item, animate = false) {
     // Typeset only continuous text from the opening. Never generate a substitute quote.
     const source = Array.from(item.content.trim()).slice(0, 150).join('');
     const passage = source.split(/(?<=[。！？!?])|[\r\n]+/u).map(line => line.trim()).filter(Boolean);
     const blocks = source.split(/\r?\n\s*\r?\n/);
     const firstIssue = item.issue === 1 && blocks[0].length <= 33 && /^「.{1,26}」$/u.test(blocks[1] || '');
-    const intro = firstIssue ? blocks[0].replace(/[\r\n]+/g, '') :
+    const intro = firstIssue ? blocks[0] :
       passage.length > 1 && Array.from(passage[0]).length <= 33 ? passage.shift() : '';
     const text = Array.from(firstIssue ? blocks[1] : passage[0] || source);
-    $('opening').textContent = intro;
+    // Keep the author's short lines together when they need to wrap on a phone.
+    $('opening').replaceChildren(...intro.split(/[\r\n]+/).filter(Boolean).map(line => {
+      const span = document.createElement('span');
+      span.textContent = line;
+      return span;
+    }));
     $('opening').hidden = !intro;
     const excerpt = text.length > 34 ? text.slice(0, 32).join('') + '…' : text.join('');
     const headline = $('quote');
@@ -86,10 +102,12 @@
     illustrate(item.photo, item.issue);
     const url = './shelf.html?story=' + encodeURIComponent(item.id);
     storyLink.href = read.href = url;
-    read.firstChild.textContent = item.openingOnly ? '阅读开篇 ' : item.issue && item.available ? '读完，接着写 ' : '阅读全文 ';
+    const activeRelay = showRelay(item);
+    read.firstChild.textContent = item.openingOnly ? '阅读开篇 ' :
+      !activeRelay && item.issue && item.available ? '读完，接着写 ' : '阅读全文 ';
     leaf.querySelector('.source').hidden = false;
     $('storyTitle').textContent = '《' + item.title + '》';
-    leaf.querySelector('.source span').textContent = [item.issue ? '小红书 · 第 ' + nr(item.issue) + ' 期' : '',
+    leaf.querySelector('.source span').textContent = [item.issue && !activeRelay ? '小红书 · 第 ' + nr(item.issue) + ' 期' : '',
       item.bylines.join('、'), item.ai ? 'AI 辅助开篇' : '',
       item.sample ? '本机样篇' : ''].filter(Boolean).join('　·　');
     folio.textContent = nr(pos + 1) + ' / ' + nr(picks.length) + (more ? '+' : '');
@@ -101,6 +119,7 @@
     }
   }
   function intermission() {
+    showRelay(null);
     state.hidden = footer.hidden = $('opening').hidden = leaf.querySelector('.source').hidden = true;
     storyLink.removeAttribute('href');
     read.removeAttribute('href');
@@ -156,6 +175,7 @@
   prev.onclick = () => turn(-1);
   next.onclick = () => turn(1);
   $('enterSite').addEventListener('click', remember);
+  relay.addEventListener('click', remember);
   read.addEventListener('click', remember);
   storyLink.addEventListener('click', event => {
     if (getSelection()?.toString()) event.preventDefault();
@@ -180,6 +200,7 @@
   window.addEventListener('pagehide', () => {
     remember();
     generation++;
+    showRelay(null);
     leaf.hidden = footer.hidden = state.hidden = true;
     storyLink.removeAttribute('href');
     read.removeAttribute('href');

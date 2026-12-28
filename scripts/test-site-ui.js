@@ -1375,20 +1375,26 @@ async function exercise(today, admin) {
     check(q('#quote').textContent === lastSentence && q('#opening').textContent === firstSentence &&
       q('.source').textContent.includes('等车的人'), '首页原文与公开署名');
     check(q('a#enterSite[href="./home.html"]')?.textContent.includes('进入网站'), '进入网站固定指向站内主页');
-    check(q('a#readOn')?.textContent.includes('读完，接着写') && q('#readOn').href === q('#leafLink').href &&
-      q('#readOn').href === new URL(publicPath, location.origin).href, '读完接着写与封面指向当前精选作品');
+    check(q('a#readOn')?.textContent.includes('阅读全文') && q('#readOn').href === q('#leafLink').href &&
+      q('#readOn').href === new URL(publicPath, location.origin).href, '阅读与封面指向当前精选的公开作品');
+    check(visible('#relayNotice') && q('#relayNotice').textContent === '小红书第01期接力活动进行中' &&
+      q('#joinRelay').textContent === '前往续写' &&
+      q('#joinRelay').href === location.origin + '/wf.html?project=' + edition.projectId + '&from=edition',
+      '活动入口使用本期真实作品编号，与公开阅读分开');
   };
   await cover();
   await until(() => visible('#print img.ready') && q('#print img').src.includes('/photos/cape.webp'), '首页显示编辑选定的图片');
   await checkCommaTypeface('index.html');
-  for (const [w,h] of [[320,568],[390,844],[568,320],[1280,720]]) {
+  for (const [w,h] of [[320,568],[390,844],[568,320],[600,800],[720,620],[1600,580],[1280,720]]) {
     frame.width = w;
     frame.height = h;
     await until(() => frame.contentWindow.innerWidth === w, '精选页尺寸');
     const img = q('#print img').getBoundingClientRect();
     const quote = q('#quote').getBoundingClientRect();
     check(doc().documentElement.scrollWidth <= w, w + 'px 精选无需横滚');
-    for (const id of ['#enterSite', '#readOn']) {
+    check(q('#relayNotice').getBoundingClientRect().bottom <= q('#joinRelay').getBoundingClientRect().top &&
+      q('#joinRelay').offsetHeight >= 44, w + 'px 活动文字在续写按钮上方');
+    for (const id of ['#enterSite', '#readOn', '#joinRelay']) {
       const link = q(id);
       const rect = link.getBoundingClientRect();
       check(rect.left >= 0 && rect.right <= w + 1 && rect.top >= 0 && rect.bottom <= h + 1 &&
@@ -1481,6 +1487,11 @@ async function exercise(today, admin) {
     doc().querySelectorAll('.hub-header a[href="./"], .hub a[href="./"]').length === 1 &&
     !q('#hubAssistant') && visible('.hub .tools #assistantToggle'), '登录、编辑精选和助手各保留一个入口');
   check(q('.issue-go').textContent.includes('试写一笔'), '未完结全文可以先试写');
+  for (const [section, print] of [['create', 'angler'], ['meet', 'bench'], ['life', 'cat']]) {
+    const photo = q('#' + section + ' .plate img');
+    check(photo.src.endsWith('/photos/' + print + '.webp?v=1') && getComputedStyle(photo).objectFit === 'cover',
+      section + ' 使用原黑白摄影横幅');
+  }
   const marks = '#main [data-desk="marks"]';
   const destinations = ['shelf.html', 'help.html', 'things.html', 'wf.html', 'wf.html#plaza', 'studio.html?new=1',
     'wf.html?openOpening=1', 'wf.html#activity', 'wf.html#works', 'studio.html?library=1',
@@ -1529,9 +1540,12 @@ async function exercise(today, admin) {
   await until(() => !visible('.wfai-input') && doc().activeElement === q('#assistantToggle'), '关闭返回工具区');
   await post('auth/login', admin);
   await post('admin/projects/' + edition.projectId + '/unpin', {});
+  await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
+  await until(() => visible('#leaf') && visible('#readOn'), '取消置顶后仍可阅读授权精选');
+  check(!visible('#relayNotice') && !q('#joinRelay[href]'), '已取消置顶的期号不再招募续写');
   await post('admin/featured/' + edition.projectId + '/issue', { issue: null });
   await post('auth/logout', {});
-  await new Promise(resolve => { frame.onload = resolve; frame.contentWindow.location.reload(); });
+  q('#enterSite').click();
   await until(() => visible('#fragmentLink'), '站内主页显示已授权的故事摘选');
   check(!visible('#spotlight'), '取消置顶后恢复展示授权摘选');
   check(q('#fragmentLink').href === new URL(publicPath, location.origin).href &&
@@ -1572,7 +1586,8 @@ async function exercise(today, admin) {
     !doc().body.textContent.includes('等车的人'), '旧链接仅提示进入站内，不透露标题或原文');
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
   await until(() => visible('#leaf') && visible('#print img.ready'), '没有精选时封面保留摄影');
-  check(!visible('#readOn') && !q('#leafLink[href]') && !visible('.source') && visible('#enterSite') &&
+  check(!visible('#readOn') && !q('#leafLink[href]') && !visible('#relayNotice') && !q('#joinRelay[href]') &&
+    !visible('.source') && visible('#enterSite') &&
     q('#quote').textContent === '待续' && !q('#opening').textContent, '空刊无假引文或失效的阅读入口');
 
   await post('auth/login', account);
@@ -1638,8 +1653,51 @@ async function exercise(today, admin) {
   const trialText = '我决定把那把钥匙留在原地。';
   const trialKey = 'wf_trial_v1:guest:wf-xhs-01';
   const keptKey = 'wf_trial_kept_v1:guest:wf-xhs-01';
+  const joinFromCover = async () => {
+    await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
+    await until(() => visible('#joinRelay'), '第一期活动可从精选进入');
+    check(q('#storyTitle').textContent === '《正好相反》' && !calls('auth/me'), '精选不预先查账号');
+    q('#joinRelay').click();
+  };
+  const detailAfterJoin = async () => {
+    await until(() => visible('#projectDetail [data-id="wf-xhs-01"] .project-name'), '到达作品大厅第一期详情');
+    const title = q('#projectDetail .project-name');
+    const position = title.getBoundingClientRect();
+    check(title.textContent === '正好相反' && position.top >= 0 && position.bottom <= frame.height &&
+      doc().URL.endsWith('wf.html?project=wf-xhs-01') && !visible('dialog[open]') &&
+      !calls(issuePath + '/claim') && !calls(issuePath + '/start-writing'), '只定位指定作品，无弹窗、不占笔');
+  };
+  // Register and finish the mandatory binding in the isolated test server.
+  await joinFromCover();
+  await until(() => visible('#loginForm'), '未登录先进入账号页');
+  check(visible('#showRegister') && q('#loginDestination a').href.endsWith(issueURL) && !calls(issuePath),
+    '登录前仍可回到同一篇公开故事，不读取站内正文');
+  q('#showRegister').click();
+  await until(() => visible('#registerForm') && !visible('#regEmailSection'), '可以直接切换注册');
+  q('#regUser').value = 'relay_reader';
+  q('#regPass').value = crypto.randomUUID();
+  q('#registerForm').requestSubmit();
+  await until(() => visible('#bindEmailForm'), '注册自动登录后保留必要的邮箱绑定');
+  check(!calls(issuePath) && doc().URL.includes('from=edition'), '绑定前不加载作品，保留活动目的地');
+  q('#bindEmail').value = 'relayreader@qq.com';
+  q('#bindEmailCode').value = '123456';
+  q('#bindEmailForm').requestSubmit();
+  await detailAfterJoin();
+  await post('auth/logout', {});
+  await joinFromCover();
+  await until(() => visible('#loginForm'), '已有账号可直接登录');
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginPass').focus();
+  q('#loginForm').requestSubmit();
+  await detailAfterJoin();
+  check((await opening()).available, '登录到详情后仍然可以接笔');
+  await post('auth/logout', {});
   await post('auth/login', admin);
   await post(issuePath + '/claim', {});
+  await joinFromCover();
+  await detailAfterJoin();
+  check(visible('#projectDetail .js-focus-write') && !calls('messages'), '已有执笔人直接到达详情，不自动进编辑器');
   localStorage.setItem('wf_public_font', '1');
   await load('1', '#trialText');
   check(doc().URL === location.origin + '/1' && !visible('.entry-notices'), '短链原址直读，不弹站内提示');
@@ -1858,6 +1916,7 @@ async function exercise(today, admin) {
   await post('auth/logout', {});
   await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
   await until(() => visible('#readOn') && q('#readOn').textContent.includes('阅读开篇'), '封面区分开篇与全文');
+  check(visible('#joinRelay') && !calls(issuePath), '仅开篇公开时仍可通过登录去作品大厅');
   q('#readOn').click();
   await until(() => visible('#visitDiscussion') && q('#bookInfo').textContent.includes('开篇'), '打开保留的开篇');
   check(q('#visitDiscussion').textContent.includes('去站内读后续') &&
@@ -2006,11 +2065,14 @@ async function main() {
   let server, chrome, exited, timer;
   try {
     runMigrations(db);
-    // 只在隔离库中预置一封绑定邮件的验证码，浏览器走实际绑定表单与 API。
-    db.prepare(`INSERT INTO email_verification_codes
+    // 只在隔离库中预置绑定验证码，浏览器走实际绑定表单与 API。
+    const seedBinding = db.prepare(`INSERT INTO email_verification_codes
       (id,email_normalized,email_raw,purpose,code_hash,attempts,ip_hash,expires_at,created_at)
-      VALUES ('ui-bind','siteui@qq.com','siteui@qq.com','bind_email',?,0,'local',?,?)`)
-      .run(hashAuthToken('123456', 'email-code'), formatBeijingTime(new Date(Date.now() + 600000)), formatBeijingTime(new Date()));
+      VALUES (?,?,?,'bind_email',?,0,'local',?,?)`);
+    for (const email of ['siteui@qq.com', 'relayreader@qq.com']) {
+      seedBinding.run('ui-bind-' + email, email, email, hashAuthToken('123456', 'email-code'),
+        formatBeijingTime(new Date(Date.now() + 600000)), formatBeijingTime(new Date()));
+    }
     const admin = { username: 'site_admin', password: crypto.randomUUID() };
     db.prepare("INSERT INTO users (id,username,password_hash,role,created_at) VALUES ('admin_ui',?,?,'admin',?)")
       .run(admin.username, require('bcryptjs').hashSync(admin.password, 4), new Date().toISOString());
@@ -2056,7 +2118,7 @@ async function main() {
     let failPhoto = false;
     app.post('/fail-once/photo', (_, res) => { failPhoto = true; res.sendStatus(204); });
     // CI does not have the photographer's local prints.
-    app.get(/^\/photos\/[a-z]+\.webp$/, (_, res) => {
+    app.get(/^\/photos\/(?:[a-z]+|issue-01-(?:door|key))\.webp$/, (_, res) => {
       res.set('Cache-Control', 'no-store');
       if (failPhoto) { failPhoto = false; return res.sendStatus(404); }
       res.sendFile(path.join(root, 'docs/brand/covers/rail.svg'));

@@ -52,7 +52,10 @@
   font:italic 400 17px/1 Georgia,serif;letter-spacing:.055em;color:var(--cf-comma-ink)
 }
 :root body .hub .plate{display:block;overflow:hidden;margin:0 0 10px}
-.hub .plate img{display:block;width:100%;height:auto}
+.hub .plate img{display:block;width:100%;height:auto;aspect-ratio:440/202;object-fit:cover}
+#create .plate img{object-position:24% 66%}
+#meet .plate img{object-position:59% 98%}
+#life .plate img{object-position:45% 52%}
 :root:is([data-appearance=night],[data-appearance=pine],[data-appearance=indigo]) .hub .plate img{filter:brightness(.82)}
 .hub .way{display:flex;align-items:center;gap:clamp(6px,1vw,14px);min-height:clamp(50px,4.3vw,60px)}
 .hub .way + .way{border-top:1px solid var(--cf-line)}
@@ -107,7 +110,9 @@
   .hub .columns h2{justify-content:start;gap:14px;margin:0;font-size:clamp(26px,6vw,36px)}
   .hub .columns h2 span{font-size:14px}
   :root body .hub .plate{margin:0}
-  .hub .plate img{height:clamp(62px,17vw,96px);object-fit:cover}
+  .hub .plate img{height:clamp(62px,18vw,118px)}
+  #create .plate img{object-position:24% 75%}
+  #life .plate img{object-position:45% 38%}
   .hub .way{grid-column:1/-1;min-height:46px}
   .hub .plate + .way{margin-top:6px}
   :root body .hub .way a:first-child{font-size:18px}
