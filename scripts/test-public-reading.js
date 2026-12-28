@@ -162,6 +162,7 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   assert.deepEqual(await setIssue(admin, 1), { issue: 1, spotlight: true });
   assert.deepEqual(await setIssue(admin, 1), { issue: 1, spotlight: true });
   assert.equal((await request('/public/spotlight')).story.byline, '门内');
+  assert.equal((await request(publicPath + '?next=1')).nextId, null, '不指向未授权稿件或当前作品');
   assert.deepEqual(await request('/public/encounter?omit=' + id), { story: null, hasMore: false });
   assert.equal((await request('/public/encounter?except=' + id)).story.id, id);
   assert.equal((await request(picks)).stories[0].issue, 1);
@@ -286,6 +287,9 @@ test('预览样篇只初始化一次，旧库改稿及撤回决定不被覆盖�
   assert.deepEqual(key.bylines, ['远站台', '白榆']);
   const visible = await read('/preview-train');
   assert.equal(visible.sample, true);
+  assert.equal('nextId' in visible, false, '默认接口保留原契约');
+  const another = (await read('/preview-train?next=1')).nextId;
+  assert.ok(another !== visible.id && shelf.stories.some(item => item.id === another));
   assert.deepEqual(visible.lines.map(line => line.byline), ['白榆', '编辑室', '远站台']);
   assert.doesNotMatch(JSON.stringify(visible), /preview-writer|售票员的视角|站台上等候的人/);
 

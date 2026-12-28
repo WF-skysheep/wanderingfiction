@@ -140,7 +140,9 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
 
   // The grant check and body must share a snapshot. Never consult profiles,
   // return login names, or fall back to a member-only project when unavailable.
-  const readStory = db.transaction(id => {
+  const anotherStory = db.prepare(`SELECT id FROM public_reading_stories
+    WHERE id <> ? ORDER BY random() LIMIT 1`).pluck();
+  const readStory = db.transaction((id, withNext) => {
     const story = db.prepare(catalogue + ' WHERE s.id = ?').get(id);
     if (!story) return null;
     const lines = db.prepare(`SELECT c.seq, c.content, c.created_at AS createdAt, r.byline, c.ai_assisted
@@ -148,11 +150,12 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
         ON r.project_id = c.project_id AND r.author_id = c.author_id
       WHERE c.project_id = ? ORDER BY c.seq`).all(id);
     const relay = story.available ? { relay: { timeoutHours: writerLockTimeoutHours, limit: MAX_CONTINUATION_LENGTH } } : {};
-    return { ...summary(story), ...relay, lines: lines.map(({ ai_assisted, ...line }) =>
+    const next = withNext ? { nextId: anotherStory.get(id) || null } : {};
+    return { ...summary(story), ...relay, ...next, lines: lines.map(({ ai_assisted, ...line }) =>
       ai_assisted ? { ...line, ai: true } : line) };
   });
   app.get('/wf/api/public/stories/:id', (req, res) => {
-    const story = readStory(req.params.id);
+    const story = readStory(req.params.id, req.query.next === '1');
     if (!story) return fail(res, 404, '这篇作品目前未公开');
     res.json(story);
   });

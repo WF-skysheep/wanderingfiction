@@ -28,6 +28,7 @@ html{scrollbar-gutter:stable}
 #editionState button{padding:12px;color:var(--cf-red)}
 .edition article{margin:auto 0;padding:clamp(42px,8svh,104px) 0;overflow-wrap:anywhere;line-break:strict}
 #leafLink{display:block;user-select:text;-webkit-user-drag:none}
+#leafLink:not([href]){cursor:default}
 #opening{font:400 clamp(20px,2.2vw,29px)/1.7 var(--cf-serif);letter-spacing:.035em;margin-bottom:clamp(18px,3.5svh,40px);max-width:34em;text-wrap:pretty}
 #quote{font:900 clamp(36px,min(6.3vw,9.8svh),88px)/1.26 var(--cf-sans);letter-spacing:-.04em;max-width:13.9em;text-wrap:balance}
 #quote span{font:inherit}

@@ -9,14 +9,14 @@
   <meta name="description" content="读一篇共同写成的小说。也可以独自写作，或把下一笔留给别人。">
   <meta name="theme-color" content="#fbf9f3">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="流浪小说 · Wandering Fiction">
-  <meta property="og:description" content="接力续写小说，每天练笔，记录清单与目标的进展。">
+  <meta property="og:title" content="公开书架 · 流浪小说">
+  <meta property="og:description" content="读一篇故事，或写下下一笔。">
   <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma7">
+  <link rel="stylesheet" href="./home.css?v=comma8">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=5">
@@ -61,13 +61,13 @@
   <main class="home-main" id="main">
     <section id="openBook" aria-label="公开阅读" hidden>
       <div class="book-line">
-        <a href="./shelf.html#meet">←　公开书架</a>
+        <a href="./shelf.html" id="shelfBack">←　公开书架</a>
         <button type="button" data-focus>专注</button>
         <button type="button" id="bookSize">字号 · 中</button>
       </div>
       <p role="status" id="bookStatus"></p>
       <div id="paper" hidden>
-        <h1 id="bookName"></h1>
+        <h1 id="bookName" tabindex="-1"></h1>
         <div class="book-line credits">
           <span id="bookInfo"></span>
           <button type="button" id="bookIndex" hidden aria-expanded="false" aria-controls="chapterLinks">目录</button>
@@ -81,11 +81,12 @@
           <button type="button" id="copyBook">复制链接</button>
           <button type="button" id="staffPick" hidden>选入首页</button>
           <button id="takePen" type="button" aria-controls="relayRules" aria-expanded="false" hidden>看看接笔规则</button>
+          <a id="visitDiscussion" hidden>站内讨论 →</a>
         </footer>
         <p class="book-feedback" role="status" id="bookFeedback"></p>
         <section id="relayRules" aria-label="接笔规则" hidden>
           <p id="relayLimit"></p>
-          <p>草稿仅自己可见。提交后按用户名署名，站内成员能读。新版向访客公开前，要重新征得每位作者同意。</p>
+          <p>草稿仅自己可见。发表后按用户名署名，站内成员可读。对外公开须全体作者重新同意。</p>
           <a id="penVisit">去作品页 →</a>
         </section>
         <section id="photoDesk" hidden aria-labelledby="photoDeskTitle">
@@ -103,9 +104,9 @@
         <a id="otherBook" hidden>遇见另一篇 →</a>
       </div>
     </section>
-    <div class="home-tail">
+    <div class="home-tail" id="catalogue" hidden>
       <section class="samples writing-banner" id="meet" aria-labelledby="cfStories">
-        <div class="split"><h2 id="cfStories">公开书架</h2><button type="button" id="chance" hidden>随便读一篇 <span aria-hidden="true">↗</span></button></div>
+        <div class="split"><h1 id="cfStories" tabindex="-1">公开书架</h1><button type="button" id="chance" hidden>随便读一篇 <span aria-hidden="true">↗</span></button></div>
         <form id="shelfSearch" role="search" aria-label="搜索公开作品">
           <input id="shelfQuery" type="search" maxlength="80" placeholder="书名或公开署名" aria-label="书名或公开署名" autocomplete="off">
           <button type="button" id="shelfClear" hidden>清空</button>
@@ -140,7 +141,7 @@
     <svg width="0" height="0" aria-hidden="true" style="position:absolute"><symbol id="cfArrow" viewBox="0 0 32 14"><path d="M1 7H31M24.5 1.4L31 7L24.5 12.6" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol></svg>
   </main>
   <script defer src="./comma-shell.js?v=5"></script>
-  <script defer src="./home.js?v=4"></script>
+  <script defer src="./home.js?v=5"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>
 </html>

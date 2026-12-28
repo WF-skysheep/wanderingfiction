@@ -1345,7 +1345,7 @@ async function exercise(today, admin) {
   check(visible('#issueForm'), '编辑可标注小红书期号');
   q('#issueNumber').value = '1';
   q('#issueForm button').click();
-  await until(() => q('#bookFeedback').textContent.includes('置顶') && visible('.plates em'), '书架首篇标注置顶');
+  await until(() => q('#bookFeedback').textContent.includes('置顶') && !visible('#catalogue'), '管理精选后仍停留在独立阅读页');
   check(q('#bookInfo').textContent.includes('小红书第 01 期'), '原刊期号可见');
   await post('auth/logout', {});
   const cover = async () => {
@@ -1383,12 +1383,20 @@ async function exercise(today, admin) {
   await until(() => visible('#bookLines p') && frame.contentWindow.WF_SITE_CONFIG.currentAccount(), '访客读全文');
   check(q('#bookLines').textContent.includes('站台上') && q('#bookLines .author').textContent.includes('等车的人') &&
     !visible('#staffPick') && !visible('#photoDesk'), '访客看到全文与逐笔署名');
+  check(!visible('#catalogue') && !visible('#shelfSearch') && !calls('public/stories') &&
+    calls('public/stories/' + edition.projectId) === 1 && !visible('#otherBook'), '短篇直达只读取一篇，不再加载书架或重复推荐');
   check(!visible('#relayRules') && visible('#takePen'), '读者可选择是否了解接力规则');
   q('#takePen').click();
   check(visible('#relayRules') && q('#relayRules').textContent.includes('用户名') &&
     q('#relayLimit').textContent.includes('24 小时') && q('#penVisit').href.endsWith('wf.html?project=' + edition.projectId) &&
     !calls('projects/' + edition.projectId + '/claim') && doc().URL.endsWith(publicPath), '无需登录即能了解接笔规则且不领笔');
-  q('#takePen').click();
+  check(q('#penVisit').getBoundingClientRect().bottom <= frame.contentWindow.innerHeight, '规则在屏内展开');
+  q('#penVisit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  check(!visible('#relayRules') && doc().activeElement === q('#takePen'), '收起接笔规则，焦点回到原按钮');
+  q('#shelfBack').click();
+  await until(() => visible('.plates em') && !visible('#openBook'), '从精选进入的文章可回公开书架');
+  check(!visible('#chance') && q('.plates a').getBoundingClientRect().width >= .95 * q('.plates').clientWidth,
+    '仅一篇时占用整行，不提供无意义的随机跳转');
   q('#shelfQuery').value = '不会匹配的笔名';
   q('#shelfSearch button[type=submit]').click();
   await until(() => q('.shelf-status').textContent.includes('没找到'), '按公开署名查找空结果');
@@ -1396,18 +1404,29 @@ async function exercise(today, admin) {
   q('[data-filter=open]').click();
   await until(() => visible('.plates a') && q('.plates a strong').firstChild.textContent === '读到车站' &&
     q('.plates a strong em')?.textContent === '置顶', '等人接笔与署名搜索叠加，保留置顶标签');
+  q('.plates a').click();
+  await until(() => visible('#bookLines p') && doc().activeElement === q('#bookName'), '从书架打开公开全文，标题接收焦点');
+  check(doc().URL.endsWith(publicPath) && !visible('#meet') && !q('.plates').childElementCount,
+    '链接不夹带检索词，正文下方不重复书架');
+  q('#shelfBack').click();
+  await until(() => visible('.plates a') && doc().activeElement === q('.plates a'), '回到原来选中的作品');
+  check(q('#shelfQuery').value === '等车的人' && q('[data-filter=open]').getAttribute('aria-pressed') === 'true' &&
+    !q('#bookLines').textContent && !q('#bookName').textContent, '恢复署名和筛选，不留上次的全文');
   q('[data-filter=ended]').click();
   q('#shelfClear').click();
   await until(() => q('.shelf-status').textContent.includes('还没有完结篇'), '清空后保留完结筛选');
   q('[data-filter=all]').click();
   await until(() => visible('.plates a'), '恢复书架');
+  q('.plates a').click();
+  await until(() => visible('#bookLines .passage + .passage p'), '回到作品继续阅读');
   q('#bookLines .passage + .passage p').click();
   const bookmark = '#bookLines button[data-position="1-1"][aria-pressed=true]';
   check(visible(bookmark), '选择第二段放置红逗号');
   q('#openBook [data-focus]').click();
-  check(!visible(bookmark) && getComputedStyle(q('#bookLines p')).fontFamily.includes('WF Comma Ink'), '专注时正文同色、页边标记隐去');
+  check(!visible(bookmark) && !visible('#bookEnd') && !visible('#relayInvite') &&
+    getComputedStyle(q('#bookLines p')).fontFamily.includes('WF Comma Ink'), '专注时正文同色、页边标记与接笔工具隐去');
   q('#openBook [data-focus]').click();
-  check(visible(bookmark) && !getComputedStyle(q('#bookLines p')).fontFamily.includes('WF Comma Ink'), '退出专注恢复逗号与位置');
+  check(visible(bookmark) && visible('#takePen') && !getComputedStyle(q('#bookLines p')).fontFamily.includes('WF Comma Ink'), '退出专注恢复逗号与位置');
   q('#saveBook').click();
   q('.cf-book').click();
   q('[data-list="marks"]').click();
@@ -1485,6 +1504,61 @@ async function exercise(today, admin) {
   checkMasthead();
   check(!visible('.hub-login') && doc().URL === location.origin + '/home.html#life' &&
     calls('auth/me') === 1, '书房返回不跳转到公开书架，保留栏目位置且只读取一次会话');
+  q('.cf-index .cf-close').click();
+  await load('wf.html?project=' + edition.projectId, '.js-reading-toggle');
+  q('.js-reading-toggle').click();
+  q('.js-reading-decision').click();
+  await until(() => visible('.js-reading-byline') && !visible('.public-reading a'), '原作者撤下普通作品');
+  await post('auth/logout', {});
+  await load(publicPath, '#bookStatus a');
+  check(q('#bookStatus a').href.endsWith('wf.html?project=' + edition.projectId) &&
+    !q('#bookLines').textContent && !visible('#paper') && !visible('#catalogue') &&
+    !doc().body.textContent.includes('等车的人'), '旧链接仅提示进入站内，不透露标题或原文');
+  await new Promise(resolve => { frame.onload = resolve; frame.src = '/index.html'; });
+  await until(() => visible('#leaf') && visible('#print img.ready'), '没有精选时封面保留摄影');
+  check(!visible('#readOn') && !q('#leafLink[href]') && !visible('.source') && visible('#enterSite') &&
+    q('#quote').textContent === '待续' && !q('#opening').textContent, '空刊无假引文或失效的阅读入口');
+
+  await post('auth/login', account);
+  const serial = await post('projects', { name: '长段落', openingMode: 'manual',
+    openingText: '窗框上，雪花一点点堆了起来。'.repeat(260) });
+  const bookRoute = 'projects/' + serial.projectId;
+  const approveEdition = async byline => {
+    const { project } = await (await fetch('/wf/api/' + bookRoute)).json();
+    await post(bookRoute + '/public-reading', { approve: true, byline, version: project.publicReading.version });
+  };
+  await post('auth/logout', {});
+  await post('auth/login', admin);
+  await post(bookRoute + '/claim', {});
+  await post(bookRoute + '/continue', { content: '有人推开了窗。'.repeat(40) });
+  await approveEdition('第二人');
+  await post('auth/logout', {});
+  await post('auth/login', account);
+  await approveEdition('第一人');
+  await post('auth/logout', {});
+  frame.height = 568;
+  await load('shelf.html?story=' + serial.projectId, '#bookIndex');
+  await doc().fonts.ready;
+  check(!q('#chapterLinks').childElementCount, '目录按需生成');
+  const lineAnchor = doc().createRange();
+  lineAnchor.setStart(q('#bookLines p').firstChild, 1700);
+  lineAnchor.collapse(true);
+  const y = () => lineAnchor.getBoundingClientRect().top;
+  frame.contentWindow.scrollBy({ top: y() - 190, behavior: 'instant' });
+  const start = y();
+  q('#bookSize').click();
+  check(Math.abs(start - y()) <= 54, '单段长文换字号后保持原句在屏内');
+  q('#openBook [data-focus]').click();
+  await tick();
+  check(Math.abs(start - y()) <= 60, '进入专注时保持原句在屏内');
+  q('#openBook [data-focus]').click();
+  await tick();
+  frame.contentWindow.scrollTo({ top: 0, behavior: 'instant' });
+  q('#bookIndex').click();
+  check(q('#chapterLinks [aria-current]')?.dataset.line === '1', '首次打开目录显示标记处');
+  q('#chapterLinks [data-line="2"]').click();
+  check(!visible('#chapterLinks') && doc().activeElement === q('#bookLines section:last-child') &&
+    q('#bookLines section:last-child').getBoundingClientRect().top >= 44, '目录跳转不被悬停栏遮挡');
 }
 
 async function main() {

@@ -6,8 +6,10 @@
   // The public shelf never queries the signed-in plaza or unpublished writing.
   const byId = id => document.getElementById(id);
   const site = window.WF_SITE_CONFIG;
-  const bookId = new URL(location.href).searchParams.get('story');
+  const currentId = () => new URL(location.href).searchParams.get('story');
+  let bookId = currentId();
   const reader = byId('openBook');
+  const catalogue = byId('catalogue');
   const shelf = byId('meet');
   const plates = shelf.querySelector('.plates');
   const feedback = shelf.querySelector('.shelf-status');
@@ -31,6 +33,7 @@
   let cursor = 0;
   let run = 0;
   let activeStory;
+  let returnPoint;
   async function publicRead(path, route = 'stories') {
     const res = await fetch(site.getApiBases()[0] + '/wf/api/public/' + route + path, {
       cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(9000),
@@ -41,27 +44,28 @@
   function card(item) {
     const link = document.createElement('a');
     link.href = storyUrl(item.id);
+    link.dataset.story = item.id;
     const picture = item.sample && pictures.get(item.id);
+    const print = window.WF_PHOTOS?.get(item.photo);
     const keyArt = item.issue === 1;
-    if (picture || keyArt) {
+    const initial = () => {
+      const cover = make('span', Array.from(item.title.trim())[0] || '');
+      cover.className = 'type-cover';
+      cover.setAttribute('aria-hidden', 'true');
+      return cover;
+    };
+    if (picture || keyArt || print) {
       const image = document.createElement('img');
-      image.src = keyArt ? './photos/issue-01-key.webp?v=1' : './docs/brand/covers/' + picture + '.svg?v=1';
+      image.src = keyArt ? './photos/issue-01-key.webp?v=1' : print?.src || './docs/brand/covers/' + picture + '.svg?v=1';
       image.alt = keyArt ? 'AI 插图，一把旧钥匙' : '';
       if (keyArt) image.className = 'issue-key';
-      image.onerror = () => {
-        const cover = make('span', Array.from(item.excerpt).slice(0, 22).join(''));
-        cover.className = 'type-cover';
-        cover.setAttribute('aria-hidden', 'true');
-        image.replaceWith(cover);
-      };
+      else if (print) image.style.objectPosition = print.position;
+      image.onerror = () => image.replaceWith(initial());
       image.width = 320;
       image.height = 155;
       link.append(image);
     } else {
-      const cover = make('span', Array.from(item.excerpt).slice(0, 22).join(''));
-      cover.className = 'type-cover';
-      cover.setAttribute('aria-hidden', 'true');
-      link.append(cover);
+      link.append(initial());
     }
     const title = make('strong', item.title);
     if (item.spotlight) title.append(make('em', '置顶'));
@@ -70,26 +74,19 @@
         item.bylines.slice(0, 2).join('、') + (item.authorCount > 2 ? ' 等' : '')].filter(Boolean).join(' · ')));
     return link;
   }
-  function choose(books) {
-    const pool = books.filter(book => book.id !== bookId);
-    return pool.length ? storyUrl(pool[Math.floor(Math.random() * pool.length)].id) : '';
-  }
   function renderShelf() {
     const visibleBooks = [...links.values()];
     plates.replaceChildren(...visibleBooks.map(card));
     feedback.textContent = visibleBooks.length ? '' : phrase ? '没找到相符的公开作品。' : filter === 'open' ? '暂时没有空着的下一笔。'
       : filter === 'ended' ? '这里还没有完结篇。' : '还没有作者授权公开的故事。';
-    chance.hidden = !visibleBooks.some(book => book.id !== bookId);
-    const nextStory = choose(visibleBooks);
-    byId('otherBook').hidden = !nextStory;
-    if (nextStory) byId('otherBook').href = nextStory;
+    chance.hidden = visibleBooks.length < 2;
   }
   function criteria() {
     const params = new URLSearchParams({ filter });
     if (phrase) params.set('q', phrase);
     return params;
   }
-  async function loadShelf() {
+  async function loadShelf(restore = null) {
     const ticket = ++shelfPass;
     const more = byId('moreBooks');
     more.disabled = true;
@@ -105,6 +102,18 @@
       more.hidden = !response.hasMore;
       more.textContent = '再看几篇';
       renderShelf();
+      if (restore) {
+        const target = plates.querySelector('[data-story="' + CSS.escape(restore.id) + '"]');
+        if (!target && response.hasMore && cursor < restore.pages) return loadShelf(restore);
+        if (!catalogue.contains(document.activeElement) || document.activeElement === byId('cfStories')) {
+          if (target) {
+            target.focus({ preventScroll: true });
+            window.scrollBy({ top: target.getBoundingClientRect().top - restore.offset, behavior: 'instant' });
+          } else {
+            byId('cfStories').focus({ preventScroll: true });
+          }
+        }
+      }
     } catch {
       if (ticket !== shelfPass) return;
       more.hidden = false;
@@ -114,24 +123,23 @@
       if (ticket === shelfPass) more.disabled = chance.disabled = false;
     }
   }
-  function restartShelf() {
+  function restartShelf(restore) {
     for (const btn of shelf.querySelectorAll('[data-filter]')) btn.setAttribute('aria-pressed', String(btn.dataset.filter === filter));
     cursor = 0;
     links.clear();
     plates.replaceChildren();
-    chance.hidden = byId('otherBook').hidden = byId('moreBooks').hidden = true;
-    loadShelf();
+    chance.hidden = byId('moreBooks').hidden = true;
+    loadShelf(restore);
   }
-  byId('moreBooks').onclick = loadShelf;
+  byId('moreBooks').onclick = () => loadShelf();
   chance.onclick = async () => {
     const ticket = shelfPass;
     const params = criteria();
-    if (bookId && /^[\w-]{1,128}$/.test(bookId)) params.set('except', bookId);
     chance.disabled = true;
     try {
       const { story } = await publicRead('?' + params, 'encounter');
       if (ticket !== shelfPass) return;
-      if (story && story.id !== bookId) location.assign(storyUrl(story.id));
+      if (story) enterBook(story.id, chance);
       else restartShelf();
     } catch {
       if (ticket === shelfPass) feedback.textContent = '没能翻开故事，请重试。';
@@ -152,6 +160,39 @@
     if (!query.value && phrase) search();
   };
   for (const btn of shelf.querySelectorAll('[data-filter]')) btn.onclick = () => search(btn.dataset.filter);
+
+  // Keep the search and the return location in this tab. A shared story link
+  // contains only the public id, never the search text or a cached excerpt.
+  const plainClick = event => !event.defaultPrevented && !event.button &&
+    !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  function enterBook(id, origin) {
+    if (bookId !== null || catalogue.hidden) return;
+    const point = { id, pages: cursor, offset: origin.getBoundingClientRect().top };
+    try { history.pushState({ fromShelf: true }, '', storyUrl(id)); }
+    catch { location.assign(storyUrl(id)); return; }
+    returnPoint = point;
+    changeView();
+  }
+  plates.addEventListener('click', event => {
+    const link = event.target.closest('a[data-story]');
+    if (!link || !plainClick(event)) return;
+    event.preventDefault();
+    enterBook(link.dataset.story, link);
+  });
+  byId('shelfBack').onclick = event => {
+    if (!plainClick(event) || !returnPoint || !history.state?.fromShelf) return;
+    event.preventDefault();
+    history.back();
+  };
+  function changeView() {
+    const id = currentId();
+    if (id === bookId) return;
+    clearView();
+    bookId = id;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    refresh(true);
+  }
+  window.addEventListener('popstate', changeView);
 
   // Explicit bookmarks are local to this browser profile. Don't store any prose.
   const pin = byId('saveBook');
@@ -207,10 +248,43 @@
     event.target.textContent = hide ? '查看署名' : '收起署名';
     event.target.setAttribute('aria-pressed', String(!hide));
   };
+  // Follow the same character after reflow, including in a single long
+  // paragraph. This is transient and never moves the reader's manual mark.
+  function readingAnchor() {
+    if (!scrollY || !activeStory || document.querySelector('dialog[open]')) return;
+    const rect = lines.getBoundingClientRect();
+    const x = rect.left + rect.width * .22;
+    const y = Math.max(80, innerHeight * .35);
+    const para = document.elementFromPoint(x, y)?.closest('#bookLines p');
+    if (!para) return;
+    const caret = document.caretPositionFromPoint?.(x, y);
+    const range = caret ? document.createRange() : document.caretRangeFromPoint?.(x, y);
+    if (caret) {
+      range.setStart(caret.offsetNode, caret.offset);
+      range.collapse(true);
+    }
+    const anchor = range && para.contains(range.startContainer) && range.getClientRects().length ? range : para;
+    const before = anchor.getBoundingClientRect().top;
+    return () => {
+      if (para.isConnected && !reader.hidden) {
+        window.scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: 'instant' });
+      }
+    };
+  }
+  const followFocus = () => {
+    const restore = readingAnchor();
+    if (restore) requestAnimationFrame(restore);
+  };
+  reader.querySelector('[data-focus]').addEventListener('click', followFocus, true);
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && reader.classList.contains('wf-focused')) followFocus();
+  }, true);
   byId('bookSize').onclick = () => {
+    const restore = readingAnchor();
     type = (type + 1) % 3;
     try { localStorage.setItem('wf_public_font', String(type)); } catch { /* optional */ }
     setType();
+    restore?.();
   };
   function setType() {
     byId('bookSize').textContent = '字号 · ' + ['小', '中', '大'][type];
@@ -277,7 +351,6 @@
       picked.issue = response.issue;
       picked.spotlight = response.spotlight;
       updateCredits(picked);
-      restartShelf();
       byId('bookFeedback').textContent = !issue ? '已移除期号。' : response.spotlight ? '已在主页置顶。' : '期号已保存。在管理台置顶该作品后，可在主页展示。';
     } catch {
       if (owner === site.currentAccount() && activeStory === picked) byId('bookFeedback').textContent = '无法保存期号，请检查网络或编辑权限。';
@@ -312,7 +385,6 @@
         picked.spotlight = updated.spotlight;
       }
       updateCredits(picked);
-      restartShelf();
       updatePick();
       byId('bookFeedback').textContent = updating ? '已更换首页配图。' : picked.featured ? '已选入首页。' : '已从首页撤下。';
     } catch {
@@ -356,32 +428,49 @@
   const take = byId('takePen');
   const index = byId('bookIndex');
   function expand(control, open) {
-    byId(control.getAttribute('aria-controls')).hidden = !open;
+    const panel = byId(control.getAttribute('aria-controls'));
+    if (open && control === index && !panel.childElementCount) buildIndex(panel);
+    panel.hidden = !open;
     control.setAttribute('aria-expanded', String(open));
+    if (open) panel.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   }
   for (const control of [take, index]) {
     control.onclick = () => expand(control, control.getAttribute('aria-expanded') !== 'true');
   }
+  reader.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    for (const control of [take, index]) {
+      const panel = byId(control.getAttribute('aria-controls'));
+      if (panel.hidden || (control !== event.target && !panel.contains(event.target))) continue;
+      event.preventDefault();
+      expand(control, false);
+      control.focus();
+      return;
+    }
+  });
   // Opening the rules or reading a contribution never claims the pen.
   function showRules(story) {
     expand(take, false);
     take.hidden = !story.available || !story.relay;
-    if (take.hidden) return;
+    const destination = 'wf.html?project=' + encodeURIComponent(story.id);
+    const discussion = byId('visitDiscussion');
+    discussion.hidden = !take.hidden;
+    if (take.hidden) {
+      discussion.href = destination;
+      return;
+    }
     const { timeoutHours, limit } = story.relay;
-    byId('relayLimit').textContent = '登录后在作品页主动接笔，一次一人。每笔最多 ' +
-      limit.toLocaleString('zh-CN') + ' 个非空白字符。' + timeoutHours + ' 小时未同步新稿，笔会让给下一位，已同步的草稿仍会保留。';
-    byId('penVisit').href = 'wf.html?project=' + encodeURIComponent(story.id);
+    byId('relayLimit').textContent = '登录后主动接笔，每次一人，限 ' +
+      limit.toLocaleString('zh-CN') + ' 字（不计空白）。' + timeoutHours + ' 小时未同步会让笔，已同步的草稿保留。';
+    byId('penVisit').href = destination;
   }
-  function showIndex(story) {
-    expand(index, false);
-    index.hidden = story.lines.length < 2;
-    const nav = byId('chapterLinks');
-    nav.replaceChildren();
-    if (index.hidden) return;
-    for (const line of story.lines) {
+  function buildIndex(nav) {
+    const current = lines.querySelector('[aria-pressed=true]')?.dataset.position.split('-')[0];
+    for (const line of activeStory.lines) {
       const jump = make('button', '第 ' + line.seq + ' 笔');
       jump.type = 'button';
       jump.dataset.line = line.seq;
+      if (jump.dataset.line === current) jump.setAttribute('aria-current', 'location');
       const name = make('span', line.byline);
       name.className = 'author';
       jump.append(name, make('span', Array.from(line.content.trim().replace(/\s+/g, ' ')).slice(0, 72).join('')));
@@ -398,7 +487,7 @@
   }
   function updateCredits(story) {
     byId('bookInfo').textContent = [issueLabel(story), story.sample ? '本机样篇' : '', stateLabel(story),
-      story.lines.length + ' 笔'].filter(Boolean).join(' · ');
+      story.lines.length > 1 ? story.lines.length + ' 笔' : ''].filter(Boolean).join(' · ');
     byId('relayInvite').hidden = story.issue !== 1 || !story.available || story.lines.length !== 1;
   }
   function readPage(story) {
@@ -427,45 +516,64 @@
         passage.append(marker, make('p', text));
         section.append(passage);
       });
-      const label = make('small', '第 ' + line.seq + ' 笔　' + line.byline);
+      const label = make('small', (story.lines.length > 1 ? '第 ' + line.seq + ' 笔　' : '') + line.byline);
       label.className = 'author';
       section.append(label);
       if (line.ai) section.append(make('small', '　AI 辅助开篇'));
       return section;
     }));
     showRules(story);
-    showIndex(story);
+    expand(index, false);
+    index.hidden = story.lines.length < 2;
     showPin();
+    byId('otherBook').hidden = !story.nextId;
+    if (story.nextId) byId('otherBook').href = storyUrl(story.nextId);
     byId('paper').hidden = false;
     restorePosition();
   }
-  async function refresh() {
+  async function refresh(navigated = false) {
     const ticket = ++run;
-    restartShelf();
-    if (bookId === null) return;
-    if (!bookId || !/^[A-Za-z0-9_-]{1,128}$/.test(bookId)) return;
+    catalogue.hidden = bookId !== null;
+    if (!catalogue.hidden) {
+      if (navigated) byId('cfStories').focus({ preventScroll: true });
+      restartShelf(navigated && returnPoint);
+      return;
+    }
     reader.hidden = false;
+    if (!bookId || !/^[A-Za-z0-9_-]{1,128}$/.test(bookId)) {
+      byId('bookStatus').textContent = '故事链接无效。';
+      return;
+    }
     byId('bookStatus').textContent = '正在翻开故事…';
     try {
-      const result = await publicRead('/' + encodeURIComponent(bookId));
-      if (ticket === run && result.id === bookId) readPage(result);
+      const result = await publicRead('/' + encodeURIComponent(bookId) + '?next=1');
+      if (ticket !== run || result.id !== bookId) return;
+      readPage(result);
+      if (navigated && !reader.contains(document.activeElement)) byId('bookName').focus({ preventScroll: true });
     } catch (error) {
       if (ticket !== run) return;
       byId('bookStatus').textContent = error.status === 404 ? '这篇故事目前没有公开。' : '暂时无法打开故事，请稍后重试。';
-      if (error.status !== 404) {
+      if (error.status === 404) {
+        const visit = make('a', '去站内查看 →');
+        visit.href = 'wf.html?project=' + encodeURIComponent(bookId);
+        byId('bookStatus').append(visit);
+      } else {
         const retry = make('button', '重试');
-        retry.onclick = refresh;
+        retry.onclick = () => refresh();
         byId('bookStatus').append(retry);
       }
     }
   }
-  window.addEventListener('pagehide', () => {
+  function clearView() {
     run++;
     shelfPass++;
+    reader.hidden = catalogue.hidden = true;
     document.title = '公开书架 · 流浪小说';
     byId('paper').hidden = true;
     byId('chapterLinks').replaceChildren();
     byId('bookInfo').textContent = '';
+    byId('bookStatus').textContent = '';
+    byId('visitDiscussion').removeAttribute('href');
     byId('penVisit').removeAttribute('href');
     byId('otherBook').removeAttribute('href');
     byId('bookLines').replaceChildren();
@@ -475,7 +583,9 @@
     plates.replaceChildren();
     activeStory = null;
     links.clear();
-  });
+    updatePick();
+  }
+  window.addEventListener('pagehide', clearView);
   window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
   refresh();
 })();

@@ -86,6 +86,7 @@
     illustrate(item.photo, item.issue);
     const url = './shelf.html?story=' + encodeURIComponent(item.id);
     storyLink.href = read.href = url;
+    leaf.querySelector('.source').hidden = false;
     $('storyTitle').textContent = '《' + item.title + '》';
     leaf.querySelector('.source span').textContent = [item.issue ? '小红书 · 第 ' + nr(item.issue) + ' 期' : '',
       item.bylines.join('、'), item.ai ? 'AI 辅助开篇' : '',
@@ -97,6 +98,15 @@
     if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       leaf.animate?.([{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 220 });
     }
+  }
+  function intermission() {
+    state.hidden = footer.hidden = $('opening').hidden = leaf.querySelector('.source').hidden = true;
+    storyLink.removeAttribute('href');
+    read.removeAttribute('href');
+    $('quote').textContent = '待续';
+    leaf.dataset.fit = 'short';
+    illustrate('cape');
+    leaf.hidden = false;
   }
   async function turn(offset) {
     if (waiting || !picks.length) return;
@@ -120,11 +130,7 @@
         if (item.featured && item.content?.trim() && !picks.some(book => book.id === item.id)) picks.push(item);
       }
       more = !!result.hasMore;
-      if (!picks.length) {
-        state.textContent = '此刻没有入选的故事。';
-        state.hidden = false;
-        return;
-      }
+      if (!picks.length) return intermission();
       if (append) pos = index % picks.length;
       else pos = Math.max(0, picks.findIndex(item => item.id === history.state?.featuredStory));
       show(picks[pos], append);
@@ -142,7 +148,9 @@
     }
   }
   const remember = () => {
-    if (picks[pos]) history.replaceState({ featuredStory: picks[pos].id }, '', location.href);
+    try {
+      if (picks[pos]) history.replaceState({ featuredStory: picks[pos].id }, '', location.href);
+    } catch { /* private browsing may disable history writes */ }
   };
   prev.onclick = () => turn(-1);
   next.onclick = () => turn(1);
@@ -171,7 +179,11 @@
   window.addEventListener('pagehide', () => {
     remember();
     generation++;
-    leaf.hidden = footer.hidden = true;
+    leaf.hidden = footer.hidden = state.hidden = true;
+    storyLink.removeAttribute('href');
+    read.removeAttribute('href');
+    waiting = more = false;
+    origin = null;
     picks = [];
     page = pos = 0;
     $('quote').replaceChildren();

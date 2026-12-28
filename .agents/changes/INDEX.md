@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 18:04 | `fullstack` | `committed-local` | 公开全文单独成页，保留返回位置，按需展开目录和接笔规则 | [2026-12-28-1804-wf-clear-reader.md](./2026-12-28-1804-wf-clear-reader.md) |
 | 2026-12-28 17:53 | `deploy` | `deployed-aliyun` | 发布精简大厅和主页，线上实测恢复草稿及页内删除并核对清理结果 | [2026-12-28-1753-wf-quiet-lobby-live.md](./2026-12-28-1753-wf-quiet-lobby-live.md) |
 | 2026-12-28 17:50 | `fullstack` | `committed-local` | 精简主页与作品大厅，草稿不预览，删除和完结改用页内确认 | [2026-12-28-1750-wf-quiet-lobby.md](./2026-12-28-1750-wf-quiet-lobby.md) |
 | 2026-12-28 17:33 | `deploy` | `deployed-aliyun` | 新版整站已发布阿里云，原刊《正好相反》首期置顶与真实登录验收 | [2026-12-28-1733-wf-first-issue-release.md](./2026-12-28-1733-wf-first-issue-release.md) |
