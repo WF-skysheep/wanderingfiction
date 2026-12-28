@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN" data-appearance="paper">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>流浪小说 · Wandering Fiction</title>
+  <meta name="description" content="读一个故事，或者写下它的下一笔。">
+  <meta name="theme-color" content="#fbf9f3">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="流浪小说 · Wandering Fiction">
+  <meta property="og:description" content="接力续写小说，每天练笔，记录清单与目标的进展。">
+  <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
+  <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
+  <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
+  <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
+  <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
+  <link rel="stylesheet" href="./comma-shell.css?v=6">
+  <script src="./site-config.js?v=comma2"></script>
+  <script defer src="./site-assistant.js?v=reply3"></script>
+  <script defer src="./site-account.js?v=3"></script>
+  <script defer src="./site-notice-targets.js?v=1"></script>
+  <script defer src="./site-photos.js?v=1"></script>
+  <script defer src="./journey.js?v=1"></script>
+  <script defer src="./comma-shell.js?v=11"></script>
+  <script defer src="./site-notices.js?v=entry17"></script>
+</head>
+<body data-wf-page="home">
+  <a class="skip-link" href="#main">跳到正文</a>
+  <header class="home-header">
+    <a class="home-brand" href="./home.html" aria-label="流浪小说首页"><span class="home-brand-mark cf-comma" aria-hidden="true"></span><b>流浪小说</b></a>
+    <div class="home-tools">
+      <button class="cf-book" type="button" aria-haspopup="dialog" aria-label="我的书房">书房</button>
+      <button id="appearanceToggle" type="button" hidden aria-label="切换到日间纸色">
+        <svg class="to-paper" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <svg class="to-night" width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg>
+      </button>
+      <button id="assistantToggle" type="button" class="wfai-launcher" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-6 4zM7 9h10M7 13h6"/></svg>
+        AI 助手
+      </button>
+      <a class="hub-login" href="./wf.html?next=home.html" data-sign-in>登录</a>
+    </div>
+  </header>
+
+  <main id="main" class="journey-main">
+    <div id="front" hidden>
+      <aside id="returning" aria-label="上次在这里" hidden></aside>
+      <article id="feature" aria-labelledby="featureTitle" hidden>
+        <a class="lead-read" id="readFeature">
+          <div class="lead-photo">
+            <img id="print" alt="" fetchpriority="high">
+            <span id="credit"></span>
+          </div>
+          <div class="lead-text">
+            <p class="kicker">编辑精选<span class="rule"></span><span id="series"></span></p>
+            <h1 id="featureTitle"></h1>
+            <p id="extract"></p>
+            <p id="signature"></p>
+          </div>
+        </a>
+        <div class="lead-actions">
+          <span id="relayNotice"></span>
+          <a id="joinRelay" hidden>前往续写</a>
+        </div>
+      </article>
+      <div id="frontStatus" role="status">正在翻开故事…</div>
+      <section id="discover" aria-labelledby="discoverTitle">
+        <div class="section-head">
+          <h2 id="discoverTitle">更多故事</h2>
+          <div><a href="./shelf.html">公开书架</a><a href="./wf.html">作品大厅</a></div>
+        </div>
+        <div id="picks"></div>
+      </section>
+      <a id="things" href="./things.html">
+        <h2>无用之物</h2><p id="objectLine"></p><span>看征集 ↗</span>
+      </a>
+    </div>
+
+    <section id="study" aria-label="我的书房" hidden>
+      <div class="desk-head"><h1>书房</h1>
+        <a class="new-book" href="./studio.html?new=1"><span aria-hidden="true">＋</span> 新建私稿</a>
+      </div>
+      <div class="desk-body">
+        <div id="studyDesk"><p id="waiting" role="status">正在确认账号…</p></div>
+        <aside class="desk-side">
+          <h2>日常</h2>
+          <a href="./studio.html?resume=journal">私人日记</a>
+          <a href="./studio.html?resume=note">灵感笔记</a>
+          <a href="./wf.html?next=life.html%23day" data-target="life.html#day">人生进度条<small id="homeTasks"></small></a>
+          <h2>创作</h2>
+          <a href="./wf.html?openOpening=1">写个开头<small id="homeWriting"></small></a>
+          <a href="./wf.html?next=practice.html%23write" data-target="practice.html#write">练笔工坊<small id="homePractice"></small></a>
+          <a href="./things.html#drafts" data-signed hidden>无用之物草稿</a>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <footer class="journey-foot">
+    <span><i class="cf-seal" aria-hidden="true"></i>Wandering Fiction</span>
+    <a href="/downloads/WanderingFiction-latest.apk" download>下载安卓版</a>
+    <a href="./help.html">反馈与申诉</a>
+  </footer>
+</body>
+</html>

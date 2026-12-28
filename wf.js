@@ -6706,6 +6706,7 @@ function getAuthDestination() {
     try { history.replaceState(history.state, '', url); } catch { location.replace(url); }
     return null;
   }
+  if (next === 'home.html') return { url: './home.html', page: 'home.html', label: '首页' };
   if (next === 'home.html?desk=drafts') return { url: './' + next, page: 'home.html', label: '书房草稿' };
   const labels = {
     'help.html': '反馈与申诉',
@@ -6736,7 +6737,7 @@ function getAuthDestination() {
 const authDestination = getAuthDestination();
 if (authDestination) {
   const context = {
-    'home.html': ['我的书房', '查看自己的草稿。', ''],
+    'home.html': authDestination.label === '首页' ? ['流浪小说', '', ''] : ['我的书房', '查看自己的草稿。', ''],
     'help.html': ['反馈与申诉', '在「我的记录」中查看处理依据或申请复核。', ''],
     'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],
     'practice.html': ['练笔工坊', '选一道题，写一段故事。', '每日三题 · 自选出题 · AI 批改'],

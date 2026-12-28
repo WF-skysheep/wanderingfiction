@@ -5,7 +5,9 @@
   const local = document.documentElement.dataset.commaPreview === 'local';
   const tools = document.querySelector('.home-tools');
   if (!tools) return;
-  const dialog = document.createElement('dialog');
+  const journey = document.documentElement.dataset.journey;
+  const desk = journey === 'study';
+  const dialog = document.createElement(desk ? 'section' : 'dialog');
   dialog.className = 'cf-index';
   dialog.setAttribute('aria-labelledby', 'cfShelfTitle');
   dialog.innerHTML = `
@@ -31,8 +33,24 @@
         <a data-guest href="wf.html?next=home.html%3Fdesk%3Ddrafts">登录看草稿</a>
       </div>
     </div>`;
-  document.body.append(dialog);
-  const overview = document.getElementById('privateDay');
+  if (desk) {
+    dialog.querySelector('header').remove();
+    dialog.removeAttribute('aria-labelledby');
+    dialog.setAttribute('aria-label', '书房目录');
+    const tabs = dialog.querySelector('.cf-choices');
+    const category = name => tabs.querySelector('[data-list="' + name + '"]');
+    category('drafts').textContent = '在写';
+    category('drafts').removeAttribute('data-member');
+    category('recent').removeAttribute('data-member');
+    category('local').remove();
+    tabs.append(category('recent'), category('marks'), category('mine'), category('saved'));
+    dialog.querySelector('[data-for="local"]').dataset.for = 'drafts';
+    dialog.querySelector('[data-guest]').textContent = '登录查看站内草稿';
+    dialog.querySelector('[href="things.html#drafts"]').remove();
+    dialog.hidden = true;
+    document.getElementById('studyDesk').append(dialog);
+  } else if (!journey) document.body.append(dialog);
+  const overview = !journey && document.getElementById('privateDay');
   if (overview) {
     const progress = document.createElement('details');
     progress.className = 'cf-progress';
@@ -61,6 +79,12 @@
     if (!response.ok) throw new Error('请求失败，请重试。');
     return response.json();
   }
+  if (page === 'home' || page === 'things') {
+    window.WF_ACCOUNT?.bindLogout(() => request('auth/logout', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    }), () => window.alert('未能退出登录，请重试。'));
+  }
+  if (journey && !desk) return;
   let needsBinding = false;
   const member = () => Boolean(!needsBinding && site?.currentAccount?.() && site.currentAccount() !== 'guest');
   const study = dialog.querySelector('.cf-study');
@@ -118,7 +142,7 @@
     }
     toggle(false);
     action.onclick = () => {
-      if (!current() || !dialog.open) return;
+      if (!current()) return;
       try {
         if (change(link.hidden) !== false) toggle(!link.hidden);
       } catch {
@@ -177,9 +201,9 @@
       const link = shelfRow(name, label + ' · ' + words.toLocaleString('zh-CN') + ' 字', '下载', '#');
       link.onclick = event => {
         event.preventDefault();
-        if (!current() || !dialog.open) return;
+        if (!current()) return;
         try {
-          if (storage.getItem(key) !== raw) return showList('local');
+          if (storage.getItem(key) !== raw) return showList(desk ? 'drafts' : 'local');
           const file = document.createElement('a');
           file.download = name + '-旧稿.txt';
           file.href = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }));
@@ -191,7 +215,7 @@
       return removableRow(link, '本机', current, restore => {
         // A stale tab must not overwrite or remove a newer saved copy.
         if (storage.getItem(key) !== (restore ? null : raw)) {
-          showList('local');
+          showList(desk ? 'drafts' : 'local');
           return false;
         }
         if (restore) storage.setItem(key, raw);
@@ -203,9 +227,9 @@
   async function showList(kind) {
     const ticket = ++listId;
     const owner = site?.currentAccount?.();
-    const current = () => ticket === listId && owner === site.currentAccount() && dialog.open;
+    const current = () => ticket === listId && owner === site.currentAccount() && (desk ? !dialog.hidden : dialog.open);
     list.scrollTop = 0;
-    for (const link of study.querySelectorAll('[data-for]')) link.hidden = link.dataset.for !== kind;
+    for (const link of study.querySelectorAll('[data-for]')) link.hidden = link.dataset.for !== kind || (desk && !member() && !link.href.includes('studio.html'));
     for (const button of choices) button.setAttribute('aria-pressed', String(button.dataset.list === kind));
     if (!owner) {
       list.textContent = '正在确认账号…';
@@ -234,13 +258,39 @@
       list.replaceChildren(...rows);
       return;
     }
+    const rows = [];
+    if (desk && kind === 'drafts') {
+      for (const work of window.WF_JOURNEY.manuscripts(owner)) {
+        const label = { journal:'日记', note:'灵感', book:'私稿' }[work.kind] || '私稿';
+        const meta = label + ' · 本机 · ' + (Number(work.words) || 0).toLocaleString('zh-CN') + ' 字';
+        rows.push(shelfRow(work.title || '无题', meta, '接着写', './studio.html?id=' + encodeURIComponent(work.id)));
+      }
+      rows.push(...oldDrafts(owner, current));
+      if (rows.length) list.replaceChildren(...rows);
+    }
+    if (desk && kind === 'recent') {
+      const seen = new Set();
+      for (const work of window.WF_JOURNEY.readings(owner)) {
+        seen.add(work.id);
+        rows.push(shelfRow(work.title, work.atEnd ? '上次读到篇末' : '读到第 ' + Number(work.position.split('-')[0]) + ' 笔',
+          work.atEnd ? '重读' : '续读', work.atEnd ? './shelf.html?story=' + encodeURIComponent(work.id) : window.WF_JOURNEY.resumeUrl(work)));
+      }
+      if (member()) rows.push(...recentBooks(owner).filter(link => !seen.has(new URL(link.href).searchParams.get('project'))));
+      if (!rows.length) rows.push(shelfRow('还没有阅读记录', '', '去读', './shelf.html'));
+      list.replaceChildren(...rows);
+      return;
+    }
+    if (desk && !member() && kind === 'drafts') {
+      if (rows.length) list.replaceChildren(...rows);
+      else list.textContent = '写过的私稿会留在这个浏览器里。';
+      return;
+    }
     if (!member()) {
       list.replaceChildren(shelfRow('登录或注册', '保存作品与练笔', '前往', 'wf.html'));
       return;
     }
-    list.textContent = '正在翻找…';
+    if (!rows.length) list.textContent = '正在翻找…';
     const read = path => request(path, { signal: AbortSignal.timeout(8000) });
-    const rows = [];
     let partial = false;
     try {
       if (kind === 'drafts') {
@@ -287,6 +337,10 @@
     }
     if (!rows.length) {
       const empty = { drafts:'没有未完稿', recent:'还没有阅读记录', saved:'还没有追更的故事', mine:'还没有参与的作品' };
+      if (desk && kind === 'drafts') {
+        list.textContent = '写过的私稿和未完成的接力会出现在这里。';
+        return;
+      }
       const create = kind === 'drafts' || kind === 'mine';
       rows.push(shelfRow(empty[kind], '', create ? '写个开头' : '逛逛广场', create ? 'wf.html?openOpening=1' : 'wf.html#plaza'));
     }
@@ -306,6 +360,25 @@
     showList(member() && kind !== 'local' ? 'drafts' : 'local');
   }
   choices.forEach(button => { button.onclick = () => showList(button.dataset.list); });
+  if (desk) {
+    const reset = () => {
+      listId++;
+      list.replaceChildren();
+      dialog.hidden = true;
+    };
+    window.addEventListener('wf-account', reset);
+    window.addEventListener('pagehide', reset);
+    window.addEventListener('wf-session', ({ detail }) => {
+      needsBinding = !!detail.emailBindRequired;
+      const active = study.querySelector('[aria-pressed="true"]');
+      for (const item of dialog.querySelectorAll('[data-member]')) item.hidden = !member();
+      dialog.querySelector('[data-guest]').hidden = member() || needsBinding;
+      document.getElementById('waiting').hidden = true;
+      dialog.hidden = false;
+      showList(active && !active.hidden ? active.dataset.list : 'drafts');
+    });
+    return;
+  }
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     listId++;
@@ -372,9 +445,4 @@
     }
   });
 
-  if (page === 'home' || page === 'things') {
-    window.WF_ACCOUNT?.bindLogout(() => request('auth/logout', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
-    }), () => window.alert('未能退出登录，请重试。'));
-  }
 })();

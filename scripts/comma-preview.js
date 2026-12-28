@@ -17,7 +17,7 @@ const { nowIso, plusDays } = require('../aliyun-backend/wf-shared');
 const { seed, roles, sampleStoryIds } = require('./comma-preview/seed');
 const { previewPage, missingDownload } = require('./comma-preview/tools');
 
-const port = Number(process.argv[2] ?? 48637);
+const port = Number(process.argv[2] ?? 48725);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error('请指定 1024 到 65535 之间的本机端口');
 }
@@ -25,6 +25,7 @@ const host = '127.0.0.1:' + port;
 const origin = 'http://' + host;
 const siteRoot = path.resolve(__dirname, '..');
 const dataRoot = path.join(siteRoot, 'work', 'comma-preview');
+fs.mkdirSync(dataRoot, { recursive: true });
 const db = openDatabase(path.join(dataRoot, 'preview-' + port + '.db'));
 runMigrations(db);
 seed(db);
@@ -112,7 +113,7 @@ function switchRole(req, res, role) {
   return true;
 }
 
-const pages = new Set(['/index.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const pages = new Set(['/index.html', '/study.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
 const previewPath = url => /^\/1\/?$/.test(url) ? '/shelf.html' : url;
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
@@ -157,7 +158,7 @@ for (const photo of ['angler.webp', 'bench.webp', 'cape.webp', 'gate.webp', 'win
 }
 // Do not expose scripts/, work/, backend files, .git, backups or other project folders.
 const staticAssets = new Set([
-  'home', 'hub', 'edition', 'help', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'journey', 'home', 'hub', 'edition', 'help', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
   '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
@@ -171,12 +172,29 @@ const staticAssets = new Set([
 app.get('*', (req, res, next) => {
   const file = req.path === '/' ? '/index.html' : previewPath(req.path);
   if (!pages.has(file) && !staticAssets.has(file)) return next();
-  const fullPath = path.join(siteRoot, file);
+  // This branch previews one front door, with a distinct URL for the private desk.
+  const home = ['/index.html', '/home.html', '/study.html'].includes(file);
+  const desk = file === '/study.html' || (file === '/home.html' && ['1','drafts'].includes(req.query.desk));
+  const fullPath = path.join(siteRoot, home ? 'journey.html' : file);
   if (!fs.existsSync(fullPath) || fs.realpathSync(fullPath) !== fullPath) return res.sendStatus(404);
   if (!pages.has(file)) return res.sendFile(fullPath, { cacheControl: false });
-  const html = fs.readFileSync(fullPath, 'utf8')
+  let html = fs.readFileSync(fullPath, 'utf8')
     .replace(/<link\b[^>]*\brel=["'](?:preconnect|dns-prefetch)["'][^>]*>/gi, '')
     .replace(/<head>/i, '<head><meta name="wf-local" content="preview">');
+  if (html.includes('class="home-header')) {
+    const section = desk ? 'study' : home ? 'front' : file === '/shelf.html' ? 'read' : 'inner';
+    html = html.replace('<html ', '<html data-journey="' + section + '" ')
+      .replace('</head>', '<link rel="stylesheet" href="/journey.css?v=1"></head>')
+      .replace(/<a class="home-brand"[^>]*>[\s\S]*?<\/a>/,
+        '<a class="home-brand" href="./home.html" aria-label="流浪小说首页"><span class="home-brand-mark cf-comma" aria-hidden="true"></span><b>流浪小说</b></a>')
+      .replace(/<button class="cf-book"[^>]*>书房<\/button>/, '')
+      .replace('<div class="home-tools">', `<nav aria-label="全站" class="journey-nav">
+        <a href="./home.html"${section === 'front' ? ' aria-current="page"' : ''}>首页</a>
+        <a href="./studio.html?resume=book">写作</a>
+        <a href="./study.html"${desk ? ' aria-current="page"' : ''}>书房</a>
+      </nav><div class="home-tools">`);
+    if (desk) html = html.replace('<title>流浪小说', '<title>书房 · 流浪小说');
+  }
   res.send(html);
 });
 app.use(createApp({

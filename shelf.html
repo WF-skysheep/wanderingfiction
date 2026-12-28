@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma14">
+  <link rel="stylesheet" href="./home.css?v=comma15">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=6">
@@ -69,12 +69,12 @@
           <button type="button" id="copyBook">复制链接</button>
           <button type="button" id="staffPick" hidden>选入首页</button>
           <button id="takePen" type="button" aria-controls="relayRules" aria-expanded="false" hidden>接笔规则</button>
-          <a id="visitDiscussion" hidden>站内讨论 →</a>
+          <a id="visitDiscussion" aria-describedby="bookInfo" hidden>站内讨论 →</a>
         </footer>
         <p class="book-feedback" role="status" id="bookFeedback"></p>
         <section id="relayRules" aria-label="接笔规则" hidden>
           <p id="relayLimit"></p>
-          <p>草稿仅自己可见。发布后站内按用户名署名，默认允许对外公开，可取消。每一笔都获准才展示全文。</p>
+          <p>草稿仅自己可见。发布后按用户名署名，默认允许公开，可随时取消。每一笔都获准才展示全文。</p>
         </section>
         <section id="photoDesk" hidden aria-labelledby="photoDeskTitle">
           <div class="split">
@@ -124,8 +124,8 @@
         <a class="day-link" href="life.html"><strong>人生进度条</strong><small id="homeTasks">清单、目标与复盘</small></a>
       </nav>
   </main>
-  <script defer src="./comma-shell.js?v=10"></script>
-  <script defer src="./home.js?v=12"></script>
+  <script defer src="./comma-shell.js?v=11"></script>
+  <script defer src="./home.js?v=13"></script>
   <script defer src="./site-focus.js?v=2"></script>
   <script defer src="./site-notices.js?v=entry17"></script>
 </body>

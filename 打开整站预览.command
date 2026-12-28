@@ -2,9 +2,9 @@
 set -eu
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:$PATH"
-url='http://127.0.0.1:48637/'
+url='http://127.0.0.1:48725/'
 ready() {
-  curl -fsS --noproxy '*' --max-time 2 "$url" 2>/dev/null | grep -q 'name="wf-local" content="preview"'
+  curl -fsS --noproxy '*' --max-time 2 "$url" 2>/dev/null | grep -q 'data-journey="front"'
 }
 if ready; then
   open "$url"
@@ -14,7 +14,7 @@ if ! command -v node >/dev/null || [[ ! -d node_modules/better-sqlite3 ]]; then
   print '需要 Node.js 和项目依赖。请在本目录安装依赖后重新打开。'
   exit 1
 fi
-node scripts/comma-preview.js 48637 &
+node scripts/comma-preview.js 48725 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 for i in {1..45}; do

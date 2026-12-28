@@ -10,7 +10,7 @@
   const fields = Array.from(document.querySelectorAll('[data-field]'));
   const kinds = { note: '灵感', journal: '日记', book: '稿件' };
   const panels = {
-    library: '本机稿件', chapters: '章节', materials: '素材', history: '版本记录',
+    library: '本机稿件', chapters: '章节', materials: '素材', history: '版本记录', relay: '发起接力',
     review: '查看旧稿', omit: '移除当前章', options: '排版与导出', trash: '删除稿件', importReview: '导入稿件',
   };
   const uid = () => crypto.randomUUID();
@@ -133,6 +133,7 @@
   }
   function updateCount() {
     const words = summary(book).words;
+    $('startRelay').hidden = book.kind !== 'book' || !active().words;
     $('words').textContent = words.toLocaleString('zh-CN') +
       (book.goal > 0 ? ' / ' + book.goal.toLocaleString('zh-CN') : '') + ' 字';
   }
@@ -603,12 +604,55 @@
     $('discard').disabled = false;
     drawer.close();
   };
+  // A private draft never enters the shared composer on its own. The author
+  // chooses an excerpt and explicitly copies it, then pastes at the destination.
+  function refreshExcerpt() {
+    // Match wf.js countEffectiveChars, including supplementary characters.
+    const size = $('excerpt').value.replace(/\s+/g, '').length;
+    $('excerptInfo').textContent = size.toLocaleString('zh-CN') + ' / 12,000 字 · 修改副本不影响私稿';
+    $('copyOpening').disabled = !size || size > 12000;
+    $('copyOpening').hidden = false;
+    $('copyError').hidden = $('manualOpening').hidden = true;
+  }
+  function prepareRelay() {
+    const selected = text.selectionStart !== text.selectionEnd;
+    $('excerptLabel').textContent = (selected ? '选段' : book.pages.length > 1 ? '当前章节' : '正文') + '副本';
+    $('excerpt').value = selected ? text.value.slice(text.selectionStart, text.selectionEnd) : text.value;
+    $('relayHint').textContent = (owner === 'guest' ? '登录后' : '') +
+      '粘贴到「开篇正文」会同步至账号。确认发布后，其他人才能接笔。';
+    refreshExcerpt();
+  }
+  $('excerpt').oninput = refreshExcerpt;
+  $('copyOpening').onclick = async () => {
+    const token = identity;
+    const value = $('excerpt').value;
+    const valid = () => drawer.open && !$('relay').hidden && token === identity &&
+      site.currentAccount() === owner && $('excerpt').value === value;
+    if (!valid() || $('copyOpening').disabled) return;
+    $('copyOpening').disabled = true;
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      if (!valid()) return;
+      $('copyOpening').hidden = true;
+      $('manualOpening').hidden = $('copyError').hidden = false;
+      $('excerpt').focus();
+      $('excerpt').select();
+      return;
+    } finally {
+      if ($('excerpt').value === value) $('copyOpening').disabled = false;
+    }
+    if (valid() && await save() && valid()) location.assign($('manualOpening').href);
+    else if (valid() && blocked) drawer.close();
+  };
+
   async function openPanel(id) {
     $('panelTitle').textContent = panels[id];
     for (const section of drawer.querySelectorAll('section')) section.hidden = section.id !== id;
     if (!drawer.open) drawer.showModal();
     drawer.scrollTop = 0;
     $('remove').hidden = !book.revision || blocked;
+    if (id === 'relay') prepareRelay();
     if (!['history', 'library', 'chapters'].includes(id)) return;
     try {
       await save();
@@ -641,6 +685,7 @@
     $('chapters').querySelector('.rows').replaceChildren();
     $('moreMatches').onclick = null;
     $('archiveStatus').textContent = '';
+    $('excerpt').value = '';
     $('review').querySelector('pre').textContent = '';
     selectedVersion = null;
     save();
@@ -688,13 +733,23 @@
     $('privacy').textContent = me.loggedIn ? '本机私稿' : '访客 · 本机';
     $('privacy').title = '仅保存在此浏览器。共享设备上的其他人也可能看到。';
     const params = new URLSearchParams(location.search);
-    const kind = ['note', 'journal'].includes(params.get('kind')) ? params.get('kind') : 'book';
+    $('practiceLink').href = me.loggedIn && !me.emailBindRequired
+      ? './practice.html#write' : './wf.html?next=practice.html%23write';
     const create = params.has('new') || params.has('kind');
     const explicit = params.get('id');
-    const id = create ? '' : explicit || site.safeStorageGet(lastKey());
+    const resume = !create && !explicit && params.has('resume');
+    const requested = params.get(resume ? 'resume' : 'kind');
+    const kind = Object.hasOwn(kinds, requested) ? requested : 'book';
+    let id = create || resume ? '' : explicit || site.safeStorageGet(lastKey());
     let loaded, recovery, failed;
     try {
       database = await openDatabase();
+      if (resume) {
+        // Use the complete account-scoped directory, not the 12-row shelf cache.
+        await loadDirectory();
+        if (token !== identity) return;
+        id = directory.find(item => item.kind === kind)?.id;
+      }
       if (id) loaded = await read('works', 'get', [owner, id]);
     } catch (error) { failed = true; }
     if (token !== identity) return;
@@ -704,10 +759,10 @@
         if (backup?.owner === owner && backup.id === id && backup.updatedAt > (loaded?.updatedAt || 0)) recovery = backup;
       } catch { /* This tab has no emergency copy. */ }
     }
-    if (!recovery && id && (failed || (!loaded && explicit))) {
+    if (!recovery && ((failed && (resume || id)) || (id && !loaded && (resume || explicit)))) {
       unavailable(failed ? '无法读取浏览器中的稿件。请检查存储权限后再试。' : '当前身份在这个浏览器里找不到这份稿件。');
       const link = document.createElement('a');
-      link.href = './studio.html?new=1';
+      link.href = kind === 'book' ? './studio.html?new=1' : './studio.html?kind=' + kind;
       link.textContent = '另写一份';
       $('gate').append(link);
       return;

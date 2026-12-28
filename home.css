@@ -39,7 +39,10 @@ body[data-wf-page="home"] *{box-sizing:border-box}
 #openBook[data-hide-names] #bookLines .author{display:none}
 #bookEnd{border-top:1px solid var(--cf-line);padding-top:13px;margin-top:46px}
 #bookEnd [aria-pressed=true],#openBook #visitDiscussion{color:var(--cf-comma-ink)}
-#openBook #visitDiscussion{font-weight:600}
+#openBook #visitDiscussion{font-weight:600;white-space:nowrap}
+#openBook #takePen{white-space:nowrap}
+#openBook #takePen[aria-expanded=true]{color:var(--cf-ink);text-decoration:underline;text-underline-offset:5px}
+@media(max-width:360px){#openBook #bookEnd{column-gap:8px}}
 #openBook #visitDiscussion:hover{color:var(--cf-ink)}
 #openBook .book-feedback{font:400 13px/1.6 var(--cf-sans);margin-top:6px;overflow-wrap:anywhere}
 #openBook #otherBook{margin-top:24px;font:500 18px/1.45 var(--cf-serif);letter-spacing:.04em}

@@ -44,7 +44,9 @@ async function exercise() {
     q('#archiveFile').dispatchEvent(new Event('change'));
   }
 
-  await load('/studio.html?new=1');
+  await load('/studio.html?resume=book');
+  check(q('#startRelay').hidden && !q('#text').value, '第一次写作直达空白稿');
+  check(q('header a[href="./home.html"]') && q('header a[href="./study.html"]'), '首页和书房直达');
   check(doc().documentElement.scrollWidth <= 320, '手机窄屏页宽');
   type('#title', '回忆之书，1st');
   const manuscript = '窗台，鸟。'.repeat(20999) + '窗[.*]';
@@ -59,6 +61,23 @@ async function exercise() {
   await load(writerUrl);
   check(q('#title').value === '回忆之书，1st' && q('#text').value === manuscript, '长稿完整恢复');
   check(q('#text').selectionStart === caret && q('#text').selectionEnd === caret + 2, '恢复选区');
+  check(q('#startRelay').offsetHeight >= 44 && doc().documentElement.scrollWidth <= 320, '长稿接力入口适配手机');
+  click('#startRelay');
+  check(q('#excerpt').value === manuscript.slice(caret, caret + 2), '默认只复制选中的正文');
+  type('#excerpt', manuscript);
+  check(q('#copyOpening').disabled, '超长私稿不能直接带进开篇');
+  type('#excerpt', '🌙'.repeat(6001));
+  check(q('#copyOpening').disabled, '和站内开篇采用相同的有效字符上限');
+  type('#excerpt', '只复制这一句。');
+  Object.defineProperty(frame.contentWindow.navigator, 'clipboard', { value: {
+    writeText: async () => { throw Error('unavailable'); },
+  }});
+  click('#copyOpening');
+  await until(() => !q('#manualOpening').hidden, '剪贴板不可用时可手动复制');
+  check(q('#excerpt').selectionStart === 0 && q('#excerpt').selectionEnd === q('#excerpt').value.length, '手动复制选中副本');
+  click('#close');
+  await until(() => !q('#excerpt').value, '关闭后清空接力预览');
+  check(q('#text').value === manuscript, '不修改私稿');
   click('#focusMode');
   check(doc().documentElement.dataset.wfFocus === 'true' && !q('.cf-comma').offsetWidth, '专注不打扰');
   const glyph = () => frame.contentWindow.getComputedStyle(q('#text')).fontFamily.split(',')[0].replaceAll('"', '');
@@ -145,6 +164,11 @@ async function exercise() {
   await relog('guest');
   await load('/studio.html');
   check(q('#text').value === '访客稿', '重新进入访客空间');
+  check(q('#startRelay').hidden, '日记默认只能私人保存');
+  await load('/studio.html?resume=book');
+  check(!q('#text').value && !q('#title').value, '没有自己的书稿时不打开别人的私稿或自己的日记');
+  await load('/studio.html?resume=journal');
+  check(q('#text').value === '访客稿' && q('#practiceLink').getAttribute('href').includes('next=practice'), '按类型继续访客日记');
   click('[data-open=options]');
   click('#remove');
   click('#discard');
@@ -172,6 +196,10 @@ async function exercise() {
   check(metadata('writer').length === 2 && q('#text').value === '保留我的副本', '另存为副本');
   await load(writerUrl);
   check(q('#text').value === '另一页写完的版本', '确认原稿保留另一页内容');
+  await load('/studio.html?resume=book');
+  check(q('#text').value === '保留我的副本', '按最近编辑时间恢复书稿，不受后来浏览旧稿影响');
+  await load('/studio.html?new=1');
+  check(!q('#text').value && !q('#title').value, '仍可明确另开白纸');
   await load('/studio.html?library=1');
   await until(() => q('#drawer[open] #library .row'), '全部私稿入口');
   check(doc().querySelectorAll('#library .row').length === 2, '原稿和副本仅出现在本账号目录');
@@ -219,6 +247,26 @@ async function exercise() {
   frame.contentWindow.dispatchEvent(new Event('wf-account-check'));
   await until(() => q('#studio').hidden && !q('#drawer').open && q('#confirmImport').hidden, '切换身份清空导入预览');
   check(metadata('guest').length === 0, '不向其他账号导入');
+  await relog('writer');
+  await load('/studio.html?resume=note');
+  type('#text', '第一条灵感');
+  await saved();
+  await load('/studio.html?resume=book');
+  check(q('#title').value === '月亮' && q('#text').value.includes('外来'), '最近编辑的灵感不影响写作');
+  let copy;
+  Object.defineProperty(frame.contentWindow.navigator, 'clipboard', { value: {
+    writeText: async value => { copy = value; },
+  }});
+  click('#startRelay');
+  check(!copy && q('#excerpt').value === q('#text').value, '确认复制前只预览当前章');
+  type('#excerpt', '只保留这段。');
+  click('#copyOpening');
+  await until(() => q('#composer'), '打开标准开篇');
+  check(copy === '只保留这段。' && doc().location.search === '?openOpening=1', '只复制核对过的正文，地址不含私稿');
+  await load('/studio.html?resume=note');
+  check(q('#text').value === '第一条灵感', '回到灵感时恢复原文');
+  await load('/studio.html?kind=note');
+  check(!q('#text').value, '仍可另写一条灵感');
 }
 
 async function main() {
@@ -237,6 +285,7 @@ async function main() {
     'docs/brand/marks/wf-comma.woff2', 'docs/brand/marks/wf-comma-ink.woff2', 'docs/brand/marks/wf-comma.svg']) {
     app.get('/' + asset, (_, res) => res.sendFile(path.join(root, asset)));
   }
+  app.get('/wf.html', (_, res) => res.type('html').send('<form id="composer"></form>'));
   const writes = [];
   app.use('/wf/api', (req, res) => { writes.push(req.method + ' ' + req.path); res.sendStatus(404); });
   let finish;
@@ -259,7 +308,7 @@ async function main() {
     const result = await Promise.race([done, timeout, exited.then(() => { throw Error('Chrome 提前退出'); })]);
     if (!result.ok) throw Error(result.error);
     if (writes.length) throw Error('意外的稿件网络请求 ' + writes.join(', '));
-    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, search, backup round trip, history, offline, account isolation)');
+    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, kind resume, relay copy, search, backup round trip, history, offline, account isolation)');
   } finally {
     clearTimeout(timer);
     if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }
