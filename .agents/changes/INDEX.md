@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-28 19:46 | `deploy` | `deployed-aliyun` | 上线反馈与申诉及本机稿保护，真实账号验证未提交表单和原稿状态 | [2026-12-28-1946-wf-private-support-live.md](./2026-12-28-1946-wf-private-support-live.md) |
 | 2026-12-28 19:44 | `fullstack` | `committed-local` | 新增本人和管理员可见的申诉与复核页，按记录给出处理依据 | [2026-12-28-1944-wf-private-support.md](./2026-12-28-1944-wf-private-support.md) |
 | 2026-12-28 19:35 | `frontend` | `committed-local` | 校准书房保存提示，防止连续点击覆盖另一页的试写 | [2026-12-28-1935-wf-held-copy-review.md](./2026-12-28-1935-wf-held-copy-review.md) |
 | 2026-12-28 19:33 | `deploy` | `deployed-aliyun` | 上线本机试写与切回复核，真实执笔人和未登录访客均已验收 | [2026-12-28-1933-wf-held-trials-live.md](./2026-12-28-1933-wf-held-trials-live.md) |
