@@ -51,6 +51,7 @@
         <a data-member href="wf.html?panel=profile">个人资料</a>
         <a data-member href="wf.html?panel=messages">消息中心</a>
         <a data-guest href="wf.html">登录或注册</a>
+        <a href="help.html">反馈与申诉</a>
         <a data-archive hidden href="worldbook.html">世界书归档</a><button hidden type="button" data-click="btnAdmin">管理台</button>
       </div></section>
     </div>

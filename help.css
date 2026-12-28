@@ -1,0 +1,64 @@
+/* A private exchange uses the same type, paper and comma as the reader. */
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{line-height:1.65}
+header,main{width:min(680px,90vw);margin-inline:auto}
+header{padding-block:clamp(14px,4vh,40px)}
+header a{display:inline-flex;gap:16px;align-items:center;color:var(--cf-muted);font-size:14px}
+header .cf-comma{font-size:24px}
+main{padding-block:clamp(12px,4vh,34px) 12vh}
+h1,h2,p,fieldset{margin:0}
+h1,h2{font-family:var(--cf-serif);font-weight:600;line-height:1.35;letter-spacing:.04em}
+h1{font-size:clamp(32px,6vw,48px);margin-bottom:clamp(20px,4vh,36px)}
+h2{font-size:26px;margin-block:12px 20px;overflow-wrap:anywhere}
+input,button,textarea{font:inherit;color:inherit;accent-color:var(--cf-comma-ink)}
+button,a{min-height:44px;cursor:pointer;text-decoration:none;touch-action:manipulation}
+button,fieldset{padding:0;border:0;background:none}
+button{font-size:15px}
+a,button,[role=status]{color:var(--cf-comma-ink)}
+button:disabled{cursor:default;opacity:.55}
+button:not(:disabled):hover,a:hover{color:var(--cf-ink)}
+:focus-visible{outline:2px solid var(--cf-comma-ink);outline-offset:3px}
+#access,#status{font-size:15px}
+#access{color:var(--cf-muted)}
+#access:not(:empty),#status:not(:empty){margin-block:16px}
+#login{display:inline-flex;align-items:center}
+nav,footer,#actions,dialog form{display:flex;align-items:center;flex-wrap:wrap;gap:4px clamp(14px,3vw,28px)}
+nav{border-bottom:1px solid var(--cf-line);margin-bottom:20px}
+nav button{color:var(--cf-muted);position:relative}
+nav [aria-current]{color:var(--cf-ink);font-weight:600}
+nav [aria-current]::after{content:"";position:absolute;inset:auto 0 -1px;height:2px;background:var(--cf-comma-ink)}
+fieldset{display:flex;gap:0 clamp(12px,5vw,36px);align-items:center;flex-wrap:wrap}
+fieldset label{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:15px;cursor:pointer}
+fieldset input{margin:0;width:16px;height:16px}
+legend{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+textarea{display:block;width:100%;resize:vertical;line-height:1.85;min-height:90px;max-height:70vh;border:1px solid var(--cf-line);
+  background:var(--wf-bg-elevated);border-radius:4px;font:400 17px/1.85 var(--cf-serif);padding:14px clamp(14px,3vw,23px);margin:12px 0 16px}
+textarea::placeholder{color:var(--cf-muted)}
+small,time{color:var(--cf-muted);font-size:13px}
+footer{justify-content:space-between;gap:12px}
+.primary{padding:8px 20px;background:var(--cf-ink);border-radius:4px;color:var(--cf-paper);font-weight:550}
+button.primary:not(:disabled):hover{background:var(--cf-comma-ink);color:var(--cf-paper)}
+footer .primary{margin-left:auto}
+#rows button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;width:100%;text-align:left;border-bottom:1px solid var(--cf-line);padding:15px 0}
+#rows button span{grid-column:1/-1;font:400 18px/1.6 var(--cf-serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--cf-ink)}
+#rows button:hover span{color:var(--cf-comma-ink)}
+#history footer{margin-top:12px}
+#next{margin-left:auto}
+#entries section,#response{padding:20px 0;border-top:1px solid var(--cf-line)}
+#entries h3{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font:500 15px/1.5 var(--cf-sans);color:var(--cf-muted);margin:0 0 10px}
+#entries .staff h3{color:var(--cf-comma-ink)}
+#entries p{font:400 18px/1.75 var(--cf-serif);white-space:pre-wrap;overflow-wrap:anywhere}
+#entries .grounds{font:400 15px/1.75 var(--cf-sans);color:var(--cf-muted);margin-top:12px;border-left:2px solid var(--cf-line);padding-left:14px}
+#actions{justify-content:end}
+#withdraw,#back{color:var(--cf-muted)}
+dialog{padding:26px;width:min(400px,90vw);border:1px solid var(--cf-line);border-radius:5px;background:var(--cf-paper);color:var(--cf-ink)}
+dialog::backdrop{background:#17141466}
+dialog form{margin-top:20px;justify-content:flex-end}
+dialog button:first-child{color:var(--cf-muted)}
+@media (max-width:660px){
+  nav{gap:2px 12px}
+  nav button{font-size:14px}
+  main{padding-top:0}
+  #rows time{font-size:12px}
+}

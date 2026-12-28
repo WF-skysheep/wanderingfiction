@@ -106,11 +106,14 @@ async function main() {
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=65"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=82"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=83"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.equal((homeHtml.match(/class="day-link"/g) || []).length, 3, '书房保留三个私人进度入口');
   assert.ok(homeHtml.includes('src="./site-relay-trial.js?v=3"'), '试写脚本需要有明确缓存版本');
   assert.ok(homeHtml.includes('src="./home.js?v=9"'), '公开阅读与书架需明确脚本版本');
   assert.ok(homeHtml.includes('id="openBook"') && homeHtml.includes('id="meet"') && homeHtml.includes('site-focus.js?v=2'));
+  for (const asset of ['home.js', 'site-relay-trial.js', 'comma-shell.js']) {
+    assert.ok(homeHtml.indexOf('./' + asset) < homeHtml.indexOf('./site-notices.js'), asset + ' 应先订阅账号核实结果');
+  }
   const homeStyles = fs.readFileSync(path.join(siteRoot, 'home.css'), 'utf8');
   assert.doesNotMatch(homeStyles, /\.pause::after/, '标题只渲染文字本身，避免双重逗号');
   const punctuation = fs.readFileSync(path.join(siteRoot, 'docs/brand/marks/wf-comma.woff2'));
@@ -135,7 +138,14 @@ async function main() {
   assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');
   assert.doesNotMatch(archiveHtml, /<nav class="home-nav"[\s\S]*?worldbook\.html[\s\S]*?<\/nav>/i, 'worldbook.html 顶部导航不应再列出流浪世界书');
   const siteKnowledge = getSiteKnowledge(siteRoot, { forceRefresh: true });
-  assert.equal(siteKnowledge.pageCount, 8, '精选、主页、书架、无用之物、私人写作与原三项业务均纳入知识库');
+  assert.equal(siteKnowledge.pageCount, 9, '九个主站页面的静态说明均纳入知识库');
+  const supportPage = fs.readFileSync(path.join(siteRoot, 'help.html'), 'utf8');
+  assert.match(supportPage, /noindex, nofollow/);
+  assert.match(supportPage, /help\.js\?v=1/);
+  assert.match(supportPage, /help\.css\?v=1/);
+  assert.doesNotMatch(supportPage, /site-assistant|site-notices|site-photos/);
+  assert.match(novelHtml, /href="help\.html#review"/);
+  assert.doesNotMatch(coverHtml, /help\.html|反馈与申诉/);
   assert.doesNotMatch(siteKnowledge.text, /A\s*股模拟盘|->\s*trade\//i, '全站 AI 助手扫描知识不应暴露 A 股模拟盘入口');
   assert.doesNotMatch(siteKnowledge.text, /->\s*worldbook\.html/i, '全站 AI 助手扫描知识不应暴露世界书导航链接');
   const writingTheme = fs.readFileSync(path.join(siteRoot, 'site-writing.css'), 'utf8');
@@ -157,7 +167,7 @@ async function main() {
     assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
     assert.equal(html.split('comma-shell.css?v=5"').length, 2, page + ' 公共字体版本一致');
     assert.equal(html.split('./docs/brand/marks/wf-comma.woff2?v=2"').length, 2, page + ' 预加载彩色逗号');
-    assert.equal(html.split('./comma-shell.js?v=6"').length, 2);
+    assert.equal(html.split('./comma-shell.js?v=7"').length, 2);
     for (const name of ['docs/brand/marks/wf-comma.svg']) {
       assert.equal(html.split('./' + name + '?v=1"').length, 2, page + ' 应加载一份 ' + name);
     }
@@ -566,8 +576,8 @@ async function main() {
     result = await request(baseUrl, '/wf/api/assistant/status');
     assert.equal(result.response.status, 200);
     assert.equal(result.data.provider, 'test');
-    assert.equal(result.data.pageCount, mainPages.length + 2);
-    assert.deepEqual([...result.data.pages].sort(), [...mainPages, 'index.html', 'studio.html'].sort());
+    assert.equal(result.data.pageCount, mainPages.length + 3);
+    assert.deepEqual([...result.data.pages].sort(), [...mainPages, 'index.html', 'studio.html', 'help.html'].sort());
     assert.ok(result.data.knowledgeVersion);
 
     result = await request(baseUrl, '/wf/api/assistant/chat', {

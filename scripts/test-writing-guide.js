@@ -150,6 +150,12 @@ test('续写参考不展示评审或评论', async () => {
   assert.match(await ask('沉浸阅读怎么查看评论？'), /作品详情/);
 });
 
+test('反馈与申诉作为私人渠道，区别于小说段落评论', async () => {
+  for (const text of [CORE_GUIDE, await ask('评论里有人骚扰我，怎么举报？'), await ask('如何申请复核？')]) {
+    assert.match(text, /反馈与申诉.*仅你和管理员可见.*回复前可以撤回.*我的记录.*依据.*申请复核/);
+  }
+});
+
 test('旧评审只用于查记录，不是新反馈入口', async () => {
   const answer = await ask('在哪里评审本段？');
   assert.match(answer, /历史/);

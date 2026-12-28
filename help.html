@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN" data-appearance="paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#fbf9f3">
+  <title>反馈与申诉 · 流浪小说</title>
+  <link rel="icon" href="./docs/brand/marks/wf-comma.svg?v=1" type="image/svg+xml">
+  <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
+  <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
+  <link rel="stylesheet" href="./comma-shell.css?v=5">
+  <link rel="stylesheet" href="./help.css?v=1">
+  <script src="./site-config.js?v=comma2"></script>
+  <script defer src="./help.js?v=1"></script>
+</head>
+<body data-wf-page="help">
+  <header>
+    <a href="./home.html"><i class="cf-comma" aria-hidden="true"></i>站内主页</a>
+  </header>
+  <main id="main">
+    <h1 class="writing-banner">反馈与申诉</h1>
+    <p id="access" role="status">正在确认账号…</p>
+    <a id="login" href="wf.html?next=help.html" hidden>登录后继续 →</a>
+    <button id="reconnect" type="button" hidden>重新确认账号</button>
+    <div id="workspace" hidden>
+      <nav aria-label="反馈与申诉">
+        <button type="button" data-view="write">写反馈</button>
+        <button type="button" data-view="mine">我的记录</button>
+        <button type="button" data-view="review" hidden>待处理</button>
+        <button type="button" data-view="answered" hidden>已回复</button>
+      </nav>
+      <p id="status" role="status" tabindex="-1"></p>
+      <form id="compose" autocomplete="off" hidden>
+        <fieldset>
+          <legend>选择类型</legend>
+          <label><input type="radio" name="kind" value="feedback" checked>使用反馈</label>
+          <label><input type="radio" name="kind" value="report">举报</label>
+          <label><input type="radio" name="kind" value="appeal">申诉</label>
+        </fieldset>
+        <textarea id="content" placeholder="哪里不顺手？" rows="7" maxlength="2000" required aria-label="说明情况" aria-describedby="audience" spellcheck="false"></textarea>
+        <footer>
+          <small id="audience">仅你和管理员可见。请勿填写密码或验证码。</small>
+          <button type="submit" class="primary">提交给管理员</button>
+        </footer>
+      </form>
+      <section id="history" hidden aria-label="记录列表">
+        <div id="rows"></div>
+        <footer>
+          <button id="previous" type="button">← 上一页</button>
+          <button id="next" type="button">下一页 →</button>
+        </footer>
+      </section>
+      <article id="thread" hidden>
+        <button id="back" type="button">← 返回列表</button>
+        <h2 id="heading" tabindex="-1"></h2>
+        <button id="earlier" type="button" hidden>查看更早的记录</button>
+        <div id="entries"></div>
+        <div id="actions">
+          <button type="button" id="withdraw" hidden>撤回</button>
+          <button type="button" id="appeal" hidden>申请复核</button>
+        </div>
+        <form id="response" autocomplete="off" hidden>
+          <label for="answer" id="answerLabel">处理意见</label>
+          <textarea id="answer" rows="4" maxlength="2000" required spellcheck="false"></textarea>
+          <label id="grounds">处理依据
+            <textarea id="basis" rows="2" maxlength="600" placeholder="请写清核实的情况和适用规则。" spellcheck="false"></textarea>
+          </label>
+          <footer>
+            <small id="recipient"></small>
+            <button class="primary" id="send" type="submit"></button>
+          </footer>
+        </form>
+      </article>
+      <button id="retry" type="button" hidden>重新读取</button>
+    </div>
+    <dialog id="confirm" aria-labelledby="question">
+      <p id="question"></p>
+      <form method="dialog">
+        <button autofocus value="cancel" type="submit">取消</button>
+        <button id="proceed" value="ok" type="submit"></button>
+      </form>
+    </dialog>
+    <noscript>请启用 JavaScript 查看记录。</noscript>
+  </main>
+</body>
+</html>

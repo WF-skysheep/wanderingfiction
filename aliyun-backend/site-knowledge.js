@@ -32,6 +32,10 @@ WF 网站功能与操作指南
 - 在「生活」中打开人生进度条，查看今日清单、目标或复盘，也可以写私人日记、记灵感笔记。
 - 在「我的书房」找本机私稿、收藏、读过、开篇及续写草稿、练笔草稿、追更和我写的作品。主页点「收藏」可直接打开本机收藏。「读过」只在当前浏览器保存最近十二部站内作品。登录并按需绑定邮箱后，可在书房查看今日写作、练笔、墨滴与清单进度。
 
+反馈与申诉（help.html）
+- 在站内主页的「工具与账号」或「全部入口」点「反馈与申诉」，登录后选择使用反馈、举报或申诉。仅你和管理员可见。首次提交在收到回复前可以撤回。点「我的记录」查看处理意见和依据，仍有异议可点「申请复核」。请勿填写密码或验证码。
+- 管理员在管理员台进入「反馈与申诉」，从「待处理」查看提问，分别写明处理意见和处理依据。自己的记录须由其他管理员回复。查看记录不经过 AI 助手，助手不能代为提交。
+
 公开书架（shelf.html）
 - 点书架右上角「查找」，可按书名或公开署名查找，和「全部」「等人接笔」「已完结」组合。点「重置」恢复完整书架。随机阅读覆盖全部匹配作品。书架选书后点「← 公开书架」或浏览器返回，恢复本次查找条件和所选作品。只有一篇时直接点书名。主页的「随便读一段」会跳过已经置顶的故事。
 - 多笔故事可用「目录」按执笔者和段首选读。「接笔规则」可在原页展开，访客无需登录。未完结的公开全文下方可以直接试写，输入只暂存当前标签页。登录或注册后回到试写，只有点「接笔续写」才占笔并转为私人草稿。「我的书房」的收藏可以移除，在关闭列表前可以撤销。
@@ -153,7 +157,7 @@ const ANDROID_GUIDE = `
 
 const WITHDRAWN_PAGES = new Set(['library.html', 'keeper.html', 'tavern-login.html']);
 // 知识库只收录正式主站页面（历史世界书归档页 worldbook.html 与临时 HTML 不再作为主站公开入口扫描）。
-const SITE_PAGES = new Set(['index.html', 'home.html', 'shelf.html', 'studio.html', 'things.html', 'wf.html', 'practice.html', 'life.html']);
+const SITE_PAGES = new Set(['index.html', 'home.html', 'shelf.html', 'studio.html', 'things.html', 'help.html', 'wf.html', 'practice.html', 'life.html']);
 const cachedKnowledge = new Map();
 const KNOWLEDGE_STAT_TTL_MS = 10 * 1000;
 

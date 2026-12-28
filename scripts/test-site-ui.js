@@ -95,7 +95,7 @@ async function exercise(today, admin) {
       if (frame.contentWindow.location.href === location.origin + '/' + url) frame.contentWindow.location.reload();
       else frame.src = '/' + url;
     });
-    await until(() => visible(ready), url + ' 未就绪');
+    await until(() => visible(ready), url + ' ' + ready + ' 未就绪');
     await tick();
     check(doc().documentElement.scrollWidth <= Number(frame.width), url + ' 横向溢出');
     checkEntry('.writing-banner, .writing-page-banner');
@@ -1462,7 +1462,7 @@ async function exercise(today, admin) {
     '小红书接力排在主页栏目之前且跳转到公开全文');
   await checkCommaTypeface('home.html');
   const marks = '#main [data-desk="marks"]';
-  const destinations = ['shelf.html', 'things.html', 'wf.html', 'wf.html#plaza', 'studio.html?new=1',
+  const destinations = ['shelf.html', 'help.html', 'things.html', 'wf.html', 'wf.html#plaza', 'studio.html?new=1',
     'wf.html?openOpening=1', 'wf.html#activity', 'wf.html#works', 'studio.html?library=1',
     'studio.html?kind=journal', 'studio.html?kind=note', 'things.html#new', 'things.html#drafts', 'things.html#mine',
     'practice.html#write', 'practice.html#history', 'practice.html#store', 'practice.html#ledger',
@@ -1787,6 +1787,86 @@ async function exercise(today, admin) {
   check(q('#trialText').value === trialText && !visible('#trialNext') && !doc().documentElement.dataset.wfFocus &&
     !q('#bookLines').textContent && !q('#chapterLinks').textContent && !q('#bookName').textContent &&
     !doc().body.textContent.includes('一片雪') && !doc().title.includes('长段落'), '撤销时清除正文、目录、标题和专注，只留下自己的试写');
+
+  // All support submissions stay inside the disposable test database.
+  await load('help.html', '#login');
+  check(!visible('#workspace') && !visible('#content') && !calls('support'), '访客不请求记录');
+  q('#login').click();
+  await until(() => visible('#loginForm') && q('#loginDestination').textContent.includes('反馈与申诉'), '反馈入口保留登录去向');
+  q('#loginUser').value = account.username;
+  q('#loginPass').value = account.password;
+  q('#loginForm').requestSubmit();
+  await until(() => visible('#content') && doc().URL.endsWith('/help.html'), '登录后返回反馈页');
+  const changeSupport = async () => {
+    frame.contentWindow.dispatchEvent(new Event('wf-account-check'));
+    check(!visible('#workspace'), '重新确认身份时先遮住记录');
+    await until(() => visible('#workspace') || visible('#login'), '新账号核实');
+  };
+  const reviewButton = '[data-view="review"]';
+  const report = '这条记录只供管理员和本人查看，<b>不解释为标签</b>。';
+  check(!visible(reviewButton), '普通账号没有管理入口');
+  q('input[value=report]').click();
+  check(q('#content').placeholder.includes('作品名'), '举报提示提供定位线索');
+  q('#content').value = report;
+  q('[data-view=mine]').click();
+  await until(() => visible('#history') && !q('#workspace').inert, '我的记录空态');
+  q('[data-view=write]').click();
+  check(q('#content').value === report && !doc().URL.includes('记录') && !calls('messages'), '同页切换保留尚未提交的文字');
+  q('#compose').requestSubmit();
+  await until(() => visible('#withdraw') && q('#entries').textContent.includes(report), '举报后可查看和撤回');
+  check(!q('#entries b') && !visible('#response') && !visible('#appeal') && !visible(reviewButton) &&
+    doc().URL.endsWith('help.html#mine') && !doc().URL.includes('report'), '记录纯文本，地址无正文或身份');
+  q('#withdraw').click();
+  q('#confirm [value="cancel"]').click();
+  await until(() => !q('#confirm').open && visible('#withdraw'), '取消撤回保留记录');
+  q('#withdraw').click();
+  q('#proceed').click();
+  await until(() => visible('#history') && !visible('#rows button'), '确认撤回后没有残留记录');
+  q('[data-view=write]').click();
+  q('input[value=appeal]').click();
+  q('#content').value = report;
+  q('#compose').requestSubmit();
+  await until(() => visible('#withdraw') && q('#heading').textContent.includes('申诉'), '提交新的申诉');
+  await post('auth/logout', {});
+  await changeSupport();
+  check(visible('#login') && !q('#entries').textContent && !q('#content').value &&
+    !doc().body.textContent.includes(report), '退出清空记录和输入');
+  await post('auth/login', admin);
+  await load('wf.html', '#btnAdmin');
+  q('#btnAdmin').click();
+  check(visible('#adminPanel a[href="help.html#review"]'), '管理员台提供处理入口');
+  q('#adminPanel a[href="help.html#review"]').click();
+  await until(() => visible('#rows button'), '管理员可读待处理列表');
+  check(visible(reviewButton) && q('#rows button').textContent.includes('申诉'), '管理员可见待处理申诉');
+  q('#rows button').click();
+  await until(() => visible('#basis') && visible('#answer') && visible('#send'), '管理员可以答复');
+  q('#answer').value = '请补充时间。';
+  check(!q('#response').checkValidity(), '答复要求填写依据');
+  q('#basis').value = '需要核对对应日期的记录。';
+  q('#response').requestSubmit();
+  await until(() => visible('#entries .grounds') && !visible('#send'), '回复及处理依据展示');
+  await post('auth/logout', {});
+  await post('auth/login', account);
+  await changeSupport();
+  check(!visible(reviewButton) && !visible('#basis') && !q('#entries').textContent &&
+    !calls('messages'), '切换账号后管理员记录与操作均不可见');
+  q('[data-view=mine]').click();
+  await until(() => visible('#rows button'), '用户找到自己的记录');
+  q('#rows button').click();
+  await until(() => visible('#appeal') && !visible('#withdraw') && q('#entries .grounds')?.textContent.includes('需要核对'),
+    '读到依据后可申请复核');
+  check(!doc().body.textContent.includes(admin.username), '不展示后台账号名');
+  q('#appeal').click();
+  q('#answer').value = '昨天午后，请再核查。';
+  q('#back').click();
+  check(q('#confirm').open, '离开前保护未发出的复核理由');
+  q('#confirm [value="cancel"]').click();
+  q('#response').requestSubmit();
+  await until(() => !visible('#response') && q('#entries').textContent.includes('昨天午后') &&
+    q('#heading').textContent.includes('待复核'), '补充理由后进入复核队列');
+  check(!visible('#withdraw') && !visible('#appeal') && !doc().body.textContent.includes('undefined'), '复核中不可重复提交');
+  await checkCommaTypeface('help.html');
+  await post('auth/logout', {});
 }
 
 async function main() {
@@ -1855,7 +1935,7 @@ async function main() {
     app.get('/docs/brand/marks/wf-comma.woff2', (_, res) => res.sendFile(path.join(root, 'docs/brand/marks/wf-comma.woff2')));
     app.get(/^\/docs\/brand\/(?:covers|marks)\/[a-z-]+\.svg$/, (req, res) => res.sendFile(root + req.path));
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
-    for (const name of ['index', 'home', 'shelf', 'wf', 'practice', 'life', 'worldbook']) {
+    for (const name of ['index', 'home', 'shelf', 'help', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       app.get('/' + name + '.html', (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
     }
@@ -1867,7 +1947,7 @@ async function main() {
       failWorkspace = false;
       res.sendStatus(503);
     });
-    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|home|hub|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|home|hub|help|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

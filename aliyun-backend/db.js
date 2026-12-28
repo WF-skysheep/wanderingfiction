@@ -90,6 +90,7 @@ function runMigrations(db) {
     db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '009_reading_by_line.sql'), 'utf8'));
     markMigration(db, key);
   }).immediate();
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '010_support.sql'), 'utf8'));
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
