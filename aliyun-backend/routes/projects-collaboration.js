@@ -166,6 +166,11 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       } else if (scope === 'mine') {
         scopeSql = 'AND (p.creator_id = ? OR p.id IN (SELECT project_id FROM continuations WHERE author_id = ?))';
         scopeParams.push(req.user.id, req.user.id);
+      } else if (scope === 'together') {
+        scopeSql = `AND p.status = 'completed'
+          AND EXISTS (SELECT 1 FROM continuations c WHERE c.project_id=p.id AND c.author_id=?)
+          AND EXISTS (SELECT 1 FROM continuations c WHERE c.project_id=p.id AND c.author_id<>?)`;
+        scopeParams.push(req.user.id, req.user.id);
       } else if (scope !== 'all') {
         return fail(res, 400, '作品筛选条件无效');
       }
@@ -401,7 +406,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     const project = db
       .prepare(
         `SELECT p.id, p.name, p.status, p.creator_id, p.lock_version, p.current_writer_id, p.claimed_at, p.worldbook_id, p.legacy_worldbook_title, p.legacy_worldbook_note, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
-                p.id IN (SELECT project_id FROM project_lobby_exclusions) AS hidden_from_lobby,
+                p.completed_at, p.id IN (SELECT project_id FROM project_lobby_exclusions) AS hidden_from_lobby,
                 cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title,
                 (SELECT d.updated_at FROM writing_drafts d
                  WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
@@ -478,6 +483,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       boostFields: boostMap.get(project.id),
       giftSummaries,
     });
+    if (project.status === 'completed' && project.completed_at) payload.completedAt = project.completed_at;
     if (project.hidden_from_lobby) payload.hiddenFromLobby = true;
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
     payload.publicReading = readingPermission(db, project, continuations, req.user.id);

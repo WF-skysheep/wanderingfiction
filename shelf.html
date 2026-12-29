@@ -17,7 +17,7 @@
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
-  <link rel="stylesheet" href="./home.css?v=comma16">
+  <link rel="stylesheet" href="./home.css?v=comma17">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=6">
@@ -27,7 +27,7 @@
   <script defer src="./site-account.js?v=3"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
   <link rel="stylesheet" href="./site-focus.css?v=1">
-  <link rel="stylesheet" href="./journey.css?v=6">
+  <link rel="stylesheet" href="./journey.css?v=7">
 </head>
 <body data-wf-page="home">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -90,6 +90,9 @@
             <input id="issueNumber" type="number" min="1" max="9999" step="1" placeholder="留空移除">
             <button type="submit">保存期号</button>
           </form>
+          <button id="openColumns" type="button" hidden aria-controls="columnEditor" aria-expanded="false">本周栏目选稿</button>
+          <div id="columnEditor" hidden></div>
+          <p id="columnFeedback" role="status"></p>
         </section>
         <a id="otherBook" hidden>遇见另一篇 →</a>
       </div>
@@ -124,7 +127,7 @@
     </div>
   </main>
   <script defer src="./comma-shell.js?v=15"></script>
-  <script defer src="./home.js?v=16"></script>
+  <script defer src="./home.js?v=17"></script>
   <script defer src="./site-focus.js?v=2"></script>
   <script defer src="./site-notices.js?v=entry19"></script>
 </body>

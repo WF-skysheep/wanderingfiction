@@ -194,3 +194,23 @@ body[data-wf-page=edition] :where(input,textarea,select){font:inherit}
 @media(max-width:370px){
   .edition #joinRelay{padding-inline:1em}
 }
+
+#weeklyLabel{color:var(--cf-comma-ink);font:500 13px/1.6 var(--cf-sans);letter-spacing:.05em}
+#editorColumns{
+  width:min(83vw,1140px);margin:0 auto clamp(42px,9svh,100px);padding-top:26px;
+  display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:32px 5%;
+  color:var(--cf-ink);border-top:1px solid var(--cf-line);overflow-wrap:anywhere
+}
+#editorColumns article{max-width:38em}
+#editorColumns h2{font:550 15px/1.6 var(--cf-sans);color:var(--cf-comma-ink);letter-spacing:.06em;margin:0}
+#editorColumns h3{font:600 21px/1.55 var(--cf-serif);margin:14px 0 0 -.45em}
+#editorColumns blockquote{font:400 18px/1.9 var(--cf-serif);margin:15px 0 5px}
+#editorColumns cite{display:block;color:var(--cf-muted);font:400 13px/1.75 var(--cf-sans);margin-top:8px}
+#editorColumns a{display:block;text-decoration:none;color:inherit;font:500 15px/44px var(--cf-sans)}
+#editorColumns article:has(a+a){position:relative}
+#editorColumns a+a{position:absolute;right:0;bottom:0;color:var(--cf-comma-ink)}
+#editorColumns a:hover span,#editorColumns a+a:hover{text-decoration:underline;text-underline-offset:5px}
+@media(max-width:700px){
+  #editorColumns{width:84vw;gap:24px}
+  #editorColumns article+article{border-top:1px solid var(--cf-line);padding-top:24px}
+}

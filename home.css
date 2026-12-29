@@ -193,3 +193,12 @@ body[data-wf-page="home"] *{box-sizing:border-box}
   #chapterLinks .author{flex-basis:4em}
   .home-main #shelfSearch{margin-top:14px;gap:8px}
 }
+
+#openColumns,#columnEditor button{min-height:44px;font:500 15px/1.5 var(--cf-sans);color:var(--cf-comma-ink)}
+#openColumns{margin-top:12px}
+#columnEditor,#columnFeedback{font:400 14px/1.65 var(--cf-sans);color:var(--cf-muted);overflow-wrap:anywhere}
+#columnEditor div{border-top:1px solid var(--cf-line);margin:14px 0;padding-top:14px}
+#columnEditor h3{font:600 16px/1.6 var(--cf-serif);margin:0;color:var(--cf-ink)}
+#columnEditor p{margin:6px 0}
+#columnEditor select{font:inherit;width:100%;color:var(--cf-ink);border:1px solid var(--cf-line);background:var(--cf-paper);height:44px}
+#columnEditor button+button{margin-left:20px}

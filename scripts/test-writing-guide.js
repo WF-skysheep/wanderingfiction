@@ -6,6 +6,17 @@ const { createAIProvider } = require('../aliyun-backend/ai-provider');
 const provider = createAIProvider({ WF_AI_PROVIDER: 'mock' });
 const ask = (question) => provider.answerSiteAssistant({ question });
 
+test('作者主页、合写历程和选稿入口保持一致', async () => {
+  for (const [question, pattern] of [
+    ['如何打开作者主页？', /作者主页.*点摘句回到那一笔.*个人资料/],
+    ['怎么找到共同完成的故事？', /创作历程.*共同完成的故事.*最后落笔/],
+    ['本周栏目怎么选稿？', /每周一个开头.*等待很久的故事.*本周最意外的一笔.*管理员/],
+  ]) {
+    assert.match(CORE_GUIDE, pattern);
+    assert.match(await ask(question), pattern);
+  }
+});
+
 test('管理员可免绑邮箱，普通用户仍需绑定', async () => {
   for (const text of [CORE_GUIDE, await ask('管理员账号也要绑定邮箱吗？')]) {
     assert.match(text, /普通用户必须绑定主流邮箱.*管理员无需绑定邮箱/);

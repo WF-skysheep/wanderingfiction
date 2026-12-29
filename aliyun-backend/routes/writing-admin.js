@@ -66,13 +66,13 @@ function registerWritingAdminRoutes(app, ctx) {
       const t = nowIso();
       db.prepare(
         `UPDATE projects
-         SET status = 'completed',
+         SET status = 'completed', completed_at = ?,
              current_writer_id = NULL,
              claimed_at = NULL,
              lock_version = CASE WHEN current_writer_id IS NOT NULL THEN lock_version + 1 ELSE lock_version END,
              updated_at = ?
          WHERE id = ?`
-      ).run(t, project.id);
+      ).run(t, t, project.id);
       // Closing the public story ends the turn, but does not discard anyone's private writing.
 
       if (adminMode || (req.user.role === 'admin' && project.creator_id !== req.user.id)) {
@@ -129,7 +129,7 @@ function registerWritingAdminRoutes(app, ctx) {
         return { ok: true, alreadyOpen: true, project };
       }
 
-      db.prepare('UPDATE projects SET status = ?, updated_at = ? WHERE id = ?')
+      db.prepare('UPDATE projects SET status = ?, completed_at = NULL, updated_at = ? WHERE id = ?')
         .run('in_progress', nowIso(), project.id);
       writeAudit(req.user.id, 'reopen_project', 'project', project.id, {});
       return { ok: true, alreadyOpen: false, project };

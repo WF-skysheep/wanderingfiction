@@ -32,14 +32,14 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['全部作品', '等待接力', '我在追更', '我参与的', '给下一位作者留言', 'wf.css?v=69', 'wf.js?v=97']) {
+  for (const required of ['全部作品', '等待接力', '我在追更', '我参与的', '给下一位作者留言', 'wf.css?v=69', 'wf.js?v=98']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
   for (const tab of ['all', 'open', 'subscribed', 'mine']) {
     assert.ok(html.includes(`data-lobby-scope="${tab}"`), `wf.html 缺少 ${tab} 标签`);
   }
   assert.ok(!html.includes('创作者社区'), 'wf.html 不应再出现旧「创作者社区」文案');
-  assert.ok(html.includes('id="communityCreatorDetail"'), 'wf.html 缺少极简作者卡容器');
+  assert.ok(html.includes('id="communityCreatorDetail"'), 'wf.html 缺少作者主页容器');
   assert.doesNotMatch(html, /communitySections|data-community-tab|接力广场|追更动态/);
 }
 
@@ -573,6 +573,33 @@ async function main() {
     assert.equal((await messages(A)).length, 2, '读过之后再来新段落应另发通知');
     await next(B, '还是那条街。');
     assert.deepEqual(await messages(B), [directReply], '自己的续写不通知自己');
+
+    const page = 'community/creators/' + A.id + '?view=writing';
+    assert.equal((await request(baseUrl, '/wf/api/' + page)).response.status, 401);
+    const profile = await send(B, page);
+    assert.equal(profile.projects.find(item => item.id === id).shared, 1);
+    assert.equal((await send(A, page)).projects.find(item => item.id === id).shared, 0);
+    assert.equal(profile.writings.find(item => item.projectId === id).lineId, firstLine.id);
+    assert.doesNotMatch(JSON.stringify(profile), /relayNote|门铃|activities|awards|followers/);
+    await send(A, page + '&page=0', undefined, 400);
+    assert.deepEqual(await matchingIds(A, 'together', '末班车'), []);
+    await send(A, root + '/complete', {});
+    const completed = await getBook(B);
+    assert.match(completed.completedAt, /^\d{4}-\d\d-\d\d /);
+    assert.equal(completed.continuations.length, 5);
+    assert.deepEqual(await matchingIds(B, 'together', '末班车'), [id]);
+    const solo = await send(A, 'projects', { name:'只写一笔', openingMode:'manual', openingText:'一个人走。' });
+    await send(A, 'projects/' + solo.projectId + '/complete', {});
+    assert.deepEqual(await matchingIds(A, 'together', '只写一笔'), []);
+    db.prepare('INSERT INTO project_lobby_exclusions(project_id) VALUES (?)').run(id);
+    assert.deepEqual(await matchingIds(B, 'together', '末班车'), []);
+    const hidden = await send(C, page);
+    assert.ok(!hidden.projects.some(item => item.id === id) && !hidden.writings.some(item => item.projectId === id));
+    db.prepare('DELETE FROM project_lobby_exclusions WHERE project_id=?').run(id);
+    db.prepare("UPDATE users SET role='admin' WHERE id=?").run(C.id);
+    await send(C, root + '/reopen', {});
+    assert.equal((await getBook(A)).completedAt, undefined);
+    assert.deepEqual(await matchingIds(A, 'together', '末班车'), []);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();

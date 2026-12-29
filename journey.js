@@ -51,7 +51,46 @@
   }
 
   let generation = 0;
+  function closeFinished() {
+    if (!desk) return;
+    get('toggleFinished').setAttribute('aria-expanded', 'false');
+    get('finishedList').hidden = true;
+    get('finishedList').replaceChildren();
+  }
+  async function loadFinished(page = 1) {
+    const list = get('finishedList');
+    const marker = node('p', '正在翻阅…');
+    list.append(marker);
+    try {
+      const result = await read('projects?summary=1&scope=together&limit=10&page=' + page, true);
+      if (!marker.isConnected) return;
+      for (const book of result.projects) {
+        const link = node('a', book.name);
+        link.href = projectUrl(book.id) + '&history=1';
+        list.append(link);
+      }
+      if (!list.querySelector('a')) list.append(node('p', '和别人接力写完的故事，会收在这里。'));
+      if (result.hasMore) {
+        const more = node('button', '查看更多');
+        more.onclick = () => { more.remove(); loadFinished(page + 1); };
+        list.append(more);
+      }
+      marker.remove();
+    } catch {
+      if (!marker.isConnected) return;
+      const retry = node('button', '暂时无法读取，点击重试');
+      retry.onclick = () => { retry.remove(); loadFinished(page); };
+      marker.replaceWith(retry);
+    }
+  }
+  if (desk) get('toggleFinished').onclick = () => {
+    if (!get('finishedList').hidden) return closeFinished();
+    get('toggleFinished').setAttribute('aria-expanded', 'true');
+    get('finishedList').hidden = false;
+    loadFinished();
+  };
   function reset() {
+    closeFinished();
     generation++;
     if (!desk) {
       get('returning').replaceChildren();
@@ -142,6 +181,7 @@
     }
     if (!desk) welcome(member);
     else if (!member) {
+      closeFinished();
       for (const id of ['homeWriting','homeTasks','homePractice']) get(id).textContent = '';
     }
   });

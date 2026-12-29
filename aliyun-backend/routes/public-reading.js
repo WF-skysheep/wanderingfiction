@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { nowIso, parseInteger, fail, checkMaxEffectiveLength, MAX_CONTINUATION_LENGTH } = require('../wf-shared');
+const { nowIso, beijingDateKey, parseInteger, fail, checkMaxEffectiveLength, MAX_CONTINUATION_LENGTH } = require('../wf-shared');
 
 // The caller's transaction must include the creation or verification of
 // the text. A continuation may sign just itself, never other unsigned work.
@@ -93,6 +93,114 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
     FROM page p JOIN public_reading_lines c ON c.project_id = p.id
     GROUP BY p.id, c.author_id
     ORDER BY p.spotlight DESC, p.position DESC, p.id, MIN(c.seq)`);
+  // Each weekly reference has to resolve against today's public edition. The
+  // version covers the exact pair the editor saw, including the public bylines.
+  const eligible = `SELECT * FROM ( ${catalogue} ) WHERE featured=1
+    AND id NOT IN (SELECT project_id FROM project_lobby_exclusions)`;
+  const featuredBook = db.prepare(eligible + ' AND id=?');
+  const quoteLines = db.prepare(`SELECT seq,content,byline,created_at,ai_assisted FROM public_reading_lines
+    WHERE project_id=? AND seq BETWEEN ? AND ? ORDER BY seq`);
+  const weekly = db.prepare('SELECT * FROM editorial_picks WHERE week_start=? AND slot=?');
+  function monday() {
+    const day = new Date(beijingDateKey() + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() - (day.getUTCDay() + 6) % 7);
+    return day.toISOString().slice(0, 10);
+  }
+  function takeQuote(line, tail = false) {
+    const words = Array.from(line.content.trim().replace(/\s+/g, ' '));
+    const excerpt = words.length <= 72 ? words.join('') :
+      tail ? '…' + words.slice(-72).join('') : words.slice(0, 72).join('') + '…';
+    return { seq: line.seq, byline: line.byline, ...(line.ai_assisted ? { ai: true } : {}), excerpt };
+  }
+  function columnEntry(story, seq, pair) {
+    if (!story || (seq === 1 && story.status !== 'in_progress')) return null;
+    const rows = pair || quoteLines.all(story.id, Math.max(1, seq - 1), seq);
+    if (rows.length !== (seq === 1 ? 1 : 2) || rows.at(-1).seq !== seq) return null;
+    const version = createHash('sha256').update(JSON.stringify([story.id, story.title, rows])).digest('hex');
+    const entry = { ...summary(story), ...takeQuote(rows.at(-1)) };
+    if (seq > 1) entry.before = takeQuote(rows[0], true);
+    return { version, entry };
+  }
+  function selectedColumn(week, slot) {
+    const choice = weekly.get(week, slot);
+    if (!choice) return null;
+    const result = columnEntry(featuredBook.get(choice.project_id), choice.seq);
+    return result?.version === choice.version ? result.entry : null;
+  }
+  const openingPool = db.prepare(eligible + " AND status='in_progress' ORDER BY featuredAt, id");
+  const delayed = db.prepare(`WITH waiting AS (
+    SELECT e.id, MAX(l.seq) AS seq, CAST(julianday(?) - julianday(MAX(l.created_at)) AS INTEGER) AS days
+    FROM (${eligible}) e JOIN public_reading_lines l ON l.project_id=e.id
+    WHERE e.available=1 AND e.opening_id IS NULL AND e.id<>? AND e.id<>?
+    GROUP BY e.id HAVING days>=7
+    ORDER BY days DESC, e.id LIMIT 1
+  ) SELECT w.*, l.content, l.byline, l.ai_assisted FROM waiting w
+    JOIN public_reading_lines l ON l.project_id=w.id AND l.seq=w.seq`);
+  const readColumns = db.transaction(() => {
+    const week = monday();
+    const turn = selectedColumn(week, 'turn');
+    let opening = selectedColumn(week, 'opening');
+    if (!opening) {
+      // Rotate the editor's existing selections once a week, never promote
+      // a story based solely on a public grant or its position in the lobby.
+      const pool = openingPool.all().filter(item => item.id !== turn?.id);
+      if (pool.length) opening = columnEntry(pool[Math.floor(Date.parse(week) / 604800000) % pool.length], 1)?.entry;
+    }
+    const old = delayed.get(nowIso(), opening?.id || '', turn?.id || '');
+    const waiting = old ? { ...summary(featuredBook.get(old.id)), ...takeQuote(old, true), days: old.days } : null;
+    return { week, opening, waiting, turn };
+  });
+  function columnOptions(id) {
+    const story = featuredBook.get(id);
+    if (!story) return null;
+    const week = monday();
+    const rows = quoteLines.all(id, 1, Number.MAX_SAFE_INTEGER);
+    const options = [];
+    for (const [i, line] of rows.entries()) {
+      if (line.seq > 1 && rows[i - 1]?.seq !== line.seq - 1) continue;
+      const item = columnEntry(story, line.seq, rows.slice(Math.max(0, i - 1), i + 1));
+      if (!item) continue;
+      options.push({ seq: line.seq, excerpt: item.entry.excerpt, version: item.version });
+    }
+    const current = {};
+    for (const slot of ['opening', 'turn']) {
+      const picked = selectedColumn(week, slot);
+      if (picked) current[slot] = { title: picked.title, seq: picked.seq, here: picked.id === id };
+    }
+    return { week, current, options };
+  }
+  app.get('/wf/api/admin/featured/:id/columns', requireAdmin, (req, res) => {
+    const data = db.transaction(columnOptions)(req.params.id);
+    if (!data) return fail(res, 404, '这本作品不在当前公开精选中');
+    res.json(data);
+  });
+  const chooseColumn = db.transaction((id, editor, { slot, week, seq, version, remove }) => {
+    if (week !== monday()) return false;
+    const selected = columnEntry(featuredBook.get(id), seq);
+    if (!selected || selected.version !== version) return false;
+    if (remove) {
+      if (!db.prepare(`DELETE FROM editorial_picks WHERE slot=? AND week_start=?
+        AND project_id=? AND seq=? AND version=?`).run(slot, week, id, seq, version).changes) return false;
+    } else {
+      db.prepare(`INSERT INTO editorial_picks(slot,week_start,project_id,seq,version) VALUES (?,?,?,?,?)
+        ON CONFLICT(slot) DO UPDATE SET week_start=excluded.week_start, project_id=excluded.project_id,
+        seq=excluded.seq, version=excluded.version`).run(slot, week, id, seq, version);
+    }
+    writeAudit(editor, remove ? 'clear_editorial_pick' : 'set_editorial_pick', 'project', id, { slot, seq, week });
+    return true;
+  });
+  app.post('/wf/api/admin/featured/:id/columns', requireAdmin, writingWriteLimiter, (req, res) => {
+    const { slot, seq, remove } = req.body || {};
+    if (!['opening', 'turn'].includes(slot) || !Number.isSafeInteger(seq) || seq < 1 ||
+        (slot === 'opening') !== (seq === 1) || typeof remove !== 'boolean') {
+      return fail(res, 400, '请选择开篇或一笔真实的续写');
+    }
+    if (!chooseColumn.immediate(req.params.id, req.user.id, req.body)) {
+      return fail(res, 409, '周次、选稿或公开版本已变，请重新打开作品');
+    }
+    res.json({ ok: true });
+  });
+
   app.get('/wf/api/public/stories', (req, res) => {
     const page = req.query.page === undefined ? 1 : parseInteger(req.query.page);
     if (!page || page < 1 || page > 1000000) return fail(res, 400, '页码无效');
@@ -105,10 +213,11 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       return fail(res, 400, '动态选项无效');
     }
     const picks = req.query.featured === '1' ? 1 : 0;
+    const columns = picks && req.query.columns === '1' ? readColumns() : undefined;
     const stories = [];
     for (const row of shelf.all({ ...criteria, picks, limit: pageSize + 1, offset: (page - 1) * pageSize })) {
       if (stories.at(-1)?.id !== row.id) {
-        if (stories.length === pageSize) return res.json({ stories, hasMore: true });
+        if (stories.length === pageSize) return res.json({ stories, columns, hasMore: true });
         stories.push({
           ...summary(row), excerpt: row.excerpt.replace(/\s+/g, ' ').trim(),
           ...(picks ? { content: row.content } : {}),
@@ -125,7 +234,7 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
       story.authorCount++;
       story.lineCount += row.lines;
     }
-    res.json({ stories, hasMore: false });
+    res.json({ stories, columns, hasMore: false });
   });
 
   // A pin alone never publishes a private or unselected edition.
@@ -235,6 +344,7 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const selectStory = db.transaction((id, editor, featured, photo) => {
     const current = db.prepare(catalogue + ' WHERE s.id = ?').get(id);
     if (!current) return null;
+    if (!featured) db.prepare('DELETE FROM editorial_picks WHERE project_id=?').run(id);
     if (current.opening_id) {
       const date = featured ? current.featuredAt || nowIso() : null;
       db.prepare('UPDATE retained_openings SET selected_at = ?, photo = ? WHERE project_id = ?')

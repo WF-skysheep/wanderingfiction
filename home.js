@@ -383,11 +383,92 @@
     for (const button of prints.children) button.setAttribute('aria-pressed', String(button.dataset.photo === key));
     savePhoto.hidden = !activeStory.featured || !key || activeStory.photo === key;
   }
+  const columnToggle = byId('openColumns');
+  const editor = byId('columnEditor');
+  const columnMessage = byId('columnFeedback');
+  let columnRequest = 0;
+  function clearColumns() {
+    columnRequest++;
+    columnToggle.setAttribute('aria-expanded', 'false');
+    editor.hidden = true;
+    editor.inert = false;
+    editor.replaceChildren();
+    columnMessage.textContent = '';
+  }
+  async function loadColumns(change) {
+    if (!admin || !activeStory?.featured || editor.inert) return;
+    const ticket = ++columnRequest;
+    const url = site.getApiBases()[0] + '/wf/api/admin/featured/' + encodeURIComponent(bookId) + '/columns';
+    const current = () => columnRequest === ticket && admin;
+    columnToggle.setAttribute('aria-expanded', 'true');
+    editor.hidden = false;
+    editor.inert = true;
+    columnMessage.textContent = change ? '正在保存…' : '正在读取本周选稿…';
+    try {
+      if (change) {
+        const result = await site.accountFetch(url, {
+          method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(change),
+        });
+        const state = await result.json();
+        if (!current()) return;
+        if (!result.ok) throw Error(state.error || '选稿未保存。');
+      }
+      const res = await site.accountFetch(url, { credentials: 'include', cache: 'no-store' });
+      const data = await res.json();
+      if (!current()) return;
+      if (!res.ok) throw Error(data.error || '选稿暂不可用。');
+      editor.replaceChildren(make('p', '本周从 ' + data.week + ' 开始，周一零时（北京时间）换期。'));
+      for (const slot of ['opening', 'turn']) {
+        const opening = slot === 'opening';
+        const choices = data.options.filter(item => (item.seq === 1) === opening);
+        const picked = data.current[slot];
+        const group = document.createElement('div');
+        const title = opening ? '每周一个开头' : '本周最意外的一笔';
+        group.append(make('h3', title), make('p', picked ? '已选《' + picked.title + '》第 ' + picked.seq + ' 笔' :
+          opening ? '自动轮换精选中的连载开篇。' : '选中续写后，会同时摘录上一笔的结尾。'));
+        if (choices.length) {
+          const select = document.createElement('select');
+          select.setAttribute('aria-label', title);
+          for (const row of choices) {
+            const option = make('option', '第 ' + row.seq + ' 笔　' + row.excerpt);
+            option.value = row.seq;
+            option.selected = !!picked?.here && row.seq === picked.seq;
+            select.append(option);
+          }
+          const save = make('button', picked ? '替换选稿' : '选入本周');
+          save.onclick = () => {
+            const { seq, version } = choices[select.selectedIndex];
+            loadColumns({ slot, seq, version, week: data.week, remove: false });
+          };
+          group.append(select, save);
+          if (picked?.here) {
+            const remove = make('button', opening ? '恢复轮换' : '撤下这一笔');
+            remove.onclick = () => {
+              const { seq, version } = choices.find(row => row.seq === picked.seq);
+              loadColumns({ slot, seq, version, week: data.week, remove: true });
+            };
+            group.append(remove);
+          }
+        } else group.append(make('p', opening ? '开篇限连载作品。' : '等这本书有公开的续写后再来选稿。'));
+        editor.append(group);
+      }
+      editor.append(make('p', '“等待很久的故事”自动选取精选中至少七天没人接笔、全文公开且可续写的作品。'));
+      columnMessage.textContent = change ? '本周栏目已更新。' : '';
+    } catch (error) {
+      if (current()) columnMessage.textContent = (error.message || '无法载入选稿。') + ' 请重新打开选稿。';
+    } finally {
+      if (current()) editor.inert = false;
+    }
+  }
+  columnToggle.onclick = () => editor.hidden ? loadColumns() : clearColumns();
+
   function updatePick() {
     pick.hidden = !activeStory || !admin;
     pick.textContent = activeStory?.featured ? '撤下首页精选' : '选入首页';
     desk.hidden = pick.hidden || !window.WF_PHOTOS?.size;
-    issueForm.hidden = desk.hidden || !activeStory?.featured;
+    columnToggle.hidden = issueForm.hidden = desk.hidden || !activeStory?.featured;
+    clearColumns();
     issueNumber.value = activeStory?.issue || '';
     if (desk.hidden) {
       prints.replaceChildren();
@@ -693,6 +774,15 @@
     if (story.nextId) byId('otherBook').href = storyUrl(story.nextId);
     byId('paper').hidden = false;
     restorePosition();
+    // A column opens a specific contribution without changing the reader's bookmark.
+    const pen = new URLSearchParams(location.search).get('pen');
+    if (/^[1-9]\d*$/.test(pen)) {
+      const section = lines.querySelector('[data-position="' + pen + '-0"]')?.closest('section');
+      if (section) {
+        section.focus({ preventScroll: true });
+        section.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    }
   }
   // Remove the superseded public text, including generated excerpts and the title.
   function retireEdition() {
@@ -731,7 +821,7 @@
       if (ticket !== run || result.id !== bookId) return;
       if (background && activeStory) {
         if (activeStory.title === result.title && activeStory.openingOnly === result.openingOnly &&
-            activeStory.issue === result.issue && activeStory.status === result.status &&
+            activeStory.featured === result.featured && activeStory.issue === result.issue && activeStory.status === result.status &&
             JSON.stringify(activeStory.lines) === JSON.stringify(result.lines)) {
           // A change of writer should not move the reader or reset the paragraph marker.
           if (activeStory.available !== result.available) {

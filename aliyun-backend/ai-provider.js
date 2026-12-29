@@ -273,6 +273,9 @@ function pickMockSiteAssistant(input) {
   if (!android) {
     const path = webShortcut(question);
     if (path) return path;
+    if (/作者主页|创作者名片|作者名片怎么看|一起写过/.test(question)) return WEB_NAVIGATION.author;
+    if (/创作历程|共同完成的故事|合写.*完结|完结.*合写/.test(question)) return WEB_NAVIGATION.history;
+    if (/每周一个开头|等待很久的故事|最意外的一笔|本周栏目|栏目选稿/.test(question)) return WEB_NAVIGATION.columns;
   }
   if (!android && /(?:回到|返回|回去|怎么回|打开|进入)(?:站内)?主页|^(?:站内)?主页(?:入口)?(?:在哪[里儿]?)?[？?。]*$/.test(question)) {
     return WEB_NAVIGATION.enter;
@@ -535,7 +538,7 @@ function pickMockSiteAssistant(input) {
         : '「等待接力」列出空笔待续的作品，点书名打开详情。',
       android ? '「我的」可编辑笔名与一句话签名、查看并佩戴写作勋章、打开我的作品。'
         : '「我参与的」显示发起或续写的故事。点右上角「账号」里的「个人资料」可编辑笔名与一句话签名、查看并佩戴写作勋章。',
-      '点击任意作者名可查看极简作者卡与合写记录。',
+      android ? '点击任意作者名可查看极简作者卡与合写记录。' : WEB_NAVIGATION.author,
     ].join('\n');
   }
   if (!android && /(?:评论|回复|修订).*(?:草稿|恢复|暂存|未发布|冲突|新版本|误关|丢失)|继续我的修改|改用最新正文|改为评论/.test(question)) {

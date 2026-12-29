@@ -95,7 +95,11 @@ function authVisible(loggedIn) {
   el('authArea').classList.toggle('hidden', loggedIn);
   el('appArea').classList.toggle('hidden', !loggedIn);
   el('accountActions').classList.toggle('hidden', !loggedIn);
-  if (!loggedIn) renderWritingAwardStrip(null);
+  if (!loggedIn) {
+    closeStoryHistory();
+    closeCommunity();
+    renderWritingAwardStrip(null);
+  }
 }
 
 // 全员强制绑定邮箱：未绑定前不进入任何业务视图，也不发起任何业务请求。
@@ -146,7 +150,7 @@ async function bootstrap() {
   // plain hall route should be sent to the public catalogue.
   const entry = new URLSearchParams(location.search);
   if (location.pathname === '/wf.html' && me.loggedIn === false &&
-      !['login','project','next','openOpening','panel','scope'].some(key => entry.has(key)) &&
+      !['login','project','next','openOpening','panel','scope','author'].some(key => entry.has(key)) &&
       !/^#(plaza|activity|works)$/.test(location.hash)) {
     location.replace('./shelf.html?hall=1');
     return;
@@ -207,9 +211,14 @@ async function bootstrap() {
     el('returnProjectList').hidden = false;
     await keepStoryInView(requestedProjectId, loading, focusProjectPanel());
   } else await loading;
+  const author = params.get('author');
+  if (author && /^[a-zA-Z0-9_-]{1,100}$/.test(author) && !document.querySelector('dialog[open]')) {
+    return showCommunityCreator(author);
+  }
   if (!openOpeningRequested && requestedProjectId &&
       requestedProjectId === state.selectedProjectId && state.detail?.id === requestedProjectId &&
       !document.querySelector('dialog[open]')) {
+    if (params.get('history') === '1' && state.detail.status === 'completed') return showStoryHistory(state.detail);
     if (params.get('read') === '1') return openReader(requestedProjectId, state.detail);
     if (params.get('draft') === '1') {
       const panel = el('projectDetail').querySelector('.saved-relay');
@@ -351,7 +360,7 @@ function consumeStoryEntry() {
   const url = new URL(location.href);
   const params = new URLSearchParams(url.search);
   if (params.get('from') === 'edition') url.searchParams.delete('from');
-  for (const key of ['openOpening', 'read', 'resume', 'draft', 'login']) {
+  for (const key of ['openOpening', 'read', 'history', 'resume', 'draft', 'login']) {
     if (params.get(key) === '1') url.searchParams.delete(key);
   }
   if (url.href !== location.href) {
@@ -1458,6 +1467,7 @@ function renderProjectDetail(p) {
     <div class="project-reading-actions" role="toolbar" aria-label="作品操作">
       <div class="story-primary">
         ${canWrite || canClaim ? `<button type="button" class="${canWrite ? 'js-focus-write' : 'js-claim'}"${canClaim ? ' aria-describedby="penLimit penRules"' : ''}>${projectIcon('pen')}<span class="action-label">${canWrite ? '继续写作' : '接力续写'}</span></button>` : ''}
+        ${p.status === 'completed' ? `<button type="button" class="js-history" aria-haspopup="dialog" aria-controls="storyHistory">${projectIcon('ink')}<span class="action-label">创作历程</span></button>` : ''}
         <button type="button" class="js-reader" aria-haspopup="dialog" aria-controls="readerMask">${projectIcon('book')}<span class="action-label">${readerActionLabel(p)}</span></button>
       </div>
       <button type="button" class="js-story-more" aria-controls="storyTools" aria-expanded="false">更多${projectIcon('chevron')}</button>
@@ -2462,6 +2472,7 @@ function bindProjectActions(pid) {
         toast(remove ? '项目已删除' : '项目已完成');
         if (remove) forgetProject(pid);
         await refreshProjectsAndWorkspace();
+        if (!remove && state.detail?.id === pid && !document.querySelector('dialog[open]')) showStoryHistory(state.detail);
         if (state.user?.role === 'admin') await refreshAdminData();
       } catch (e) {
         toast(userErrorMessage(e), true);
@@ -2488,6 +2499,8 @@ function bindProjectActions(pid) {
     const boostBtn = card.querySelector('.js-boost-project');
     if (boostBtn) boostBtn.onclick = () => openBoostDialog(pid);
 
+    const historyBtn = card.querySelector('.js-history');
+    if (historyBtn) historyBtn.onclick = () => showStoryHistory(currentProject);
     const readerBtn = card.querySelector('.js-reader');
     if (readerBtn) readerBtn.onclick = () => openReader(pid);
 }
@@ -3759,83 +3772,6 @@ let communityDetailRequestId = 0;
 let communityProfileRequestId = 0;
 const communityLoaded = new Set();
 
-function creatorInitial(profile) {
-  return String(profile?.displayName || profile?.username || '创').trim().slice(0, 1) || '创';
-}
-
-// 极简作者卡只保留「累计有效字数 / 段落数 / 连更天数 / 关注者」，不再展示擅长方向与合作状态。
-function creatorStatsHtml(profile) {
-  const stats = profile?.stats || {};
-  return `
-    <div class="creator-stats">
-      <span class="creator-stat"><strong>${formatWordNumber(stats.words || 0)}</strong>字</span>
-      <span class="creator-stat"><strong>${Number(stats.contributions || 0)}</strong>段落</span>
-      <span class="creator-stat"><strong>${Number(stats.currentStreak || 0)}</strong>天连更</span>
-      <span class="creator-stat"><strong>${Number(stats.followers || 0)}</strong>关注者</span>
-    </div>
-  `;
-}
-
-function creatorNameButton(creatorId, name) {
-  return creatorId
-    ? `<button class="creator-link js-community-detail" type="button" data-creator-id="${escapeHtml(creatorId)}">${escapeHtml(name)}</button>`
-    : escapeHtml(name);
-}
-
-function communityActivitiesHtml(activities, includeActor = true) {
-  if (!Array.isArray(activities) || !activities.length) {
-    return '<p class="community-empty">这里还没有创作动态。</p>';
-  }
-  return activities.map((item) => `
-    <article class="community-activity" data-activity="${escapeHtml([item.type, item.projectId, item.createdAt].join('|'))}">
-      <div class="community-activity-head">
-        <div>
-          ${includeActor
-            ? creatorNameButton(item.actorId, item.actorName)
-            : `<strong>${escapeHtml(item.actorName)}</strong>`}
-          ${communityTime(item.createdAt)}
-        </div>
-        <button class="ghost ${item.type === 'recruitment' ? 'js-community-recruitment-room' : 'js-community-project'}" type="button" data-project-id="${escapeHtml(item.projectId)}">
-          ${item.type === 'recruitment' ? '查看招募' : '查看小说'}
-        </button>
-      </div>
-      <p><strong>${escapeHtml(item.verb)}</strong></p>
-      ${item.summary ? `<p class="meta">${escapeHtml(item.summary)}</p>` : ''}
-    </article>
-  `).join('');
-}
-
-function bindCommunityActions(root) {
-  if (!root) return;
-  root.querySelectorAll('.js-community-detail').forEach((button) => {
-    button.onclick = () => showCommunityCreator(button.dataset.creatorId, button);
-  });
-  root.querySelectorAll('.js-community-follow').forEach((button) => {
-    button.onclick = () => toggleCommunityFollow(
-      button.dataset.creatorId,
-      button.dataset.following === '1',
-      button
-    );
-  });
-  root.querySelectorAll('.js-community-project').forEach((button) => {
-    button.onclick = () => openCommunityProject(button.dataset.projectId);
-  });
-  root.querySelectorAll('.js-community-recruitment-room').forEach((button) => {
-    button.onclick = () => {
-      const projectId = button.dataset.projectId;
-      closeCommunity();
-      openCollaboration(projectId);
-    };
-  });
-}
-
-function communityTime(value) {
-  const stamp = fmtTime(value);
-  if (!stamp) return '';
-  const compact = stamp.slice(0, 16);
-  return `<time class="meta" title="${escapeHtml(stamp)}">${escapeHtml(compact)}</time>`;
-}
-
 const subscriptionWrites = new Set();
 
 function updateSubscriptionControl(id) {
@@ -3976,86 +3912,142 @@ function invalidateCommunityCollaboration() {
   refreshCreatorWorkspaceSoon();
 }
 
-// ---------- 极简作者卡 ----------
+// 只使用当前作品已经可读的正文，不保存历史副本或把接力留言写入摘句。
+function showStoryHistory(project) {
+  if (project.status !== 'completed' || state.selectedProjectId !== project.id) return;
+  const lines = project.continuations;
+  const { authors, chars, segs } = projectStats(project);
+  const start = fmtTime(lines[0]?.createdAt || project.createdAt).slice(0, 10);
+  // Older stories do not have an authoritative completion time.
+  const end = fmtTime(project.completedAt || lines.at(-1)?.createdAt).slice(0, 10);
+  const days = (Date.parse(end) - Date.parse(start)) / 86400000;
+  const span = days > 0 ? `历时 ${days} 天` : days === 0 ? '同一天' : '';
+  const dates = [start && '第一笔 ' + start, span, end && (project.completedAt ? '完结于 ' : '最后落笔 ') + end];
+  const body = el('historyBody');
+  body.innerHTML = `<article class="history-page">
+    <header>
+      <h3>${escapeHtml(project.name)}</h3>
+      <p>${authors} 位作者${authors > 1 ? '共同' : ''}写下 ${segs} 笔，约 ${formatWordNumber(chars)} 字</p>
+      <small>${dates.filter(Boolean).map(s => `<span>${escapeHtml(s)}</span>`).join('')}</small>
+      <button type="button" id="historyRead">阅读完整故事</button>
+    </header>
+    <ol>${lines.map((line, index) => {
+      const label = !index ? '第一笔' : index === segs - 1 ? '最后一笔' : `第 ${Number(line.seq)} 笔`;
+      const text = Array.from(line.content.slice(0, 200).replace(/\s+/g, ' ').trim());
+      const quote = text.slice(0, 48).join('') + (text.length > 48 ? '…' : '');
+      return `<li><button type="button" data-line-id="${escapeHtml(line.id)}">
+        <b>${label}</b><strong>${escapeHtml(segmentCredit(line))}</strong>
+        <time>${escapeHtml(fmtTime(line.createdAt).slice(0, 16))}</time>
+        <span>${escapeHtml(quote)}</span>
+      </button></li>`;
+    }).join('')}</ol>
+  </article>`;
+  body.onclick = event => {
+    const target = event.target.closest('button');
+    if (!target) return;
+    closeStoryHistory();
+    if (state.detail?.id !== project.id) return;
+    if (target.id === 'historyRead') openReader(project.id, state.detail, true);
+    else focusRelayTarget(project.id, target.dataset.lineId);
+  };
+  showOverlay('storyHistory', 'historyTitle');
+  body.scrollTop = 0;
+}
+
+function closeStoryHistory() {
+  closeOverlay('storyHistory');
+  el('historyBody').replaceChildren();
+  el('historyBody').onclick = null;
+}
+el('closeHistory').onclick = closeStoryHistory;
+el('storyHistory').onclick = event => {
+  if (event.target === el('storyHistory')) closeStoryHistory();
+};
+
+// ---------- 作者主页 ----------
+function writingQuote(item) {
+  return `<button type="button" class="ink-quote" data-project-id="${escapeHtml(item.projectId)}" data-line-id="${escapeHtml(item.lineId)}">
+    <span>${escapeHtml(item.excerpt)}</span>
+    <small>《${escapeHtml(item.projectName)}》 · 第 ${Number(item.seq)} 笔${item.ai ? ' · AI 辅助' : ''} <i aria-hidden="true">↗</i></small>
+  </button>`;
+}
 
 function renderCommunityCreatorDetail() {
   const root = el('communityCreatorDetail');
   const data = communityDetail;
   if (!root || !data?.profile) return;
-  const profile = data.profile;
-  const projects = Array.isArray(data.projects) ? data.projects : [];
-  const coWritten = Array.isArray(data.coWrittenProjects) ? data.coWrittenProjects : [];
-  const awards = Array.isArray(profile.awards) ? profile.awards : [];
+  const { profile, projects = [], writings = [] } = data;
+  const shared = projects.filter(p => p.shared);
+  const rest = projects.filter(p => !p.shared);
+  const books = items => items.map(p => `<button type="button" data-project-id="${escapeHtml(p.id)}">《${escapeHtml(p.name)}》${p.status === 'completed' ? '<small>已完结</small>' : ''}</button>`).join('');
+  const name = profile.displayName || profile.username;
+  const follow = profile.isFollowing;
   root.innerHTML = `
-    <div class="creator-detail-top">
-      <button class="ghost" id="backToCommunityCreators" type="button">← 返回</button>
-    </div>
-    <article class="creator-card creator-card-minimal ${namecardStyleClass(profile.equippedNamecard)}">
-      <div class="creator-card-head">
-        <div class="creator-identity">
-          <span class="creator-avatar" aria-hidden="true">${escapeHtml(creatorInitial(profile))}</span>
-          <div>
-            <div class="creator-name-row">
-              <h3 class="creator-name">${escapeHtml(profile.displayName || profile.username)}</h3>
-              ${profile.equippedAward ? awardPillHtml(profile.equippedAward) : ''}
-              ${profile.equippedPracticeTitle ? practiceTitlePillHtml(profile.equippedPracticeTitle) : ''}
-              ${profile.equippedNamecard && profile.equippedNamecard.title
-                ? `<span class="namecard-tag">${escapeHtml(profile.equippedNamecard.title)}</span>`
-                : ''}
-            </div>
-            ${profile.displayName && profile.username && profile.displayName !== profile.username
-              ? `<p class="meta creator-handle">@${escapeHtml(profile.username)}</p>`
-              : ''}
-          </div>
-        </div>
-        ${profile.isSelf ? '' : `
-          <button class="${profile.isFollowing ? 'ghost' : ''} js-community-follow" type="button"
-            data-creator-id="${escapeHtml(profile.id)}"
-            data-following="${profile.isFollowing ? '1' : '0'}">${profile.isFollowing ? '已关注' : '关注'}</button>
-        `}
+    <article class="author-page">
+      <div class="author-nav">
+        <button class="ghost" id="backToCommunityCreators" type="button">← 返回</button>
+        ${profile.isSelf ? '' : `<button class="ghost js-community-follow" type="button" aria-pressed="${follow}">${follow ? '已关注' : '关注'}</button>`}
       </div>
-      <p class="creator-bio">${escapeHtml(profile.bio || '这位作者还没有写签名。')}</p>
-      ${creatorStatsHtml(profile)}
-      <p class="creator-gift-stats meta">收到文房赞赏 ${Number(profile.receivedGiftsCount || 0)} 次 · 共 ${Number(profile.receivedGiftsInk || 0)} 墨滴</p>
-      ${awards.length
-        ? `<div class="community-awards-wall compact">${awards.map((award) => awardPillHtml(award)).join('')}</div>`
-        : ''}
-    </article>
-    ${coWritten.length ? `
-      <section class="creator-cowritten">
-        <h3>同舟笔友 · 合写过 ${coWritten.length} 部作品</h3>
-        <div class="community-detail-projects">
-          ${coWritten.map((item) => `
-            <button class="ghost community-project-link js-community-project" type="button" data-project-id="${escapeHtml(item.id)}">
-              <span>《${escapeHtml(item.name)}》</span>
-              <span class="meta">我 ${Number(item.myCount || 0)} 段 · TA ${Number(item.theirCount || 0)} 段</span>
-            </button>
-          `).join('')}
-        </div>
+      <header class="${profile.equippedNamecard ? 'creator-card ' + namecardStyleClass(profile.equippedNamecard) : ''}">
+        <h3>${escapeHtml(name)}</h3>
+        ${name !== profile.username ? `<small class="creator-handle">@${escapeHtml(profile.username)}</small>` : ''}
+        ${profile.bio ? `<p>${escapeHtml(profile.bio)}</p>` : ''}
+      </header>
+      ${shared.length ? `<section class="author-books">
+        <h4>我们一起写过 ${shared.length} 个故事</h4>${books(shared)}
+      </section>` : ''}
+      <section>
+        <h4>${profile.isSelf ? '我' : '这位作者'}写下的文字</h4>
+        <div class="author-words">${writings.map(writingQuote).join('') || '<p>还没有可回读的文字。</p>'}</div>
+        ${data.hasMore ? '<button class="ghost" id="moreWritings" type="button">更早的文字</button>' : ''}
       </section>
-    ` : ''}
-    <h3>TA 参与的作品</h3>
-    <div class="community-detail-projects">
-      ${projects.length
-        ? projects.map((project) => `
-            <button class="ghost community-project-link js-community-project" type="button" data-project-id="${escapeHtml(project.id)}">
-              <span>《${escapeHtml(project.name)}》</span>
-              <span class="meta">${project.status === 'completed' ? '已完结' : '连载中'} · ${Number(project.continuationCount || 0)} 段</span>
-            </button>
-          `).join('')
-        : '<p class="community-empty">还没有参与任何作品。</p>'}
-    </div>
-    <h3>近期创作动态</h3>
-    <div>${communityActivitiesHtml(data.activities, false)}</div>
-  `;
-  const back = el('backToCommunityCreators');
-  if (back) back.onclick = closeCommunityCreatorDetail;
-  bindCommunityActions(root);
+      ${rest.length ? `<section class="author-books"><h4>${shared.length ? '其他参与的故事' : '参与的故事'}</h4>${books(rest)}</section>` : ''}
+    </article>`;
+  el('backToCommunityCreators').onclick = closeCommunityCreatorDetail;
+  const toggle = root.querySelector('.js-community-follow');
+  if (toggle) toggle.onclick = () => toggleCommunityFollow(profile.id, follow, toggle);
+  root.onclick = event => {
+    const link = event.target.closest('button[data-project-id]');
+    if (link) openCommunityProject(link.dataset.projectId, link.dataset.lineId);
+  };
+  const more = el('moreWritings');
+  if (more) more.onclick = async () => {
+    setButtonBusy(more, true, '读取中…');
+    try {
+      const page = await api('/community/creators/' + encodeURIComponent(profile.id) + '?view=writing&page=' + (data.page + 1));
+      if (data !== communityDetail || !more.isConnected) return;
+      data.page = page.page;
+      data.hasMore = page.hasMore;
+      const seen = new Set(data.writings.map(item => item.lineId));
+      const added = page.writings.filter(item => !seen.has(item.lineId));
+      data.writings.push(...added);
+      const words = root.querySelector('.author-words');
+      const index = words.childElementCount;
+      words.insertAdjacentHTML('beforeend', added.map(writingQuote).join(''));
+      words.children[index]?.focus();
+      if (!page.hasMore) more.remove();
+    } catch (error) {
+      if (data === communityDetail) toast(userErrorMessage(error), true);
+    } finally {
+      setButtonBusy(more, false);
+    }
+  };
+}
+
+// Keep a signed-in author's page bookmarkable without adding a discovery feed.
+function authorAddress(id) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set('author', id);
+  else url.searchParams.delete('author');
+  if (url.href !== location.href) {
+    try { history.replaceState(history.state, '', url); } catch { /* Embedded preview. */ }
+  }
 }
 
 function closeCommunityCreatorDetail() {
   const button = communityDetailOrigin;
   closeCommunity();
+  if (button === el('viewMyWriting')) openProfileSection();
   if (button?.isConnected) button.focus({ preventScroll:true });
 }
 
@@ -4063,18 +4055,19 @@ async function showCommunityCreator(creatorId, button = null) {
   if (!creatorId) return;
   const body = el('communityModal').querySelector('.community-body');
   communityDetailOrigin = button;
+  authorAddress(creatorId);
   button?.focus({ preventScroll: true });
   const requestId = ++communityDetailRequestId;
   const root = el('communityCreatorDetail');
   el('communityProfilePanel').classList.add('hidden');
   root.classList.remove('hidden');
   body.scrollTop = 0;
-  root.innerHTML = '<p class="community-empty" role="status">正在读取创作者名片…</p>';
-  el('communityTitle').textContent = '创作者名片';
-  el('communityMeta').textContent = '作品、写作勋章与合写记录';
+  root.innerHTML = '<p class="community-empty" role="status">正在读取作者主页…</p>';
+  el('communityTitle').textContent = '作者主页';
+  el('communityMeta').textContent = '';
   showOverlay('communityModal', 'closeCommunity');
   try {
-    const data = await api('/community/creators/' + encodeURIComponent(creatorId));
+    const data = await api('/community/creators/' + encodeURIComponent(creatorId) + '?view=writing');
     if (requestId !== communityDetailRequestId) return;
     communityDetail = data;
     renderCommunityCreatorDetail();
@@ -4094,10 +4087,11 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
     const data = await api('/community/creators/' + encodeURIComponent(creatorId) + '/follow', {
       method: isFollowing ? 'DELETE' : 'POST',
     });
-    toast(isFollowing ? '已取消关注' : '已关注，可在作者名片查看近期创作');
+    toast(isFollowing ? '已取消关注' : '已关注这位作者');
     if (communityDetail?.profile?.id === creatorId) {
-      communityDetail.profile = data.profile;
+      communityDetail.profile.isFollowing = data.profile.isFollowing;
       renderCommunityCreatorDetail();
+      el('communityCreatorDetail').querySelector('.js-community-follow')?.focus({ preventScroll: true });
     }
   } catch (error) {
     setButtonBusy(button, false);
@@ -4107,10 +4101,14 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
 
 // ---------- 广场 → 作品详情 ----------
 
-async function openCommunityProject(projectId) {
+async function openCommunityProject(projectId, lineId) {
   if (!projectId) return;
   closeCommunity();
   if (!await selectProjectById(projectId)) return;
+  if (lineId) {
+    if (state.detail?.continuations.some(line => line.id === lineId)) return focusRelayTarget(projectId, lineId);
+    toast('这一笔已被删除，已打开当前作品。', true);
+  }
   scrollToSection(el('projectDetailPanel'));
 }
 
@@ -4188,11 +4186,14 @@ function closeCommunity() {
   awardsRequestId++;
   window.WF_SITE_CONFIG?.cancelRead?.('writing-awards');
   window.WF_SITE_CONFIG?.cancelRead?.('community-profile');
+  authorAddress(null);
   communityDetailRequestId++;
   communityProfileRequestId++;
   communityDetail = null;
   communityDetailOrigin = null;
   el('communityCreatorDetail').classList.add('hidden');
+  el('communityCreatorDetail').replaceChildren();
+  el('communityCreatorDetail').onclick = null;
   closeOverlay('communityModal');
 }
 
@@ -4846,10 +4847,10 @@ function updateReaderProgress() {
   return current - 1;
 }
 
-function openReader(pid, p = projectById(pid)) {
+function openReader(pid, p = projectById(pid), fromStart = false) {
   if (!p?.continuations) return;
   readerProject = p;
-  readerFromStart = false;
+  readerFromStart = fromStart;
   updateProjectUrl(pid);
   const st = projectStats(p);
   el('readerTitle').textContent = p.name;
@@ -4870,7 +4871,7 @@ function openReader(pid, p = projectById(pid)) {
   applyReaderFont();
   renderReaderBody();
   el('readerMask').showModal();
-  restorePosition(savedPosition(p));
+  restorePosition(fromStart ? null : savedPosition(p));
 }
 
 function closeReader() {
@@ -5122,7 +5123,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) saveReaderPosition();
 });
 window.addEventListener('resize', syncReaderViewport);
-for (const [id, close] of [['communityModal', closeCommunity], ['collaborationModal', closeCollaboration], ['msgModal', closeMessageModal]]) {
+for (const [id, close] of [['storyHistory', closeStoryHistory], ['communityModal', closeCommunity], ['collaborationModal', closeCollaboration], ['msgModal', closeMessageModal]]) {
   el(id).addEventListener('cancel', event => {
     event.preventDefault();
     close();
@@ -6585,6 +6586,7 @@ function bindAccountDialogs() {
     if (event.target === el('communityModal')) closeCommunity();
   });
 
+  el('viewMyWriting').onclick = event => showCommunityCreator(state.user?.id, event.currentTarget);
   el('profileForm').addEventListener('input', () => syncProfileSave());
   el('profileForm').onsubmit = async event => {
     event.preventDefault();

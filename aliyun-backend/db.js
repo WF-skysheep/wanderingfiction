@@ -94,6 +94,7 @@ function runMigrations(db) {
   runSecureMigration(db, '011_purge_retired_projects.sql', 'purge-retired-projects-v1');
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '012_private_journal.sql'), 'utf8'));
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '013_private_studio.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '014_editorial_picks.sql'), 'utf8'));
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
@@ -826,6 +827,9 @@ function ensureWorldbookTables(db) {
 
   const projectCols = db.prepare('PRAGMA table_info(projects)').all();
   const projectColNames = new Set(projectCols.map((c) => c.name));
+  if (!projectColNames.has('completed_at')) {
+    db.exec('ALTER TABLE projects ADD COLUMN completed_at TEXT');
+  }
   if (!projectColNames.has('worldbook_id')) {
     db.exec('ALTER TABLE projects ADD COLUMN worldbook_id TEXT REFERENCES worldbooks(id) ON DELETE SET NULL');
   }

@@ -176,6 +176,21 @@ async function browserTest() {
   state.projects = [wbProj]; state.selectedProjectId = 'wb-demo';
   renderSelectedProjectDetail();
   check(document.querySelector('.line-head .author-award-pill')?.textContent === '万字灯塔', 'paragraph author equipped award pill rendered');
+  const completed = { ...wbProj, status:'completed', completedAt:'2026-12-09 01:00:00',
+    continuations:[{...wbProj.continuations[0], relayNote:'不要摘出这段话'},
+      {id:'c2',seq:2,authorId:'peer',authorName:'同行人',content:'他听到第二声。',createdAt:'2026-12-08 01:00:00'}] };
+  showStoryHistory(completed);
+  const timeline = el('historyBody');
+  check(el('storyHistory').open && timeline.textContent.includes('历时 3 天') &&
+    timeline.textContent.includes('2 位作者') && timeline.textContent.includes('最后一笔') &&
+    timeline.querySelector('[data-line-id="c2"]') && !timeline.textContent.includes('不要摘出'),
+    'chronology shows actual completion and exact lines, never relay notes');
+  closeStoryHistory();
+  showStoryHistory({ ...completed, completedAt:null });
+  check(timeline.textContent.includes('最后落笔 2026-12-08') && !timeline.textContent.includes('完结于'),
+    'legacy timestamps are not misreported as completion dates');
+  closeStoryHistory();
+  check(!timeline.childElementCount && !el('storyHistory').open, 'closing the chronology removes the content');
   // Verify writing award strip, awards modal (up to 500k words / 365 days), equip flow, and community badge wall.
   const mockAwardsPayload = {
     summary: {
@@ -210,7 +225,7 @@ async function browserTest() {
   let profileReads = 0, profileSaves = 0, equipWrites = 0, finishSave;
   api = async (url, opts) => {
     if (url === '/writing-awards/me') return structuredClone(mockAwardsPayload);
-    if (url === '/community/creators/owner') return {profile: sampleCreator};
+    if (url === '/community/creators/owner?view=writing') return {profile: sampleCreator};
     if (url === '/community/profile?projects=0') {
       if (opts.method === 'POST') {
         profileSaves++;
@@ -263,14 +278,15 @@ async function browserTest() {
     'do not overwrite new input or submit a second profile write');
   closeCommunity();
   check(document.activeElement === awardButton, 'closing the awards wall returns focus to the trigger');
-  communityDetail = { profile: sampleCreator, projects: [], coWrittenProjects: [], activities: [] };
+  communityDetail = { profile: sampleCreator, projects: [{ id:'wb-demo', name:'雾港奇案', shared:1 }],
+    writings:[{ projectId:'wb-demo', projectName:'雾港奇案', seq:3, excerpt:'<门开了>', lineId:'c3' }] };
   renderCommunityCreatorDetail();
   const detailText = el('communityCreatorDetail').textContent;
-  check(detailText.includes('12,500') && detailText.includes('万字灯塔') && detailText.includes('初试锋芒'), 'minimal creator card displays words, equipped pill and badge wall');
-  check(detailText.includes('返回') && !detailText.includes('擅长方向') && !detailText.includes('合作状态'), 'minimal creator card has a back button and drops resume tags');
-  communityDetail = { profile: sampleCreator, projects: [], coWrittenProjects: [{ id:'wb-demo', name:'雾港奇案', status:'in_progress', updatedAt:'2026-12-06 01:00:00', myCount:2, theirCount:1 }], activities: [] };
-  renderCommunityCreatorDetail();
-  check(el('communityCreatorDetail').textContent.includes('同舟笔友 · 合写过 1 部作品') && el('communityCreatorDetail').textContent.includes('我 2 段 · TA 1 段'), 'co-written block highlights shared novels');
+  check(!detailText.includes('12,500') && !detailText.includes('万字灯塔') && !detailText.includes('初试锋芒'), 'author page leaves statistics and awards in personal settings');
+  check(detailText.includes('返回') && detailText.includes('我们一起写过 1 个故事') && detailText.includes('《雾港奇案》'), 'author page highlights shared novels');
+  const quotation = el('communityCreatorDetail').querySelector('button[data-line-id="c3"]');
+  check(quotation.dataset.projectId === 'wb-demo' && quotation.textContent.includes('<门开了>') &&
+    quotation.textContent.includes('第 3 笔'), 'escaped quote links to the exact contribution');
   communityProfile = { ...sampleCreator, isSelf: true, archivedWorldbookCount: 2 };
   fillCommunityProfile();
   check(!el('communityProfileArchive').classList.contains('hidden') && el('communityProfileArchive').textContent.includes('2 本历史世界书'), 'self profile shows archive link when user owns archived worldbooks');

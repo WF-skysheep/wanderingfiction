@@ -21,10 +21,10 @@
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=3"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
-  <script defer src="./journey.js?v=6"></script>
+  <script defer src="./journey.js?v=7"></script>
   <script defer src="./comma-shell.js?v=15"></script>
   <script defer src="./site-notices.js?v=entry19"></script>
-  <link rel="stylesheet" href="./journey.css?v=6">
+  <link rel="stylesheet" href="./journey.css?v=7">
 </head>
 <body data-wf-page="home">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -76,6 +76,10 @@
           <h2>档案</h2>
           <a href="./studio.html?library=1">全部私稿</a>
           <a href="./wf.html?login=1&amp;scope=mine" data-signed hidden>我参与的故事</a>
+          <section class="finished-books" data-signed hidden>
+            <button type="button" id="toggleFinished" aria-expanded="false" aria-controls="finishedList">共同完成的故事</button>
+            <div id="finishedList" hidden aria-live="polite"></div>
+          </section>
           <a href="./wf.html?login=1&amp;scope=subscribed" data-signed hidden>我在追更</a>
           <a href="./journal.html" data-signed hidden>私人日记</a>
           <a href="./practice.html#history" data-signed hidden>练笔档案</a>

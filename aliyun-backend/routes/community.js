@@ -380,6 +380,39 @@ function registerCommunityRoutes(app, ctx) {
   });
 
   app.get('/wf/api/community/creators/:id', requireAuth, (req, res) => {
+    // The web author page shares the signed-in hall's visibility. The legacy
+    // creator response remains available to installed clients.
+    if (req.query.view === 'writing') {
+      const page = Number(req.query.page ?? 1);
+      if (!Number.isInteger(page) || page < 1 || page > 1000000) return fail(res, 400, '页码无效');
+      const viewer = req.user.id;
+      const profile = db.prepare(`SELECT u.id, u.username,
+        COALESCE(NULLIF(TRIM(cp.display_name), ''), u.username) AS displayName,
+        COALESCE(cp.bio, '') AS bio,
+        EXISTS(SELECT 1 FROM creator_follows WHERE follower_id=? AND followed_id=u.id) AS isFollowing
+        FROM users u LEFT JOIN creator_profiles cp ON cp.user_id=u.id
+        WHERE u.id=? AND u.deleted_at IS NULL`).get(viewer, req.params.id);
+      if (!profile) return fail(res, 404, '创作者不存在');
+      profile.equippedNamecard = getCreatorPerkFields([profile.id]).get(profile.id)?.equippedNamecard || null;
+      profile.isSelf = viewer === profile.id;
+      profile.isFollowing = Boolean(profile.isFollowing);
+      const published = `FROM continuations c JOIN projects p ON p.id=c.project_id
+        WHERE c.author_id=? AND p.id NOT IN (SELECT project_id FROM project_lobby_exclusions)`;
+      const limit = 12;
+      const rows = db.prepare(`SELECT c.id AS lineId, p.id AS projectId, p.name AS projectName,
+        c.seq, c.created_at AS createdAt, c.ai_assisted AS ai, substr(c.content,1,121) AS excerpt
+        ${published} ORDER BY c.created_at DESC, c.rowid DESC LIMIT ? OFFSET ?`)
+        .all(profile.id, limit + 1, (page - 1) * limit);
+      const writings = rows.slice(0, limit).map(row => {
+        const words = Array.from(row.excerpt.replace(/\s+/g, ' ').trim());
+        return { ...row, excerpt: words.slice(0, 88).join('') + (words.length > 88 ? '…' : '') };
+      });
+      const projects = page === 1 ? db.prepare(`SELECT p.id, p.name, p.status,
+        EXISTS(SELECT 1 FROM continuations m WHERE m.project_id=p.id AND m.author_id=? AND m.author_id<>?) AS shared
+        ${published} GROUP BY p.id ORDER BY MAX(c.created_at) DESC, p.id`)
+        .all(viewer, profile.id, profile.id) : undefined;
+      return res.json({ profile, projects, writings, page, hasMore: rows.length > limit });
+    }
     const profile = getCreatorProfile(req.params.id, req.user.id);
     if (!profile) return fail(res, 404, '创作者不存在');
     return res.json({

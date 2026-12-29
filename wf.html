@@ -20,14 +20,14 @@
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=6">
-  <link rel="stylesheet" href="./comma-novel.css?v=9">
+  <link rel="stylesheet" href="./comma-novel.css?v=10">
   <script src="./site-config.js?v=comma2"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-account.js?v=3"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry19"></script>
   <link rel="stylesheet" href="./site-focus.css?v=1">
-  <link rel="stylesheet" href="./journey.css?v=6">
+  <link rel="stylesheet" href="./journey.css?v=7">
 </head>
 <body data-wf-page="novel" class="writing-page">
   <a class="skip-link" href="#main">跳到正文</a>
@@ -363,6 +363,16 @@
     </div>
   </dialog>
 
+  <dialog class="modal-mask" id="storyHistory" aria-labelledby="historyTitle">
+    <div class="modal community-modal">
+      <div class="collaboration-head">
+        <h2 id="historyTitle" tabindex="-1">创作历程</h2>
+        <button id="closeHistory" class="ghost" type="button">关闭</button>
+      </div>
+      <div class="community-body" id="historyBody"></div>
+    </div>
+  </dialog>
+
   <dialog class="modal-mask" id="communityModal" aria-labelledby="communityTitle">
     <div class="modal community-modal">
       <div class="collaboration-head">
@@ -393,6 +403,7 @@
                 </div>
                 <div class="profile-save">
                   <span class="meta" id="profileSaveStatus" role="status"></span>
+                  <button id="viewMyWriting" class="ghost" type="button">我的作者主页</button>
                   <button id="saveCommunityProfile" type="submit">保存资料</button>
                 </div>
               </form>
@@ -584,7 +595,7 @@
   </dialog>
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=97"></script>
+  <script defer src="./wf.js?v=98"></script>
   <script defer src="./comma-shell.js?v=15"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>

@@ -10,10 +10,10 @@
   <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=6">
-  <link rel="stylesheet" href="./edition.css?v=6">
+  <link rel="stylesheet" href="./edition.css?v=7">
   <script src="./site-config.js?v=comma2"></script>
   <script defer src="./site-photos.js?v=1"></script>
-  <script defer src="./edition.js?v=9"></script>
+  <script defer src="./edition.js?v=10"></script>
 </head>
 <body data-wf-page="edition">
   <main id="main" class="edition">
@@ -27,7 +27,7 @@
         <div class="passage">
           <p id="opening"></p>
           <h1 id="quote"></h1>
-          <div class="source"><strong id="storyTitle"></strong><span></span></div>
+          <div class="source"><strong id="storyTitle"></strong><span></span><em id="weeklyLabel" hidden>每周一个开头</em></div>
         </div>
         <figure id="print" hidden>
           <div class="frame"></div>
@@ -46,5 +46,6 @@
     </footer>
     <noscript>请启用 JavaScript 阅读首页精选。</noscript>
   </main>
+  <section id="editorColumns" aria-label="本周选读" hidden></section>
 </body>
 </html>

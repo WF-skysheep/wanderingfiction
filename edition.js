@@ -17,6 +17,8 @@
   const prev = $('prev');
   const next = $('next');
   let picks = [];
+  let columns;
+  const board = $('editorColumns');
   let pos = 0;
   let page = 0;
   let more = false;
@@ -70,6 +72,47 @@
     return true;
   }
 
+  function renderColumns(item) {
+    board.replaceChildren();
+    const onCover = columns?.opening && columns.opening.id === item?.id && !relay.hidden;
+    $('weeklyLabel').hidden = !onCover;
+    const node = (tag, text) => {
+      const child = document.createElement(tag);
+      child.textContent = text;
+      return child;
+    };
+    function column(key, name) {
+      const story = columns?.[key];
+      if (!story || (key === 'opening' && onCover)) return;
+      const article = document.createElement('article');
+      const link = document.createElement('a');
+      const id = encodeURIComponent(story.id);
+      link.href = './shelf.html?story=' + id + (story.seq > 1 ? '&pen=' + story.seq : '');
+      article.append(node('h2', name));
+      link.append(node('h3', '《' + story.title + '》'));
+      const quote = line => {
+        const credit = ['第 ' + line.seq + ' 笔', line.byline, line.ai && 'AI 辅助', story.openingOnly && '仅开篇公开'];
+        const passage = node('blockquote', line.excerpt);
+        passage.append(node('cite', credit.filter(Boolean).join(' · ')));
+        link.append(passage);
+      };
+      if (story.before) quote(story.before);
+      quote(story);
+      link.append(node('span', key === 'turn' ? '回到这一笔 ↗' : '读故事 ↗'));
+      article.append(link);
+      if (key !== 'turn') {
+        const invite = node('a', !story.available ? '有人在写 · 进入作品' : story.openingOnly ? '去站内读后续' : '前往续写');
+        invite.href = './wf.html?project=' + id + '&from=edition';
+        article.append(invite);
+      }
+      board.append(article);
+    }
+    column('opening', '每周一个开头');
+    column('waiting', '等待很久的故事 · 已等 ' + columns?.waiting?.days + ' 天');
+    column('turn', '本周最意外的一笔');
+    board.hidden = !board.childElementCount;
+  }
+
   function show(item, animate = false) {
     // Typeset only continuous text from the opening. Never generate a substitute quote.
     const source = Array.from(item.content.trim()).slice(0, 150).join('');
@@ -106,6 +149,7 @@
     leaf.dataset.fit = text.length <= 14 ? 'short' : text.length <= 25 ? 'regular' : 'long';
     illustrate(item.photo, item.issue);
     const activeRelay = showRelay(item);
+    renderColumns(item);
     // The public photograph and quotation never route a reader to sign-in.
     storyLink.href = './shelf.html?story=' + encodeURIComponent(item.id);
     leaf.querySelector('.source').hidden = false;
@@ -142,11 +186,12 @@
     waiting = true;
     try {
       const res = await fetch(window.WF_SITE_CONFIG.getApiBases()[0] +
-        '/wf/api/public/stories?featured=1&page=' + (page + 1),
+        '/wf/api/public/stories?featured=1&page=' + (page + 1) + '&columns=1',
         { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(8500) });
       if (!res.ok) throw Error();
       const result = await res.json();
       if (step !== generation) return;
+      columns = result.columns;
       page++;
       const index = picks.length;
       for (const item of result.stories) {
@@ -208,6 +253,8 @@
     waiting = more = false;
     origin = null;
     picks = [];
+    columns = null;
+    renderColumns(null);
     page = pos = 0;
     $('quote').replaceChildren();
     illustrate(null);
