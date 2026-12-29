@@ -13,14 +13,14 @@
   <meta property="og:description" content="写一个新开篇，或接续正在连载的故事。">
   <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
-  <link rel="stylesheet" href="./wf.css?v=67">
+  <link rel="stylesheet" href="./wf.css?v=68">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-ui.css?v=20261228-main1">
   <link rel="stylesheet" href="./site-writing.css?v=20261220-light1">
   <link rel="stylesheet" href="./site-assistant.css?v=20261219-reply2">
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=6">
-  <link rel="stylesheet" href="./comma-novel.css?v=7">
+  <link rel="stylesheet" href="./comma-novel.css?v=8">
   <script src="./site-config.js?v=comma2"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
   <script defer src="./site-tabs.js?v=4"></script>
@@ -222,10 +222,20 @@
                 <button type="button" data-lobby-scope="mine" aria-pressed="false">我写过</button>
               </div>
             </div>
-            <p id="lobbyStatus" class="muted" role="status"></p>
-            <div id="projectBriefList" class="project-brief-list"></div>
-            <button id="resetLobby" class="ghost" type="button" hidden>查看全部作品</button>
-            <button id="loadMoreProjectsBtn" class="ghost" type="button" aria-controls="projectBriefList" aria-expanded="false" hidden>展开全部项目</button>
+            <div id="projectBriefList" class="project-brief-list" role="region" aria-label="作品目录"></div>
+            <div class="lobby-foot">
+              <p id="lobbyStatus" class="muted" role="status"></p>
+              <button id="resetLobby" type="button" hidden>查看全部作品</button>
+              <button id="locateBook" type="button" aria-controls="projectBriefList" hidden>定位当前</button>
+              <div id="lobbyScroll" hidden>
+                <button type="button" id="lobbyUp" aria-label="向上滚动作品目录" aria-controls="projectBriefList">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 13 6-6 6 6"/></svg>
+                </button>
+                <button type="button" id="lobbyDown" aria-label="向下滚动作品目录" aria-controls="projectBriefList">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 7 6 6 6-6"/></svg>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -634,7 +644,7 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script defer src="./site-novel-tabs.js?v=1"></script>
-  <script defer src="./wf.js?v=94-journal"></script>
+  <script defer src="./wf.js?v=95"></script>
   <script defer src="./comma-shell.js?v=14"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>

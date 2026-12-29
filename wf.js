@@ -236,7 +236,7 @@ async function bootstrap() {
 
 function restoreStoryTop(panel, position) {
   if (communityTab !== 'lobby') return;
-  if (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches) return;
+  if (window.matchMedia('(min-width: 980px)').matches) return;
   if (position > panelScrollOffset(panel) + 2) {
     const activeBar = panel.querySelector('.project-reading-actions:focus-within');
     if (!activeBar || activeBar.getBoundingClientRect().top >= innerHeight) return;
@@ -253,7 +253,7 @@ function panelScrollOffset(panel) {
 // 分别以眼前的正文位置为准，保留请求期间用户自己滚过的距离。
 function keepStoryDuringLobbyUpdate(update) {
   const panel = el('projectDetailPanel');
-  if (!lobbyExpanded && lobbyScope !== 'subscribed' && !panel.contains(document.activeElement)) return update();
+  if (lobbyScope !== 'subscribed' && !panel.contains(document.activeElement)) return update();
   const before = panel.getBoundingClientRect().top;
   update();
   restoreStoryTop(panel, before);
@@ -295,7 +295,7 @@ function scrollToSection(target) {
 let storyAlignment;
 function focusProjectPanel() {
   const panel = el('projectDetailPanel');
-  if (!lobbyExpanded && window.matchMedia('(min-width: 980px)').matches) {
+  if (window.matchMedia('(min-width: 980px)').matches) {
     const top = panel.getBoundingClientRect().top;
     if (top >= panelScrollOffset(panel) && top < window.innerHeight / 2) return;
   }
@@ -669,8 +669,6 @@ function bindCreatorWorkspaceActions(root) {
 }
 
 const PROJECT_SUMMARY_PAGE_SIZE = 50;
-const LOBBY_PREVIEW_SIZE = 7;
-let lobbyExpanded = false;
 let lobbyGeneration = 0;
 let lobbyRetry = false;
 let lobbyLoading = false;
@@ -678,6 +676,7 @@ let lobbyFailed = false;
 let lobbyQuery = '';
 let lobbyScope = 'all';
 let lobbyTimer;
+const lobbyList = el('projectBriefList');
 
 // The open story (including comments and the writer's editor) survives a new list query.
 function projectById(id) {
@@ -691,43 +690,20 @@ function lobbyPath(page) {
   return '/projects?' + params;
 }
 
-function syncLoadMoreProjectsButton() {
-  const btn = el('loadMoreProjectsBtn');
-  btn.hidden = !lobbyExpanded && (lobbyLoading || lobbyFailed || (!state.projectsHasMore && state.projects.length <= LOBBY_PREVIEW_SIZE));
-  btn.setAttribute('aria-expanded', String(lobbyExpanded));
-  el('appArea').classList.toggle('shelf-expanded', lobbyExpanded);
-  // 共用一个按钮，展开后留在搜索旁。不要在每次选书时重挂节点。
-  if (lobbyExpanded && btn.parentElement !== el('lobbyTools')) {
-    el('lobbyShelf').before(el('openComposerBtn'));
-    el('lobbyTools').append(btn);
-  }
-  if (!lobbyExpanded && btn.parentElement !== el('lobbyShelf')) {
-    el('projectSearchForm').after(el('openComposerBtn'));
-    el('lobbyShelf').append(btn);
-  }
-  btn.textContent = lobbyExpanded ? '收起项目' : '展开全部项目';
-}
-
 function syncLobbyStatus() {
   const count = state.projects.length;
   const filtered = lobbyQuery || lobbyScope !== 'all';
   const status = el('lobbyStatus');
   const reset = el('resetLobby');
-  const list = el('projectBriefList');
-  list.setAttribute('aria-busy', String(lobbyLoading || state.projectsLoadingMore));
-  list.inert = lobbyLoading;
-  const more = lobbyExpanded && count && state.projectsHasMore;
-  reset.hidden = lobbyLoading || !(lobbyFailed || lobbyRetry || more || (filtered && !count));
-  // 继续加载时保留键盘焦点，收到新的一页后再把焦点交给首个新增项。
-  reset.setAttribute('aria-disabled', String(state.projectsLoadingMore));
-  reset.textContent = state.projectsLoadingMore ? '正在加载其余作品…' :
-    lobbyRetry ? '重试加载其余项目' : lobbyFailed ? '重新加载' : more ? '加载其余作品' : '查看全部作品';
-  syncLoadMoreProjectsButton();
+  lobbyList.setAttribute('aria-busy', String(lobbyLoading || state.projectsLoadingMore));
+  lobbyList.inert = lobbyLoading;
+  reset.hidden = lobbyLoading || !(lobbyFailed || lobbyRetry || (filtered && !count));
+  reset.textContent = lobbyRetry ? '重试加载' : lobbyFailed ? '重新加载' : '查看全部作品';
   status.classList.toggle('lobby-empty', !lobbyLoading && (lobbyFailed || !count));
-  if (lobbyLoading) status.textContent = list.childElementCount && !lobbyExpanded ? '' : '正在查找作品…';
+  if (lobbyLoading) status.textContent = '正在查找作品…';
   else if (lobbyFailed) status.textContent = '暂时无法加载作品，请重试。';
-  else if (lobbyRetry) status.textContent = `已显示 ${count} 部作品，其余作品加载失败。`;
-  else if (state.projectsLoadingMore) status.textContent = '正在加载其余作品，已显示的作品可以打开。';
+  else if (lobbyRetry) status.textContent = '后续作品加载失败';
+  else if (state.projectsLoadingMore) status.textContent = '正在加载…';
   else if (!count) {
     const empty = {
       all: ['还没有作品', '写下第一段吧。'],
@@ -735,19 +711,99 @@ function syncLobbyStatus() {
       subscribed: ['还没有追更作品', '在作品详情点「更多 → 追更作品」，就能在这里找到它。'],
       mine: ['还没有参与创作的作品', '这里会显示你发起或续写过的作品。'],
     };
-    const [title, hint] = lobbyQuery ? ['没有匹配的作品', lobbyScope === 'all'
+    const [headingText, hint] = lobbyQuery ? ['没有匹配的作品', lobbyScope === 'all'
       ? '试试更短的书名，或输入创建者的用户名。'
       : '点「全部」在所有作品中查找，也可以换个关键词。'] : empty[lobbyScope];
     const heading = document.createElement('strong');
-    heading.textContent = title;
+    heading.textContent = headingText;
     status.replaceChildren(heading, hint);
   } else {
-    status.textContent = !filtered && !lobbyExpanded ? '' :
-      state.projectsHasMore ? `已找到至少 ${count} 部作品` : `${filtered ? '找到' : '共'} ${count} 部作品`;
+    status.textContent = (state.projectsHasMore ? '已加载 ' : filtered ? '找到 ' : '共 ') + count + ' 部';
   }
+  scheduleLobbyControls();
 }
 
-async function refreshLobby({ firstPageOnly = false } = {}) {
+// Only the catalogue scrolls. In particular, never use scrollIntoView here:
+// it would move the article and the entire window along with the selected row.
+function focusCatalogueRow(row) {
+  if (!row || lobbyList.inert) return;
+  const box = lobbyList.getBoundingClientRect(), book = row.getBoundingClientRect();
+  lobbyList.scrollTop += book.top - box.top - (box.height - book.height) / 2;
+  row.focus({ preventScroll:true });
+}
+el('locateBook').onclick = () => focusCatalogueRow(lobbyList.querySelector('[aria-pressed="true"]'));
+
+const lobbyPanelCard = el('projectsPanel');
+const desktopCatalogue = window.matchMedia('(min-width: 980px)');
+let lobbyFrame;
+function scheduleLobbyControls() {
+  if (lobbyFrame) return;
+  lobbyFrame = requestAnimationFrame(() => {
+    lobbyFrame = null;
+    // Keep the footer reachable both below the page header and when the list sticks.
+    if (desktopCatalogue.matches && lobbyPanelCard.offsetHeight) {
+      const inset = Math.round(lobbyPanelCard.getBoundingClientRect().top) + 'px';
+      if (lobbyPanelCard.style.getPropertyValue('--catalogue-inset') !== inset) {
+        lobbyPanelCard.style.setProperty('--catalogue-inset', inset);
+      }
+    }
+    if (!lobbyList.clientHeight) {
+      el('lobbyScroll').hidden = el('locateBook').hidden = true;
+      return;
+    }
+    const space = lobbyList.scrollHeight - lobbyList.clientHeight;
+    lobbyList.classList.toggle('has-overflow', space >= 2);
+    const last = space - lobbyList.scrollTop < 2;
+    lobbyList.classList.toggle('more-above', lobbyList.scrollTop >= 2);
+    lobbyList.classList.toggle('more-below', !last);
+    const more = !lobbyLoading && !lobbyFailed && state.projectsHasMore;
+    el('lobbyScroll').hidden = space < 2 && !more;
+    el('lobbyUp').disabled = lobbyList.scrollTop < 2;
+    el('lobbyDown').disabled = last && (!more || state.projectsLoadingMore || lobbyRetry);
+    const selected = lobbyList.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
+    const box = lobbyList.getBoundingClientRect();
+    el('locateBook').hidden = !selected || !el('resetLobby').hidden || lobbyLoading ||
+      (selected.top >= box.top - 1 && selected.bottom <= box.bottom + 1);
+  });
+}
+
+function scrollCatalogue(direction) {
+  const bottom = lobbyList.scrollHeight - lobbyList.clientHeight;
+  if (direction > 0 && bottom - lobbyList.scrollTop < 2) {
+    loadNextProjects();
+    return;
+  }
+  // Keep one standard row for context, unless that would leave only a sliver to scroll.
+  let target = lobbyList.scrollTop + direction * Math.max(60, lobbyList.clientHeight - 60);
+  if (direction > 0 && bottom - target < 30) target = bottom;
+  if (direction < 0 && target < 30) target = 0;
+  lobbyList.scrollTo({
+    top: target,
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  });
+}
+el('lobbyUp').onclick = () => scrollCatalogue(-1);
+el('lobbyDown').onclick = () => scrollCatalogue(1);
+let lastLobbyTop = 0;
+lobbyList.addEventListener('scroll', () => {
+  const down = lobbyList.scrollTop > lastLobbyTop;
+  lastLobbyTop = lobbyList.scrollTop;
+  scheduleLobbyControls();
+  if (down && !lobbyRetry && lobbyList.scrollHeight - lobbyList.clientHeight - lastLobbyTop <= 96) loadNextProjects();
+}, { passive:true });
+window.addEventListener('scroll', () => {
+  if (desktopCatalogue.matches && communityTab === 'lobby') scheduleLobbyControls();
+}, { passive:true });
+window.addEventListener('resize', scheduleLobbyControls);
+lobbyPanelCard.addEventListener('animationend', event => {
+  if (event.target === lobbyPanelCard) scheduleLobbyControls();
+});
+if (typeof ResizeObserver === 'function') {
+  const sizes = new ResizeObserver(scheduleLobbyControls);
+  for (const node of [lobbyList, el('creatorWorkspace'), el('writingAwardStrip')]) sizes.observe(node);
+}
+
+async function refreshLobby() {
   clearTimeout(lobbyTimer);
   const generation = ++lobbyGeneration;
   lobbyLoading = true;
@@ -760,7 +816,7 @@ async function refreshLobby({ firstPageOnly = false } = {}) {
     if (generation !== lobbyGeneration) return;
     lobbyLoading = false;
     lobbyFailed = true;
-    if (!state.selectedProjectId) el('projectDetail').innerHTML = '<p class="muted">请在项目大厅重新加载作品。</p>';
+    if (!state.selectedProjectId) el('projectDetail').innerHTML = '<p class="muted">请在作品大厅重新加载作品。</p>';
     renderProjectBriefList();
     return;
   }
@@ -773,10 +829,7 @@ async function refreshLobby({ firstPageOnly = false } = {}) {
   if (first) state.selectedProjectId = first.id;
   if (!state.selectedProjectId) el('projectDetail').innerHTML = '<p class="muted">暂无作品可查看。</p>';
   renderProjectBriefList();
-  await Promise.all([
-    first && loadProjectDetail(first.id),
-    !firstPageOnly && lobbyExpanded && state.projectsHasMore && loadRemainingProjects(),
-  ]);
+  if (first) await loadProjectDetail(first.id);
 }
 
 async function refreshProjects(resumeId = null) {
@@ -792,20 +845,16 @@ function searchLobby(scope, delay = 0) {
   lobbyQuery = field.value.trim();
   lobbyScope = scope;
   lobbyRetry = state.projectsLoadingMore = false;
-  if (lobbyExpanded && el('lobbyShelf').getBoundingClientRect().top < 0) {
-    el('lobbyShelf').scrollIntoView({ block: 'start', behavior: 'instant' });
-  }
   lobbyLoading = true;
   lobbyFailed = false;
+  lobbyList.scrollTop = lastLobbyTop = 0;
   el('clearProjectSearch').hidden = !field.value;
   document.querySelectorAll('[data-lobby-scope]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.lobbyScope === scope));
   });
   renderProjectBriefList();
-  // 人仍在输入时，只读取新条件的第一页。保留宽书架与手动加载入口。
-  const run = () => refreshLobby({ firstPageOnly: true });
-  if (delay) lobbyTimer = setTimeout(run, delay);
-  else run();
+  if (delay) lobbyTimer = setTimeout(refreshLobby, delay);
+  else refreshLobby();
 }
 
 const projectSearch = el('projectSearch');
@@ -828,75 +877,50 @@ document.querySelectorAll('[data-lobby-scope]').forEach(button => {
 });
 el('resetLobby').onclick = () => {
   if (lobbyLoading || state.projectsLoadingMore) return;
-  if (!lobbyFailed && lobbyExpanded && state.projectsHasMore) {
-    loadRemainingProjects();
-    return;
-  }
+  if (lobbyRetry) return loadNextProjects();
   if (!lobbyFailed) projectSearch.value = '';
   searchLobby(lobbyFailed ? lobbyScope : 'all');
   projectSearch.focus({ preventScroll: true });
 };
 
-async function loadRemainingProjects() {
+async function loadNextProjects() {
+  if (lobbyLoading || lobbyFailed || state.projectsLoadingMore || !state.projectsHasMore) return;
   const generation = lobbyGeneration;
-  const panel = el('projectDetailPanel');
-  const list = el('projectBriefList');
+  const page = state.projectsPage + 1;
+  const retryButton = el('resetLobby');
+  const restoreFocus = lobbyRetry && document.activeElement === retryButton;
   state.projectsLoadingMore = true;
   lobbyRetry = false;
   syncLobbyStatus();
   try {
+    const data = await api(lobbyPath(page), { readGroup: 'lobby' });
+    if (generation !== lobbyGeneration) return;
     const ids = new Set(state.projects.map(p => p.id));
-    while (state.projectsHasMore && lobbyExpanded) {
-      const page = state.projectsPage + 1;
-      const data = await api(lobbyPath(page), { readGroup: 'lobby' });
-      if (generation !== lobbyGeneration) return;
-      const additions = [];
-      for (const project of data.projects || []) {
-        if (ids.has(project.id)) continue;
-        state.projects.push(project);
-        ids.add(project.id);
-        additions.push(projectBriefButton(project));
-      }
-      state.projectsPage = page;
-      state.projectsHasMore = Boolean(data.hasMore);
-      // 分页就绪便可选书。只附加本次收到的书卡，不反复计算前面各页的布局。
-      if (additions.length) {
-        const before = panel.getBoundingClientRect().top;
-        list.append(...additions);
-        restoreStoryTop(panel, before);
-        if (document.activeElement === el('resetLobby')) additions[0].focus({ preventScroll: true });
-      }
+    const additions = [];
+    for (const project of data.projects || []) {
+      if (ids.has(project.id)) continue;
+      ids.add(project.id);
+      additions.push(project);
     }
-  } catch (error) {
+    state.projects.push(...additions);
+    state.projectsPage = page;
+    state.projectsHasMore = Boolean(data.hasMore);
+    // A direct link can temporarily include the selected book outside page one.
+    // Reconcile that one extra row when its real position becomes available.
+    keepStoryDuringLobbyUpdate(() => {
+      if (lobbyList.childElementCount !== state.projects.length - additions.length) updateProjectBriefList();
+      else lobbyList.append(...additions.map(project => projectBriefButton(project)));
+    });
+    if (restoreFocus && additions.length && [document.body, retryButton].includes(document.activeElement)) {
+      focusCatalogueRow(lobbyList.children[state.projects.length - additions.length]);
+    }
+  } catch {
     if (generation === lobbyGeneration) lobbyRetry = true;
   } finally {
     if (generation === lobbyGeneration) {
-      const before = panel.getBoundingClientRect().top;
       state.projectsLoadingMore = false;
-      syncLobbyStatus();
-      restoreStoryTop(panel, before);
+      keepStoryDuringLobbyUpdate(syncLobbyStatus);
     }
-  }
-}
-
-function toggleLobby() {
-  if (!lobbyExpanded && (lobbyLoading || lobbyFailed)) return;
-  if (state.projectsLoadingMore) {
-    ++lobbyGeneration;
-    window.WF_SITE_CONFIG?.cancelRead?.('lobby');
-    state.projectsLoadingMore = false;
-  }
-  lobbyRetry = false;
-  lobbyExpanded = !lobbyExpanded;
-  renderProjectBriefList();
-  const button = el('loadMoreProjectsBtn');
-  if (lobbyExpanded) {
-    button.focus({ preventScroll: true });
-    el('lobbyShelf').scrollIntoView({ block: 'start', behavior: 'instant' });
-    if (state.projectsHasMore) loadRemainingProjects();
-  } else {
-    const current = el('projectBriefList').querySelector('[aria-pressed="true"]');
-    focusStoryTarget(lobbyLoading || button.hidden ? el('projectSearch') : current || button);
   }
 }
 
@@ -918,7 +942,7 @@ function resumeFirstLobbyProject(skipId) {
   }
   if (lobbyLoading) el('projectDetail').replaceChildren();
   else el('projectDetail').innerHTML = lobbyFailed
-    ? '<p class="muted">请在项目大厅重新加载作品。</p>'
+    ? '<p class="muted">请在作品大厅重新加载作品。</p>'
     : '<p class="muted">暂无作品可查看。</p>';
 }
 
@@ -1000,16 +1024,19 @@ function projectBriefMarkup(p) {
   const st = projectStats(p);
   const open = p.status === 'in_progress' && !p.currentWriterId;
   const status = p.status === 'completed' ? '已完结' : open ? '可接力' :
-    p.currentWriterId === state.user?.id ? '我在写' : (p.currentWriterName || '有人') + '执笔中';
-  // 最窄卡片有约 12 个全角字的标题空间。长标题和置顶标识按实际高度排版。
-  const wrap = lobbyExpanded && (p.isPinned || String(p.name).length > 12);
+    p.currentWriterId === state.user?.id ? '我在写' : '执笔中';
+  const writer = status === '执笔中' ? p.currentWriterName || '有人' : '';
+  const author = escapeHtml(p.creatorName || '已删除用户');
   return `
-    ${lobbyExpanded ? bookSpine(p.name) : ''}
-    ${p.activeBoost ? '<span class="boost-badge project-brief-boost">限时置顶</span>' : ''}
-    <span class="project-brief-name${wrap ? ' long-title' : ''}">${p.isPinned ? '<span class="cf-comma pin-mark" role="img" aria-label="置顶"></span>' : ''}${escapeHtml(p.name)}</span>
+    ${p.isPinned ? '<span class="cf-comma pin-mark" role="img" aria-label="置顶"></span>' : '<span class="brief-index" aria-hidden="true"></span>'}
+    <span class="project-brief-name">${escapeHtml(p.name)}</span>
+    <span class="project-brief-status${open ? ' available' : ''}">
+      ${writer ? '<span class="visually-hidden">' + escapeHtml(writer) + '</span>' : ''}${status}
+    </span>
     <span class="project-brief-info">
-      ${lobbyQuery || lobbyExpanded ? `<span class="project-brief-byline"><span>创建者 · </span>${escapeHtml(p.creatorName || '已删除用户')}</span>` : ''}
-      <span class="project-brief-meta"><span class="${open ? 'project-brief-status' : ''}">${escapeHtml(status)}</span> · ${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
+      ${p.activeBoost ? '<span class="project-brief-boost">限时置顶</span>' : ''}
+      <span class="project-brief-byline"><span class="visually-hidden">创建者</span>${author}</span>
+      <span class="project-brief-meta">${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
     </span>
   `;
 }
@@ -1029,6 +1056,7 @@ function projectBriefButton(p, card) {
   }
   const markup = projectBriefMarkup(p);
   if (briefContent.get(card) !== markup) {
+    card.title = [p.name, p.creatorName, p.currentWriterName && (p.currentWriterName + '执笔中')].filter(Boolean).join(' · ');
     card.innerHTML = markup;
     briefContent.set(card, markup);
   }
@@ -1046,11 +1074,11 @@ function updateProjectBriefList() {
   el('returnProjectList').hidden = !state.selectedProjectId && !state.projects.length;
   if (lobbyLoading) return;
   el('appArea').classList.remove('lobby-pending');
-  const visible = lobbyFailed ? [] : lobbyExpanded ? state.projects : state.projects.slice(0, LOBBY_PREVIEW_SIZE);
-  if (!lobbyExpanded && visible.length && !visible.some(p => p.id === state.selectedProjectId)) {
-    const offPage = !lobbyQuery && lobbyScope === 'all' && state.projectsHasMore;
-    const selected = offPage ? projectById(state.selectedProjectId) : state.projects.find(p => p.id === state.selectedProjectId);
-    if (selected && !selected.hiddenFromLobby) visible[visible.length - 1] = selected;
+  const visible = lobbyFailed ? [] : state.projects.slice();
+  if (!lobbyFailed && !lobbyQuery && lobbyScope === 'all' && state.projectsHasMore &&
+      !visible.some(p => p.id === state.selectedProjectId)) {
+    const selected = projectById(state.selectedProjectId);
+    if (selected && !selected.hiddenFromLobby) visible.push(selected);
   }
   // 只更新发生变化的书卡。保留已测量的行高、焦点和阅读位置。
   const cards = new Map(Array.from(list.children, node => [node.dataset.projectBriefId, node]));
@@ -7139,6 +7167,5 @@ function bindComposerActions() {
   syncCreateMode();
 }
 
-el('loadMoreProjectsBtn').addEventListener('click', toggleLobby);
 
 bootstrap();

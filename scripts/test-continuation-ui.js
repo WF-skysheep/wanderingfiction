@@ -8,7 +8,7 @@ const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const html = read('wf.html');
 assert.ok(!/collaborationReviewsPanel|revisionOpenReviews/.test(html), 'retired panels are absent');
-for (const asset of ['wf.css?v=67','wf.js?v=94-journal','comma-shell.css?v=6','comma-novel.css?v=7']) {
+for (const asset of ['wf.css?v=68','wf.js?v=95','comma-shell.css?v=6','comma-novel.css?v=8']) {
   assert.ok(html.includes(`./${asset}"`), asset+' cache version');
 }
 const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};

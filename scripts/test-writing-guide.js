@@ -286,8 +286,9 @@ test('网页大厅筛选与本机阅读进度', async () => {
     assert.match(text, /书名或创建者用户名/);
     assert.match(text, /可接力.*追更中.*我写过/);
   }
-  for (const text of [CORE_GUIDE, await ask('项目大厅怎么查看其余作品？')]) {
-    assert.match(text, /七部作品.*展开全部项目.*宽屏自动分栏.*返回作品列表.*搜索框旁.*收起项目.*50 部作品.*加载其余作品/);
+  for (const text of [CORE_GUIDE, await ask('项目大厅怎么查看其余作品？'), await ask('定位当前怎么用？'), await ask('展开全部项目在哪？')]) {
+    assert.match(text, /滚动作品目录.*左侧选书.*正文保持打开.*定位当前.*返回作品列表.*50 部作品.*自动加载下一批/);
+    assert.doesNotMatch(text, /展开全部项目|收起项目|加载其余作品/);
   }
   for (const text of [CORE_GUIDE, await ask('如何恢复阅读进度？')]) {
     assert.match(text, /目录.*从头读.*最新一段/);

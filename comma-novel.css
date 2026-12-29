@@ -120,7 +120,6 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 }
 @media (min-width: 980px) {
   #appArea { column-gap: clamp(28px, 5vw, 78px); }
-  #appArea.shelf-expanded #projectDetailPanel { width: min(100%, 790px); margin-inline: auto; }
   #communitySections :is(#communityPlazaPanel, #communityActivityPanel):not(.hidden) {
     column-gap: clamp(32px, 5vw, 78px);
   }
@@ -164,19 +163,18 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 #recentRead #clearRecentRead { color: var(--cf-muted); }
 #recentRead button:hover { background: var(--story-rouge); }
 
-/* 书架是一列目录。保留原有展开、搜索、筛选和定位行为。 */
-#appArea:not(.shelf-expanded) #lobbyTools {
+/* 书目与正文始终并排，窄屏上书目位于正文上方。 */
+#appArea #lobbyTools {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 10px;
 }
-#appArea:not(.shelf-expanded) .lobby-filters { grid-column: 1 / -1; }
+#appArea .lobby-filters { grid-column: 1 / -1; }
 #projectsPanel #openComposerBtn { font-size: 14px; padding-inline: 10px; }
 #projectSearchForm { min-width: 0; }
 #projectSearchForm #projectSearch:placeholder-shown { padding-inline-end: 4px; }
-#projectBriefList .pin-mark { width: .6em; height: .77em; margin-inline-end: .36em; }
-#projectsPanel > #openComposerBtn { display: block; margin-inline-start: auto; }
+#projectBriefList .pin-mark { width: 13px; height: 17px; }
 @media (max-width: 380px), (min-width: 980px) and (max-width: 1150px) {
   #lobbyTools #projectSearchForm svg { left: 2px; }
   #lobbyTools #projectSearch { padding-inline-start: 24px; }
@@ -208,41 +206,35 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
   box-shadow: inset 0 -2px var(--cf-red);
 }
 #projectsPanel #lobbyTools .lobby-filters button:hover { color: var(--cf-red); }
-#appArea.shelf-expanded #lobbyTools { background: var(--cf-paper); }
-#lobbyShelf #lobbyStatus:not(:empty) { margin-block: 12px 6px; }
-#appArea:not(.shelf-expanded) #projectBriefList { gap: 0; }
-#appArea #projectBriefList .project-brief,
-#appArea.shelf-expanded #projectBriefList .project-brief {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--cf-line);
-  box-shadow: none;
-  color: var(--cf-ink);
-  transition: background .18s, color .18s;
+#appArea #projectBriefList .project-brief {
+  background:transparent;
+  border:0;
+  border-radius:0;
+  border-bottom:1px solid var(--cf-line);
+  box-shadow:none;
+  color:var(--cf-ink);
+  transform:none;
+  transition:background .15s;
 }
-#appArea:not(.shelf-expanded) #projectBriefList .project-brief { padding: 15px 10px 14px 12px; }
-#appArea #projectBriefList .project-brief[aria-pressed="true"],
-#appArea.shelf-expanded #projectBriefList .project-brief[aria-pressed="true"] {
-  background: var(--story-wash);
-  box-shadow: inset 2px 0 var(--cf-red);
-  border-bottom-color: var(--cf-line);
+#appArea #projectBriefList .project-brief[aria-pressed="true"] {
+  background:var(--story-wash);
+  box-shadow:inset 2px 0 var(--cf-red);
 }
-#appArea #projectBriefList .project-brief:hover,
-#appArea.shelf-expanded #projectBriefList .project-brief:hover {
-  border-color: var(--cf-line);
-  background: var(--story-rouge);
-  transform: none;
+#projectBriefList .project-brief[aria-pressed="true"] :is(.brief-index,.project-brief-name),
+#projectBriefList .project-brief-status.available { color:var(--cf-red); }
+@media (hover:hover) and (pointer:fine) {
+  #appArea #projectBriefList .project-brief:hover { background:var(--story-rouge); }
+  #projectBriefList .project-brief:hover .project-brief-name { color:var(--cf-red); }
 }
-#projectBriefList .project-brief-name, #communityMyProjects .work-info strong {
-  font: 650 clamp(18px, 1.55vw, 21px)/1.38 var(--cf-serif);
-  color: var(--cf-ink);
-  letter-spacing: .01em;
+#projectBriefList .project-brief-name {
+  font:650 clamp(17px,1.4vw,19px)/23px var(--cf-serif);
+  letter-spacing:.01em;
 }
-#appArea #projectBriefList .project-brief-meta, #projectBriefList .project-brief-status {
-  color: var(--cf-muted);
+#communityMyProjects .work-info strong {
+  font:650 clamp(18px,1.55vw,21px)/1.38 var(--cf-serif);
+  color:var(--cf-ink);
+  letter-spacing:.01em;
 }
-#projectBriefList .project-brief:hover .project-brief-name,
 #communityMyProjects .my-work-link:hover .work-info strong { color: var(--cf-red); }
 #appArea .shelf-spine {
   background: none;

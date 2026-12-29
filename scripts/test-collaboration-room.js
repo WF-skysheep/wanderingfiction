@@ -10,86 +10,89 @@ const before = `window.WF_SITE_CONFIG = {getApiBases: () => ['']};
 window.fetch = async () => ({ok:true, headers:new Headers({'Content-Type':'application/json'}), json:async()=>({loggedIn:false})});`;
 async function browserTest() {
   const check = (value, label) => { if (!value) throw Error(label); };
-  const items = n => ({id:String(n), name:'项目'+n});
+  const items = n => ({id:String(n), name:'项目'+n, status:'in_progress', creatorName:'作者'+n, characterCount:120});
   state.user = {id:'reader'}; authVisible(true);
   state.projects = Array.from({length:50}, (_,i)=>items(i));
   state.projectsHasMore = true; state.projectsPage = 1;
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const lobby = el('projectBriefList'), mobile = innerWidth < 980;
+  const panelTop = () => el('projectDetailPanel').getBoundingClientRect().top;
+  const atEnd = () => {
+    lobby.scrollTop = lobby.scrollHeight;
+    lobby.dispatchEvent(new Event('scroll'));
+  };
   const pages = [];
   let finishLastPage;
   api = async url => {
+    if (!url.includes('summary=1')) {
+      return {project: {...items(46), name:'第 46 部修订版', status:'completed', creatorId:'writer', continuations:[]}};
+    }
     const page = Number(new URL(url,'https://test.invalid').searchParams.get('page'));
     pages.push(page);
     if (page === 3) return new Promise(resolve => { finishLastPage = resolve; });
-    return {projects:[items(49), items(50)], hasMore:true};
+    return {projects:Array.from({ length:13 }, (_,i)=>items(49+i)), hasMore:true};
   };
   renderProjectBriefList();
-  const lobby = el('projectBriefList'), toggle = el('loadMoreProjectsBtn');
-  check(lobby.children.length===7 && !toggle.hidden,'compact lobby with expand control');
-  toggle.click(); await new Promise(resolve=>setTimeout(resolve,0));
-  check(lobby.children.length === 51 && lobby.getAttribute('aria-busy') === 'true' && !lobby.inert,
-    'a slow third page does not delay the usable, deduplicated second page');
-  const secondPageCard = lobby.lastElementChild;
-  finishLastPage({projects:[items(51)], hasMore:false});
-  await new Promise(resolve => setTimeout(resolve, 0));
-  check(lobby.children[50] === secondPageCard && lobby.getAttribute('aria-busy') === 'false',
-    'the next page appends without rebuilding earlier results');
-  check(pages.join() === '2,3' && lobby.children.length === 52 && toggle.getAttribute('aria-expanded')==='true','one click expands all pages');
-  const counts = Array.from(lobby.children).filter(row => row.offsetTop === lobby.firstChild.offsetTop).length;
-  check(counts === (innerWidth < 600 ? 1 : 3) && toggle.parentElement === el('lobbyTools') &&
-    lobby.querySelectorAll('.shelf-spine[aria-hidden=true]').length === 52, 'expanded titles form a readable grid with one shared collapse control');
-  check(lobby.scrollHeight<=lobby.clientHeight+1 && getComputedStyle(lobby).overflowY==='visible','no inner scrolling');
-  toggle.click(); check(lobby.children.length===7,'collapse without losing cached projects');
-  toggle.click(); check(lobby.children.length===52 && pages.length===2,'reopen from cache');
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-  // Select a story near the end before the last page of the shelf arrives.
-  toggle.click();
-  state.projectsHasMore = true;
-  let finishShelf;
-  api = async url => url.includes('summary=1')
-    ? new Promise(resolve => { finishShelf = resolve; })
-    : {project: {...items(46), name:'第 46 部修订版', status:'completed', creatorId:'writer', continuations:[]}};
-  toggle.click();
+  await frames();
+  // Measure both columns after their entry translations have finished.
+  await Promise.all(document.getAnimations().filter(a => ['wfPageIn','wfCardUp'].includes(a.animationName)).map(a => a.finished));
+  check(!el('loadMoreProjectsBtn') && lobby.children.length === 50 && !el('lobbyScroll').hidden &&
+    lobby.scrollHeight > lobby.clientHeight && getComputedStyle(lobby).overflowY === 'auto',
+    'all fetched books are immediately available in one independently scrolling catalogue');
+  check(lobby.children[1].offsetTop > lobby.children[0].offsetTop && lobby.scrollWidth <= lobby.clientWidth &&
+    lobby.firstElementChild.textContent.includes('作者0') && lobby.firstElementChild.textContent.includes('120 字') &&
+    lobby.firstElementChild.textContent.includes('可接力'), 'one row per title shows author, length and availability');
+  const toolY = el('lobbyTools').getBoundingClientRect().top, storyY = panelTop();
+  const firstRow = lobby.firstElementChild;
+  check(mobile || (lobby.getBoundingClientRect().right <= el('projectDetailPanel').getBoundingClientRect().left &&
+    el('lobbyScroll').getBoundingClientRect().bottom <= innerHeight), 'desktop catalogue and its controls fit alongside the article');
+  atEnd(); await tick(); await frames();
+  check(lobby.children.length === 62 && pages.join() === '2' && lobby.firstElementChild === firstRow,
+    'load just the next page at the bottom and remove duplicate ids without rebuilding earlier rows');
+  check(Math.abs(panelTop()-storyY) <= 2 && Math.abs(el('lobbyTools').getBoundingClientRect().top-toolY) <= 2,
+    'appending books keeps the search form and article in place');
+  atEnd(); atEnd(); await tick();
+  check(pages.join() === '2,3' && lobby.getAttribute('aria-busy') === 'true' && !lobby.inert,
+    'a slow page is requested once and the current list remains usable');
   const rows = Array.from(lobby.children), chosen = rows[46];
-  const panelTop = () => el('projectDetailPanel').getBoundingClientRect().top;
-  chosen.scrollIntoView({ block:'center', behavior:'instant' });
+  lobby.scrollTop += chosen.getBoundingClientRect().top - lobby.getBoundingClientRect().top - 40;
   chosen.querySelector('.project-brief-name').click();
-  await tick();
-  check(el('projectDetail').textContent.includes('第 46 部修订版') && Math.abs(panelTop() - 60) <= 2 && panelTop() > el('mainNav').getBoundingClientRect().bottom,
-    'opening a story from the end of a long shelf brings its title into view');
+  await tick(); await frames();
+  check(el('projectDetail').textContent.includes('第 46 部修订版') && Math.abs(panelTop() - (mobile ? 60 : storyY)) <= 2,
+    'mobile opens the chosen story at its title and desktop keeps a visible article in place');
   check(rows.every((row, i) => row === lobby.children[i]) && chosen.textContent.includes('第 46 部修订版') &&
     chosen.getAttribute('aria-pressed') === 'true', 'only the changed summary and selection need updates');
   document.documentElement.style.overflowAnchor = 'none';
-  finishShelf({ projects:[items(51), items(52), items(53)], hasMore:false });
-  await tick();
-  check(lobby.children.length === 54 && Math.abs(panelTop() - 60) <= 2 && panelTop() > el('mainNav').getBoundingClientRect().bottom, 'late shelf rows preserve the reading position');
+  const beforePage = panelTop(), offset = lobby.scrollTop;
+  finishLastPage({ projects:[items(61), items(62), items(63)], hasMore:false });
+  await tick(); await frames();
+  check(lobby.children.length === 64 && lobby.getAttribute('aria-busy') === 'false' &&
+    Math.abs(panelTop() - beforePage) <= 2 && Math.abs(lobby.scrollTop-offset) <= 2,
+    'late results preserve both the reading position and catalogue scroll');
   document.documentElement.style.overflowAnchor = '';
-  state.projectsHasMore = true;
-  const moreBooks = loadRemainingProjects();
-  window.dispatchEvent(new WheelEvent('wheel', { deltaY: -420 }));
-  window.scrollBy({ top: -420, behavior: 'instant' });
-  await tick();
-  const bookTop = chosen.getBoundingClientRect().top;
-  finishShelf({ projects: Array.from({ length: 15 }, (_, i) => items(54 + i)), hasMore: false });
-  await moreBooks;
-  await tick();
-  check(lobby.children.length === 69 && Math.abs(chosen.getBoundingClientRect().top - bookTop) <= 2,
-    'paging must leave a reader who scrolled back to the shelf on the same book');
-  check(el('returnProjectList').offsetHeight > 0, 'expanded shelf provides a return path on both layouts');
-  el('returnProjectList').click();
-  check(document.activeElement === chosen && chosen.getBoundingClientRect().top >= 0 &&
-    chosen.getBoundingClientRect().bottom <= innerHeight, 'return finds the same book');
-  toggle.scrollIntoView({block:'center', behavior:'instant'});
-  toggle.click();
-  check(lobby.children.length === 7 && lobby.lastElementChild === chosen &&
-    chosen.getBoundingClientRect().top >= 0 && chosen.getBoundingClientRect().bottom <= innerHeight,
-    'collapse keeps the selected book in the visible preview');
+  if (mobile) {
+    check(el('returnProjectList').offsetHeight > 0, 'mobile has a return path');
+    el('returnProjectList').click(); await frames();
+    check(document.activeElement === chosen && chosen.getBoundingClientRect().top >= 0 &&
+      chosen.getBoundingClientRect().bottom <= innerHeight, 'mobile return finds the same book');
+  }
+  lobby.scrollTop = 0;
+  await frames();
+  check(!el('locateBook').hidden && el('lobbyUp').disabled && !el('lobbyDown').disabled, 'offscreen selection can be located');
+  const readingY = panelTop();
+  el('locateBook').click(); await frames();
+  check(document.activeElement === chosen && el('locateBook').hidden &&
+    chosen.getBoundingClientRect().top >= lobby.getBoundingClientRect().top &&
+    chosen.getBoundingClientRect().bottom <= lobby.getBoundingClientRect().bottom &&
+    Math.abs(panelTop()-readingY) <= 2, 'locating a title scrolls only the catalogue');
   const firstStory = {...items(0), status:'completed', creatorId:'writer', continuations:[]};
   state.selectedProjectId = firstStory.id;
   state.detail = firstStory;
   renderSelectedProjectDetail();
   const detail = el('projectDetail').firstElementChild;
   const search = el('projectSearch');
-  let calls = [], resolveSlow, fail = true;
+  let calls = [], resolveSlow, fail = true, failNext = true;
   const submit = text => { search.value = text; el('projectSearchForm').requestSubmit(); };
   const filter = scope => document.querySelector(`[data-lobby-scope="${scope}"]`).click();
   api = async url => {
@@ -97,6 +100,7 @@ async function browserTest() {
     const query = params.get('q'), scope = params.get('scope'), page = Number(params.get('page'));
     calls.push([query, scope, page]);
     check(url.startsWith('/projects?summary=1'), 'filtering never reloads the open story');
+    if (scope === 'mine' && page === 2 && failNext) { failNext = false; throw Error('503'); }
     if (query === '旧') return new Promise(resolve => { resolveSlow = resolve; });
     if (query === '空') return { projects:[] };
     if (scope === 'mine' && fail) { fail = false; throw Error('503'); }
@@ -110,18 +114,20 @@ async function browserTest() {
   submit('  甲&乙  '); await tick();
   resolveSlow({projects:[items(88)]}); await tick();
   check(lobby.textContent.includes('<测试> 1') && lobby.textContent.includes('甲&乙') && !lobby.querySelector('测试'), 'late results ignored, rendered as text');
-  filter('open'); await tick(); toggle.click(); await tick();
-  check(calls.at(-1).join() === '甲&乙,open,2' && lobby.children.length === 2, 'expand keeps scope and query');
+  filter('open'); await tick(); await frames();
+  check(!el('lobbyDown').disabled && lobby.scrollTop === 0, 'a short first page can be extended without scrolling');
+  el('lobbyDown').click(); await tick();
+  check(calls.at(-1).join() === '甲&乙,open,2' && lobby.children.length === 2, 'append keeps scope and query');
   filter('mine'); await tick();
-  check(!el('resetLobby').hidden && !lobby.children.length && !toggle.hidden &&
-    toggle.textContent === '收起项目' && el('resetLobby').textContent === '重新加载', 'failed query can be retried or collapsed');
-  el('resetLobby').click(); await tick();
+  check(!el('resetLobby').hidden && !lobby.children.length && el('resetLobby').textContent === '重新加载', 'failed query can be retried');
+  el('resetLobby').click(); await tick(); await frames();
   check(calls.at(-1).join() === '甲&乙,mine,1' && lobby.children.length === 1, 'retry preserves scope');
-  check(toggle.getAttribute('aria-expanded') === 'true' && el('resetLobby').textContent === '加载其余作品',
-    'new filter only loads one page and keeps the wide shelf');
+  el('lobbyDown').click(); await tick();
+  check(!el('resetLobby').hidden && el('resetLobby').textContent === '重试加载' && lobby.children.length === 1,
+    'later page failure offers retry without discarding previous results');
   el('resetLobby').click(); await tick();
   check(calls.at(-1).join() === '甲&乙,mine,2' && lobby.children.length === 2 && el('resetLobby').hidden,
-    'load remaining results for the new scope on demand');
+    'retry appends only the missing page');
   el('clearProjectSearch').click(); await tick();
   check(calls.at(-1).join() === ',mine,1' && !search.value, 'clear keeps current scope');
   submit('空'); await tick();
@@ -131,9 +137,6 @@ async function browserTest() {
   el('resetLobby').click(); await tick();
   check(calls.at(-1).join() === ',,1' && !search.value, 'reset clears all filters');
   check(detail === el('projectDetail').firstElementChild && projectById('0') === firstStory, 'queries never replace detail or discard its data');
-  toggle.click();
-  check(toggle.parentElement === el('lobbyShelf') && toggle.getAttribute('aria-expanded') === 'false',
-    'collapse returns the same control below the preview');
   // The card's entrance translation can round a 44px box to 43.99997px.
   const filters = [...document.querySelectorAll('[data-lobby-scope]')];
   check(filters.length === 4 && filters.every(b => b.offsetHeight >= 44 &&
@@ -144,10 +147,10 @@ async function browserTest() {
   check(lobby.querySelectorAll('[aria-pressed="true"]').length===1,'new summary objects do not duplicate current story');
   let finishPage;
   api = async url => url.includes('page=2') ? new Promise(resolve => {finishPage=resolve;}) : {projects:[items(11)]};
-  toggle.click();
+  const pendingPage = loadNextProjects();
   submit('新搜索'); await tick();
-  finishPage({projects:[items(99)]}); await tick();
-  check(lobby.children.length === 1 && lobby.firstElementChild.dataset.projectBriefId === '11', 'late expansion cannot enter another query');
+  finishPage({projects:[items(99)]}); await pendingPage;
+  check(lobby.children.length === 1 && lobby.firstElementChild.dataset.projectBriefId === '11', 'a late page cannot enter another query');
   state.detail = null;
   const teamPanel = el('collaborationTeamPanel');
   check(teamPanel && !document.querySelector('[data-collaboration-panel="worldbooks"]'), 'collaboration room focuses strictly on team panel');
