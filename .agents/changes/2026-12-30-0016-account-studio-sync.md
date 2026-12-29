@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-30 00:16:46 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "585d99f"
 summary: "独自写作与灵感笔记按账号跨设备同步，支持本机旧稿转存和版本冲突保护"
 files_changed:
@@ -64,7 +64,10 @@ files_changed:
 
 - 已通过 npm run check、npm test、npm run test:ui、git diff --check。覆盖游客、未绑定邮箱、其他账号与管理员隔离，40 万汉字请求、重试、并发修改、级联删除及过期首写。独立写作 UI 测试连续两轮通过。
 - 两个独立 Chrome 上下文使用同一隔离预览账号，验证 1280 与 320 像素视口互读、备忘和素材、分类、离线补传、冲突另存、笔记转小说及跨设备删除。
-- 本轮基于 `585d99f`。发布流程先推送 main，再按清单部署至阿里云。当前状态为 `committed-local`，线上验收待发布后记录。
+- 代码 `281edce` 基于 `585d99f`，先推送 GitHub main 并核对远端，再从提交归档发布 21 个运行文件至阿里云 `39.97.40.93:/var/www/wanderingfiction`。状态为 `deployed-aliyun`，发布目录 `~/wf-releases/wf-20261230-281edce`。已核对旧清单 119 项、新清单 122 项、外网 15 个页面及资源、API 健康状态和 PM2 重载。
+- 线上备份使用 SQLite backup 及变更前文件归档，在备份的内存副本上重复演练 013 两次。正式库 quick_check 正常，foreign_key_check 无异常。
+- Chrome 既有真实登录会话完成正式站验收。新建专属场景笔记、转独立私稿、修改停笔备忘、手动存版本，书房按账号分别列出两条记录。服务器核实同一用户的两份正文、分类、备忘和 3 个版本。删除后两个地址均提示找不到稿件，按测试 ID 确认三张工作室表无本轮记录。
+- 仅为验收新建一部临时站内作品及一条评论。逐项回读、删除、再回读，刷新按标题无结果。校验 18 张表全量内容摘要与测试前相同，未操作既有作品或复制登录凭据。线上使用同一真实浏览器，设备间互写与断网场景使用独立预览浏览器上下文验证。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
