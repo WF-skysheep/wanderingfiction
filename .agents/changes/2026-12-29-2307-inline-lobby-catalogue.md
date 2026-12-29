@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-29 23:07:26 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "84c9b3a"
 summary: "作品大厅改用原位滚动目录，取消整页展开，保留正文与筛选位置"
 files_changed:
@@ -40,7 +40,9 @@ files_changed:
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - `git diff --check`、`npm run check`、`npm test`、`npm run test:ui` 全部通过。独立预览检查了 320、390、1024、1280px 窗口，实测翻找、定位和重置筛选时桌面正文坐标不变，手机返回选定书目。
-- 当前为 `committed-local`。先将代码推送 GitHub，再按线上上一版清单校验并发布这六个运行时文件，使用真实账号验收。
+- `deployed-aliyun`。代码 `0b33a79` 已先推送 GitHub main，核验远端提交与上一版 119 项清单后，发布 6 个运行时文件到 `39.97.40.93:/var/www/wanderingfiction`。发布记录和原文件备份在 `~/wf-releases/wf-20261229-0b33a79`。PM2 已重载，内外健康检查通过，服务器 119 项清单、外网 HTML 和 3 个带版本静态资源均与提交一致。
+- 正式站 Chrome 真实登录窗口 1200×707，8 部均在同一目录。原生点击下箭头再点「定位当前」，目录 scrollTop 从 0 到 227 再回 0，页面 scrollY 一直为 0，右侧上沿始终约 247px。仅用本轮独立临时作品和评论测试，新增后 9 部，书名搜索精确命中 1 部，清空恢复 9 部，详情与选中状态保留。
+- 回读测试评论后删除，检查评论为空，按标题核对并删除该临时作品。刷新后检索测试标题为零，清空搜索恢复原 8 部。服务端只读核验 14 张业务表的行内容摘要与验收前一致，作品、段落、评论、草稿及讨论测试标记均为零，SQLite quick_check 正常，外键异常为零。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
