@@ -132,7 +132,7 @@ async function main() {
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=67"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=93"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=93-hall"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.doesNotMatch(homeHtml, /id="privateDay"|class="day-link"/, '访客大厅和公开阅读不再重复书房的进度');
   assert.doesNotMatch(coverHtml, /readOn|阅读全文/);
   assert.doesNotMatch(homeHtml, /site-relay-trial|id="trial|试写/);

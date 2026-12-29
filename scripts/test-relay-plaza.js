@@ -32,7 +32,7 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '最新段落', 'wf.css?v=67', 'wf.js?v=93']) {
+  for (const required of ['接力广场', '等你接力', '最新段落', 'wf.css?v=67', 'wf.js?v=93-hall']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
   for (const tab of ['lobby', 'plaza', 'activity', 'works']) {
@@ -261,6 +261,25 @@ async function main() {
     assert.deepEqual(new Set([firstPage.projects[0].id, secondPage.projects[0].id]), new Set([p1, p2]));
     const invalid = await request(baseUrl, '/wf/api/projects?summary=1&scope=unknown', {headers: { Cookie: A.cookie }});
     assert.equal(invalid.response.status, 400);
+
+    // 撤下置顶作品不占分页名额，同名作品、个人创作记录和原文仍在。
+    db.prepare('UPDATE projects SET is_pinned=1, name=? WHERE id=?').run('灯塔回声', p1);
+    db.prepare('INSERT INTO project_lobby_exclusions(project_id) VALUES (?)').run(p1);
+    const lobby = await summaries(A, { limit: 1, q: '灯塔' });
+    assert.deepEqual(lobby.projects.map(p => p.id), [p2]);
+    assert.equal(lobby.hasMore, false);
+    assert.deepEqual(await matchingIds(A, 'open'), []);
+    assert.deepEqual(await matchingIds(C, 'subscribed'), []);
+    assert.deepEqual(await matchingIds(A, 'mine'), [p2]);
+    assert.deepEqual((await summaries(B, { scope: 'mine', trackOrder: 1 })).projects.map(p => p.id), [p1]);
+    const member = { headers: { Cookie: C.cookie } };
+    const full = await request(baseUrl, '/wf/api/projects?q=plaza_author', member);
+    assert.deepEqual(full.data.projects.map(p => p.id), [p2]);
+    const direct = (await request(baseUrl, '/wf/api/projects/' + p1, member)).data.project;
+    assert.equal(direct.hiddenFromLobby, true);
+    assert.equal(direct.continuations.length, 2);
+    db.prepare('DELETE FROM project_lobby_exclusions WHERE project_id=?').run(p1);
+    db.prepare('UPDATE projects SET is_pinned=0, name=? WHERE id=?').run('雾港奇案', p1);
 
     // 合写记录
     res = await request(baseUrl, `/wf/api/community/creators/${A.id}`, { headers: { Cookie: B.cookie } });

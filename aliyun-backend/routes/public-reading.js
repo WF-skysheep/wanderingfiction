@@ -80,7 +80,9 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const shelf = db.prepare(`
     WITH page AS (
       SELECT *, CASE WHEN @picks THEN featuredAt ELSE publishedAt END AS position
-      FROM (${matching}) WHERE @picks = 0 OR featured = 1
+      FROM (${matching})
+      WHERE (@picks = 1 AND featured = 1)
+         OR (@picks = 0 AND id NOT IN (SELECT project_id FROM project_lobby_exclusions))
       ORDER BY spotlight DESC, position DESC, id LIMIT @limit OFFSET @offset
     )
     SELECT p.id, p.title, p.status, p.available, p.featured, p.photo, p.issue, p.spotlight, p.opening_id, c.byline, COUNT(*) AS lines,
@@ -141,7 +143,7 @@ function registerPublicReadingRoutes(app, ctx, sampleIds = new Set()) {
   const encounter = db.prepare(`
     WITH choice AS (
       SELECT *, COUNT(*) OVER () AS total FROM (${matching})
-      WHERE id <> @omit
+      WHERE id <> @omit AND id NOT IN (SELECT project_id FROM project_lobby_exclusions)
       ORDER BY (id = @except), random() LIMIT 1
     )
     SELECT p.id, p.title, p.status, p.available, p.featured, p.total, p.opening_id,

@@ -79,6 +79,11 @@ CREATE INDEX IF NOT EXISTS idx_projects_creator_created ON projects(creator_id, 
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
 CREATE INDEX IF NOT EXISTS idx_projects_current_writer ON projects(current_writer_id);
 
+-- Listing is independent of authorship, public reading consent and direct links.
+CREATE TABLE IF NOT EXISTS project_lobby_exclusions (
+  project_id TEXT PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS project_subscriptions (
   subscriber_id TEXT NOT NULL,
   project_id TEXT NOT NULL,

@@ -166,10 +166,11 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       } else if (scope !== 'all') {
         return fail(res, 400, '作品筛选条件无效');
       }
-      // 商城按连载状态筛选，已有人领笔的作品也能置顶。先过滤再分页。
-      if (req.query.serial === '1') scopeSql += " AND p.status = 'in_progress'";
-      // 「我的作品」和大厅共用分页，在本页的段落聚合中算出本人贡献。
       const mine = scope === 'mine';
+      const trackOrder = mine && req.query.trackOrder === '1';
+      // 大厅四种筛选均先排除撤下的条目。独立的「我的作品」和商城保留原范围。
+      if (req.query.serial === '1') scopeSql += " AND p.status = 'in_progress'";
+      else if (!trackOrder) scopeSql += ' AND p.id NOT IN (SELECT project_id FROM project_lobby_exclusions)';
       const joins = `
       FROM projects p
       LEFT JOIN users cu ON cu.id = p.creator_id
@@ -192,7 +193,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       let order;
       let selection = ranked + ' LIMIT ? OFFSET ?';
       let values = [...args, limit + 1, offset];
-      if (mine && req.query.trackOrder === '1') {
+      if (trackOrder) {
         // 只对“我的作品”核对已展开范围的 ID 顺序。段落和贡献仍然只聚合当前页。
         const ids = db.prepare('SELECT p.id ' + ranked + ' LIMIT ?').pluck()
           .all(...args, offset + limit + 1);
@@ -257,7 +258,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
          LEFT JOIN users cu ON cu.id = p.creator_id
          LEFT JOIN users wu ON wu.id = p.current_writer_id
          LEFT JOIN worldbooks wb ON wb.id = p.worldbook_id
-         WHERE ? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0
+         WHERE p.id NOT IN (SELECT project_id FROM project_lobby_exclusions)
+           AND (? = '' OR instr(lower(p.name), lower(?)) > 0 OR instr(lower(COALESCE(cu.username, '')), lower(?)) > 0)
          ORDER BY p.is_pinned DESC, CASE WHEN p.is_pinned = 1 THEN p.relay_issue END DESC, p.pinned_at ASC,
                   (EXISTS(SELECT 1 FROM project_boosts b
                            WHERE b.project_id = p.id AND b.revoked_at IS NULL
@@ -393,6 +395,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
     const project = db
       .prepare(
         `SELECT p.id, p.name, p.status, p.creator_id, p.lock_version, p.current_writer_id, p.claimed_at, p.worldbook_id, p.legacy_worldbook_title, p.legacy_worldbook_note, p.is_pinned, p.pinned_at, p.created_at, p.updated_at,
+                p.id IN (SELECT project_id FROM project_lobby_exclusions) AS hidden_from_lobby,
                 cu.username AS creator_name, wu.username AS writer_name, wb.title AS worldbook_title,
                 (SELECT d.updated_at FROM writing_drafts d
                  WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
@@ -469,6 +472,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       boostFields: boostMap.get(project.id),
       giftSummaries,
     });
+    if (project.hidden_from_lobby) payload.hiddenFromLobby = true;
     payload.hasOtherAuthors = projectHasOtherAuthors(project.id);
     payload.publicReading = readingPermission(db, project, continuations, req.user.id);
     payload.hasMyContinuationDraft = Boolean(project.my_draft);

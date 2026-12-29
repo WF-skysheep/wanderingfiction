@@ -95,7 +95,13 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   await grant(a, '意外修改', first.version, 409);
   await feature(admin, true);
   assert.equal((await request(publicPath)).featured, true);
+  db.prepare('INSERT INTO project_lobby_exclusions(project_id) VALUES (?)').run(id);
   runMigrations(db);
+  assert.deepEqual(await request(stories), { stories: [], hasMore: false });
+  assert.deepEqual(await request('/public/encounter'), { story: null, hasMore: false });
+  assert.equal((await request(publicPath)).id, id, '从大厅撤下不影响已获许可的原链接');
+  assert.equal((await request(picks)).stories[0].id, id, '编辑精选独立于大厅');
+  db.prepare('DELETE FROM project_lobby_exclusions WHERE project_id=?').run(id);
   await request(path + '/claim', b, {});
   assert.equal((await request(publicPath)).available, false);
   assert.equal((await request(stories)).stories[0].available, false);

@@ -908,6 +908,20 @@ async function refreshProjectsAndWorkspace() {
 }
 
 let loadingDetail = null;
+function resumeFirstLobbyProject(skipId) {
+  // 列表还在加载时，由 refreshLobby 选中第一部作品。
+  state.selectedProjectId = state.detail = null;
+  const first = !lobbyLoading && !lobbyFailed && state.projects.find(p => p.id !== skipId);
+  if (first) {
+    state.selectedProjectId = first.id;
+    return loadProjectDetail(first.id);
+  }
+  if (lobbyLoading) el('projectDetail').replaceChildren();
+  else el('projectDetail').innerHTML = lobbyFailed
+    ? '<p class="muted">请在项目大厅重新加载作品。</p>'
+    : '<p class="muted">暂无作品可查看。</p>';
+}
+
 async function loadProjectDetail(projectId, { resuming = false } = {}) {
   if (!projectId) return;
   const requestId = ++state.projectDetailRequest;
@@ -928,14 +942,7 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
       clearRecentRead(projectId);
       if (resuming) {
         forgetProject(projectId);
-        // If the lobby is still pending it will choose its first project itself.
-        const first = !lobbyLoading && state.projects.find(p => p.id !== projectId);
-        if (first) {
-          state.selectedProjectId = first.id;
-          return loadProjectDetail(first.id);
-        }
-        if (!lobbyLoading && !lobbyFailed) detail.innerHTML = '<p class="muted">暂无作品可查看。</p>';
-        return;
+        return resumeFirstLobbyProject(projectId);
       }
     }
     detail.innerHTML = missing
@@ -948,6 +955,8 @@ async function loadProjectDetail(projectId, { resuming = false } = {}) {
     if (loadingDetail === request) loadingDetail = null;
   }
   if (!current()) return;
+  // 大厅不自动打开已撤下的作品。主动访问直链仍可使用原有书签和草稿。
+  if (resuming && data.project.hiddenFromLobby) return resumeFirstLobbyProject(projectId);
   for (const line of data.project.continuations || []) {
     const updated = request.summaries.get(line.id);
     if (updated) Object.assign(line, updated);
@@ -1041,7 +1050,7 @@ function updateProjectBriefList() {
   if (!lobbyExpanded && visible.length && !visible.some(p => p.id === state.selectedProjectId)) {
     const offPage = !lobbyQuery && lobbyScope === 'all' && state.projectsHasMore;
     const selected = offPage ? projectById(state.selectedProjectId) : state.projects.find(p => p.id === state.selectedProjectId);
-    if (selected) visible[visible.length - 1] = selected;
+    if (selected && !selected.hiddenFromLobby) visible[visible.length - 1] = selected;
   }
   // 只更新发生变化的书卡。保留已测量的行高、焦点和阅读位置。
   const cards = new Map(Array.from(list.children, node => [node.dataset.projectBriefId, node]));
@@ -4944,7 +4953,7 @@ function clearRecentRead(id) {
 }
 
 function renderRecentRead(p) {
-  if (lastReadId() !== p.id) return;
+  if (p.hiddenFromLobby || lastReadId() !== p.id) return;
   const mark = savedPosition(p);
   if (!mark) return clearRecentRead(p.id);
   const recent = el('recentRead');

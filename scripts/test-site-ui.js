@@ -744,6 +744,17 @@ async function exercise(today, admin) {
   }
   frame.width = 360;
   frame.height = 740;
+  // 曾经读过的条目从大厅撤下后，不自动恢复正文，也不清除原有位置。
+  const lastKey = 'wf_reader_last:' + frame.contentWindow.WF_SITE_CONFIG.currentAccount();
+  const positionKey = lastKey.replace('wf_reader_last:', 'wf_reader_position:') + ':fixture_25';
+  localStorage.setItem(lastKey, 'fixture_25');
+  localStorage.setItem(positionKey, '{"paragraph":0,"offset":0}');
+  await load('wf.html', '#projectDetailTitle');
+  check(calls('projects/fixture_25') === 1 && !visible('#resumeRead') &&
+    !q('#projectDetailTitle').textContent.includes('早期作品25') && localStorage.getItem(positionKey),
+    '已撤下的条目不能通过上次阅读重新占据大厅');
+  localStorage.removeItem(lastKey);
+  localStorage.removeItem(positionKey);
   const novelName = '来自链接的书' + 'W'.repeat(74);
   const novel = await post('projects', { name: novelName, openingMode: 'manual', openingText: '风起，小船离岸。\n'.repeat(48) });
   await hold('projects');
@@ -2170,6 +2181,7 @@ async function main() {
       const date = new Date(2000, 0, i).toISOString();
       insert.run('fixture_' + i, '早期作品' + i, date, date);
     }
+    db.prepare("INSERT INTO project_lobby_exclusions(project_id) VALUES ('fixture_25')").run();
     const message = db.prepare("INSERT INTO messages(id,user_id,content,created_at,is_read) VALUES(?,'admin_ui',?,?,?)");
     db.transaction(() => {
       for (let i = 0; i < 225; i++) {
