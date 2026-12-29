@@ -100,7 +100,7 @@ async function main() {
   const hubHtml = fs.readFileSync(path.join(siteRoot, 'home.html'), 'utf8');
   const studyHtml = fs.readFileSync(path.join(siteRoot, 'study.html'), 'utf8');
   for (const html of [hubHtml, studyHtml]) {
-    assert.equal(html.split('./journey.js?v=4"').length, 2, '主页和书房使用相同版本的读写进度脚本');
+    assert.equal(html.split('./journey.js?v=5"').length, 2, '主页和书房使用相同版本的读写进度脚本');
     assert.ok(html.indexOf('./journey.js') < html.indexOf('./comma-shell.js') &&
       html.indexOf('./comma-shell.js') < html.indexOf('./site-notices.js'), '进度和书房先于会话核实加载');
     assert.doesNotMatch(html, /(?:hub\.(?:css|js)|class="way"|deskLinks|工具与账号|书房快捷入口)/);

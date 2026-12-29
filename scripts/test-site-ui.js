@@ -1419,6 +1419,9 @@ async function exercise(today, admin) {
     'studio.html?resume=book', 'wf.html?next=practice.html%23write', 'studio.html?kind=note',
     'wf.html?next=life.html%23day', 'wf.html?next=journal.html', 'things.html',
   ].join('|'), '四分区和两主题均直达或保留登录目标');
+  check(q('#privateWriting small').textContent === '分章写小说' &&
+    q('.route-list a[href$="studio.html?kind=note"] small').textContent === '随手记片段',
+    '无私稿时保留主页的写作和笔记用途说明');
   const homeLinks = [...doc().querySelectorAll('a[href]')].filter(a => a.offsetHeight).map(a => a.href);
   check(new Set(homeLinks).size === homeLinks.length && !q('#thingCard,#shelfPreview .rubric a') &&
     !calls('things'), '主页没有重复的栏目链接或独立征集卡');

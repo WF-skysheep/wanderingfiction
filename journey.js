@@ -3,6 +3,8 @@
   const site = window.WF_SITE_CONFIG;
   const get = id => document.getElementById(id);
   const desk = document.documentElement.dataset.journey === 'study';
+  const writingHint = get('privateWriting')?.querySelector('small');
+  const initialWritingHint = writingHint?.textContent;
   const encode = encodeURIComponent;
   const node = (tag, label) => {
     const el = document.createElement(tag);
@@ -48,7 +50,7 @@
     if (!desk) {
       get('returning').replaceChildren();
       syncProgress();
-      get('privateWriting').querySelector('small').textContent = '本机私稿';
+      writingHint.textContent = initialWritingHint;
     }
     for (const link of document.querySelectorAll('[data-signed]')) link.hidden = true;
     for (const link of document.querySelectorAll('[data-target]')) link.href = './wf.html?next=' + encode(link.dataset.target);
@@ -98,7 +100,7 @@
     const place = get('returning');
     const draft = manuscripts(owner).find(x => x.kind === 'book');
     const last = readings(owner).find(x => !x.atEnd);
-    get('privateWriting').querySelector('small').textContent = draft ? '接着写' : '本机私稿';
+    writingHint.textContent = draft ? '接着写' : initialWritingHint;
     const recent = last && returnLink('接着读', last.title, resumeUrl(last));
     if (recent) recent.dataset.reading = storyUrl(last);
     place.replaceChildren(...(recent ? [recent] : []));
