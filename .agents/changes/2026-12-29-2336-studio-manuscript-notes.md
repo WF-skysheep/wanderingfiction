@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-29 23:36:34 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "0d1e1f0"
 summary: "独自写作增加章节侧栏和停笔备忘，灵感笔记支持分类连记、检索、摘用和另写新稿"
 files_changed:
@@ -48,7 +48,7 @@ files_changed:
 - 主功能 `ae62a4b` 已先推送 GitHub main，再核验前版清单并发布 7 个运行时文件至阿里云。服务器清单 119 项及外网 5 个页面与静态文件均一致。PM2 重载及内外健康检查通过。发布与备份在 `~/wf-releases/wf-20261229-ae62a4b`。
 - 正式站 Chrome 真实账号从空白笔记建立场景，保存并连记，正文搜索找回，另写新稿得到独立 ID。新建第二章后插入原笔记，刷新回读两章及仅第一章的停笔备忘。核对发起接力的副本只含当前章正文，开篇页原先为空。未改动既有本机稿件。清理本轮两份本机测试数据，各自按原链接回读均提示找不到。
 - 本轮专属测试开篇和评论使用站内可见范围，评论发布后回读并清空，核对单作者一段后删除作品。刷新检索标题无匹配，大厅恢复 8 部。只读验证测试标记在作品、段落、评论、草稿和讨论均为零，14 张内容表与验收前摘要一致，SQLite quick_check 正常且无外键错误。
-- 主页提示微调为 `committed-local`。核对远程提交后只发布 journey.js、home.html 和 study.html。
+- `deployed-aliyun`。入口说明修正 `634fe89` 通过语法、全套 npm 和浏览器回归，推送 GitHub main 后只发 journey.js、home.html 和 study.html 至 `39.97.40.93:/var/www/wanderingfiction`，备份在 `~/wf-releases/wf-20261229-634fe89`。校验服务器 119 项清单及外网 7 项资源均一致，健康检查正常。正式站已登录 Chrome 从主页点击「独自写作 · 分章写小说」与「灵感笔记 · 随手记片段」分别进入分章编辑、空白笔记和分类列表，确认没有新建空稿。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
