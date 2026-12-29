@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-29 20:27:46 +08:00"
 scope: "fullstack"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "abdbc8c"
 summary: "从作品大厅移除使用教程和交流讨论区，保留原文、直链和个人阅读进度"
 files_changed:
@@ -38,8 +38,10 @@ files_changed:
 
 ## 4. 验证与发布状态 (Verification & Deploy)
 
-- `npm run check`、`npm test` `npm run test:ui` 和 `git diff --check` 通过。续写 UI 缓存断言已同步，重新运行了完整 UI 测试及单独的大厅接口测试。
-- 从已核对的 `main`（`abdbc8c`）单独提交推送。状态为 `committed-local`，上线前核对阿里云旧版 113 项清单并备份数据库及五个目标文件。未合入 `codex/wf-interior-flow` 的内页预览。
+- `npm run check`、`npm test`、`npm run test:ui` 和 `git diff --check` 通过。续写 UI 缓存断言已同步，重新运行了完整 UI 测试及单独的大厅接口测试。
+- 从 `main` 的 `abdbc8c` 单独提交，`165efec` 推送到 GitHub 并核对远端后发布到 `39.97.40.93:/var/www/wanderingfiction`。未合入 `codex/wf-interior-flow` 内页预览。阿里云发布目录为 `~/wf-releases/wf-20261229-165efec/`，其中 `backup/site-before.db` 是发布前在线备份，`backup/site-before.tgz` 保存五个原文件。新旧 113 项清单、备份校验、服务健康检查和公网 HTML、JS 的 SHA-256 均通过。
+- PM2 重载 `wanderingfiction-api` 后，仅为两部核对过 ID 和书名的作品插入撤下记录。访客查询两个书名都返回空。Chrome 真实账号展开大厅见 8 部，《正好相反》仍置顶。逐项查找两个书名均无匹配，全部、可接力、追更中、我写过依次为 8、7、4、2 部。
+- 确认无开篇草稿后，创建专用作品 `WF临时验收165efec-1229` 及一条专属评论。回读后逐项清理，评论为空，重载并搜索确认测试作品消失。SQLite 再查作品、段落、评论、讨论及草稿无测试残留，18 张内容表与发布前备份双向比较无差异。两项原文仍为 2 段和 3 段，`quick_check` 与 `foreign_key_check` 通过。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
