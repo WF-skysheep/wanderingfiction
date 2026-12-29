@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-29 22:06:07 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "5d5ad1b"
 summary: "抬高编辑精选页的小红书活动说明和续写按钮，短屏保持首屏可见"
 files_changed:
@@ -29,7 +29,8 @@ files_changed:
 ## 4. 验证与发布状态 (Verification & Deploy)
 
 - `git diff --check`、`npm run check`、`npm test`、`node scripts/test-site-ui.js` 通过。本地用线上首期数据测量新版与 v5，覆盖 245 组宽高组合。另对 28 种常用尺寸分别测试空笔、有人在写、仅开篇公开三种状态，包含多篇翻页。活动区均位于署名与图注之后，按钮完整可见且高度至少 44 像素。
-- 以 `5d5ad1b` 为基准，仅提交本次样式、缓存、回归检查及交接。状态为 `committed-local`，推送并核对 GitHub main 后仅发布两个静态文件。
+- 以 `5d5ad1b` 为基准，`0d3deb1` 已推送并核对 GitHub main。仅原子替换阿里云 `39.97.40.93:/var/www/wanderingfiction` 下的 edition.css 和 index.html，状态为 `deployed-aliyun`。服务器 `~/wf-releases/wf-20261229-0d3deb1/backup/site-before.tgz` 保留前版两个文件，114 项文件清单、首页、index.html 和新版样式公网散列均通过。
+- Chrome 线上 1200 × 707 窗口的活动文字顶部由 625 移至 554 像素，按钮底部留白由 9 增至 80 像素。线上 390 × 844、320 × 568 和 1280 × 720 下按钮底部留白分别为 100、45、82 像素。纯公开页布局，不涉及账号写入或生产作品操作。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
