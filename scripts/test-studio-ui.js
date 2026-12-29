@@ -88,6 +88,7 @@ async function exercise() {
 
   click('[data-open=materials]');
   type('[data-field=outline]', '大纲');
+  type('#chapterMemo', '未公开提要');
   click('#close');
   await saved();
   click('[data-open=chapters]');
@@ -129,6 +130,7 @@ async function exercise() {
   win.URL.createObjectURL = originalURL;
   win.HTMLAnchorElement.prototype.click = originalClick;
   check(!(await files[0].blob.text()).includes('大纲') && (await files[1].blob.text()).includes('大纲'), '素材按选择导出');
+  check(!(await files[0].blob.text()).includes('未公开提要') && (await files[1].blob.text()).includes('未公开提要'), '备忘随素材导出');
   const backup = new File([files[2].blob], files[2].name);
   const json = await backup.text();
   const portable = JSON.parse(json);
@@ -220,7 +222,7 @@ async function exercise() {
   await until(() => !q('#drawer').open && metadata('writer').length === 3, '仅导入一份');
   const newUrl = frame.contentWindow.location.href;
   check(newUrl !== writerUrl && q('#text').value === manuscript && q('#author').value === '本机笔名' &&
-    q('#goal').value === '150000' && q('[data-field=outline]').value === '大纲', '导入书稿、署名、素材与目标');
+    q('#goal').value === '150000' && q('#chapterMemo').value === '未公开提要' && q('[data-field=outline]').value === '大纲', '导入书稿、署名、素材与目标');
   await load(newUrl);
   check(q('#text').selectionDirection === 'backward' && q('#text').selectionEnd === manuscript.length, '恢复导入的选区');
   click('#saved');
@@ -267,6 +269,91 @@ async function exercise() {
   check(q('#text').value === '第一条灵感', '回到灵感时恢复原文');
   await load('/studio.html?kind=note');
   check(!q('#text').value, '仍可另写一条灵感');
+  await until(() => q('#ideaList a'), '空白笔记旁显示旧笔记');
+  check(q('#deskName').textContent === '灵感笔记' && q('#chapter').hidden && q('#makeBook').disabled, '空白笔记有独立编辑界面');
+  const amount = metadata('writer').length;
+  click('#categories button:nth-child(3)');
+  await wait(300);
+  check(metadata('writer').length === amount, '只选分类不产生空笔记');
+  type('#text', '雨后车站 <i>末班车</i>');
+  click('#nextIdea');
+  await until(() => !q('#text').value && doc().querySelectorAll('#ideaList a').length === 2, '快捷连记前写入上一则笔记');
+  check(!JSON.stringify(metadata('writer')).includes('末班车') && !q('#ideaList i'), '无题笔记仅在当前页面显示正文预览，按文字渲染');
+  type('#ideaSearch', '末班车');
+  check(doc().querySelectorAll('#ideaList a').length === 1, '正文检索');
+  const station = q('#ideaList a').href;
+  const filter = value => {
+    q('#ideaFilter').value = value;
+    q('#ideaFilter').dispatchEvent(new Event('change'));
+  };
+  filter('人物');
+  check(!q('#ideaList a') && q('#ideaList button'), '分类与搜索可以叠加');
+  click('#ideaList button');
+  check(doc().querySelectorAll('#ideaList a').length === 2, '重置筛选');
+  await load(station);
+  check(q('#categories [aria-pressed=true]').textContent === '场景', '重新进入保留分类');
+  type('#title','站台');
+  type('#text','雨后的车站');
+  click('#makeBook');
+  await until(() => q('#deskName')?.textContent === '独自写作' && !q('#studio').hidden, '另存小说');
+  check(q('#title').value === '站台' && q('#text').value === '雨后的车站' && doc().location.href !== station &&
+    !q('#startRelay').hidden, '小说和笔记使用独立 ID');
+  const novel = doc().location.href;
+  type('#chapter','月台');
+  type('#chapterMemo','下次从站长的视角写');
+  type('#goal','10');
+  check(q('#goalProgress').value === 5 && q('#goalText').textContent.includes('5'), '备忘不计入目标');
+  click('#newChapter');
+  check(q('#text').readOnly && q('#newChapter').disabled, '检查点写入期间保护旧章');
+  click('#newChapter');
+  await until(() => q('#chapterList').children.length === 2 && !q('#text').readOnly, '侧栏新章节');
+  check(!q('#text').value && !q('#chapterMemo').value, '每章备忘独立');
+  type('#text','灯光熄灭');
+  type('#chapterMemo','还剩最后一班车');
+  click('#chapterList button:first-child');
+  check(q('#chapterMemo').value.includes('站长') && q('#text').value === '雨后的车站', '切章恢复各自正文与备忘');
+  await saved();
+  await load(novel);
+  check(q('#chapterMemo').value.includes('站长') && doc().documentElement.scrollWidth <= 1280, '刷新后本章仍可继续');
+  q('#text').setSelectionRange(1,3);
+  click('#showIdeas');
+  await until(() => q('#ideaList button')?.textContent.includes('站台'), '在稿件中找笔记');
+  click('#quickIdea');
+  check(q('#quickText').value === '后的', '选区直接摘为一条灵感');
+  type('#quickText','夜色');
+  click('#saveQuick');
+  await until(() => q('#ideaList button')?.textContent.includes('夜色'), '不中断正文即可记录新灵感');
+  check(q('#text').value === '雨后的车站', '随手记不改动当前正文');
+  click('#ideaList button');
+  click('#putText');
+  await until(() => q('#text').value === '雨后的夜色车站', '有选区时在选区后插入，保留原文');
+  await saved();
+  click('#ideaList button');
+  click('#putMaterial');
+  await until(() => q('[data-field=notes]').value === '夜色', '灵感收进当前稿的素材');
+  await saved();
+  click('#saved');
+  await until(() => q('#history').textContent.includes('插入灵感前') && q('#history').textContent.includes('收进素材前'), '两次摘用前均可还原');
+  click('#close');
+  await load(station);
+  check(q('#text').value === '雨后的车站' && q('#title').value === '站台', '改写小说不动原笔记');
+  frame.width = '320';
+  await until(() => q('#mobileNotes').offsetWidth > 0, '窄屏笔记入口');
+  click('#mobileNotes');
+  await until(() => q('#compactShelf #ideaList a'), '窄屏共用笔记列表');
+  check(q('#drawer').scrollWidth <= 320 && doc().documentElement.scrollWidth <= 320, '笔记不横向溢出');
+  click('#close');
+  await load(novel);
+  click('#mobileChapters');
+  await until(() => q('#compactShelf #chapterList button'), '窄屏章节目录');
+  click('#chapterList button:last-child');
+  check(!q('#drawer').open && q('#chapterMemo').value === '还剩最后一班车' && q('#text').value === '灯光熄灭', '手机切章后直接回正文');
+  await saved();
+  await relog('guest');
+  await load('/studio.html?kind=note');
+  click('#mobileNotes');
+  await until(() => q('#ideaList').textContent.includes('还没有灵感笔记'), '访客不能检索账号笔记');
+  check(!q('#ideaList a'), '访客不展示作者正文预览');
 }
 
 async function main() {
@@ -308,7 +395,7 @@ async function main() {
     const result = await Promise.race([done, timeout, exited.then(() => { throw Error('Chrome 提前退出'); })]);
     if (!result.ok) throw Error(result.error);
     if (writes.length) throw Error('意外的稿件网络请求 ' + writes.join(', '));
-    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, kind resume, relay copy, search, backup round trip, history, offline, account isolation)');
+    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, chapter memos, note capture and reuse, kind resume, relay copy, search, backup round trip, history, offline, account isolation)');
   } finally {
     clearTimeout(timer);
     if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }

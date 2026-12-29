@@ -10,6 +10,7 @@
   const fields = Array.from(document.querySelectorAll('[data-field]'));
   const kinds = { note: '灵感', journal: '日记', book: '稿件' };
   const panels = {
+    compactShelf: '写作工具',
     library: '本机稿件', chapters: '章节', materials: '素材', history: '版本记录', relay: '发起接力',
     review: '查看旧稿', omit: '移除当前章', options: '排版与导出', trash: '删除稿件', importReview: '导入稿件',
   };
@@ -136,6 +137,7 @@
     $('startRelay').hidden = book.kind !== 'book' || !active().words;
     $('words').textContent = words.toLocaleString('zh-CN') +
       (book.goal > 0 ? ' / ' + book.goal.toLocaleString('zh-CN') : '') + ' 字';
+    updateDeskStats(words);
   }
   async function save(label = '') {
     clearTimeout(saveTimer);
@@ -156,6 +158,10 @@
         if (!pending) clearRescue();
         local(lastKey(), saved.id);
         await loadDirectory();
+        if (saved.kind === 'note' && notes.get(saved.id)?.updatedAt !== saved.updatedAt) {
+          notes.set(saved.id, saved);
+          showNotes();
+        }
       } catch (error) {
         pending = true;
         warn(error);
@@ -191,18 +197,23 @@
   }
   function renderPage() {
     const page = active();
-    $('chapter').hidden = book.pages.length === 1 && !page.title && !page.heading;
+    $('chapter').hidden = book.kind !== 'book' && book.pages.length === 1 && !page.title && !page.heading;
     $('chapter').placeholder = '第 ' + (book.active + 1) + ' 章';
     $('chapter').value = page.title;
-    text.placeholder = { book: '写下第一句…', note: '刚刚想到…', journal: '今天，' }[book.kind];
+    text.placeholder = { book: '写下第一句…', note: prompts[categoryOf(book)], journal: '今天，' }[book.kind];
     text.value = page.text;
     text.setSelectionRange(page.start ?? page.text.length, page.end ?? page.text.length, page.direction || 'none');
     text.scrollTop = page.scroll || 0;
+    if (book.kind === 'book') {
+      $('chapterMemo').value = page.memo || '';
+      renderContents();
+    }
     updateCount();
   }
   function render() {
+    setupDesk();
     $('title').value = book.title;
-    $('title').placeholder = { book: '无题', note: '一则灵感', journal: new Date().toLocaleDateString('zh-CN') }[book.kind];
+    $('title').placeholder = { book: '书名', note: '标题可以稍后再想', journal: new Date().toLocaleDateString('zh-CN') }[book.kind];
     $('author').value = book.author;
     $('goal').value = book.goal || '';
     for (const field of fields) field.value = book.materials[field.dataset.field] || '';
@@ -224,6 +235,7 @@
       else if (key === 'goal') book.goal = Math.max(0, Math.min(99999999, Math.floor(Number($('goal').value) || 0)));
       else book[key] = $(key).value;
       edit();
+      if (key === 'chapter') revealChapter();
     };
   }
   for (const input of fields) {
@@ -236,12 +248,352 @@
     }
   };
 
+  // The rail shares the editor's draft, save queue and owner-scoped database.
+  // Note excerpts live in memory only. Never copy a first line into the localStorage index.
+  const notes = new Map();
+  const prompts = {
+    随记: '记下一句话、一个念头，或一个还没有结局的开头…',
+    人物: '他最想得到什么？又有什么不肯告诉别人？',
+    场景: '先写下这个地方的一种声音或气味…',
+    对白: '「你怎么知道我今天会回来？」',
+    情节: '原本会发生什么？哪件小事改变了它？',
+  };
+  const categoryOf = note => archive.categories.includes(note.category) ? note.category : '随记';
+  const formatDate = new Intl.DateTimeFormat('zh-CN', { month:'long', day:'numeric' });
+  const clockTime = new Intl.DateTimeFormat('zh-CN', { hour:'2-digit', minute:'2-digit', hourCycle:'h23' });
+  function noteDate(ms) {
+    const day = new Date(ms), today = new Date();
+    if (day.toDateString() === today.toDateString()) return '今天 ' + clockTime.format(day);
+    return day.getFullYear() === today.getFullYear() ? formatDate.format(day) : day.toLocaleDateString('zh-CN');
+  }
+  const isHere = () => !$('studio').hidden && owner === site.currentAccount();
+  let noteLoad = 0, messageTimer, previewNote, quickDirty = false, finishing = false;
+  function message(value) {
+    clearTimeout(messageTimer);
+    $('deskMessage').hidden = false;
+    $('deskMessage').textContent = value;
+    messageTimer = setTimeout(() => { $('deskMessage').hidden = true; }, 3800);
+  }
+  function ideaError(value = '') {
+    $('ideaError').textContent = value;
+    $('ideaError').hidden = !value;
+  }
+  function updateDeskStats(words) {
+    const chapter = active();
+    if (book.kind === 'note') {
+      $('makeBook').disabled = !words;
+      $('nextIdea').disabled = !(words || book.title.trim());
+      $('noteTime').textContent = formatDate.format(book.updatedAt || Date.now()) + (book.updatedAt ? ' · 编辑中' : ' · 新笔记');
+      return;
+    }
+    if (book.kind !== 'book') return;
+    const item = $('chapterList').children[book.active];
+    if (item) {
+      item.querySelector('strong').textContent = chapterName(chapter, book.active);
+      item.querySelector('small').textContent = chapter.words.toLocaleString('zh-CN') + ' 字';
+    }
+    $('chapterStats').textContent = (chapter.volume ? '本卷 ' : '本章 ') + chapter.words.toLocaleString('zh-CN') + ' 字';
+    const bar = $('goalProgress');
+    bar.hidden = !book.goal;
+    if (book.goal) {
+      bar.max = book.goal;
+      bar.value = Math.min(words, book.goal);
+    }
+    $('goalText').textContent = !book.goal ? '设置字数目标' : words >= book.goal ? '已达目标' :
+      '还差 ' + (book.goal - words).toLocaleString('zh-CN') + ' 字';
+  }
+  $('goalControl').onclick = () => {
+    openPanel('options');
+    $('goal').focus();
+    $('goal').select();
+  };
+  function addLine(parent, tag, value) {
+    const child = document.createElement(tag);
+    child.textContent = value;
+    parent.append(child);
+    return child;
+  }
+  function renderContents() {
+    const list = $('chapterList');
+    const previous = list.scrollTop;
+    const volumes = book.pages.filter(page => page.volume).length;
+    $('chapterCount').textContent = volumes ? volumes + ' 卷 · ' + (book.pages.length - volumes) + ' 章' : '共 ' + book.pages.length + ' 章';
+    list.replaceChildren();
+    book.pages.forEach((page, index) => {
+      const btn = document.createElement('button');
+      if (index === book.active) btn.setAttribute('aria-current', 'true');
+      addLine(btn, 'span', page.volume ? '卷' : String(index + 1).padStart(2, '0'));
+      addLine(btn, 'strong', chapterName(page, index));
+      addLine(btn, 'small', page.words.toLocaleString('zh-CN') + ' 字');
+      btn.onclick = () => {
+        if (book.active !== index) {
+          position();
+          book.active = index;
+          pending = true;
+          renderPage();
+          save();
+        }
+        if (drawer.open) drawer.close();
+        text.focus({ preventScroll: true });
+      };
+      list.append(btn);
+    });
+    list.scrollTop = previous;
+    revealChapter();
+  }
+  function revealChapter() {
+    if (book?.kind !== 'book') return;
+    const list = $('chapterList'), row = list.children[book.active];
+    if (!row || !list.clientHeight) return;
+    const box = list.getBoundingClientRect(), rect = row.getBoundingClientRect();
+    if (rect.top < box.top) list.scrollTop += rect.top - box.top;
+    else if (rect.bottom > box.bottom) list.scrollTop += rect.bottom - box.bottom;
+  }
+  if (typeof ResizeObserver === 'function') new ResizeObserver(revealChapter).observe($('chapterList'));
+  $('chapterMemo').oninput = () => {
+    active().memo = $('chapterMemo').value;
+    edit();
+  };
+  $('newChapter').onclick = () => appendSection(false, true);
+  function showIdeaPane(id) {
+    for (const pane of ['ideaLibrary', 'ideaPreview', 'quickCapture']) $(pane).hidden = pane !== id;
+    ideaError();
+    if (id !== 'ideaPreview') previewNote = null;
+  }
+  function showRail(ideas, mobile = false) {
+    $('showIdeas').setAttribute('aria-pressed', String(ideas));
+    $('showContents').setAttribute('aria-pressed', String(!ideas));
+    $('contents').hidden = ideas;
+    $('ideas').hidden = !ideas;
+    if (mobile) {
+      panels.compactShelf = book.kind === 'note' ? '灵感笔记' : '写作工具';
+      openPanel('compactShelf');
+    }
+    if (ideas) {
+      showIdeaPane('ideaLibrary');
+      loadNotes();
+    } else revealChapter();
+  }
+  function restoreRail() {
+    if ($('compactShelf').contains($('deskRail'))) $('workArea').prepend($('deskRail'));
+  }
+  $('mobileNotes').onclick = $('mobileIdeas').onclick = () => showRail(true, true);
+  $('mobileChapters').onclick = () => showRail(false, true);
+  $('showIdeas').onclick = () => showRail(true);
+  $('showContents').onclick = () => showRail(false);
+  for (const back of document.querySelectorAll('.return-list')) back.onclick = () => showIdeaPane('ideaLibrary');
+
+  function updateCategory() {
+    for (const button of $('categories').children) {
+      button.setAttribute('aria-pressed', String(button.textContent === categoryOf(book)));
+    }
+    text.placeholder = prompts[categoryOf(book)];
+  }
+  for (const label of archive.categories) {
+    $('ideaFilter').add(new Option(label, label));
+    const chip = addLine($('categories'), 'button', label);
+    chip.onclick = () => {
+      if (categoryOf(book) !== label) {
+        book.category = label;
+        if (book.updatedAt) edit();
+        updateCategory();
+      }
+      text.focus({ preventScroll: true });
+    };
+  }
+  function setupDesk() {
+    document.documentElement.dataset.kind = book.kind;
+    const name = {book:'独自写作', note:'灵感笔记', journal:'本机日记'}[book.kind];
+    document.title = name + ' · 流浪小说';
+    $('deskName').textContent = name;
+    $('legacyChapters').hidden = book.kind === 'book' || (book.kind === 'note' && book.pages.length === 1);
+    $('openMaterials').hidden = book.kind === 'note';
+    $('deskRail').hidden = book.kind === 'journal';
+    if (owner !== 'guest') $('privacy').textContent = book.kind === 'note' ? '本机笔记' : '本机私稿';
+    $('title').setAttribute('aria-label', book.kind === 'note' ? '笔记标题' : '稿件标题');
+    if (book.kind === 'note') updateCategory();
+    showRail(book.kind === 'note');
+  }
+
+  async function loadNotes() {
+    const token = ++noteLoad;
+    if (!database) return ideaError('暂时无法读取本机笔记。');
+    try {
+      await loadDirectory();
+      if (token !== noteLoad || !isHere()) return;
+      const ids = directory.filter(item => item.kind === 'note').map(item => item.id);
+      // One read transaction, scoped to this owner's notes. Never scan novel bodies.
+      const works = database.transaction('works').objectStore('works');
+      const drafts = await Promise.all(ids.map(id => new Promise((resolve, reject) => {
+        const request = works.get([owner, id]);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      })));
+      if (token !== noteLoad || !isHere()) return;
+      notes.clear();
+      for (const draft of drafts) if (draft?.kind === 'note') notes.set(draft.id, draft);
+      showNotes();
+    } catch {
+      if (token === noteLoad) ideaError('暂时无法读取笔记，请重新打开。');
+    }
+  }
+  function noteText(note) {
+    return note.pages.map(page => [page.title, page.text].filter(Boolean).join('\n')).join('\n\n');
+  }
+  function showNotes() {
+    const list = $('ideaList');
+    const scroll = list.scrollTop;
+    const query = $('ideaSearch').value.trim().toLowerCase(), category = $('ideaFilter').value;
+    const matches = Array.from(notes.values()).filter(note => {
+      if (category && categoryOf(note) !== category) return false;
+      return !query || note.title.toLowerCase().includes(query) ||
+        note.pages.some(p => p.text.toLowerCase().includes(query) || p.title.toLowerCase().includes(query));
+    }).sort((a, b) => b.updatedAt - a.updatedAt);
+    $('ideaCount').textContent = (category || query ? '找到 ' : '共 ') + matches.length + ' 条';
+    list.replaceChildren();
+    if (!matches.length) {
+      if (query || category) {
+        addLine(list, 'p', '没有匹配的笔记。');
+        addLine(list, 'button', '清空筛选').onclick = () => {
+          $('ideaSearch').value = $('ideaFilter').value = '';
+          showNotes();
+        };
+      } else {
+        addLine(list, 'h3', '还没有灵感笔记');
+        addLine(list, 'p', book.kind === 'book' ? '点「记一条」随手记下想法。选中正文，还能把这段话摘出来。' :
+          '写下的片段会按时间留在这里。在「独自写作」里，也能随时翻看和使用。');
+      }
+      return;
+    }
+    for (const note of matches) {
+      const reading = book.kind === 'note';
+      const item = document.createElement(reading ? 'a' : 'button');
+      if (reading) item.href = workUrl(note.id);
+      if (book.id === note.id) item.setAttribute('aria-current', 'true');
+      const excerpt = note.pages.find(page => page.words)?.text.trim() || '';
+      const title = note.title.trim();
+      addLine(item, 'small', categoryOf(note) + '　' + noteDate(note.updatedAt));
+      addLine(item, 'strong', title || excerpt.slice(0, 96) || '无题');
+      if (title && excerpt) addLine(item, 'span', excerpt.slice(0, 120));
+      if (!reading) item.onclick = () => {
+        showIdeaPane('ideaPreview');
+        previewNote = note;
+        $('ideaPreview').querySelector('h3').textContent = title || categoryOf(note);
+        $('ideaPreview').querySelector('pre').textContent = noteText(note);
+        $('putText').disabled = !note.pages.some(page => page.words);
+      };
+      list.append(item);
+    }
+    list.scrollTop = scroll;
+  }
+  $('ideaFilter').onchange = $('ideaSearch').oninput = () => {
+    $('ideaList').scrollTop = 0;
+    showNotes();
+  };
+
+  // New work IDs keep the source and its revision history independent.
+  function makeNote(value) {
+    const draft = blank('note');
+    draft.updatedAt = Date.now();
+    draft.pages[0].text = value;
+    draft.pages[0].words = count(value);
+    return draft;
+  }
+  $('quickIdea').onclick = () => {
+    showIdeaPane('quickCapture');
+    if (!quickDirty) $('quickText').value = text.value.slice(text.selectionStart, text.selectionEnd);
+    $('quickText').focus();
+  };
+  $('quickText').oninput = () => {
+    quickDirty = Boolean($('quickText').value.trim());
+    $('quickIdea').textContent = quickDirty ? '继续记录' : '＋ 记一条';
+  };
+  $('saveQuick').onclick = async () => {
+    const field = $('quickText');
+    if (!field.value.trim()) return ideaError('先写下一句。');
+    $('saveQuick').disabled = field.readOnly = true;
+    try {
+      if (!await save() || !isHere()) return ideaError('请先完成当前稿件的保存。');
+      const note = makeNote(field.value);
+      await commit(note, '初稿');
+      if (!isHere()) return;
+      field.value = '';
+      field.oninput();
+      $('ideaSearch').value = $('ideaFilter').value = '';
+      showIdeaPane('ideaLibrary');
+      await loadNotes();
+      message('已存入灵感笔记');
+    } catch { ideaError('未能保存，请保留文字后重试。'); }
+    finally { $('saveQuick').disabled = field.readOnly = false; }
+  };
+  async function useIdea(asMaterial) {
+    const note = previewNote, chapter = active();
+    if (!note || !isHere()) return;
+    const offset = text.selectionEnd;
+    $('putText').disabled = $('putMaterial').disabled = true;
+    try {
+      const label = asMaterial ? '收进素材前' : '插入灵感前';
+      if (!await save(label)) return ideaError('请先完成当前稿件的保存。');
+      if (!isHere() || note !== previewNote || chapter !== active() || $('ideas').hidden) return;
+      const value = noteText(note);
+      if (asMaterial) {
+        const field = fields.find(input => input.dataset.field === 'notes');
+        field.value = [field.value, [note.title, value].filter(Boolean).join('\n')].filter(Boolean).join('\n\n');
+        field.dispatchEvent(new Event('input'));
+      } else {
+        // Even when a passage is selected, insert after it without replacing any text.
+        text.setRangeText(value, offset, offset, 'end');
+        text.dispatchEvent(new Event('input'));
+        revealSelection();
+      }
+      if (drawer.open) drawer.close();
+      showIdeaPane('ideaLibrary');
+      text.focus({ preventScroll: true });
+      if (await save()) message(asMaterial ? '已收进「素材 · 灵感与摘记」' : '已插入正文，原笔记保留');
+    } finally {
+      $('putText').disabled = Boolean(previewNote && !previewNote.pages.some(page => page.words));
+      $('putMaterial').disabled = false;
+    }
+  }
+  $('putText').onclick = () => useIdea(false);
+  $('putMaterial').onclick = () => useIdea(true);
+  async function finishNote(asBook) {
+    if (book.kind !== 'note' || finishing || !isHere()) return;
+    finishing = true;
+    const source = book;
+    $('nextIdea').disabled = $('makeBook').disabled = true;
+    try {
+      if (!await save() || source !== book || !isHere()) return;
+      if (asBook) {
+        const copy = { ...blank('book'), title: book.title, author: book.author,
+          pages: structuredClone(book.pages), materials: structuredClone(book.materials),
+          active: book.active, updatedAt: Date.now() };
+        const page = copy.pages[copy.active];
+        page.start = page.end = page.text.length;
+        await commit(copy, '由灵感写成');
+        if (source !== book || !isHere() || !await save()) return;
+        location.assign(workUrl(copy.id));
+      } else {
+        book = blank('note');
+        history.replaceState(null, '', './studio.html?kind=note');
+        $('ideaFilter').value = $('ideaSearch').value = '';
+        render();
+        text.focus({ preventScroll: true });
+        message('已保存，可以记下一条了');
+      }
+    } catch { message('新稿创建失败，原笔记仍在。'); }
+    finally { finishing = false; updateCount(); }
+  }
+  $('nextIdea').onclick = () => finishNote(false);
+  $('makeBook').onclick = () => finishNote(true);
+
   function chapterName(page, i) { return page.title.trim() || '第 ' + (i + 1) + ' 章'; }
   function content(draft, withNotes) {
     const parts = [draft.title.trim(), draft.author.trim()];
     draft.pages.forEach((page, i) => {
       if (draft.pages.length > 1 || page.title) parts.push(chapterName(page, i));
       parts.push(page.text);
+      if (withNotes && page.memo) parts.push('【本章停笔备忘】\n' + page.memo);
     });
     if (withNotes) for (const input of fields) {
       const value = draft.materials[input.dataset.field];
@@ -523,13 +875,25 @@
       $('chapters').querySelector('.row button')?.click();
     }
   };
-  async function appendSection(volume) {
-    if (!await save('分章前') || !drawer.open || $('chapters').hidden) return;
+  async function appendSection(volume, fromRail = false) {
+    const controls = [$('newChapter'), $('add'), $('addVolume')];
+    if ($('newChapter').disabled) return;
+    const source = book;
+    // Keep the outgoing chapter read-only until its checkpoint has committed.
+    for (const button of controls) button.disabled = true;
+    $('chapter').readOnly = text.readOnly = $('chapterMemo').readOnly = true;
+    try {
+      if (!await save('分章前') || source !== book || !isHere() ||
+          (fromRail ? book.kind !== 'book' : !visible('chapters'))) return;
+    } finally {
+      for (const button of controls) button.disabled = false;
+      $('chapter').readOnly = text.readOnly = $('chapterMemo').readOnly = false;
+    }
     const n = book.pages.filter(p => p.volume).length + 1;
     book.pages.push({ title: volume ? '第 ' + n + ' 卷' : '', heading: true, volume, text: '', words: 0 });
     book.active = book.pages.length - 1;
     edit();
-    drawer.close();
+    if (drawer.open) drawer.close();
     renderPage();
     $('chapter').focus();
     $('chapter').select();
@@ -598,7 +962,7 @@
         clearRescue();
         await loadDirectory();
         local(lastKey(), '');
-        location.replace('./studio.html?new=1');
+        location.replace(book.kind === 'note' ? './studio.html?kind=note' : './studio.html?new=1');
       }
     } catch (e) { warn(e); }
     $('discard').disabled = false;
@@ -647,6 +1011,8 @@
   };
 
   async function openPanel(id) {
+    if (id === 'compactShelf') $('compactShelf').append($('deskRail'));
+    else restoreRail();
     $('panelTitle').textContent = panels[id];
     for (const section of drawer.querySelectorAll('section')) section.hidden = section.id !== id;
     if (!drawer.open) drawer.showModal();
@@ -680,6 +1046,7 @@
   });
   drawer.onclick = e => { if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close(); };
   drawer.onclose = () => {
+    restoreRail();
     clearImport();
     $('chapterQuery').value = '';
     $('chapters').querySelector('.rows').replaceChildren();
@@ -714,6 +1081,9 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       if (book.updatedAt) save('手动保存');
+    } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && book.kind === 'note' && !drawer.open) {
+      e.preventDefault();
+      $('nextIdea').click();
     } else if (e.key === 'Escape' && !drawer.open && document.documentElement.dataset.wfFocus === 'true') focusMode();
   });
 
@@ -849,7 +1219,7 @@
     } else if (book && navigator.onLine) checkAccount(true);
   });
   addEventListener('beforeunload', e => {
-    if (blocked && pending) { e.preventDefault(); e.returnValue = ''; }
+    if ((blocked && pending) || quickDirty) { e.preventDefault(); e.returnValue = ''; }
   });
   addEventListener('pagehide', () => {
     position();

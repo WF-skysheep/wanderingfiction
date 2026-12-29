@@ -1416,7 +1416,7 @@ async function exercise(today, admin) {
     '流浪小说独立四区，创作和生活各三个入口');
   check(routes.map(a => a.getAttribute('href').slice(2)).join('|') === [
     'wf.html', 'wf.html?login=1#plaza', 'wf.html?login=1#activity', 'wf.html?login=1#works',
-    'studio.html?resume=book', 'wf.html?next=practice.html%23write', 'studio.html?resume=note',
+    'studio.html?resume=book', 'wf.html?next=practice.html%23write', 'studio.html?kind=note',
     'wf.html?next=life.html%23day', 'wf.html?next=journal.html', 'things.html',
   ].join('|'), '四分区和两主题均直达或保留登录目标');
   const homeLinks = [...doc().querySelectorAll('a[href]')].filter(a => a.offsetHeight).map(a => a.href);

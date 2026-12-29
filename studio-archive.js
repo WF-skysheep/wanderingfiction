@@ -5,6 +5,7 @@
   const format = 'WanderingFiction/1';
   const maxBytes = 64 * 1024 * 1024;
   const supported = ['book', 'journal', 'note'];
+  const categories = Object.freeze(['随记', '人物', '场景', '对白', '情节']);
   const notes = ['outline', 'people', 'places', 'timeline', 'notes'];
   const invalid = () => { throw Error('这份备份不完整或格式不支持，原稿没有改动。'); };
   // Count code points without allocating a large array for each long chapter.
@@ -33,6 +34,7 @@
       if (end < start) invalid();
       return {
         title: string(page.title, 160), text, start, end,
+        ...(draft.kind === 'book' && page.memo !== undefined ? { memo: string(page.memo, 600) } : {}),
         direction: page.direction === 'backward' ? 'backward' : 'forward',
         scroll: Number.isFinite(page.scroll) ? Math.max(0, page.scroll) : 0,
         heading: page.heading === true, volume: page.volume === true,
@@ -41,6 +43,7 @@
     });
     return {
       kind: draft.kind, title: string(draft.title, 180), author: string(draft.author, 80),
+      ...(draft.kind === 'note' && categories.includes(draft.category) ? { category: draft.category } : {}),
       goal: integer(draft.goal, 99999999), active: integer(draft.active, pages.length - 1),
       pages, materials,
     };
@@ -81,5 +84,5 @@
     if (copy?.format !== format) invalid();
     return { draft: pick(copy.draft, true), versions: snapshots(copy.versions, true) };
   }
-  window.WF_STUDIO_ARCHIVE = Object.freeze({ backup, unpack, count });
+  window.WF_STUDIO_ARCHIVE = Object.freeze({ backup, unpack, count, categories });
 })();

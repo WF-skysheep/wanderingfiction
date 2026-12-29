@@ -128,6 +128,16 @@ test('网站助手区分公开阅读和仅存本机的私人写作', async () =>
   assert.match(await ask('如何退出专注模式？'), /正文颜色.*页边标记.*退出专注/);
 });
 
+test('独自写作与灵感笔记分工，写成新稿和插入已有稿都保留原笔记', async () => {
+  for (const text of [CORE_GUIDE, await ask('独自写作在哪里？'), await ask('停笔备忘怎么用？')]) {
+    assert.match(text, /本章停笔备忘.*不计入字数.*设置字数目标/);
+  }
+  for (const text of [CORE_GUIDE, await ask('灵感笔记在哪？'), await ask('昨天的笔记怎么继续写？'), await ask('怎么写成新稿？')]) {
+    assert.match(text, /标题可留空.*随记.*当前浏览器.*全部笔记.*标题或正文.*写成新稿.*原笔记保留/);
+  }
+  assert.match(await ask('灵感笔记如何插入正文？'), /独自写作.*记一条.*插入正文.*收进素材.*选区后.*原笔记保留/);
+});
+
 test('书房的在写汇集本机私稿与账号稿，不改变存储范围', async () => {
   for (const text of [CORE_GUIDE, await ask('书房在哪里？')]) {
     assert.match(text, /顶栏「书房」.*默认打开「在写」.*「读过」「收藏」.*「档案」.*「全部私稿」.*登录后.*「练笔档案」「无用之物草稿」「无用之物发表记录」/);
