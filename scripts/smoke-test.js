@@ -276,6 +276,36 @@ async function main() {
   }
   legacyTradeDb.close();
 
+  // Rehearse an old snapshot, including a failed delete and a same-title survivor.
+  const retiredDb = openDatabase(path.join(tmpDir, 'wf-retired-projects.db'));
+  retiredDb.exec(fs.readFileSync(path.join(siteRoot, 'aliyun-backend/migrations/001_init.sql'), 'utf8'));
+  retiredDb.pragma('secure_delete = FAST');
+  retiredDb.exec("INSERT INTO users(id,username,password_hash,created_at) VALUES('owner','owner','test','test')");
+  for (const id of ['09e16803-fa1e-448c-ac2d-864bbed45a4d', '99c64e34-d9b5-479b-9ac6-8dba2479a3d7', 'keep']) {
+    retiredDb.prepare("INSERT INTO projects(id,name,is_pinned,created_at,updated_at) VALUES(?, '同名', 1, 'test', 'test')").run(id);
+    retiredDb.prepare('INSERT INTO project_lobby_exclusions(project_id) VALUES(?)').run(id);
+    retiredDb.prepare("INSERT INTO continuations(id,project_id,content,seq,created_at) VALUES(?,?,?,1,'test')").run('line-' + id, id, id);
+    retiredDb.prepare("INSERT INTO messages(id,project_id,user_id,content,created_at) VALUES(?,?,'owner','test','test')").run(id, id);
+    retiredDb.prepare("INSERT INTO audit_logs(id,target_id,target_type,action,created_at) VALUES(?,?,'project','pin_project','test')").run(id, id);
+  }
+  retiredDb.exec("CREATE TRIGGER stop_purge BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT,'stop purge'); END");
+  assert.throws(() => runMigrations(retiredDb), /stop purge/);
+  assert.equal(retiredDb.pragma('secure_delete', { simple: true }), 2);
+  for (const table of ['messages', 'audit_logs', 'projects', 'continuations', 'project_lobby_exclusions']) {
+    assert.equal(retiredDb.prepare('SELECT COUNT(*) FROM ' + table).pluck().get(), 3);
+  }
+  retiredDb.exec('DROP TRIGGER stop_purge');
+  for (let pass = 0; pass < 2; pass++) {
+    runMigrations(retiredDb);
+    for (const [table, key] of Object.entries({ projects:'id', continuations:'project_id',
+      project_lobby_exclusions:'project_id', messages:'project_id', audit_logs:'target_id' })) {
+      assert.deepEqual(retiredDb.prepare('SELECT ' + key + ' FROM ' + table).pluck().all(), ['keep']);
+    }
+    assert.equal(retiredDb.pragma('secure_delete', { simple: true }), 2);
+    assert.deepEqual(retiredDb.pragma('foreign_key_check'), []);
+  }
+  retiredDb.close();
+
   const legacyOutlineDb = openDatabase(path.join(tmpDir, 'wf-legacy-outline.db'));
   legacyOutlineDb.exec(`
     CREATE TABLE users (

@@ -91,6 +91,7 @@ function runMigrations(db) {
     markMigration(db, key);
   }).immediate();
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '010_support.sql'), 'utf8'));
+  runSecureMigration(db, '011_purge_retired_projects.sql', 'purge-retired-projects-v1');
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`
@@ -104,11 +105,20 @@ function runMigrations(db) {
 function dropRetiredTradeTables(db) {
   // Restoring an older database can bring back the simulator's private tables.
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name GLOB 'trade_*'").get()) return;
-  const sql = fs.readFileSync(path.join(__dirname, 'migrations', '003_retire_trade.sql'), 'utf8');
+  runSecureMigration(db, '003_retire_trade.sql');
+}
+
+function runSecureMigration(db, filename, key) {
+  if (key && hasMigration(db, key)) return;
+  const sql = fs.readFileSync(path.join(__dirname, 'migrations', filename), 'utf8');
   const previous = db.pragma('secure_delete', { simple: true });
   try {
     db.pragma('secure_delete = ON');
-    db.transaction(() => db.exec(sql)).immediate();
+    db.transaction(() => {
+      if (key && hasMigration(db, key)) return;
+      db.exec(sql);
+      if (key) markMigration(db, key);
+    }).immediate();
   } finally {
     db.pragma(`secure_delete = ${previous === 2 ? 'FAST' : previous}`);
   }

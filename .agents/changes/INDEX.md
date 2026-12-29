@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-29 20:39 | `db` | `committed-local` | 按指定作品 ID 彻底清除原文和关联历史，旧库恢复时不再重新出现 | [2026-12-29-2039-purge-two-retired-projects.md](./2026-12-29-2039-purge-two-retired-projects.md) |
 | 2026-12-29 20:27 | `fullstack` | `deployed-aliyun` | 从作品大厅移除使用教程和交流讨论区，保留原文、直链和个人阅读进度 | [2026-12-29-2027-wf-unlist-two-lobby-posts.md](./2026-12-29-2027-wf-unlist-two-lobby-posts.md) |
 | 2026-12-29 01:01 | `deploy` | `deployed-aliyun` | 流浪小说四分区、两主题和独立书房正式上线 | [2026-12-29-0101-wf-novel-first-live.md](./2026-12-29-0101-wf-novel-first-live.md) |
 | 2026-12-29 00:41 | `fullstack` | `committed-local` | 合并流浪小说四分区版到 main 并接入静态主页、书房和统一作品大厅 | [2026-12-29-0041-wf-novel-first-main.md](./2026-12-29-0041-wf-novel-first-main.md) |
