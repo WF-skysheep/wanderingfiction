@@ -10,16 +10,17 @@
   <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=6">
-  <link rel="stylesheet" href="./studio.css?v=4">
+  <link rel="stylesheet" href="./studio.css?v=5">
   <script src="./site-config.js?v=comma2"></script>
-  <script defer src="./studio-archive.js?v=2"></script>
-  <script defer src="./studio.js?v=5"></script>
+  <script defer src="./studio-archive.js?v=3"></script>
+  <script defer src="./studio-sync.js?v=1"></script>
+  <script defer src="./studio.js?v=6"></script>
 </head>
 <body data-wf-page="studio">
   <section id="gate" aria-live="polite">
     <p id="whoami">正在打开稿件…</p>
     <p><a href="./home.html">主页</a>　<a href="./study.html">书房</a></p>
-    <noscript>请启用 JavaScript 后打开本机稿件。</noscript>
+    <noscript>请启用 JavaScript 后打开稿件。</noscript>
   </section>
   <div id="studio" hidden>
     <header>
@@ -39,6 +40,10 @@
     </header>
     <section id="warning" role="alert" hidden>
       <span></span><button id="rescue">重试</button><button id="backup">导出备份</button>
+    </section>
+    <section id="syncWarning" role="status" hidden>
+      <span></span><button id="trySync" class="accent">重新同步</button>
+      <button id="keepCopy" class="accent" hidden>另存为副本</button>
     </section>
     <div id="workArea">
     <aside id="deskRail" aria-label="写作侧栏">
@@ -210,14 +215,19 @@
         <button id="exportAll">连同素材导出</button>
         <button id="exportArchive">完整备份</button>
       </div>
-      <p class="hint">完整备份包含素材、版本和停笔位置，可在「稿件」中导入。文件未加密，请妥善保存。</p>
+      <p class="hint">完整备份包含素材、本机版本和停笔位置，可在「稿件」中导入。文件未加密，请妥善保存。</p>
       <p id="archiveStatus" class="hint" role="status"></p>
       <h3 id="whose"></h3>
-      <p class="hint">稿件仅保存在这个浏览器，不上传、不发表。清理网站数据会丢失稿件，共享设备上的其他人也可能看到。请定期导出备份。</p>
+      <p id="scope" class="hint"></p>
+      <div class="actions">
+        <a class="accent" id="studioLogin" href="./wf.html?next=home.html%3Fdesk%3Ddrafts" hidden>登录后跨设备写作</a>
+        <button class="accent" id="enroll" hidden>存到账号</button>
+        <button class="accent" id="syncNow" hidden>立即同步</button>
+      </div>
       <button id="remove">删除这份稿件</button>
     </section>
     <section id="trash" hidden>
-      <p>删除后，正文、素材和全部版本都无法恢复。</p>
+      <p id="deleteScope"></p>
       <div class="actions">
         <button data-open="options">保留</button><button id="discard" class="accent">确认删除</button>
       </div>

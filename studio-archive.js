@@ -84,5 +84,6 @@
     if (copy?.format !== format) invalid();
     return { draft: pick(copy.draft, true), versions: snapshots(copy.versions, true) };
   }
-  window.WF_STUDIO_ARCHIVE = Object.freeze({ backup, unpack, count, categories });
+  if (typeof module === 'object' && module.exports) module.exports = { pick };
+  else window.WF_STUDIO_ARCHIVE = Object.freeze({ backup, unpack, pick, count, categories });
 })();

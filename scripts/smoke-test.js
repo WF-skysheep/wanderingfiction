@@ -100,7 +100,7 @@ async function main() {
   const hubHtml = fs.readFileSync(path.join(siteRoot, 'home.html'), 'utf8');
   const studyHtml = fs.readFileSync(path.join(siteRoot, 'study.html'), 'utf8');
   for (const html of [hubHtml, studyHtml]) {
-    assert.equal(html.split('./journey.js?v=5"').length, 2, '主页和书房使用相同版本的读写进度脚本');
+    assert.equal(html.split('./journey.js?v=6"').length, 2, '主页和书房使用相同版本的读写进度脚本');
     assert.ok(html.indexOf('./journey.js') < html.indexOf('./comma-shell.js') &&
       html.indexOf('./comma-shell.js') < html.indexOf('./site-notices.js'), '进度和书房先于会话核实加载');
     assert.doesNotMatch(html, /(?:hub\.(?:css|js)|class="way"|deskLinks|工具与账号|书房快捷入口)/);
@@ -199,7 +199,7 @@ async function main() {
     assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
     assert.equal(html.split('comma-shell.css?v=6"').length, 2, page + ' 公共字体版本一致');
     assert.equal(html.split('./docs/brand/marks/wf-comma.woff2?v=2"').length, 2, page + ' 预加载彩色逗号');
-    assert.equal(html.split('./comma-shell.js?v=14"').length, 2);
+    assert.equal(html.split('./comma-shell.js?v=15"').length, 2);
     assert.equal(html.split('journey.css?v=5"').length, 2, page + ' 统一导航样式缓存号');
     assert.equal(html.split('class="journey-nav"').length, 2, page + ' 只有一组全站导航');
     assert.match(html, /class="journey-nav"[^>]*>[\s\S]*?href="\.\/home\.html"[^>]*>主页<\/a>\s*<a href="\.\/study\.html"[^>]*>书房<\/a>\s*<\/nav>/);

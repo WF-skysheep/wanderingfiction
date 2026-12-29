@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-30 00:16 | `fullstack` | `committed-local` | 独自写作与灵感笔记按账号跨设备同步，支持本机旧稿转存和版本冲突保护 | [2026-12-30-0016-account-studio-sync.md](./2026-12-30-0016-account-studio-sync.md) |
 | 2026-12-29 23:36 | `fullstack` | `deployed-aliyun` | 独自写作增加章节侧栏和停笔备忘，灵感笔记支持分类连记、检索、摘用和另写新稿 | [2026-12-29-2336-studio-manuscript-notes.md](./2026-12-29-2336-studio-manuscript-notes.md) |
 | 2026-12-29 23:07 | `fullstack` | `deployed-aliyun` | 作品大厅改用原位滚动目录，取消整页展开，保留正文与筛选位置 | [2026-12-29-2307-inline-lobby-catalogue.md](./2026-12-29-2307-inline-lobby-catalogue.md) |
 | 2026-12-29 22:41 | `fullstack` | `deployed-aliyun` | 私人日记按日历补写、修改和恢复，随账号保存并支持手动导入本机旧稿 | [2026-12-29-2241-account-daily-journal.md](./2026-12-29-2241-account-daily-journal.md) |

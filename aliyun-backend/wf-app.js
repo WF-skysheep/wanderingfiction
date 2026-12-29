@@ -46,6 +46,7 @@ const { registerCommunityRoutes } = require('./routes/community');
 const { registerWorldbookRoutes } = require('./routes/worldbooks');
 const { registerPacaRoutes } = require('./routes/paca');
 const { registerLifeRoutes, getTodayCounts } = require('./routes/life');
+const { registerStudioRoutes } = require('./routes/studio');
 const { registerJournalRoutes } = require('./routes/journal');
 const { registerPublicReadingRoutes, grantReading } = require('./routes/public-reading');
 const { registerThingRoutes } = require('./routes/things');
@@ -199,6 +200,7 @@ function createApp({
     });
   }
 
+  app.use('/wf/api/studio', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
   app.use((req, res, next) => {
@@ -2928,6 +2930,7 @@ function createApp({
   registerPacaRoutes(app, routeContext);
   registerLifeRoutes(app, routeContext);
   registerJournalRoutes(app, routeContext);
+  registerStudioRoutes(app, routeContext);
   registerProjectsCollaborationRoutes(app, routeContext);
   registerPublicReadingRoutes(app, routeContext, sampleStoryIds);
   registerThingRoutes(app, routeContext);

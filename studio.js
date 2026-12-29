@@ -11,7 +11,7 @@
   const kinds = { note: '灵感', journal: '日记', book: '稿件' };
   const panels = {
     compactShelf: '写作工具',
-    library: '本机稿件', chapters: '章节', materials: '素材', history: '版本记录', relay: '发起接力',
+    library: '我的稿件', chapters: '章节', materials: '素材', history: '版本记录', relay: '发起接力',
     review: '查看旧稿', omit: '移除当前章', options: '排版与导出', trash: '删除稿件', importReview: '导入稿件',
   };
   const uid = () => crypto.randomUUID();
@@ -22,18 +22,19 @@
   };
   let owner, database, book, selectedVersion, directory = [];
   let pending = false, saving, conflict = false, saveTimer, selectionTimer, identity = 0;
-  let blocked = false;
+  let blocked = false, dirty = false, sync, refreshing, removing = false;
+  const accountCopy = kind => sync && kind !== 'journal' ? { cloud:{ version:null } } : {};
   const active = () => book.pages[book.active];
   const lastKey = () => 'wf_studio_last_v1:' + owner;
   const listKey = () => 'wf_studio_index_v1:' + owner;
   const fallbackKey = () => 'wf_studio_rescue_v1:' + owner + ':' + book.id;
   const workUrl = id => './studio.html?id=' + encodeURIComponent(id);
   const itemKey = () => [owner, book.id];
-  const historyRange = () => IDBKeyRange.bound([owner, book.id, 0], [owner, book.id, Number.MAX_SAFE_INTEGER]);
+  const historyRange = (id = book.id) => IDBKeyRange.bound([owner, id, 0], [owner, id, Number.MAX_SAFE_INTEGER]);
 
   function blank(kind) {
     return {
-      owner, id: uid(), kind, title: kind === 'journal' ? new Date().toLocaleDateString('zh-CN') : '', author: '', goal: 0, updatedAt: 0, revision: 0, snapshot: 0,
+      owner, id: uid(), kind, ...accountCopy(kind), title: kind === 'journal' ? new Date().toLocaleDateString('zh-CN') : '', author: '', goal: 0, updatedAt: 0, revision: 0, snapshot: 0,
       active: 0, pages: [{ title: '', text: '', words: 0 }], materials: {},
     };
   }
@@ -43,6 +44,7 @@
       title: draft.title.trim() || ('未命名' + kinds[draft.kind]),
       updatedAt: draft.updatedAt, words: draft.pages.reduce((sum, p) => sum + p.words, 0),
       chapters: draft.pages.length,
+      ...(draft.cloud && { cloud:true, version:draft.cloud.version, pending:Boolean(draft.cloud.pending) }),
     };
   }
   function openDatabase() {
@@ -68,10 +70,10 @@
   async function loadDirectory() {
     // Composite keys prevent fetching even the titles of other accounts.
     const records = await read('index', 'getAll', IDBKeyRange.bound([owner, ''], [owner, '\uffff']));
-    directory = records.sort((a, b) => b.updatedAt - a.updatedAt);
+    directory = (sync ? sync.merge(records) : records).sort((a, b) => b.updatedAt - a.updatedAt);
     local(listKey(), JSON.stringify(directory.slice(0, 12).map(({ owner: ignored, ...row }) => row)));
   }
-  function commit(draft, label, remove = false) {
+  function commit(draft, label, remove = false, edited = true) {
     return new Promise((resolve, reject) => {
       const tx = database.transaction(['works', 'index', 'versions'], 'readwrite');
       const works = tx.objectStore('works');
@@ -86,10 +88,19 @@
           return;
         }
         if (remove) {
-          works.delete(itemKey());
-          tx.objectStore('index').delete(itemKey());
-          versions.delete(historyRange());
+          works.delete([owner, draft.id]);
+          tx.objectStore('index').delete([owner, draft.id]);
+          versions.delete(historyRange(draft.id));
           return;
+        }
+        // Merge acknowledgements that arrived after this editor cloned its state.
+        if (request.result?.cloud) {
+          draft.cloud = request.result.cloud;
+          draft.syncedVersions = request.result.syncedVersions;
+        }
+        if (draft.cloud && (edited || label)) {
+          draft.cloud.pending = uid();
+          draft.cloud.label = label;
         }
         draft.revision++;
         if (label) {
@@ -101,7 +112,10 @@
         works.put(draft);
         tx.objectStore('index').put({ owner, ...summary(draft) });
       };
-      tx.oncomplete = () => resolve(draft);
+      tx.oncomplete = () => {
+        if (!remove && draft.cloud?.pending) sync?.schedule(draft.id);
+        resolve(draft);
+      };
       tx.onabort = () => reject(outdated ? Error('conflict') : tx.error);
     });
   }
@@ -127,10 +141,41 @@
     $('saved').textContent = '未保存';
   }
   function status() {
-    if (blocked) return;
-    $('saved').textContent = pending || saving ? '保存中…' :
-      book.revision ? (navigator.onLine ? '✓ 已存本机' : '离线 · 已存本机') : '未落笔';
-    $('saved').title = book.revision ? '本机稿件 · ' + when(book.updatedAt) : '开始写作后自动保存';
+    if (blocked || !book) return;
+    const error = sync?.errors.get(book.id);
+    const clash = error === 'STUDIO_CHANGED';
+    const waiting = book.cloud?.pending;
+    const localOnly = !book.cloud;
+    const legacy = localOnly && sync && book.kind !== 'journal';
+    const retry = $('syncWarning');
+    let hint = '';
+    if (book.cloud && !sync) hint = '请先完成邮箱绑定，重新打开后同步。';
+    else if (clash) hint = '另一台设备已修改或删除这份稿件。本机内容已保留，可另存副本，账号原稿不变。';
+    else if (error === 'large') hint = '单份稿件超过 4 MB，仅存本机。请导出备份或分稿保存。';
+    else if (waiting && (!navigator.onLine || error)) hint = '已存本机，联网后会再试。换设备前请等到「已存账号」。';
+    else if (error) hint = '无法连接账号，请联网后重试。';
+    else if (sync?.unavailable) hint = '暂时无法读取账号中的最新稿件，当前显示本机缓存。';
+    else if (sync?.errors.size) hint = '其他稿件尚未同步，可在「稿件」中查看。';
+    retry.hidden = !hint;
+    retry.querySelector('span').textContent = hint;
+    $('keepCopy').hidden = !clash;
+    $('trySync').hidden = !sync || clash || error === 'large';
+    const state = book.cloud ? (waiting ? error || !navigator.onLine ? '待同步' : '同步中…' : '✓ 已存账号')
+      : navigator.onLine ? '✓ 已存本机' : '离线 · 已存本机';
+    $('saved').textContent = pending || saving ? '保存中…' : book.revision ? state : '未落笔';
+    $('saved').title = book.revision ? (localOnly ? '本机' : '账号私稿') + ' · ' + when(book.updatedAt) : '开始写作后自动保存';
+    $('privacy').textContent = !localOnly ? '仅自己可见' : legacy ? '存到账号' : owner === 'guest' ? '访客 · 本机' : '仅存本机';
+    $('privacy').title = localOnly ? '仅保存在此浏览器' : '随账号同步，在其他设备登录同一账号即可打开';
+    $('scope').textContent = !localOnly
+      ? '自动保存到账号，仅自己可见。换设备登录同一账号即可继续。账号保留最近 10 个版本，本机也会缓存稿件。'
+      : legacy
+        ? '这份旧稿只在当前浏览器。点「存到账号」后，当前内容和今后的修改会随账号同步，原有历史版本仍留在本机。'
+        : book.kind === 'journal' ? '这是旧版本机日记。可在「私人日记」中按日期导入当前账号的旧日记。'
+          : '仅存当前浏览器，清理网站数据会丢失。登录后新稿会自动同步。已有访客稿请先导出完整备份，登录后再导入。';
+    $('studioLogin').hidden = Boolean(sync) || book.kind === 'journal';
+    $('enroll').hidden = !(legacy && book.revision);
+    $('syncNow').hidden = localOnly || !sync || clash;
+    $('deleteScope').textContent = (localOnly ? '从本机删除' : '从账号和同步设备删除') + '这份稿件的正文、素材和全部版本，无法恢复。';
   }
   function updateCount() {
     const words = summary(book).words;
@@ -144,25 +189,32 @@
     while (saving) await saving;
     if (blocked || !book) return false;
     if ((!pending && !label) || !book.updatedAt) return true;
-    const snapshot = structuredClone(book);
+    const snapshot = structuredClone(book), edited = dirty;
+    dirty = false;
     const hasProse = snapshot.pages.some(page => page.words);
     const edition = label || (hasProse && !snapshot.snapshot ? '初稿' :
       snapshot.snapshot && snapshot.updatedAt - snapshot.snapshot >= 600000 ? '自动保存' : '');
     pending = false;
     saving = (async () => {
       try {
-        const saved = await commit(snapshot, edition);
+        const saved = await commit(snapshot, edition, false, edited);
+        if (saved.cloud) {
+          book.cloud = saved.cloud;
+          book.syncedVersions = saved.syncedVersions;
+        }
         book.revision = saved.revision;
         book.snapshot = saved.snapshot;
         book.labels = saved.labels;
         if (!pending) clearRescue();
         local(lastKey(), saved.id);
+        if (label && saved.cloud && sync) sync.flush(saved.id);
         await loadDirectory();
         if (saved.kind === 'note' && notes.get(saved.id)?.updatedAt !== saved.updatedAt) {
           notes.set(saved.id, saved);
           showNotes();
         }
       } catch (error) {
+        dirty ||= edited;
         pending = true;
         warn(error);
       }
@@ -176,7 +228,7 @@
   function edit() {
     if (!book.updatedAt) history.replaceState(null, '', workUrl(book.id));
     book.updatedAt = Date.now();
-    pending = true;
+    dirty = pending = true;
     updateCount();
     status();
     clearTimeout(saveTimer);
@@ -409,7 +461,6 @@
     $('legacyChapters').hidden = book.kind === 'book' || (book.kind === 'note' && book.pages.length === 1);
     $('openMaterials').hidden = book.kind === 'note';
     $('deskRail').hidden = book.kind === 'journal';
-    if (owner !== 'guest') $('privacy').textContent = book.kind === 'note' ? '本机笔记' : '本机私稿';
     $('title').setAttribute('aria-label', book.kind === 'note' ? '笔记标题' : '稿件标题');
     if (book.kind === 'note') updateCategory();
     showRail(book.kind === 'note');
@@ -422,17 +473,21 @@
       await loadDirectory();
       if (token !== noteLoad || !isHere()) return;
       const ids = directory.filter(item => item.kind === 'note').map(item => item.id);
-      // One read transaction, scoped to this owner's notes. Never scan novel bodies.
-      const works = database.transaction('works').objectStore('works');
-      const drafts = await Promise.all(ids.map(id => new Promise((resolve, reject) => {
-        const request = works.get([owner, id]);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      })));
+      // Fetch only notes whose revision changed. Limit parallel body downloads.
+      const drafts = [];
+      const queue = ids.values();
+      await Promise.all(Array.from({ length:Math.min(5, ids.length) }, async () => {
+        for (const id of queue) {
+          if (token !== noteLoad || !isHere()) return;
+          if (id === book.id) drafts.push(book);
+          else drafts.push(sync ? await sync.open(id) : await read('works', 'get', [owner, id]));
+        }
+      }));
       if (token !== noteLoad || !isHere()) return;
       notes.clear();
       for (const draft of drafts) if (draft?.kind === 'note') notes.set(draft.id, draft);
       showNotes();
+      status();
     } catch {
       if (token === noteLoad) ideaError('暂时无法读取笔记，请重新打开。');
     }
@@ -472,7 +527,7 @@
       if (book.id === note.id) item.setAttribute('aria-current', 'true');
       const excerpt = note.pages.find(page => page.words)?.text.trim() || '';
       const title = note.title.trim();
-      addLine(item, 'small', categoryOf(note) + '　' + noteDate(note.updatedAt));
+      addLine(item, 'small', categoryOf(note) + '　' + noteDate(note.updatedAt) + (note.cloud?.pending ? ' · 待同步' : ''));
       addLine(item, 'strong', title || excerpt.slice(0, 96) || '无题');
       if (title && excerpt) addLine(item, 'span', excerpt.slice(0, 120));
       if (!reading) item.onclick = () => {
@@ -572,7 +627,8 @@
         page.start = page.end = page.text.length;
         await commit(copy, '由灵感写成');
         if (source !== book || !isHere() || !await save()) return;
-        location.assign(workUrl(copy.id));
+        await sync?.flushAll();
+        if (isHere()) location.assign(workUrl(copy.id));
       } else {
         book = blank('note');
         history.replaceState(null, '', './studio.html?kind=note');
@@ -656,12 +712,16 @@
     const identify = (source, at) => ({ ...source, owner, id, revision: 1, updatedAt: at, snapshot: at });
     const history = versions.length ? versions : [{ at: now, label: '导入时', draft }];
     const imported = {
-      ...identify(draft, now), snapshot: history.at(-1).at,
+      ...identify(draft, now), ...accountCopy(draft.kind), snapshot: history.at(-1).at,
       labels: Object.fromEntries(history.map(({ at, label }) => [at, label])),
     };
+    if (imported.cloud) Object.assign(imported.cloud, { pending:uid(), label:'导入时' });
     return new Promise((resolve, reject) => {
       const tx = database.transaction(['works', 'index', 'versions'], 'readwrite');
-      tx.oncomplete = () => resolve(imported);
+      tx.oncomplete = () => {
+        if (imported.cloud) sync.schedule(imported.id);
+        resolve(imported);
+      };
       tx.onabort = () => reject(Error('本机空间不足或无法写入。导入已取消，原稿不变。'));
       try {
         tx.objectStore('works').add(imported);
@@ -704,7 +764,8 @@
       $('importPreview').querySelector('h3').textContent = info.title;
       $('importPreview').querySelector('p').textContent = [kinds[info.kind], info.chapters + ' 节',
         info.words.toLocaleString('zh-CN') + ' 字', copy.versions.length + ' 个历史版本'].join(' · ');
-      $('importTarget').textContent = '将存入「' + $('whose').textContent + '」，原稿不变。';
+      const scope = sync && info.kind !== 'journal' ? '账号，当前内容将同步，旧版本留在本机' : '本机浏览器';
+      $('importTarget').textContent = '将存入「' + $('whose').textContent + '」的' + scope + '，原稿不变。';
       $('importMessage').textContent = '';
       $('importPreview').hidden = $('confirmImport').hidden = false;
     } catch (error) {
@@ -756,7 +817,8 @@
     list.replaceChildren();
     for (const item of directory) {
       if (!item.title.toLowerCase().includes(query)) continue;
-      row(list, item.title, [kinds[item.kind], item.words + ' 字', when(item.updatedAt)].join(' · '),
+      const scope = sync?.errors.get(item.id) === 'STUDIO_CHANGED' ? '有冲突' : item.pending ? '待同步' : item.cloud ? '账号' : '本机';
+      row(list, item.title, [kinds[item.kind], scope, item.words + ' 字', when(item.updatedAt)].join(' · '),
         workUrl(item.id), item.id === book.id);
     }
     if (!list.childElementCount) list.textContent = query ? '没找到这份稿件。' : '写下第一句后，会保存在这里。';
@@ -922,30 +984,48 @@
     $('freeze').disabled = !book.updatedAt || blocked;
     const list = $('history').querySelector('.rows');
     list.textContent = '正在翻找…';
+    const source = book;
     const keys = database ? await read('versions', 'getAllKeys', historyRange()) : [];
+    let versions = [], offline = false;
+    if (sync && book.cloud?.version) {
+      try { versions = await sync.versions(book.id); }
+      catch { offline = true; }
+    }
+    if (source !== book || !visible('history')) return;
     list.replaceChildren();
-    for (const key of keys.reverse()) {
-      row(list, book.labels?.[key[2]] || '旧稿', when(key[2]), async () => {
-        const previous = await read('versions', 'get', key);
-        if (!previous || !drawer.open || $('history').hidden) return;
-        selectedVersion = previous;
-        $('review').querySelector('h3').textContent = previous.label + ' · ' + when(previous.at);
-        $('review').querySelector('pre').textContent = content(previous.draft, true);
-        openPanel('review');
+    if (offline) addLine(list, 'p', '账号版本暂不可用，以下为本机版本。');
+    const entries = keys.map(key => ({ key, at:key[2], label:book.labels?.[key[2]] || '旧稿' }));
+    for (const item of versions) {
+      const local = entries.find(e => !e.synced && book.syncedVersions?.[e.at] === item.at);
+      if (local) local.synced = true;
+      else entries.push({ ...item, synced:true });
+    }
+    for (const item of entries.sort((a, b) => b.at - a.at)) {
+      row(list, item.label, when(item.at) + (item.synced ? ' · 账号' : ' · 本机'), async () => {
+        try {
+          const previous = item.key ? await read('versions', 'get', item.key)
+            : { ...item, draft:await sync.version(source.id, item.at) };
+          if (!previous || source !== book || !visible('history')) return;
+          selectedVersion = previous;
+          $('review').querySelector('h3').textContent = previous.label + ' · ' + when(previous.at);
+          $('review').querySelector('pre').textContent = content(previous.draft, true);
+          openPanel('review');
+        } catch { if (visible('history')) addLine(list, 'p', '无法读取这个版本，请重新打开版本记录。'); }
       });
     }
-    if (!keys.length) list.textContent = '还没有保存的版本。';
+    if (!entries.length && !offline) list.textContent = '还没有保存的版本。';
   }
   $('freeze').onclick = async () => {
     $('freeze').disabled = true;
-    if (await save('手动保存')) await showHistory();
-    else drawer.close();
+    if (!await save('手动保存')) return drawer.close();
+    if (book.cloud) await sync?.flush(book.id);
+    if (visible('history')) await showHistory();
   };
   $('restore').onclick = async () => {
     $('restore').disabled = true;
     if (await save('恢复前') && drawer.open && !$('review').hidden && selectedVersion) {
-      const { snapshot, revision, labels } = book;
-      book = { ...structuredClone(selectedVersion.draft), revision, snapshot, labels };
+      const { id, owner, snapshot, revision, labels, cloud, syncedVersions } = book;
+      book = { ...archive.pick(selectedVersion.draft, true), id, owner, revision, snapshot, labels, cloud, syncedVersions };
       render();
       edit();
       await save('已恢复');
@@ -957,7 +1037,14 @@
   $('discard').onclick = async () => {
     $('discard').disabled = true;
     try {
-      if (await save()) {
+      removing = true;
+      if (await save() && isHere()) {
+        if (book.cloud && (!sync || !await sync.discard(book))) {
+          removing = false;
+          $('discard').disabled = false;
+          drawer.close();
+          return;
+        }
         await commit(book, '', true);
         clearRescue();
         await loadDirectory();
@@ -965,6 +1052,7 @@
         location.replace(book.kind === 'note' ? './studio.html?kind=note' : './studio.html?new=1');
       }
     } catch (e) { warn(e); }
+    removing = false;
     $('discard').disabled = false;
     drawer.close();
   };
@@ -1018,6 +1106,7 @@
     if (!drawer.open) drawer.showModal();
     drawer.scrollTop = 0;
     $('remove').hidden = !book.revision || blocked;
+    if (id === 'options' || id === 'trash') status();
     if (id === 'relay') prepareRelay();
     if (!['history', 'library', 'chapters'].includes(id)) return;
     try {
@@ -1026,6 +1115,7 @@
       if (id === 'history') await showHistory();
       if (id === 'chapters') showChapters();
       if (id === 'library') {
+        if (sync) await sync.refresh();
         if (database) await loadDirectory();
         showLibrary();
       }
@@ -1039,9 +1129,12 @@
   document.addEventListener('click', async e => {
     const link = e.target.closest('a');
     if (!book || !link || link.target || link.download || e.defaultPrevented || e.button !== 0 ||
-      e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(pending || saving) || blocked) return;
+      e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !(pending || saving || sync?.busy) || blocked) return;
     e.preventDefault();
-    if (await save()) location.assign(link.href);
+    if (await save()) {
+      await sync?.flushAll();
+      if (isHere()) location.assign(link.href);
+    }
     else drawer.close();
   });
   drawer.onclick = e => { if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close(); };
@@ -1097,11 +1190,97 @@
     $('gate').hidden = true;
     $('studio').hidden = false;
   }
+  function canPull(id) {
+    return owner === site.currentAccount() && (book?.id !== id ||
+      (isHere() && !blocked && !pending && !saving && !removing && !drawer.open && !quickDirty));
+  }
+  function changed(id, saved) {
+    if (!book || owner !== site.currentAccount()) return;
+    if (book.id === id) {
+      if (saved === null) {
+        if (canPull(id)) unavailable('这份稿件已在另一台设备删除。');
+        return;
+      }
+      if (saved && saved.revision === book.revision) {
+        book.cloud = saved.cloud;
+        book.syncedVersions = saved.syncedVersions;
+        if (!pending && !saving) book.updatedAt = saved.updatedAt;
+      }
+    }
+    if (saved && notes.has(id)) { notes.set(id, saved); showNotes(); }
+    status();
+    loadDirectory().catch(() => {});
+  }
+  async function refreshAccount() {
+    if (!sync || !isHere() || removing || document.hidden) return;
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      sync.retry();
+      await sync.refresh();
+      if (!isHere()) return;
+      const source = book;
+      if (source.cloud && source.revision && canPull(source.id)) {
+        const latest = await sync.open(source.id);
+        if (source === book && canPull(source.id) && latest?.revision === source.revision) {
+          book.cloud = latest.cloud;
+          book.syncedVersions = latest.syncedVersions;
+        }
+        if (source === book && canPull(source.id) && latest && latest.revision > source.revision) {
+          book = latest;
+          render();
+          message('已同步另一台设备的修改');
+        }
+      }
+      if (isHere() && !$('ideas').hidden) await loadNotes();
+      status();
+    })().catch(() => message('暂时无法同步，请稍后再试。')).finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  $('trySync').onclick = $('syncNow').onclick = async () => {
+    if (!await save() || !isHere()) return;
+    if (drawer.open) drawer.close();
+    if (book.cloud?.pending) await sync.flush(book.id);
+    await refreshAccount();
+    if (!sync.unavailable && !sync.errors.size && isHere()) message('已同步');
+  };
+  $('enroll').onclick = async () => {
+    if (!sync || book.cloud || book.kind === 'journal' || !visible('options')) return;
+    $('enroll').disabled = true;
+    if (await save() && visible('options')) {
+      book.cloud = { version:null };
+      edit();
+      if (await save('存到账号')) await sync.flush(book.id);
+      drawer.close();
+    }
+    $('enroll').disabled = false;
+  };
+  $('keepCopy').onclick = async () => {
+    if (sync?.errors.get(book.id) !== 'STUDIO_CHANGED' || !isHere()) return;
+    $('keepCopy').disabled = true;
+    try {
+      if (!await save() || !isHere()) return;
+      const source = book, original = await readArchive();
+      const title = summary(source).title.slice(0, 175).replace(/[\uD800-\uDBFF]$/, '') + ' · 副本';
+      const copy = await appendArchive({ ...original, draft:{ ...archive.pick(original.draft, true), title } });
+      if (source !== book || pending || saving || !isHere() || source.revision !== original.draft.revision) return;
+      // The new copy and its local history are durable before detaching the
+      // conflicting cache. Never send a delete for the other device's version.
+      await commit(source, '', true);
+      clearRescue();
+      sync.errors.delete(source.id);
+      book = copy;
+      history.replaceState(null, '', workUrl(copy.id));
+      local(lastKey(), copy.id);
+      render();
+      await sync.flush(copy.id);
+      await refreshAccount();
+    } catch { message('副本未能完成保存，请先导出备份。'); }
+    finally { $('keepCopy').disabled = false; }
+  };
+
   async function start(me, token) {
     owner = site.currentAccount();
-    $('whose').textContent = (me.loggedIn ? me.user.username : '访客') + ' · 当前浏览器';
-    $('privacy').textContent = me.loggedIn ? '本机私稿' : '访客 · 本机';
-    $('privacy').title = '仅保存在此浏览器。共享设备上的其他人也可能看到。';
+    $('whose').textContent = me.loggedIn ? me.user.username : '访客';
     const params = new URLSearchParams(location.search);
     $('practiceLink').href = me.loggedIn && !me.emailBindRequired
       ? './practice.html#write' : './wf.html?next=practice.html%23write';
@@ -1119,13 +1298,17 @@
     let loaded, recovery, failed;
     try {
       database = await openDatabase();
+      if (me.loggedIn && !me.emailBindRequired && token === identity) {
+        sync = window.WF_STUDIO_SYNC({ site, owner, database, read, summary, changed, canPull });
+        await sync.refresh();
+      }
       if (resume) {
         // Use the complete account-scoped directory, not the 12-row shelf cache.
         await loadDirectory();
         if (token !== identity) return;
         id = directory.find(item => item.kind === kind)?.id;
       }
-      if (id) loaded = await read('works', 'get', [owner, id]);
+      if (id) loaded = sync ? await sync.open(id) : await read('works', 'get', [owner, id]);
     } catch (error) { failed = true; }
     if (token !== identity) return;
     if (id) {
@@ -1135,7 +1318,7 @@
       } catch { /* This tab has no emergency copy. */ }
     }
     if (!recovery && ((failed && (resume || id)) || (id && !loaded && (resume || explicit)))) {
-      unavailable(failed ? '无法读取浏览器中的稿件。请检查存储权限后再试。' : '当前身份在这个浏览器里找不到这份稿件。');
+      unavailable(failed || sync?.unavailable ? '暂时无法读取稿件，请检查网络和浏览器存储权限后重试。' : '当前身份下找不到这份稿件。');
       const link = document.createElement('a');
       link.href = kind === 'book' ? './studio.html?new=1' : './studio.html?kind=' + kind;
       link.textContent = '另写一份';
@@ -1163,7 +1346,7 @@
       if (conflict) {
         clearRescue();
         const title = summary(book).title.slice(0, 175).replace(/[\uD800-\uDBFF]$/, '') + ' · 副本';
-        book = { ...book, id: uid(), labels: {}, title, revision: 0, snapshot: 0, updatedAt: 0 };
+        book = { ...book, ...(book.cloud && accountCopy(book.kind)), id: uid(), labels: {}, syncedVersions:{}, title, revision: 0, snapshot: 0, updatedAt: 0 };
         render();
         edit();
       }
@@ -1198,7 +1381,7 @@
       }
       site.announceSession(me);
       if (!book) await start(me, token);
-      else show();
+      else { show(); refreshAccount(); }
     } catch {
       if (token !== identity) return;
       if (book && !lock && !$('studio').hidden) { status(); return; }
@@ -1206,6 +1389,9 @@
       site.sessionUnavailable(() => checkAccount(true), '无法确认身份，已暂停显示本机稿件。');
     }
   }
+  setInterval(() => {
+    if (sync && book && navigator.onLine && !document.hidden) refreshAccount();
+  }, 20000);
   addEventListener('wf-account-check', () => checkAccount(true));
   addEventListener('online', () => { if (book) { status(); checkAccount(); } });
   addEventListener('offline', () => { if (book) status(); });
@@ -1215,7 +1401,7 @@
     if (document.hidden) {
       position();
       rescue();
-      save();
+      save().then(() => sync?.flushAll());
     } else if (book && navigator.onLine) checkAccount(true);
   });
   addEventListener('beforeunload', e => {
@@ -1224,7 +1410,8 @@
   addEventListener('pagehide', () => {
     position();
     rescue();
-    save();
+    sync?.flushAll();
+    save().then(() => sync?.flushAll());
     if (book) $('studio').hidden = true;
     if (drawer.open) drawer.close();
   });

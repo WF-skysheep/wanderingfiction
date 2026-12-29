@@ -354,6 +354,77 @@ async function exercise() {
   click('#mobileNotes');
   await until(() => q('#ideaList').textContent.includes('还没有灵感笔记'), '访客不能检索账号笔记');
   check(!q('#ideaList a'), '访客不展示作者正文预览');
+
+  // Use a legacy IDB record with no account-sync flag. A signed-in reader must
+  // opt in before any of its contents go to the server.
+  peer.remove();
+  await relog('writer');
+  const legacy = crypto.randomUUID(), path = '/wf/api/studio/' + legacy;
+  await new Promise((resolve, reject) => {
+    const open = indexedDB.open('wf_studio_v1');
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction(['works','index'], 'readwrite');
+      const row = { id:legacy, owner:'writer', kind:'note', title:'本机旧笔记', updatedAt:Date.now() };
+      tx.objectStore('works').add({ ...row, author:'', goal:0, revision:1, snapshot:0, category:'对白',
+        pages:[{ title:'', text:'旧句', words:2 }], active:0, materials:{} });
+      tx.objectStore('index').add({ ...row, words:2, chapters:1 });
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => reject(tx.error);
+    };
+  });
+  const legacyUrl = '/studio.html?id=' + legacy;
+  const serverCopy = async () => (await (await fetch(path)).json()).entry;
+  await load(legacyUrl);
+  type('#text', '本机旧句');
+  await saved();
+  check(q('#saved').textContent.includes('本机') && !await serverCopy(), '旧稿不会自动进入账号');
+  click('[data-open=options]');
+  click('#enroll');
+  const synced = () => until(() => q('#saved').textContent.includes('已存账号') && !q('#drawer').open, '等待账号回执');
+  await synced();
+  check((await serverCopy()).draft.pages[0].text === '本机旧句', '确认后同步旧稿');
+  type('#text', '手动存下的第二句');
+  await synced();
+  click('#saved');
+  await until(() => q('#history .row'), '本机版本');
+  click('#freeze');
+  await until(() => q('#history').textContent.includes('手动保存') && !q('#freeze').disabled, '冻结账号版本');
+  click('#close');
+  type('#text', '最新的第三句');
+  await synced();
+
+  // Only this disposable browser profile is cleared. The next visit must
+  // recover the note, category and prior checkpoint from the account alone.
+  await load('/wf.html', '#composer');
+  await new Promise((resolve, reject) => {
+    const reset = indexedDB.deleteDatabase('wf_studio_v1');
+    reset.onsuccess = resolve;
+    reset.onerror = () => reject(reset.error);
+  });
+  localStorage.removeItem('wf_studio_index_v1:writer');
+  await load(legacyUrl);
+  check(q('#text').value === '最新的第三句' && q('#categories [aria-pressed=true]').textContent === '对白', '新浏览器读取账号笔记');
+  click('#saved');
+  await until(() => q('#history').textContent.includes('手动保存'), '跨设备手动版本');
+  click('#history .row:first-child button');
+  await until(() => !q('#review').hidden, '读取云端历史');
+  check(q('#review pre').textContent.includes('手动存下的第二句'), '账号版本正文正确');
+  click('#restore');
+  await until(() => q('#text').value === '手动存下的第二句', '恢复跨设备历史');
+  await synced();
+  const remote = await serverCopy();
+  check(remote.draft.pages[0].text === '手动存下的第二句', '恢复后再次同步');
+  Object.assign(remote.draft.pages[0], { text:'另一台设备', start:5, end:5 });
+  const response = await fetch(path, { method:'PUT', headers:{ 'Content-Type':'application/json', 'X-WF-Account':'writer' },
+    body:JSON.stringify({ ifVersion:remote.version, draft:remote.draft }) });
+  check(response.ok, '另一台设备提交修改 ' + response.status);
+  type('#text', '保住这台设备的稿件');
+  await until(() => !q('#keepCopy').hidden, '服务器冲突时保留本机文字');
+  click('#keepCopy');
+  await until(() => !doc().location.href.includes(legacy), '冲突副本获得独立 ID');
+  await synced();
+  check(q('#text').value === '保住这台设备的稿件' && (await serverCopy()).draft.pages[0].text === '另一台设备', '两份各自保留');
 }
 
 async function main() {
@@ -368,12 +439,26 @@ async function main() {
   });
   app.get('/studio.html', (_, res) => res.type('html').send(fs.readFileSync(path.join(root, 'studio.html'), 'utf8')
     .replace('<head>', '<head><meta name="wf-local" content="preview">')));
-  for (const asset of ['studio.js', 'studio-archive.js', 'studio.css', 'site-config.js', 'site-tokens.css', 'comma-shell.css',
+  for (const asset of ['studio.js', 'studio-archive.js', 'studio-sync.js', 'studio.css', 'site-config.js', 'site-tokens.css', 'comma-shell.css',
     'docs/brand/marks/wf-comma.woff2', 'docs/brand/marks/wf-comma-ink.woff2', 'docs/brand/marks/wf-comma.svg']) {
     app.get('/' + asset, (_, res) => res.sendFile(path.join(root, asset)));
   }
   app.get('/wf.html', (_, res) => res.type('html').send('<form id="composer"></form>'));
+  const db = new (require('better-sqlite3'))(':memory:');
+  db.exec("CREATE TABLE users(id TEXT PRIMARY KEY); INSERT INTO users(id) VALUES('writer')");
+  db.exec(fs.readFileSync(path.join(root, 'aliyun-backend/migrations/013_private_studio.sql'), 'utf8'));
   const writes = [];
+  app.use('/wf/api/studio', express.json({ limit:'4mb' }), (req, res, next) => {
+    if (actor !== 'writer' || req.method !== 'GET' && req.get('X-WF-Account') !== actor) {
+      writes.push(req.method + ' ' + req.path);
+      return res.sendStatus(401);
+    }
+    req.user = { id:actor };
+    res.set('X-WF-Account', actor);
+    next();
+  });
+  const pass = (req, res, next) => next();
+  require('../aliyun-backend/routes/studio').registerStudioRoutes(app, { db, requireAuth:pass, writingWriteLimiter:pass });
   app.use('/wf/api', (req, res) => { writes.push(req.method + ' ' + req.path); res.sendStatus(404); });
   let finish;
   const done = new Promise(resolve => { finish = resolve; });
@@ -391,12 +476,13 @@ async function main() {
     chrome = spawn(binary, ['--headless', '--disable-background-networking', '--no-first-run', '--disable-gpu',
       '--use-mock-keychain', '--disable-sync', '--user-data-dir=' + profile, 'http://127.0.0.1:' + server.address().port + '/'], { stdio: 'ignore' });
     exited = once(chrome, 'exit');
-    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('书房测试超时')), 45000); });
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Error('书房测试超时')), 60000); });
     const result = await Promise.race([done, timeout, exited.then(() => { throw Error('Chrome 提前退出'); })]);
     if (!result.ok) throw Error(result.error);
     if (writes.length) throw Error('意外的稿件网络请求 ' + writes.join(', '));
-    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, chapter memos, note capture and reuse, kind resume, relay copy, search, backup round trip, history, offline, account isolation)');
+    console.log('studio UI browser test passed (320px + 1280px, 105000 chars, chapter memos, note capture and reuse, kind resume, relay copy, search, backup round trip, history, offline, account isolation, legacy opt-in, fresh device, remote history, cloud conflict)');
   } finally {
+    db.close();
     clearTimeout(timer);
     if (chrome?.pid && chrome.exitCode === null) { chrome.kill(); await exited; }
     if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

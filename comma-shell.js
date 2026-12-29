@@ -195,13 +195,17 @@
       return;
     }
     const rows = [];
-    if (kind === 'drafts') {
-      for (const work of window.WF_JOURNEY.manuscripts(owner)) {
+    function addManuscripts(works) {
+      for (const work of window.WF_JOURNEY.manuscripts(owner, works)) {
         const label = { journal:'日记', note:'灵感', book:'私稿' }[work.kind] || '私稿';
-        const meta = label + ' · 本机 · ' + (Number(work.words) || 0).toLocaleString('zh-CN') + ' 字';
+        const scope = work.pending ? '待同步' : work.cloud ? '账号' : '本机';
+        const meta = label + ' · ' + scope + ' · ' + (Number(work.words) || 0).toLocaleString('zh-CN') + ' 字';
         rows.push(shelfRow(work.title || '无题', meta, '接着写', './studio.html?id=' + encodeURIComponent(work.id)));
       }
       rows.push(...oldDrafts(owner, current));
+    }
+    if (kind === 'drafts') {
+      addManuscripts();
       if (rows.length) list.replaceChildren(...rows);
     }
     if (kind === 'recent') {
@@ -225,11 +229,16 @@
     const read = path => request(path, { signal: AbortSignal.timeout(8000) });
     let partial = false;
     try {
-      const [stories, practice] = await Promise.allSettled([
+      const [studio, stories, practice] = await Promise.allSettled([
+        read('studio'),
         read('creator/workspace?view=drafts'), read('practice/history?scope=pending&summary=1&limit=12'),
       ]);
       if (!current()) return;
-      partial = stories.status === 'rejected' || practice.status === 'rejected';
+      partial = stories.status === 'rejected' || practice.status === 'rejected' || studio.status === 'rejected';
+      if (kind === 'drafts' && studio.value?.works) {
+        rows.length = 0;
+        addManuscripts(studio.value.works);
+      }
       const workspace = stories.value?.workspace;
       const opening = workspace?.openingDraft;
       for (const story of workspace?.drafts || workspace?.activeWriting || []) {

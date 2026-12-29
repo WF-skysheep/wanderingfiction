@@ -23,7 +23,13 @@
         .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
     } catch { return []; }
   }
-  const manuscripts = owner => localRows('wf_studio_index_v1:', owner);
+  function manuscripts(owner, works) {
+    const local = localRows('wf_studio_index_v1:', owner);
+    if (!Array.isArray(works) || !owner || owner !== site.currentAccount()) return local;
+    const byId = new Map(works.map(work => [work.id, { ...work, cloud:true }]));
+    for (const row of local) if (!row.cloud || row.pending) byId.set(row.id, row);
+    return Array.from(byId.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
   const readings = owner => localRows('wf_public_recent_v1:', owner)
     .filter(x => /^\d+-\d+$/.test(x.position));
   window.WF_JOURNEY = Object.freeze({ manuscripts, readings, resumeUrl });
@@ -106,6 +112,10 @@
     place.replaceChildren(...(recent ? [recent] : []));
     syncProgress();
     if (!member) return;
+    read('studio', true).then(({ works }) => {
+      if (id !== generation || site.currentAccount() !== owner) return;
+      writingHint.textContent = manuscripts(owner, works).some(x => x.kind === 'book') ? '接着写' : initialWritingHint;
+    }).catch(() => {});
     const work = await read('creator/workspace?view=drafts', true).catch(() => null);
     if (id !== generation || site.currentAccount() !== owner || !work?.workspace) return;
     const space = work.workspace;
