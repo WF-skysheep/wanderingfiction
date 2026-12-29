@@ -94,7 +94,7 @@ async function main() {
     }
   }
   const coverHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
-  assert.ok(coverHtml.includes('edition.js?v=9') && coverHtml.includes('edition.css?v=5'));
+  assert.ok(coverHtml.includes('edition.js?v=9') && coverHtml.includes('edition.css?v=6'));
   assert.doesNotMatch(coverHtml, /home-header|site-account|site-assistant|site-notices|我的书房|练笔工坊|人生进度条|两碗饭|wf\.html/);
   assert.match(fs.readFileSync(path.join(siteRoot, 'edition.js'), 'utf8'), /public\/stories\?featured=1/);
   const hubHtml = fs.readFileSync(path.join(siteRoot, 'home.html'), 'utf8');

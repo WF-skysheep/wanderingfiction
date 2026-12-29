@@ -1513,7 +1513,7 @@ async function exercise(today, admin) {
   await cover();
   await until(() => visible('#print img.ready') && q('#print img').src.includes('/photos/cape.webp'), '首页显示编辑选定的图片');
   await checkCommaTypeface('index.html');
-  for (const [w,h] of [[320,568],[390,844],[568,320],[600,800],[720,620],[1600,580],[1280,720]]) {
+  for (const [w,h] of [[320,568],[390,844],[568,320],[600,800],[720,620],[1600,580],[1200,707],[1280,720]]) {
     frame.width = w;
     frame.height = h;
     await until(() => frame.contentWindow.innerWidth === w, '精选页尺寸');
@@ -1522,6 +1522,12 @@ async function exercise(today, admin) {
     check(doc().documentElement.scrollWidth <= w, w + 'px 精选无需横滚');
     check(q('#relayNotice').getBoundingClientRect().bottom <= q('#joinRelay').getBoundingClientRect().top &&
       q('#joinRelay').offsetHeight >= 44, w + 'px 活动文字在续写按钮上方');
+    const footerTop = q('.edition footer').getBoundingClientRect().top;
+    check(footerTop >= Math.max(q('.source').getBoundingClientRect().bottom, q('#print figcaption').getBoundingClientRect().bottom),
+      w + 'px 活动栏不遮挡作品署名和插图说明');
+    if (h >= 700) {
+      check(h - q('#joinRelay').getBoundingClientRect().bottom >= h * .08, w + 'px 活动按钮下方保留留白');
+    }
     for (const id of ['#enterSite', '#joinRelay']) {
       const link = q(id);
       const rect = link.getBoundingClientRect();

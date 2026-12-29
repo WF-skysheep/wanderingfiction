@@ -143,6 +143,8 @@ body[data-wf-page=edition] :where(input,textarea,select){font:inherit}
   .edition header{gap:7px;letter-spacing:0}
 }
 
+/* Reserve space below the event. The page can still grow with the text. */
+.edition:has(#joinRelay[href]){min-height:90svh}
 /* The invitation and page controls share one row below the issue notice. */
 .edition footer:has(#joinRelay[href]){
   display:grid;grid-template-columns:auto 1fr;gap:10px clamp(18px,2.4vw,34px);
@@ -162,11 +164,12 @@ body[data-wf-page=edition] :where(input,textarea,select){font:inherit}
 .edition:has(#joinRelay[href]) .source{display:flex;gap:4px 16px}
 @media(min-width:761px) and (min-height:541px){
   .edition:has(#joinRelay[href]) #leaf{padding:clamp(24px,4svh,52px) 0 clamp(42px,6svh,70px)}
-  .edition:has(#joinRelay[href]) #print{width:min(100%,62svh);justify-self:end}
+  .edition:has(#joinRelay[href]) #print{width:min(100%,58svh);justify-self:end}
 }
 @media(max-width:760px) and (min-height:541px){
   .edition:has(#joinRelay[href]) #leaf{padding-block:clamp(12px,10svh - 56px,42px)}
   .edition:has(#joinRelay[href]) #leaf #quote{font-size:clamp(26px,min(9.45vw,4.9svh),56px)}
+  .edition:has(#joinRelay[href]) #print .frame{max-height:max(104px,50svh - 170px)}
 }
 @media(max-width:760px), (max-height:540px){
   #relayNotice{font-size:14px;letter-spacing:.04em}
