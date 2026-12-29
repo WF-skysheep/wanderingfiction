@@ -63,8 +63,8 @@ async function main() {
     const html = fs.readFileSync(path.join(siteRoot, fileName), 'utf8');
     assert.ok(html.includes('src="./site-config.js?v=comma2"'), `${fileName} 跳到正文脚本缓存号不一致`);
     assert.ok(html.includes('site-assistant.css') && html.includes('src="./site-assistant.js?v=reply3"'), `${fileName} 助手页面标题脚本版本不一致`);
-    assert.doesNotMatch(html, /<details\b/i, `${fileName} 含折叠入口`);
-    assert.ok(html.includes('src="./site-notices.js?v=entry18"'), `${fileName} 账号恢复脚本缓存号不一致`);
+    assert.doesNotMatch(html, /<details\b(?! class="relay-postscript">)/i, `${fileName} 含折叠入口`);
+    assert.ok(html.includes('src="./site-notices.js?v=entry19"'), `${fileName} 账号恢复脚本缓存号不一致`);
     assert.ok(html.includes('src="./site-notice-targets.js?v=1"') &&
       html.indexOf('site-notice-targets.js') < html.indexOf('site-notices.js'), `${fileName} 通知定位脚本顺序不一致`);
     assert.ok(html.includes('href="./site-writing.css?v=20261220-light1"'), `${fileName} 公共页头样式缓存号不一致`);
@@ -90,7 +90,7 @@ async function main() {
     assert.ok(html.includes('data-wf-page='), `${fileName} 缺少页面界面标识`);
     if (['wf.html', 'practice.html', 'life.html'].includes(fileName)) {
       assert.ok(html.includes('src="./site-account.js?v=3"'), `${fileName} 缺少统一账号操作`);
-      assert.ok(html.includes('src="./site-tabs.js?v=4"'), `${fileName} 缺少分区定位脚本`);
+      if (fileName === 'wf.html') assert.doesNotMatch(html, /site-tabs\.js/);
     }
   }
   const coverHtml = fs.readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
@@ -107,7 +107,9 @@ async function main() {
   }
   assert.match(hubHtml, /data-journey="front"/);
   assert.match(hubHtml, /id="novelTitle">流浪小说/);
-  assert.match(hubHtml, /class="novel-links"[\s\S]*?作品大厅[\s\S]*?接力广场[\s\S]*?追更动态[\s\S]*?我的作品/);
+  assert.match(hubHtml, /class="serial-print" href="\.\/wf\.html".*进入作品大厅/);
+  assert.doesNotMatch(hubHtml, /novel-links|接力广场|追更动态/);
+  for (const scope of ['mine', 'subscribed']) assert.ok(studyHtml.includes('scope=' + scope));
   assert.equal((hubHtml.match(/class="route-list"/g) || []).length, 2, '主页只保留创作和生活两组其他入口');
   assert.doesNotMatch(hubHtml, /id="studyDesk"|id="privateDay"|id="thingCard"|公开书架/);
   assert.match(studyHtml, /data-journey="study"/);
@@ -130,9 +132,10 @@ async function main() {
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
-  assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
-  assert.ok(novelHtml.includes('href="./wf.css?v=68"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=95"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.doesNotMatch(novelHtml, /site-novel-tabs\.js|id="mainNav"/);
+  assert.ok(fs.readFileSync(path.join(siteRoot, 'wf.js'), 'utf8').includes('site-gifts.js?v=2'));
+  assert.ok(novelHtml.includes('href="./wf.css?v=69"'), '小说工作台样式需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=96"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.doesNotMatch(homeHtml, /id="privateDay"|class="day-link"/, '访客大厅和公开阅读不再重复书房的进度');
   assert.doesNotMatch(coverHtml, /readOn|阅读全文/);
   assert.doesNotMatch(homeHtml, /site-relay-trial|id="trial|试写/);
@@ -159,7 +162,7 @@ async function main() {
   assert.ok(archiveHtml.includes('src="./site-assistant.js?v=reply3"'), '归档页助手脚本缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-config.js?v=comma2"'), '归档页跳到正文脚本缓存号不一致');
   assert.ok(archiveHtml.includes('href="./site-writing.css?v=20261220-light1"'), '归档页公共页头样式缓存号不一致');
-  assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry18"'), '归档页账号恢复脚本缓存号不一致');
+  assert.ok(archiveHtml.includes('src="./site-notices.js?v=entry19"'), '归档页账号恢复脚本缓存号不一致');
   assert.ok(archiveHtml.includes('src="./site-notice-targets.js?v=1"'), '归档页缺少通知定位脚本');
   assert.ok(archiveHtml.includes('name="robots" content="noindex, nofollow"'), 'worldbook.html 归档页缺少防收录 meta');
   assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');
@@ -200,7 +203,7 @@ async function main() {
     assert.equal(html.split('comma-shell.css?v=6"').length, 2, page + ' 公共字体版本一致');
     assert.equal(html.split('./docs/brand/marks/wf-comma.woff2?v=2"').length, 2, page + ' 预加载彩色逗号');
     assert.equal(html.split('./comma-shell.js?v=15"').length, 2);
-    assert.equal(html.split('journey.css?v=5"').length, 2, page + ' 统一导航样式缓存号');
+    assert.equal(html.split('journey.css?v=6"').length, 2, page + ' 统一导航样式缓存号');
     assert.equal(html.split('class="journey-nav"').length, 2, page + ' 只有一组全站导航');
     assert.match(html, /class="journey-nav"[^>]*>[\s\S]*?href="\.\/home\.html"[^>]*>主页<\/a>\s*<a href="\.\/study\.html"[^>]*>书房<\/a>\s*<\/nav>/);
     assert.doesNotMatch(html, /class="cf-book"|name="wf-local"|\/__preview/, page + ' 正式模板不含旧书房弹窗或本机体验入口');

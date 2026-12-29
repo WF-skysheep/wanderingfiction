@@ -464,6 +464,11 @@ function countEffectiveChars(value) {
   return String(value || '').replace(/\s+/g, '').length;
 }
 
+// Only an explicit note can be published. Older clients have no note field.
+function validRelayNote(value) {
+  return value === undefined || (typeof value === 'string' && value.length <= 160 && !value.includes('\0'));
+}
+
 function checkMaxLength(res, value, maxLength, label) {
   if (String(value || '').length <= maxLength) return false;
   fail(res, 400, `${label}不能超过 ${maxLength} 个字符`);
@@ -694,6 +699,7 @@ function buildWorldInfoEntry(uid, { keys, comment, content, constant = false }) 
 }
 
 module.exports = {
+  validRelayNote,
   SESSION_DAYS,
   WRITER_LOCK_TIMEOUT_HOURS,
   resolveWriterLockTimeoutMs,

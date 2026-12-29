@@ -1,4 +1,4 @@
-// 接力广场（阶段一）专项回归：广场接口、合写记录、极简资料兼容与静态防回归。
+// 大厅筛选、传话和接笔通知。旧客户端的广场接口、合写记录和资料也继续可用。
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -32,15 +32,15 @@ function assertStaticGuard() {
   for (const removed of ['btnAwards', 'awardsModal', 'communitySpecialties', 'communityDiscoverPanel']) {
     assert.ok(!html.includes(removed), `wf.html 仍包含已移除的 ${removed}`);
   }
-  for (const required of ['接力广场', '等你接力', '最新段落', 'wf.css?v=68', 'wf.js?v=95']) {
+  for (const required of ['全部作品', '等待接力', '我在追更', '我参与的', '给下一位作者留言', 'wf.css?v=69', 'wf.js?v=96']) {
     assert.ok(html.includes(required), `wf.html 缺少 ${required}`);
   }
-  for (const tab of ['lobby', 'plaza', 'activity', 'works']) {
-    assert.ok(html.includes(`data-community-tab="${tab}"`), `wf.html 缺少 ${tab} 标签`);
+  for (const tab of ['all', 'open', 'subscribed', 'mine']) {
+    assert.ok(html.includes(`data-lobby-scope="${tab}"`), `wf.html 缺少 ${tab} 标签`);
   }
   assert.ok(!html.includes('创作者社区'), 'wf.html 不应再出现旧「创作者社区」文案');
   assert.ok(html.includes('id="communityCreatorDetail"'), 'wf.html 缺少极简作者卡容器');
-  assert.ok(html.includes('id="communityMyProjects"'), 'wf.html 缺少我的作品入口');
+  assert.doesNotMatch(html, /communitySections|data-community-tab|接力广场|追更动态/);
 }
 
 async function main() {
@@ -486,6 +486,93 @@ async function main() {
     assert.deepEqual(await ids({ q: 'guest_205' }), ['test_author', 'test_book_205']);
     assert.deepEqual(await ids({ q: '测试%' }), ['test_author']);
     assert.equal((await adminGet('projects', C.cookie, { q: '管理测试', limit: 0 })).response.status, 400);
+
+    // A 发起，B 不关注、不入队，C 同时是订阅者和接笔人。
+    const send = async (user, endpoint, body, status = 200) => {
+      const { response, data } = await request(baseUrl, '/wf/api/' + endpoint, {
+        headers: { Cookie:user.cookie }, method:body ? 'POST' : 'GET', body,
+      });
+      assert.equal(response.status, status, endpoint + ' ' + JSON.stringify(data));
+      return data;
+    };
+    const initialNote = '门外会是谁？<门铃>';
+    const openingDraft = 'writing-drafts/opening';
+    const initial = await send(A, openingDraft, { title:'末班车', relayNote:initialNote });
+    assert.equal((await send(A, openingDraft)).draft.relayNote, initialNote);
+    assert.equal((await send(B, openingDraft)).draft, null);
+    const changed = await send(A, openingDraft, {title:'末班车', relayNote:'灯还亮着', ifVersion:initial.version});
+    assert.notEqual(changed.version, initial.version);
+    await send(A, openingDraft, {title:'末班车', relayNote:initialNote, ifVersion:initial.version}, 409);
+    const compatible = await send(A, openingDraft, {title:'末班车', content:'脚步声。'});
+    assert.equal(compatible.draft.relayNote, '灯还亮着', '旧客户端更新正文不抹掉已保存的留言');
+    await send(A, openingDraft, {relayNote:'长'.repeat(161)}, 400);
+    const opening = {name:'末班车', openingMode:'manual', openingText:'脚步声。', relayNote:initialNote, requestId:'a'.repeat(32)};
+    const { projectId:id } = await send(A, 'projects', opening);
+    assert.equal((await send(A, 'projects', opening)).projectId, id);
+    await send(A, 'projects', {...opening, relayNote:'重复请求里换了内容'}, 409);
+    const root = 'projects/' + id;
+    const getBook = async user => (await send(user, root)).project;
+    const messages = async user => (await send(user, 'messages')).messages
+      .filter(m => m.kind === 'continuation' && m.projectId === id);
+    const firstLine = (await getBook(B)).continuations[0];
+    assert.equal(firstLine.relayNote, initialNote);
+    assert.equal(firstLine.content, opening.openingText);
+    assert.equal((await summaries(B, {scope:'open',q:'末班车'})).projects[0].relayNote, initialNote);
+    assert.equal((await send(A, openingDraft)).draft, null);
+    await send(C, root + '/subscription', {});
+    await send(B, root + '/claim', {});
+    const draft = root + '/draft';
+    const { version } = await send(B, draft);
+    const note = '窗帘后面的人是谁？';
+    const saved = await send(B, draft, {content:'', relayNote:note, readingChoice:{approve:false}, ifVersion:version, release:true});
+    assert.ok(saved.released);
+    assert.equal((await send(B, draft)).draft.relayNote, note);
+    assert.equal((await send(A, draft)).draft, null);
+    assert.deepEqual(await messages(A), []);
+    assert.ok(!JSON.stringify(await getBook(C)).includes(note));
+    await send(B, root + '/claim', {});
+    const publish = {content:'钟响了。', relayNote:note, requestId:'b'.repeat(32)};
+    await send(B, root + '/continue', {...publish,relayNote:'长'.repeat(161)}, 400);
+    await send(B, root + '/continue', publish);
+    await send(B, root + '/continue', publish);
+    await send(B, root + '/continue', {...publish,relayNote:'换了留言'},409);
+    assert.equal((await send(B, draft)).draft, null);
+    const second = (await getBook(C)).continuations.at(-1);
+    assert.equal(second.relayNote, note);
+    const [reply] = await messages(A);
+    assert.equal((await messages(A)).length, 1);
+    assert.equal(reply.title, '你的故事有了下文');
+    assert.equal(reply.actionLabel, '看看下文');
+    assert.equal(reply.relayCount, 1);
+    assert.equal(reply.previousEnd, opening.openingText);
+    assert.equal(reply.nextStart, publish.content);
+    assert.equal(reply.targetId, second.id);
+    assert.deepEqual(await messages(B), []);
+    const [following] = await messages(C);
+    assert.equal(following.relayReply, false);
+    assert.equal(following.title, '追更作品有了新段落');
+    const next = async (author,content) => {
+      await send(author, root + '/claim', {});
+      await send(author, root + '/continue', {content});
+    };
+    await next(C, '门开了。');
+    const [directReply] = await messages(B);
+    assert.equal(directReply.previousEnd, publish.content, '未入队、未订阅的上一笔作者同样收到下文');
+    assert.equal(directReply.nextStart, '门开了。');
+    const merged = await messages(A);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].relayCount, 2);
+    assert.equal(merged[0].targetId, second.id, '后续普通更新保留直接接笔的段落');
+    await send(A, 'messages/' + reply.id + '/read', {});
+    await next(B, '一把旧伞。');
+    const after = await messages(C);
+    assert.equal(after.length, 1);
+    assert.equal(after[0].relayCount, 2);
+    assert.ok(after[0].relayReply);
+    assert.equal(after[0].nextStart, '一把旧伞。');
+    assert.equal((await messages(A)).length, 2, '读过之后再来新段落应另发通知');
+    await next(B, '还是那条街。');
+    assert.deepEqual(await messages(B), [directReply], '自己的续写不通知自己');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     db.close();

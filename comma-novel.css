@@ -89,20 +89,18 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
   :root body.writing-page #main #authArea { gap: 0; }
   #authArea #loginForm { row-gap: 3px; column-gap: 14px; }
 }
-#appArea :is(#projectsPanel, #projectDetailPanel, #adminPanel),
-#appArea #communitySections :is(.community-plaza-section, .community-activity-section, #communityWorksPanel) {
+#appArea :is(#projectsPanel, #projectDetailPanel, #adminPanel) {
   padding-inline: 0;
   background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
-#appArea :is(#projectsPanel, #projectDetailPanel),
-#appArea #communitySections :is(.community-plaza-section, .community-activity-section) {
+#appArea :is(#projectsPanel, #projectDetailPanel) {
   padding-block: clamp(10px, 1.6vw, 24px);
 }
 #projectsPanel h2, #creatorWorkspace h2,
-#adminPanel h2, #communitySections .community-section-head h3 {
+#adminPanel h2 {
   font: 800 clamp(23px, 2.5vw, 32px)/1.3 var(--cf-sans);
   letter-spacing: -.04em;
   color: var(--cf-ink);
@@ -120,9 +118,6 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 }
 @media (min-width: 980px) {
   #appArea { column-gap: clamp(28px, 5vw, 78px); }
-  #communitySections :is(#communityPlazaPanel, #communityActivityPanel):not(.hidden) {
-    column-gap: clamp(32px, 5vw, 78px);
-  }
 }
 
 /* 从上次写到的地方开始 */
@@ -194,6 +189,7 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 }
 #lobbyTools .lobby-filters { border-color: var(--cf-line); margin-bottom: 0; }
 #projectsPanel #lobbyTools .lobby-filters button {
+  padding-inline: 0;
   background: none;
   border: 0;
   color: var(--cf-muted);
@@ -230,22 +226,6 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
   font:650 clamp(17px,1.4vw,19px)/23px var(--cf-serif);
   letter-spacing:.01em;
 }
-#communityMyProjects .work-info strong {
-  font:650 clamp(18px,1.55vw,21px)/1.38 var(--cf-serif);
-  color:var(--cf-ink);
-  letter-spacing:.01em;
-}
-#communityMyProjects .my-work-link:hover .work-info strong { color: var(--cf-red); }
-#appArea .shelf-spine {
-  background: none;
-  color: var(--cf-muted);
-  padding: 0;
-  border: 1px solid var(--cf-line);
-  border-left: 2px solid currentColor;
-  box-shadow: none;
-  border-radius: 0;
-}
-#appArea :is([aria-pressed="true"], .my-work-link:hover) .shelf-spine { color: var(--cf-red); }
 
 /* 作品详情 */
 #projectDetail .project-head {
@@ -413,80 +393,11 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 #projectDetail .line-actions .js-comment-line, #projectDetail .line-nav .line-jump { color: var(--cf-ink); }
 #projectDetail .line-actions button:hover { color: var(--cf-red); background: none; }
 
-/* 接力、追更、我的作品。插图只跟随有封面的作品，未配图的段落自然占满。 */
+/* 深色纸张上的作品插图 */
 html:is([data-appearance="night"], [data-appearance="pine"], [data-appearance="indigo"]) #appArea .story-vignette {
   mix-blend-mode: normal;
   filter: brightness(.85);
 }
-#communitySections .community-section-head { margin-bottom: 12px; }
-#communitySections .section-jump { color: var(--cf-muted); font-weight: 500; }
-#communitySections .section-jump:hover { color: var(--cf-red); background: none; }
-#communitySections .community-relay-list .relay-card {
-  padding: clamp(16px, 4.2cqw, 25px) 0;
-  border-color: var(--cf-line);
-  column-gap: clamp(12px, 3cqw, 24px);
-  row-gap: 3px;
-}
-#communitySections .relay-card-title {
-  font: 650 clamp(21px, 4.7cqw, 26px)/1.4 var(--cf-serif);
-  letter-spacing: .005em;
-  color: var(--cf-ink);
-}
-#communitySections .relay-card-head { grid-area: 1 / 1; }
-#communitySections .relay-card-byline { grid-area: 2 / 1; color: var(--cf-muted); }
-#communitySections .relay-card .story-vignette {
-  grid-area: 1 / 2;
-  width: clamp(76px, 24cqw, 138px);
-  justify-self: end;
-}
-#communitySections .relay-card:has(.story-vignette) .relay-card-actions {
-  grid-area: 2 / 2;
-  margin: 0;
-}
-#communitySections .relay-card .relay-quote {
-  grid-area: 3 / 1 / 4 / -1;
-  margin-block-start: .35em;
-  padding: 0;
-  border: 0;
-  color: var(--cf-ink);
-  font: 400 clamp(16px, 3.3cqw, 18px)/1.85 var(--cf-serif);
-  letter-spacing: .025em;
-}
-#communitySections .subscription-row .relay-card-actions { grid-row: 1 / 3; }
-#communitySections .relay-card-actions button {
-  border: 0;
-  border-radius: 0;
-  padding-inline: 4px;
-  background: transparent;
-  justify-content: end;
-  text-align: right;
-  color: var(--cf-ink);
-  font-weight: 600;
-}
-#communitySections .relay-card-actions :is(.js-relay-go, .js-relay-read, .js-subscription-read)::after {
-  content: " →";
-}
-#communitySections .relay-card-actions .js-community-unsubscribe { color: var(--cf-muted); font-weight: 400; }
-#communitySections .relay-card-actions button:hover { color: var(--cf-red); background: transparent; }
-#communitySections .relay-flag { color: var(--cf-muted); font-weight: 500; }
-#communitySections .community-activity { border-color: var(--cf-line); padding-block: 18px; }
-#communitySections .community-activity p strong { font: 650 18px/1.55 var(--cf-serif); }
-#communityMyProjects .my-work-link { padding-block: 18px; border-color: var(--cf-line); }
-#communityMyProjects .my-work-link:hover { background: var(--story-wash); }
-#communityWorksPanel #myWorksTitle { color: var(--cf-ink); font-weight: 600; }
-#communityWorksPanel:has(#communityMyProjects:not(:empty)) #myWorksTitle {
-  font-size: clamp(18px, 2vw, 25px);
-  margin: 0 0 12px;
-}
-@container relay-list (max-width: 380px) {
-  #communitySections .relay-card:has(.story-vignette) .relay-card-actions {
-    grid-area: 3 / 2;
-    align-self: end;
-  }
-  #communitySections .relay-card:has(.story-vignette) .relay-quote { grid-area: 2 / 1 / 3 / -1; }
-  #communitySections .relay-card:has(.story-vignette) .relay-card-byline { grid-area: 3 / 1; }
-}
-
 /* 评论与修订、协作、作者资料和管理台 */
 body[data-wf-page="novel"] :is(.modal-mask .modal, #adminMessageDialog, .revision-modal, #continuationCommentsModal, #storyConfirm) {
   color: var(--cf-ink);
@@ -901,4 +812,114 @@ body[data-wf-page="novel"] :is(#readerMask, #composerMask, .continuation-dialog)
   #projectDetail .continuation-dialog[data-short] .relay-permission label { min-height: 24px; }
   #projectDetail .continuation-dialog[data-short] .js-relay-byline { height: 24px; }
   #projectDetail .continuation-dialog[data-short] .focus-editor-actions { padding-top: 2px; }
+}
+
+
+/* 作品列表、正文和接笔时共用同一个留言。 */
+#projectBriefList :is(.brief-role, .brief-invite) {
+  grid-column: 2 / -1;
+  min-width: 0;
+  color: var(--cf-muted);
+  font: 13px/1.55 var(--cf-serif);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+#projectBriefList .brief-invite b, #projectBriefList .brief-role, #projectDetail .relay-incoming strong {
+  font: 500 12px/1.6 var(--cf-sans);
+  color: var(--cf-red);
+  margin-right: 8px;
+}
+#projectDetail .relay-incoming {
+  margin: 12px 0 4px;
+  background: var(--story-rouge);
+  padding: 6px 12px 8px;
+  border-inline-start: 2px solid var(--cf-red);
+  overflow-wrap: anywhere;
+}
+#projectDetail .relay-incoming p {
+  margin: 0;
+  font: 15px/1.65 var(--cf-serif);
+  color: var(--cf-ink);
+  white-space: pre-wrap;
+}
+#projectDetail .relay-reference .relay-incoming {
+  margin: 6px 0 0;
+  max-height: min(124px, 40%);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.relay-reference-toggle.has-note { position: relative; }
+.relay-reference-toggle.has-note::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cf-red);
+}
+.relay-postscript { flex: none; min-width: 0; }
+.relay-postscript summary {
+  color: var(--cf-ink);
+  cursor: pointer;
+  font: 500 14px/36px var(--cf-sans);
+  width: fit-content;
+}
+.relay-postscript summary::marker, .relay-postscript summary:hover { color: var(--cf-red); }
+.relay-postscript summary span, .relay-postscript p {
+  margin: 2px 0;
+  color: var(--cf-muted);
+  font: 12px/1.5 var(--cf-sans);
+}
+.relay-postscript summary span { margin-left: 6px; }
+#openingFields #openingRelayNote, #projectDetail .continuation-dialog .focus-editor #relayNote {
+  display: block;
+  width: 100%;
+  height: 72px;
+  min-height: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--cf-line);
+  border-radius: 4px;
+  margin: 0;
+  background: var(--story-wash);
+  font: 16px/1.55 var(--cf-serif);
+  resize: none;
+  color: var(--cf-ink);
+}
+#msgList .notice-passage { grid-column: 1; margin: 4px 0; padding-left: 10px; border-left: 2px solid var(--cf-line); }
+#msgList .notice-passage p {
+  display: grid;
+  grid-template-columns: 3.6em minmax(0, 1fr);
+  margin: 3px 0;
+  font: 15px/1.6 var(--cf-serif);
+}
+#msgList .notice-passage span { color: var(--cf-red); font: 12px/2 var(--cf-sans); }
+#msgList .notice-passage p:not(:last-child), #msgList .notice-passage p:not(:last-child) span { color: var(--cf-muted); }
+@container (width < 480px) {
+  #msgList .notice-passage { grid-column: 1 / -1; }
+}
+.continuation-dialog[data-short] .relay-postscript summary { font-size: 13px; line-height: 28px; }
+.continuation-dialog[data-short] .relay-postscript p { display: none; }
+@container relay (max-height: 380px) {
+  .continuation-dialog .relay-editor:has(.relay-postscript[open]) :is(.js-content, .write-comma) { display: none; }
+  .continuation-dialog .relay-postscript[open] { flex: 1; min-height: 0; }
+  #projectDetail .continuation-dialog .focus-editor #relayNote { height: calc(100% - 28px); }
+}
+/* 横屏键盘打开时，留言开关与字数、授权共用底栏。 */
+@container relay (max-height: 215px) and (min-width: 420px) {
+  #projectDetail .continuation-dialog[data-short] .focus-editor-actions { padding-inline-start: 115px; }
+  #projectDetail .continuation-dialog[data-short] .relay-postscript summary {
+    position: absolute;
+    inset-inline-start: max(12px, env(safe-area-inset-left));
+    bottom: 6px;
+    line-height: 24px;
+    font-size: 12px;
+  }
+  #projectDetail .continuation-dialog[data-short] .relay-postscript summary span { display: none; }
+  #projectDetail .continuation-dialog[data-short] .focus-editor #relayNote { height: 100%; }
 }

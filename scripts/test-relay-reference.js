@@ -10,6 +10,7 @@ async function exercise() {
   const tick = () => new Promise(r => setTimeout(r, 0));
   const user = {id:'writer',role:'user'};
   const lines = ['开篇 <b>文字</b>\n下一行', '第二段', '最后一段'].map((content, i) => ({id:`s${i}`, authorName:`作者${i}`, authorId:user.id, content, handoff:{progress:'旧交接'}, outlineNode:{title:'旧大纲'}}));
+  lines[2].relayNote = '谁在敲门？<b>留个悬念</b>';
   const p = {id:'relay',name:'测试作品',currentWriterId:user.id,creatorId:user.id,status:'in_progress',continuations:lines};
   const requests = []; let restored;
   api = async (url, opts = {}) => {
@@ -40,9 +41,13 @@ async function exercise() {
   if (mobile) { toggle.focus(); check(document.activeElement === toggle && toggle.textContent.includes('查看上文'),'focusable disclosure'); toggle.click(); }
   else check(select.getBoundingClientRect().right <= editor.getBoundingClientRect().left,'reference left, editor right');
   const preview = q('.relay-reference-text');
+  const incoming = q('.relay-reference .relay-incoming');
+  check(visible(incoming) && incoming.querySelector('p').textContent === lines[2].relayNote && !incoming.querySelector('b'),
+    'the latest author note is visible as plain text, outside the manuscript');
   check(visible(select) && select.options.length === 3 && preview.textContent === lines[2].content,'latest previous paragraph by default');
   editor.value = '新稿未发布'; editor.dispatchEvent(new Event('input')); editor.setSelectionRange(1,3);
   select.focus(); select.selectedIndex = 0; select.dispatchEvent(new Event('change'));
+  check(incoming.hidden, 'a different paragraph never inherits the latest note');
   check(preview.textContent === lines[0].content && !preview.children.length, 'full selected text without HTML interpretation');
   if (mobile) {toggle.click(); check(!visible(select) && toggle.getAttribute('aria-expanded') === 'false','collapse');}
   check(q('.js-content') === editor && editor.value === '新稿未发布' && editor.selectionStart === 1 && editor.selectionEnd === 3,'preserve editor node, input and selection');
@@ -132,6 +137,13 @@ async function exercise() {
     check(preview.scrollHeight > preview.clientHeight && preview.hasAttribute('data-scroll-more') && getComputedStyle(preview).maskImage.includes('linear-gradient'), 'read-only reference pane keeps scroll hint');
     preview.textContent = lines[0].content;
   }
+  const note = q('#relayNote');
+  note.closest('details').open = true;
+  note.value = '开门的是谁？';
+  note.dispatchEvent(new Event('input'));
+  check(JSON.parse(localStorage.getItem('wf_draft_writer_relay')).relayNote === note.value, 'save the note locally');
+  check(visible(note) && note.maxLength === 160 && note.getBoundingClientRect().bottom < q('.js-submit').getBoundingClientRect().top,
+    'note field fits above the actions');
   editor.value = '　第一行 \n 第二行';
   editor.dispatchEvent(new Event('input', {bubbles: true}));
   check(q('.js-word-count').firstChild.textContent === '6 / 12000 字', 'relay word count excludes whitespace and newlines');
@@ -143,6 +155,7 @@ async function exercise() {
   const submissions = requests.filter(([u]) => u.endsWith('/continue'));
   const submitted = submissions[0]?.[1];
   check(submissions.length === 1 && submitted.content === '新稿未发布' && /^[a-f0-9]{32}$/.test(submitted.requestId), 'submit content once with receipt');
+  check(submitted.relayNote === note.value, 'submit the note separately from the text');
   check(submitted.publicReading?.approve === true && !submitted.publicReading.byline,'publication includes the choice, never the login name');
   check(requests.some(([u])=>u.endsWith('/draft?requestId=' + submitted.requestId)), 'verify missing response by receipt');
   check(!dialog.open && !localStorage.getItem('wf_draft_writer_relay'), 'confirmed submission clears matching draft');
@@ -174,8 +187,17 @@ async function exercise() {
     'conflicting public reading choices require an explicit choice, even for identical text');
   q('.js-relay-cloud').click();
   check(q('.js-allow-public').checked && q('.js-relay-byline').value === '南风', 'keep chosen signature');
+  q('.js-close-write').click(); await tick();
+  localStorage.setItem('wf_draft_writer_relay', JSON.stringify({
+    content:'正文', relayNote:'本机留言', pendingSync:true, baseVersion:'A'
+  }));
+  show(); restored({draft:{content:'正文', relayNote:'账号留言'}, version:'B'}); await tick();
+  check(q('.js-local-sample').textContent.includes('本机留言') && q('.js-cloud-sample').textContent.includes('账号留言'),
+    'different notes on identical manuscripts require an explicit choice');
+  q('.js-relay-cloud').click();
+  check(q('#relayNote').value === '账号留言' && q('.js-content').value === '正文', 'restore selected note independently');
   check(!requests.some(([u]) => /writing-context|handoff|outline/.test(u)), 'no retired requests');
-  check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content,readingChoice'),'draft saves a preference but never authorizes public reading');
+  check(requests.filter(([u,b])=>b && u.endsWith('/draft')).every(([,b])=>Object.keys(b).join() === 'content,relayNote,readingChoice'),'draft saves a preference but never authorizes public reading');
   if (mobile) {
     el('projectDetail').replaceChildren();
     await tick();

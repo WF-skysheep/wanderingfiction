@@ -230,6 +230,8 @@
     }
     const body = document.createElement('p');
     body.textContent = message.content;
+    if (message.nextStart) body.textContent += '\n「' + message.nextStart + '」';
+    if (message.relayCount > 1) body.textContent += '\n另有 ' + (message.relayCount - 1) + ' 段更新';
     row.append(body);
     return row;
   }
@@ -361,7 +363,7 @@
       if (!quiet && document.body.dataset.wfPage === 'novel') {
         const url = new URL(location.href);
         if (['messages', 'profile'].includes(url.searchParams.get('panel'))) return;
-        if (/^#(plaza|activity|works)$/.test(url.hash)) return;
+        if (/^#(plaza|activity|works)$/.test(url.hash) || ['mine','open','subscribed'].includes(url.searchParams.get('scope'))) return;
         // wf.js consumes this hint after sign-in and positions the work detail.
         if (url.searchParams.get('from') === 'edition' && url.searchParams.get('project')) return;
         if (url.searchParams.get('from') === 'notice' && url.searchParams.get('project')) {

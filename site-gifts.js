@@ -44,7 +44,7 @@
 
   function createGifts({
     el, api, state, projectById, ensureStaticDialog, newRequestId, giftSummaryHtml,
-    rememberInkBalance, invalidatePlaza, escapeHtml, fmtTime, toast, userErrorMessage,
+    rememberInkBalance, escapeHtml, fmtTime, toast, userErrorMessage,
   }) {
     const { pendingGift, saveGiftIntent } = createIntentStore();
     let giftSendState;
@@ -142,7 +142,6 @@
         el('giftBalance').textContent = '当前墨滴余额：' + result.inkBalance + ' 墨滴';
       }
       refreshLineGiftSummary(view.lineId, result.continuationGiftSummary);
-      invalidatePlaza();
     }
 
     async function checkGiftReceipt(view) {

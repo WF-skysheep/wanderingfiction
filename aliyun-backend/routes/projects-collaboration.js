@@ -73,6 +73,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       authorNamecard: describeNamecardPerk(line.author_namecard_key),
       giftSummary: giftSummary || { totalCount: 0, totalInk: 0, items: [] },
       content: line.content,
+      ...(line.relay_note ? { relayNote:line.relay_note } : {}),
       ...(line.ai_assisted ? { ai: true } : {}),
       seq: line.seq,
       revisionCount: Number(line.revision_count || 0),
@@ -114,6 +115,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       payload.continuationCount = Number(project.continuation_count || 0);
       payload.characterCount = Number(project.character_count || 0);
       payload.authorCount = Number(project.author_count || 0);
+      if (project.relay_note) payload.relayNote = project.relay_note;
+      if (project.relay_tail) payload.relayTail = project.relay_tail;
       if (project.my_count != null) payload.myCount = Number(project.my_count);
     }
     return payload;
@@ -214,6 +217,9 @@ function registerProjectsCollaborationRoutes(app, ctx) {
                   (SELECT d.updated_at FROM writing_drafts d
                    WHERE d.owner_id = p.current_writer_id AND d.draft_type = 'continuation' AND d.project_id = p.id
                    LIMIT 1) AS writer_draft_updated_at,
+                  ${scope === 'open' ? `
+                  (SELECT last.relay_note FROM continuations last WHERE last.project_id=p.id ORDER BY last.seq DESC LIMIT 1) AS relay_note,
+                  (SELECT substr(last.content,-76) FROM continuations last WHERE last.project_id=p.id ORDER BY last.seq DESC LIMIT 1) AS relay_tail,` : ''}
                   COUNT(c.id) AS continuation_count,
                   COALESCE(SUM(COALESCE(c.effective_chars, effective_char_count(c.content))), 0) AS character_count,
                   (SELECT COUNT(*) FROM project_subscriptions ps
@@ -281,7 +287,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       const projectIds = projects.map((project) => project.id);
       const placeholders = projectIds.map(() => '?').join(', ');
       allLines = db.prepare(
-          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted,
+          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted, c.relay_note,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
                 u.username AS author_name,
                 CASE
@@ -421,7 +427,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
 
     const continuations = db
       .prepare(
-          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted,
+          `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted, c.relay_note,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
                 u.username AS author_name,
                 CASE

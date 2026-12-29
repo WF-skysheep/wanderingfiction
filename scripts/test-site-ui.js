@@ -290,10 +290,12 @@ async function exercise(today, admin) {
   q('#bindEmailForm').requestSubmit();
   await until(() => visible('#projectsPanel'), '普通用户绑定邮箱后进入工作区');
   check(calls('auth/me') === 3 && !calls('messages/unread-count'), '登录及绑定后消息与正文复用状态');
-  q('#btnMyWorks').click();
-  await until(() => visible('#myWorksStatus') && q('#myWorksStatus').textContent.includes('作品大厅'), '新作者能找到开篇入口');
-  check(!q('#communityMyProjects').childElementCount && !q('#myWorksStart, #plazaStartOpening') &&
-    !visible('#moreMyWorks'), '空列表不重复摆放写新开篇入口');
+  const scopeButton = scope => q('[data-lobby-scope="' + scope + '"]');
+  const scopeReady = scope => scopeButton(scope)?.getAttribute('aria-pressed') === 'true' &&
+    q('#projectBriefList').getAttribute('aria-busy') === 'false';
+  scopeButton('mine').click();
+  await until(() => scopeReady('mine') && q('#lobbyStatus').textContent.includes('还没有参与'), '新作者的空列表说明');
+  check(visible('#openComposerBtn') && !q('#myWorksStart, #plazaStartOpening, #communitySections'), '空列表保留一个写新开篇入口');
   await post('messages/mark-all-read', {});
   await post('auth/logout', {});
   await load('life.html#goals', '#authGateLoginLink');
@@ -504,45 +506,36 @@ async function exercise(today, admin) {
     '默认手机写作进度栏与练笔、人生同高，进度详情保留给勋章墙');
   check(q('#projectsPanel').getBoundingClientRect().top <= 300,
     '作品大厅应提前进入手机首屏（实际 ' + Math.round(q('#projectsPanel').getBoundingClientRect().top) + 'px）');
-  const navButtons = [...q('#mainNav').querySelectorAll('button')].filter(button => button.getClientRects().length);
-  check(navButtons.length === 4 && navButtons.every(button => button.getBoundingClientRect().height >= 44 &&
-    Math.abs(button.offsetWidth - navButtons[0].offsetWidth) <= 1 && button.getAttribute('role') === 'tab' && button.hasAttribute('aria-selected')),
-    '压缩小说页首时仍保留至少 44px 的主操作触控范围：' + JSON.stringify(navButtons.map(button => [button.id, Math.round(button.getBoundingClientRect().height)])));
+  const navButtons = [...doc().querySelectorAll('[data-lobby-scope]')];
+  check(navButtons.length === 4 && navButtons.every(button => button.offsetHeight >= 44 &&
+    button.scrollWidth <= button.clientWidth + 1 && button.hasAttribute('aria-pressed')),
+    '四项筛选完整可触且没有横向溢出');
   check(!visible('#btnLogout') && visible('#btnAccount') && visible('#btnMessages') &&
-    !q('#mainNav').contains(q('#btnMessages')), '账号、消息与分区分开，退出默认收起');
+    !q('#mainNav'), '移除重复分区，账号、消息和退出仍可用');
   q('#btnAccount').click();
   check(visible('#btnLogout') && visible('#btnProfile'), '资料与退出同属账号菜单');
   q('#btnProfile').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   check(!visible('#btnLogout') && doc().activeElement === q('#btnAccount'), '关闭菜单应还焦账号按钮');
   check(calls('auth/me') === 2, '多次恢复通知只重试一次');
-  const selected = id => q(id).getAttribute('aria-selected') === 'true' && doc().activeElement === q(id);
   const lengthBefore = frame.contentWindow.history.length;
-  q('#btnActivity').click();
-  await until(() => visible('#communityActivityPanel'), '追更动态可直达动态页');
-  check(selected('#btnActivity') && !visible('#projectsPanel'), '动态标签接收焦点');
+  const activeStory = q('#projectDetail .project');
+  scopeButton('subscribed').click();
+  await until(() => scopeReady('subscribed') && visible('#projectsPanel'), '追更在大厅筛选');
   await fetch('/fail-once/projects', { method: 'POST' });
-  q('#btnMyWorks').click();
-  await until(() => visible('#communityRetry'), '我的作品请求失败可以重试');
-  q('#communityRetry').click();
-  await until(() => selected('#btnMyWorks') && visible('#myWorksTitle'), '我的作品重试后保留标签焦点');
-  check(visible('#communityWorksPanel') && !visible('#communityProfilePanel'), '作品和资料分别显示');
-  await until(() => q('#communityMyProjects').textContent.includes('试阅'), '本人作品在「我的作品」列出');
-  check(q('#communityMyProjects').scrollWidth <= q('#communityMyProjects').clientWidth, '我的作品列表不截断');
+  scopeButton('mine').click();
+  await until(() => scopeReady('mine') && q('#resetLobby').textContent === '重新加载', '我的作品请求失败可以重试');
+  q('#resetLobby').click();
+  await until(() => scopeReady('mine') && q('#projectBriefList').textContent.includes('试阅'), '本人作品在「我参与的」列出');
+  check(q('#projectBriefList').scrollWidth <= q('#projectBriefList').clientWidth, '我的作品列表不截断');
   check(!calls('community/profile') && !calls('writing-awards/me'), '查看作品无需读取资料和勋章');
   await fetch('/fail-once/profile', { method: 'POST' });
-  q('#btnCommunity').click();
-  check(!q('#communityModal').open && selected('#btnCommunity') && doc().location.hash === '#plaza', '广场在页内打开');
-  check(frame.contentWindow.history.length === lengthBefore + 1, '跨分区只增加一条可返回记录');
-  q('#btnCommunity').dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
-  check(selected('#btnMyWorks'), 'End 跳到最后一个标签');
-  frame.contentWindow.history.back();
-  await until(() => visible('#projectsPanel') &&
-    q('#btnLobby').getAttribute('aria-selected') === 'true' && doc().activeElement === q('#btnActivity'), '返回原大厅并恢复入口焦点');
-  q('#btnCommunity').click();
-  await until(() => visible('#communityPlazaPanel'), '从大厅重新打开广场');
-  q('#btnLobby').click();
-  q('#btnLobby').click();
-  await until(() => visible('#projectsPanel') && doc().activeElement === q('#btnCommunity'), '连点大厅仅返回一次');
+  scopeButton('open').click();
+  await until(() => scopeReady('open') && !q('#communityModal').open &&
+    new URL(doc().URL).searchParams.get('scope') === 'open', '等待接力只更新大厅筛选');
+  scopeButton('all').click();
+  await until(() => scopeReady('all') && !new URL(doc().URL).searchParams.has('scope'), '恢复全部作品');
+  check(frame.contentWindow.history.length === lengthBefore && q('#projectDetail .project') === activeStory,
+    '筛选不产生额外页面记录，不替换当前正文');
   q('#btnAccount').click();
   q('#btnProfile').click();
   await until(() => visible('#retryProfile') && visible('#wordAwardTab'), '资料失败时保留勋章与重试入口');
@@ -562,15 +555,15 @@ async function exercise(today, admin) {
   check(q('#streakAwards').querySelectorAll('.award-card').length === 7, '显示全部连更档位');
   q('#closeCommunity').click();
   check(doc().activeElement === q('#btnAccount'), '关闭后焦点还给账号入口');
-  q('#btnMyWorks').click();
-  await until(() => selected('#btnMyWorks') && q('#communityBio').value === '暂未保存',
+  scopeButton('mine').click();
+  await until(() => scopeReady('mine') && q('#communityBio').value === '暂未保存',
     '快捷查看我的作品不会清空未保存资料');
   q('#btnAccount').click();
   q('#btnProfile').click();
   await until(() => visible('#communityBio') && q('#communityBio').value === '暂未保存', '切回个人资料保留签名');
   q('#closeCommunity').click();
-  q('#btnLobby').click();
-  await until(() => visible('#projectsPanel'), '从我的作品回到大厅');
+  scopeButton('all').click();
+  await until(() => scopeReady('all'), '从我参与的回到全部作品');
   await fetch('/fail-once/messages', { method: 'POST' });
   q('#btnMessages').click();
   await until(() => visible('#messageRetry'), '通知失败可重试');
@@ -582,7 +575,7 @@ async function exercise(today, admin) {
   // 比较布局坐标，排除入场动效与滚动带来的瞬时位移。
   function sectionTop() {
     let top = 0;
-    for (let node = q('.module-nav'); node; node = node.offsetParent) top += node.offsetTop;
+    for (let node = q('.module-nav') || q('#appArea'); node; node = node.offsetParent) top += node.offsetTop;
     return top;
   }
   const workspaceRows = new Map();
@@ -604,7 +597,7 @@ async function exercise(today, admin) {
   async function checkDesktopActions(summary) {
     // 平移动画中的浮点坐标相减，可能把 46px 报成 45.999985px。布局高度仍须严格一致。
     const hasHeight = (element, rect, px) => element.offsetHeight === px && Math.abs(rect.height - px) < 0.001;
-    const bar = q('.module-nav');
+    const bar = q('.module-nav') || q('.lobby-filters');
     const buttons = [...bar.querySelectorAll('button')];
     const win = frame.contentWindow;
     const badge = q('#tab-day .tab-count');
@@ -628,6 +621,14 @@ async function exercise(today, admin) {
       const side = q(summary).getBoundingClientRect();
       const first = buttons[0].getBoundingClientRect();
       const last = buttons.at(-1).getBoundingClientRect();
+      if (q('#writingAwardStrip')) {
+        check(side.bottom <= q('#appArea').getBoundingClientRect().top && q('.hero').getBoundingClientRect().right <= side.left &&
+          hasHeight(q(summary), side, 48) && q(summary).scrollWidth <= q(summary).clientWidth + 1,
+          label + '勋章与标题同排，不遮住筛选或正文 ' + [side.bottom, box.top, side.left]);
+        check(buttons.length === 4 && buttons.every(b => b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth + 1),
+          label + '筛选按钮可触');
+        continue;
+      }
       check(buttons.length === 4 && last.right - first.left <= 610 && last.right + 12 <= side.left &&
         Math.abs(first.left - box.left) < 1 && Math.abs(side.right - box.right) < 1,
       label + '四个入口成组靠左，右侧进度与正文对齐 ' + [first.left, last.right, side.left, side.right, box.right]);
@@ -655,6 +656,15 @@ async function exercise(today, admin) {
       const side = q(summary).getBoundingClientRect();
       const box = bar.getBoundingClientRect();
       const first = buttons[0].getBoundingClientRect();
+      if (q('#writingAwardStrip')) {
+        check(side.bottom <= box.top && hasHeight(q(summary), side, width > 720 ? 48 : 46) &&
+          q(summary).scrollWidth <= q(summary).clientWidth + 1 && doc().documentElement.scrollWidth <= width &&
+          q('.js-open-awards').offsetHeight >= 44 && (width === 480 || visible('.js-open-awards .award-pill')),
+          label + '勋章与进度完整显示');
+        check(buttons.length === 4 && buttons.every(b => b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth + 1),
+          label + '手机筛选按钮可触');
+        continue;
+      }
       check(Math.abs(side.right - box.right) <= 1 && side.bottom <= box.top && hasHeight(q(summary), side, width > 720 ? 48 : 46) &&
         q(summary).scrollWidth <= q(summary).clientWidth + 1 && doc().documentElement.scrollWidth <= width,
       label + '工作区进度位于四个入口上方，不被大数值或佩戴勋章撑开 ' +
@@ -666,10 +676,6 @@ async function exercise(today, admin) {
             button.contains(doc().elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
         }), label + '四个入口等宽可点击');
       checkRowTop(width, label);
-      if (q('#writingAwardStrip')) {
-        check(q('.js-open-awards').offsetHeight >= 44 && (width === 480 || visible('.js-open-awards .award-pill')),
-          label + '勋章按钮保留点击面积，空间充足时展示佩戴称号');
-      }
     }
     if (badge) [badge.textContent, badge.hidden] = previous;
     frame.width = 360;
@@ -737,8 +743,9 @@ async function exercise(today, admin) {
       page + ' 只预留导航，不提前加载业务');
     const titleRow = parseFloat(shell.gridTemplateRows) + parseFloat(shell.rowGap);
     await hold('release');
-    await until(() => visible('.module-nav'), page + ' 会话就绪显示工作区');
-    const nav = q('.module-nav').getBoundingClientRect().top - main.getBoundingClientRect().top;
+    const firstRow = page === 'wf' ? '#appArea' : '.module-nav';
+    await until(() => visible(firstRow), page + ' 会话就绪显示工作区');
+    const nav = q(firstRow).getBoundingClientRect().top - main.getBoundingClientRect().top;
     check(Math.abs(banner - line()) <= 2 && Math.abs(titleRow - nav) <= 1 &&
       getComputedStyle(main, '::before').content === 'none', page + ' 标题和操作行落在原位置 ' + [banner,line(),titleRow,nav]);
   }
@@ -767,7 +774,7 @@ async function exercise(today, admin) {
     '直链进场仅消除书架位移，手动返回书架仍可保留滚动位置');
   const storyTop = () => q('#projectDetailPanel').getBoundingClientRect().top;
   const firstTop = storyTop();
-  check(firstTop > q('#mainNav').getBoundingClientRect().bottom && Math.abs(firstTop - 60) <= 1, '长篇直链跳过项目列表');
+  check(Math.abs(firstTop - 10) <= 1, '长篇直链跳过项目列表');
   await Promise.all([q('main'), q('#projectsPanel'), q('#projectDetailPanel')].flatMap(node =>
     node.getAnimations().map(animation => animation.finished)));
   check(Math.abs(storyTop() - firstTop) <= 1, '直达正文时入场动画不能带偏阅读位置');
@@ -835,7 +842,7 @@ async function exercise(today, admin) {
   check(calls('projects/' + novel.projectId) === 1, '直接续读无需再次请求正文');
   q('#clearRecentRead').click();
   const bookButton = id => q('[data-project-brief-id="' + id + '"]');
-  const atStoryStart = () => Math.abs(storyTop() - 60) <= 1 && storyTop() > q('#mainNav').getBoundingClientRect().bottom;
+  const atStoryStart = () => Math.abs(storyTop() - 10) <= 1;
   await until(() => bookButton(otherBook.projectId), '书架显示新作品');
   await hold('story-' + otherBook.projectId);
   bookButton(otherBook.projectId).click();
@@ -1157,76 +1164,41 @@ async function exercise(today, admin) {
   check(q('#exportTxtBtn').getBoundingClientRect().right <= 320, '长词条不挤走导出按钮');
   await load('wf.html?project=' + novel.projectId, '#projectDetail .project');
   check(!calls('admin/users') && !calls('admin/projects'), '管理台未打开时不加载列表');
-  q('#btnMyWorks').click();
-  const works = () => [...doc().querySelectorAll('#communityMyProjects .my-work-link')];
-  await until(() => works().length === 24 && visible('#moreMyWorks'), '首次仅加载 24 部自己的作品');
-  await fetch('/fail-once/projects', { method: 'POST' });
-  q('#moreMyWorks').click();
-  await until(() => q('#moreMyWorks').textContent === '重试加载更多', '后续页失败可重试');
-  check(works().length === 24 && visible('#myWorksStatus'), '翻页出错保留已有作品');
-  await fetch('/move-my-work', { method: 'POST' });
-  q('#moreMyWorks').click();
-  q('#moreMyWorks').click();
-  await until(() => works().length === 25 && !visible('#moreMyWorks'), '最后一页追加且隐藏加载按钮');
-  check(new Set(works().map(row => row.dataset.projectId)).size === 25 && doc().activeElement === works()[0] &&
-    works()[0].dataset.projectId === 'fixture_1', '末部提前也要把作品读齐，焦点移动到新载入的作品');
-  q('#btnLobby').click();
-  await until(() => visible('#projectsPanel'), '从作品列表回到大厅');
-
+  scopeButton('mine').click();
+  const works = () => [...doc().querySelectorAll('#projectBriefList [data-project-brief-id]')];
+  await until(() => scopeReady('mine') && works().length === 24 && !bookButton('fixture_25'), '同一个目录列出 24 部作品，仍排除已撤下的书');
+  check(new Set(works().map(row => row.dataset.projectBriefId)).size === 24 && works().every(row => row.querySelector('.brief-role')),
+    '每部只出现一次并显示自己在作品中的角色');
   await post('projects/' + followed.projectId + '/subscription', {});
   const initialStory = q('#projectDetail .project');
-  await fetch('/fail-once/feed', { method: 'POST' });
-  q('#btnActivity').click();
-  await until(() => visible('.js-subscription-read') && visible('#communityFeed .activity-retry button'),
-    '动态暂时不可用时仍能查看追更作品');
-  check(doc().documentElement.scrollWidth <= 320 && q('.js-subscription-read').offsetHeight >= 44,
+  scopeButton('subscribed').click();
+  await until(() => scopeReady('subscribed') && bookButton(followed.projectId), '我在追更只列出所追作品');
+  check(works().length === 1 && doc().documentElement.scrollWidth <= 320 && bookButton(followed.projectId).offsetHeight >= 44,
     '追更列表长标题不挤压主操作');
-  const subscriptionCalls = calls('community/subscriptions');
-  q('#communityFeed .activity-retry button').click();
-  await until(() => visible('#communityFeed article'), '只重试失败的动态列表');
-  check(calls('community/subscriptions') === subscriptionCalls, '重试动态不重载追更作品');
+  check(!calls('community/feed') && !calls('community/plaza') && !calls('community/subscriptions') &&
+    q('#projectDetail .project') === initialStory, '筛选不加载旧分区数据，不打断当前阅读');
   const storyRoute = 'projects/' + followed.projectId;
-  const readSubscription = q('.js-subscription-read');
-  await hold('story-' + followed.projectId);
-  readSubscription.click();
-  check(readSubscription.getAttribute('aria-busy') === 'true', '正在加载追更正文');
-  q('#btnMyWorks').click();
-  await hold('release');
-  await until(() => visible('#communityWorksPanel') && !readSubscription.hasAttribute('aria-busy'), '切换分区后放弃迟到的正文');
-  check(!q('#readerMask').open, '迟到的正文不会强制打开阅读器');
-  q('#btnActivity').click();
-  await until(() => visible('.js-subscription-read'), '再次查看追更列表');
   const storyCalls = calls(storyRoute);
-  readSubscription.click();
-  readSubscription.click();
-  await until(() => q('#readerMask').open, '追更列表直接打开沉浸阅读');
-  check(q('#readerBookTitle').textContent === followedTitle && calls(storyRoute) === storyCalls + 1, '双击只拉取一次正文');
+  bookButton(followed.projectId).click();
+  await until(() => q('#projectDetail .project')?.dataset.id === followed.projectId, '从追更打开详情');
+  q('.js-reader').click();
+  await until(() => q('#readerMask').open, '追更作品打开沉浸阅读');
+  check(q('#readerBookTitle').textContent === followedTitle && calls(storyRoute) === storyCalls + 1, '阅读复用已加载的作品');
   check(q('#readerShell').scrollHeight > q('#readerShell').clientHeight + 300, '追更测试的正文应能滚动');
   q('#readerShell').scrollTop = 280;
   q('#readerClose').click();
-  check(visible('#communityActivityPanel') && doc().activeElement === readSubscription, '关闭阅读回到原追更按钮');
-  readSubscription.click();
-  await until(() => q('#readerMask').open && Math.abs(q('#readerShell').scrollTop - 280) <= 2, '追更列表沿用阅读断点');
+  check(scopeReady('subscribed') && doc().activeElement === q('.js-reader'), '关闭阅读回到原作品');
+  q('.js-reader').click();
+  await until(() => q('#readerMask').open && Math.abs(q('#readerShell').scrollTop - 280) <= 2, '追更作品沿用阅读断点');
   q('#readerClose').click();
-  q('#btnLobby').click();
-  await until(() => visible('#projectsPanel'), '从追更阅读返回大厅');
-  check(q('#projectDetail .project') === initialStory && initialStory.dataset.id === novel.projectId,
-    '仅阅读追更不会替换大厅原有作品或重建正文');
-  q('#btnActivity').click();
-  await until(() => visible('.js-subscription-read'), '重新打开追更列表');
-  q('.js-subscription-read').click();
-  await until(() => q('#readerMask').open, '再次阅读追更作品');
-  q('#readerDetail').click();
-  await until(() => visible('.reader-return') && q('#projectDetail .project').dataset.id === followed.projectId &&
-    new URL(doc().URL).searchParams.get('project') === followed.projectId, '回到作品详情才切换大厅作品和地址');
-  q('#btnActivity').click();
-  await until(() => visible('.js-community-unsubscribe'), '从当前作品查看追更');
-  q('.js-community-unsubscribe').click();
-  await until(() => visible('#communitySubscriptions .community-empty'), '取消后不残留旧作品');
+  q('.js-story-more').click();
+  q('.js-project-subscription').click();
+  await until(() => q('#lobbyStatus').textContent.includes('还没有追更作品'), '取消后不残留旧作品');
   check(q('.js-project-subscription').textContent === '追更作品' && q('.subscriber-count').textContent === '0',
     '详情追更按钮和人数同步');
-  q('#btnLobby').click();
-  await until(() => visible('#projectsPanel'), '退出追更动态');
+  q('.js-story-more').click();
+  scopeButton('all').click();
+  await until(() => scopeReady('all'), '返回全部作品');
   const storyBar = q('.project-reading-actions');
   const actions = [...storyBar.querySelectorAll('button')];
   const moveAction = key => doc().activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
@@ -1406,19 +1378,18 @@ async function exercise(today, admin) {
   check(q('.journey-nav [aria-current]').textContent === '主页' &&
     q('.home-brand').href === location.origin + '/' && !visible('#study') && !calls('creator/workspace'),
     '主页和精选分开，访客无需查站内稿件');
-  const routes = [...doc().querySelectorAll('.novel-links a, .route-list a')];
-  const divisions = ['作品大厅','接力广场','追更动态','我的作品'];
+  const routes = [...doc().querySelectorAll('.serial-print, .route-list a')];
   const categories = [...doc().querySelectorAll('.routes section')];
-  check(q('#novelTitle').textContent === '流浪小说' && q('.serial .novel-links').childElementCount === 4 &&
-    routes.slice(0,4).every((link, i) => link.textContent === divisions[i]) &&
+  check(q('#novelTitle').textContent === '流浪小说' && q('.serial-print').textContent.includes('进入作品大厅') &&
+    !q('.novel-links') &&
     categories.map(section => section.querySelector('h2').textContent).join('|') === '创作|生活' &&
     categories.every(section => section.querySelectorAll('.route-list a').length === 3),
-    '流浪小说独立四区，创作和生活各三个入口');
+    '流浪小说一个入口，创作和生活各三个入口');
   check(routes.map(a => a.getAttribute('href').slice(2)).join('|') === [
-    'wf.html', 'wf.html?login=1#plaza', 'wf.html?login=1#activity', 'wf.html?login=1#works',
+    'wf.html',
     'studio.html?resume=book', 'wf.html?next=practice.html%23write', 'studio.html?kind=note',
     'wf.html?next=life.html%23day', 'wf.html?next=journal.html', 'things.html',
-  ].join('|'), '四分区和两主题均直达或保留登录目标');
+  ].join('|'), '作品大厅和两主题均直达或保留登录目标');
   check(q('#privateWriting small').textContent === '分章写小说' &&
     q('.route-list a[href$="studio.html?kind=note"] small').textContent === '随手记片段',
     '无私稿时保留主页的写作和笔记用途说明');
@@ -1449,21 +1420,20 @@ async function exercise(today, admin) {
   frame.width = 390;
   await load('wf.html#plaza', '#loginForm');
   check(doc().URL.endsWith('#plaza') && !calls('projects') && !calls('public/stories'), '旧广场直链不误入访客大厅');
-  for (const [i, tab] of ['plaza','activity','works'].entries()) {
+  for (const [hash, label] of [['plaza','等待接力'],['activity','我在追更'],['works','我参与的']]) {
     await loadSection('home', '#joinRelay');
-    q('.novel-links a[href$="#' + tab + '"]').click();
-    await until(() => visible('#loginForm') && doc().URL.endsWith('/wf.html?login=1#' + tab), '主页直达' + tab);
-    check(q('#loginDestination').textContent === '登录或注册后进入' + divisions[i+1], '登录页标明' + tab);
+    await load('wf.html?login=1#' + hash, '#loginForm');
+    check(q('#loginDestination').textContent === '登录或注册后进入作品大厅 · ' + label, '旧链接登录页标明' + label);
   }
   q('#loginUser').value = account.username;
   q('#loginPass').value = account.password;
   q('#loginForm').requestSubmit();
-  await until(() => visible('#communityWorksPanel') && q('#btnMyWorks').getAttribute('aria-selected') === 'true',
-    '从我的作品登录回到原分区');
-  check(doc().URL.endsWith('/wf.html#works'), '登录后清除登录提示参数并保留分区');
-  for (const [hash, panel] of [['activity', '#communityActivityPanel'], ['plaza','#communityPlazaPanel']]) {
-    await load('wf.html?login=1#' + hash, panel);
-    check(doc().URL.endsWith('/wf.html#' + hash) && !visible('#loginForm'), '已有登录直达' + hash);
+  await until(() => scopeReady('mine'), '从旧的我的作品登录回到对应筛选');
+  check(doc().URL.endsWith('/wf.html?scope=mine'), '登录后清除登录提示参数并保留筛选');
+  for (const [hash, scope] of [['activity', 'subscribed'], ['plaza','open']]) {
+    await load('wf.html?login=1#' + hash, '#projectsPanel');
+    await until(() => scopeReady(scope), '已有登录直达' + hash);
+    check(doc().URL.endsWith('/wf.html?scope=' + scope) && !visible('#loginForm'), '旧书签改为筛选地址');
   }
   await load('shelf.html?hall=1', '#projectsPanel');
   check(doc().URL.endsWith('/wf.html') && !visible('#loginForm'), '已有账号打开访客大厅地址后自动回到站内大厅');
@@ -1477,7 +1447,8 @@ async function exercise(today, admin) {
   await loadSection('study', '.desk-side [href="./practice.html#history"]', false);
   check([...doc().querySelectorAll('#studyDesk .cf-choices button')].map(el => el.textContent).join('|') === '在写|读过|收藏' &&
     !q('#studyDesk .cf-more, #study a[href*="#activity"], #study a[href*="#works"]') &&
-    q('.desk-side').querySelectorAll('a').length === 5 && visible('.desk-side a[href="./journal.html"]'), '书房三项与档案独立，作品与追更只归流浪小说');
+    visible('.desk-side [href$="scope=mine"]') && visible('.desk-side [href$="scope=subscribed"]') &&
+    q('.desk-side').querySelectorAll('a').length === 7 && visible('.desk-side a[href="./journal.html"]'), '书房三项与档案独立，可直达参与和追更的作品');
   await post('auth/logout', {});
   frame.width = 320;
   const guestHistory = 'wf_public_recent_v1:guest';
@@ -1648,9 +1619,9 @@ async function exercise(today, admin) {
     checkMasthead();
     check(doc().documentElement.scrollWidth <= w && !q('.cf-index, #study, #deskLinks') &&
       visible('.home-header [data-sign-in]'), w + 'px 主页无横滚或重复书房目录');
-    const controls = [...doc().querySelectorAll('.journey-foot a, .novel-links a, .route-list a')];
-    check(controls.length === 12 && q('.journey-foot a[download]') && q('.journey-foot a[href$="help.html"]'),
-      w + 'px 十个独立入口，保留下载与反馈');
+    const controls = [...doc().querySelectorAll('.journey-foot a, .serial-print, .route-list a')];
+    check(controls.length === 9 && q('.journey-foot a[download]') && q('.journey-foot a[href$="help.html"]'),
+      w + 'px 七个独立入口，保留下载与反馈');
     for (const link of controls) {
       const rect = link.getBoundingClientRect();
       check(!link.closest('details') && link.offsetWidth >= 44 && link.offsetHeight >= 44 &&
@@ -2216,10 +2187,6 @@ async function main() {
       addMessage.run('gift21', 'gift', 'part21', stamp, 1);
       res.sendStatus(204);
     });
-    app.post('/move-my-work', (_, res) => {
-      db.prepare("UPDATE projects SET updated_at=? WHERE id='fixture_1'").run(stamp);
-      res.sendStatus(204);
-    });
     let failPhoto = false;
     app.post('/fail-once/photo', (_, res) => { failPhoto = true; res.sendStatus(204); });
     // CI does not have the photographer's local prints.
@@ -2315,7 +2282,7 @@ async function main() {
       res.json({ writes: subscriptionWrites.get(id) || 0, total });
     });
     const unavailable = new Set();
-    for (const route of ['auth/me', 'worldbooks', 'messages', 'projects', 'community/profile', 'community/feed', 'writing-drafts/opening']) {
+    for (const route of ['auth/me', 'worldbooks', 'messages', 'projects', 'community/profile', 'writing-drafts/opening']) {
       app.post('/fail-once/' + route.split('/').pop(), (_, res) => {
         unavailable.add(route);
         res.sendStatus(204);

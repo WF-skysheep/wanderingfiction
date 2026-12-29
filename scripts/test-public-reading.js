@@ -47,7 +47,7 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   db.prepare("UPDATE users SET role = 'admin' WHERE username = 'editor'").run();
   const openingText = '在屋里，静静等着，远处传来了敲门声。';
   const second = '她在数，究竟是第二声、第三声，还是第一声的回音。';
-  const { projectId: id } = await request('/projects', a, { name: '门口', openingMode: 'manual', openingText });
+  const { projectId: id } = await request('/projects', a, { name: '门口', openingMode: 'manual', openingText, relayNote:'仅站内看见的传话' });
   const path = '/projects/' + id;
   const access = async who => (await request(path, who)).project.publicReading;
   const stories = '/public/stories';
@@ -95,6 +95,9 @@ test('公开书架只展示每位作者同意的当前版本，私有数据始�
   await grant(a, '意外修改', first.version, 409);
   await feature(admin, true);
   assert.equal((await request(publicPath)).featured, true);
+  for (const path of [publicPath, stories, '/public/encounter']) {
+    assert.doesNotMatch(JSON.stringify(await request(path)), /relayNote|relay_note|仅站内看见的传话/);
+  }
   db.prepare('INSERT INTO project_lobby_exclusions(project_id) VALUES (?)').run(id);
   runMigrations(db);
   assert.deepEqual(await request(stories), { stories: [], hasMore: false });

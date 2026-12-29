@@ -78,7 +78,6 @@ body {
   line-height: 1.35;
 }
 #writingAwardStrip .js-open-awards .award-pill { padding: 0 4px; }
-#mainNav { grid-column: 1 / -1; }
 #accountActions { align-items: center; gap: 4px; }
 #accountActions button { min-height: 44px; box-shadow: none; }
 #accountActions #btnLogout { color: var(--wf-muted); border-color: transparent; background: transparent; }
@@ -98,7 +97,22 @@ body {
   #accountActions button { padding-inline: 8px; }
 }
 @media (min-width: 980px) and (min-height: 501px) {
-  #main:has(#appArea:not(.hidden)) .hero { margin: 0; }
+  /* 大厅不再占用分区栏，勋章进度与标题并排。 */
+  :root[data-session-state="pending"] body.writing-page #main:has(> #appArea.hidden),
+  body.writing-page #main:has(> #appArea:not(.hidden)) {
+    grid-template-rows: minmax(48px, auto) auto;
+    grid-template-columns: minmax(0, 1fr) min(45%, 510px);
+  }
+  :root[data-session-state="pending"] body.writing-page #main:has(> #appArea.hidden) .writing-page-banner.hero,
+  body.writing-page #main:has(> #appArea:not(.hidden)) .writing-page-banner.hero {
+    grid-area: 1 / 1;
+    align-self: center;
+    min-width: 0;
+    margin: 0;
+  }
+  body.writing-page #main #writingAwardStrip { grid-area: 1 / 2; position: static; align-self: center; margin: 0; }
+  body.writing-page #main > #appArea { grid-area: 2 / 1 / 3 / -1; }
+  #main:has(#appArea:not(.hidden)) .hero-top { width: 100%; }
   #main:has(#appArea:not(.hidden)) .hero-top,
   #main:has(#appArea:not(.hidden)) .hero-top > div:first-child {
     display: flex;
@@ -110,7 +124,7 @@ body {
   }
   #main:has(#appArea:not(.hidden)) .title,
   #accountActions { flex: none; }
-  #main:has(#appArea:not(.hidden)) #whoami { margin: 0; }
+  #main:has(#appArea:not(.hidden)) #whoami { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media (min-width: 721px) and (min-height: 501px) {
   #writingAwardStrip {
@@ -275,45 +289,10 @@ button[disabled] { opacity: 0.42; cursor: not-allowed; transform: none; box-shad
   border: 1px solid rgba(207, 169, 104, 0.3);
 }
 
-/* 四个分区共用页面滚动。大厅保留原有书架和正文网格，资料仍在对话框里。 */
-#appArea { --tab-offset: 60px; min-height: 100svh; align-content: start; }
+#appArea { --tab-offset: 10px; min-height: 100svh; align-content: start; }
 #lobbyPanel:not([hidden]) { display: contents; }
 #lobbyPanel > * { min-width: 0; }
-#communitySections { grid-column: 1 / -1; min-width: 0; }
-#appArea :is(.line, #projectsPanel, .community-section-head, .my-work-link, .relay-card,
-             .community-activity-card, #creatorWorkspace, #lobbyShelf, #myWorksTitle) {
-  scroll-margin-top: var(--tab-offset);
-}
-#communityLoading { padding: 20px 0; margin: 0; }
-#communitySections :is(.community-plaza-section, .community-activity-section, #communityWorksPanel) {
-  min-width: 0;
-  padding: 12px clamp(14px, 2vw, 26px);
-  border: 1px solid var(--wf-border);
-  border-radius: var(--wf-radius-md);
-  background: var(--wf-panel);
-}
-#communitySections #communityWorksPanel { padding-block: 20px; }
-#communitySections #communityWorksPanel[hidden] { display: none; }
-@media (min-width: 980px) {
-  #communitySections :is(#communityPlazaPanel, #communityActivityPanel):not(.hidden) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: 18px;
-  }
-  #communitySections :is(.community-plaza-section, .community-activity-section) { margin: 0; }
-  #communitySections [data-community-jump] { display: none; }
-  #communitySections #communityMyProjects {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 32px;
-  }
-}
-@media (max-width: 720px) {
-  #communitySections :is(.community-plaza-section, .community-activity-section, #communityWorksPanel) {
-    padding: 6px 12px;
-  }
-}
+#appArea :is(.line, #projectsPanel, #creatorWorkspace, #lobbyShelf) { scroll-margin-top: var(--tab-offset); }
 
 .grid {
   display: grid;
@@ -781,26 +760,6 @@ input:focus, select:focus, textarea:focus {
 .project-brief-byline { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .project-brief-meta { font-variant-numeric:tabular-nums; }
 .project-brief-boost { color:var(--wf-primary-ink); }
-.shelf-spine {
-  --cover: var(--wf-primary-ink);
-  display: grid;
-  place-items: center;
-  grid-row: 1 / span 3;
-  align-self: center;
-  width: 46px;
-  height: 64px;
-  padding-left: 4px;
-  border-radius: 3px 6px 6px 3px;
-  color: var(--cover);
-  background: linear-gradient(90deg, transparent 5px, currentColor 5px 6px, transparent 6px),
-    color-mix(in srgb, var(--cover) 12%, var(--home-surface));
-  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--cover) 18%, transparent);
-  font: 600 21px/1 var(--wf-font-serif);
-}
-.shelf-spine[data-ink="1"] { --cover: var(--wf-ok); }
-.shelf-spine[data-ink="2"] { --cover: var(--wf-gold); }
-.shelf-spine[data-ink="3"] { --cover: color-mix(in srgb, #4081ac 68%, var(--wf-text)); }
-.shelf-spine[data-ink="4"] { --cover: color-mix(in srgb, #9960a1 66%, var(--wf-text)); }
 #projectDetailPanel {
   padding: clamp(18px, 2.6vw, 38px);
   min-height: 44vh;
@@ -1850,6 +1809,7 @@ button.ghost.root-disclosure:hover {
   .notification { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; padding: 12px 3px 12px 16px; }
   .notification[data-unread=true]::before { left: 1px; top: 20px; }
   .notification-head, .notification-copy { grid-column: 1 / -1; }
+  #msgList .notification:has(.notice-passage) [data-message-action] { grid-area: 4 / 2; }
   .notification-head { justify-content: space-between; }
   .notification-meta { align-self: center; }
   .notification:not(:has(button)) .notification-meta { grid-column: 1 / -1; }
@@ -1893,14 +1853,6 @@ button.ghost.root-disclosure:hover {
 .community-modal #communityTitle { font-size: 24px; line-height: 1.25; }
 .community-modal #communityMeta { color: var(--wf-muted); font-size: 13px; }
 #closeCommunity, #communityRetry { min-height: 44px; }
-.my-work-link svg {
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.45;
-}
 @media (max-width: 720px), (max-height: 500px) {
   #communityModal { padding: 8px; }
   #communityModal .collaboration-head { padding: 6px 12px 6px 16px; }
@@ -2012,7 +1964,6 @@ button.ghost.root-disclosure:hover {
 .community-activity:last-child { border-bottom: 1px solid var(--wf-border); }
 .community-activity p { margin: 6px 0 0; line-height: 1.65; white-space: pre-wrap; color: var(--wf-text); }
 .community-activity-head > div { min-width: 0; overflow-wrap: anywhere; }
-#communitySections .community-activity-head > button { flex: none; min-height: 44px; white-space: nowrap; }
 .community-activity-head time { display: inline-block; margin-inline-start: 6px; }
 .community-activity-head + p { overflow-wrap: anywhere; }
 .community-activity p.meta { color: var(--wf-muted); overflow-wrap: anywhere; }
@@ -2077,68 +2028,6 @@ button.ghost.root-disclosure:hover {
   .community-profile-form { display: grid; grid-template-columns: 2fr 3fr; }
   .community-profile-form :is(h3,.profile-save) { grid-column: 1 / -1; }
 }
-#myWorksTitle {
-  margin: 0 0 8px;
-  color: var(--wf-muted);
-  font: 600 13px/1.55 var(--wf-font-sans);
-  font-variant-numeric: tabular-nums;
-}
-#myWorksTitle:focus-visible { outline: none; color: var(--wf-primary-ink); }
-#communityMyProjects { display: grid; grid-template-columns: minmax(0, 1fr); }
-#communityMyProjects .my-work-link {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto 16px;
-  align-items: center;
-  justify-items: start;
-  gap: 14px;
-  min-width: 0;
-  padding: 13px 8px;
-  border: 0;
-  border-bottom: 1px solid var(--wf-border);
-  border-radius: 0;
-  background: transparent;
-  color: var(--wf-text);
-  box-shadow: none;
-  text-align: left;
-}
-#communityMyProjects .my-work-link:hover { background: var(--wf-surface); }
-#communityMyProjects .my-work-link:focus-visible {
-  outline: 2px solid var(--wf-primary-ink);
-  outline-offset: -2px;
-}
-.my-work-link .shelf-spine { grid-row: auto; width: 36px; height: 48px; font-size: 18px; }
-.work-info { display: grid; min-width: 0; gap: 4px; }
-.work-info strong { overflow-wrap: anywhere; font: 700 17px/1.45 var(--wf-font-serif); }
-.work-info .meta { font-weight: 400; line-height: 1.5; }
-.work-info .meta > span { display: inline-block; }
-.my-work-link svg, .work-status { color: var(--wf-muted); }
-.work-status { font-size: 12px; font-weight: 500; }
-#myWorksStatus:empty { margin: 0; }
-#communityWorksPanel:has(#communityMyProjects:empty) {
-  padding: clamp(0px, 20vh - 76px, 112px) 8px;
-  text-align: center;
-}
-#communityWorksPanel:has(#communityMyProjects:empty) #myWorksTitle {
-  font: 700 21px/1.4 var(--wf-font-serif);
-  color: var(--wf-text);
-}
-#myWorksStatus:not(:empty) { max-width: 24em; margin: 12px auto 0; line-height: 1.7; text-wrap: balance; }
-#moreMyWorks { display: block; margin: 16px auto 0; min-height: 44px; }
-#moreMyWorks[hidden] { display: none; }
-#moreMyWorks[aria-busy] { cursor: progress; }
-@media (max-width: 660px) {
-  #communityMyProjects .my-work-link {
-    grid-template-rows: auto auto;
-    gap: 3px 9px;
-    padding-inline: 0;
-  }
-  .my-work-link .shelf-spine { grid-row: 1 / -1; width: 30px; height: 42px; font-size: 16px; }
-  .work-info { display: contents; }
-  .work-info strong { grid-area: 1 / 2; min-width: 0; font-size: 16px; }
-  .work-info .meta { grid-area: 2 / 2 / 3 / 4; font-size: 12px; }
-  .work-status { grid-area: 1 / 3; justify-self: end; }
-  .my-work-link svg { grid-area: 1 / 4 / -1; }
-}
 .community-detail-projects { display: grid; gap: 7px; margin-bottom: 16px; }
 .community-project-link {
   display: flex;
@@ -2156,188 +2045,7 @@ button.ghost.root-disclosure:hover {
   text-align: left;
 }
 
-/* ===== 接力广场 ===== */
-.community-plaza-section + .community-plaza-section,
-.community-activity-section + .community-activity-section { margin-top: 20px; }
-.community-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-  margin-bottom: 4px;
-}
-.community-section-head h3 {
-  margin: 0;
-  font-size: 17px;
-  line-height: 1.45;
-  color: var(--wf-text);
-}
-.community-section-head h3:focus-visible { color: var(--wf-primary-ink); outline: none; }
-#communitySections .section-jump {
-  flex: none;
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--wf-primary-ink);
-  font-size: 13px;
-  box-shadow: none;
-}
-#communitySections .section-jump:hover { background: var(--wf-primary-soft); }
-.section-jump span { font-size: 16px; }
-.section-jump[hidden] { display: none; }
-.community-relay-list {
-  min-width: 0;
-  container: relay-list / inline-size;
-}
-.relay-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto auto auto;
-  align-items: center;
-  column-gap: 24px;
-  min-width: 0;
-  padding: 14px 4px 16px;
-  border-top: 1px solid var(--wf-border);
-}
-.relay-card-head,
-.relay-card-byline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 3px 10px;
-  min-width: 0;
-  margin: 0;
-}
-.relay-card-title {
-  margin: 0;
-  min-width: 0;
-  font: 700 18px/1.4 var(--wf-font-serif);
-  color: var(--wf-text);
-  overflow-wrap: anywhere;
-}
-.relay-card-byline { line-height: 1.5; }
-.relay-card-byline time, .relay-card-stats {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-.relay-author {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-:is(#communityModal, #communitySections) .creator-link {
-  min-width: 44px;
-  min-height: 44px;
-  padding-inline: 0;
-  text-align: left;
-  font-size: 13px;
-}
-.relay-quote {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--wf-text);
-  font-size: 14px;
-  line-height: 1.65;
-}
-.relay-card-actions {
-  grid-area: 1 / 2 / -1;
-  display: grid;
-  gap: 4px;
-}
-#communitySections .relay-card-actions button {
-  min-height: 44px;
-  min-width: 90px;
-  padding-inline: 12px;
-  white-space: nowrap;
-  border-radius: var(--wf-radius-sm);
-  font-size: 14px;
-  box-shadow: none;
-}
-.relay-card-actions :is(.js-relay-go, .js-subscription-read) {
-  border-color: transparent;
-  color: var(--wf-primary-ink);
-  background: var(--wf-primary-soft);
-}
-.relay-card-actions :is(.js-relay-go, .js-subscription-read):is(:hover,:focus-visible) {
-  border-color: var(--wf-primary-ink);
-}
-.relay-flag {
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--wf-gold);
-}
-.relay-flag.open { color: var(--wf-ok); }
-@container relay-list (max-width: 570px) {
-  .relay-card { padding: 12px 0 14px; column-gap: 10px; }
-  .relay-card-head { gap: 2px 6px; }
-  .relay-card-title { font-size: 17px; }
-  #communitySections .relay-card-actions button { min-width: 76px; padding-inline: 8px; }
-  .relay-card-byline { gap: 2px 8px; }
-  .relay-quote { margin-top: 2px; }
-}
-
-/* 标题与作者共享右侧操作栏，正文摘录独占下一行。 */
-#communityPlazaPanel .relay-card { padding-block: 9px 11px; }
-#communityPlazaPanel .relay-card-actions { grid-row: 1 / 3; }
-#communityPlazaPanel .relay-quote { grid-column: 1 / -1; }
-@container relay-list (max-width: 300px) {
-  #communityPlazaPanel .relay-card-actions { grid-row: 1; }
-  #communityPlazaPanel .relay-card-byline { grid-column: 1 / -1; }
-}
-
-/* 追更和广场共用书名、作者和摘要的排列。书名去详情，主按钮进阅读器。 */
-#communitySubscriptions .relay-card-title button {
-  display: block;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  box-shadow: none;
-  text-align: left;
-  overflow-wrap: anywhere;
-  font: inherit;
-}
-#communitySubscriptions .relay-card-title button:is(:hover,:focus-visible) {
-  color: var(--wf-primary-ink);
-  text-decoration: underline;
-  text-underline-offset: .2em;
-}
-.subscription-row { padding-block: 7px 14px; }
-.subscription-row .relay-quote { color: var(--wf-muted); }
-.subscription-row .relay-card-actions { align-self: start; margin-top: 6px; }
-#communitySubscriptions .js-community-unsubscribe {
-  background: none;
-  border-color: transparent;
-  color: var(--wf-muted);
-  font-size: 13px;
-}
-#communitySubscriptions .js-community-unsubscribe:is(:hover,:focus-visible) {
-  background: var(--wf-danger-soft);
-  color: var(--wf-danger);
-}
-#communitySubscriptions [aria-busy] { cursor: progress; }
-#communityActivityPanel .community-empty { padding: 16px 0; margin: 0; line-height: 1.65; }
-#communityActivityPanel .activity-retry { text-align: center; padding: 12px 0; }
-#communityActivityPanel .activity-retry button { min-height: 44px; }
-@container relay-list (max-width: 406px) {
-  .subscription-row { grid-template-columns: minmax(0, 1fr); }
-  .subscription-row .relay-card-actions {
-    grid-area: 4 / 1;
-    margin-top: 10px;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-  .subscription-row .relay-card-head { gap: 0 8px; }
-}
-
-/* 广场跳转定位：只做短暂视觉高亮，绝不自动锁笔 */
+/* 段落定位只高亮，不自动锁笔 */
 .relay-focus {
   outline: 1px solid rgba(207, 169, 104, 0.55);
   outline-offset: 4px;

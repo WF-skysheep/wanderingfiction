@@ -51,7 +51,7 @@ test('精选直接阅读，进站与返回封面各有入口', async () => {
   }
   assert.match(await ask('怎么接着读？'), /书房 → 读过/);
   for (const question of ['哪里可以接力？', '如何参与接力？', '我想在作品大厅接力']) {
-    assert.match(await ask(question), /作品大厅.*等人接笔.*前往续写.*登录.*可接力.*接力续写/);
+    assert.match(await ask(question), /作品大厅.*等人接笔.*前往续写.*登录.*等待接力.*接力续写/);
   }
   assert.match(await ask('我想看正好相反，需要登录吗？'), /照片或文字.*免登录阅读已授权内容/);
 });
@@ -71,7 +71,7 @@ test('访客与登录作者从同一作品大厅找书，旧称也只指向大�
   assert.doesNotMatch(await ask('已经登录了，怎么搜索作品？'), /访客/);
   for (const text of [CORE_GUIDE, await ask('作品大厅怎么搜索？')]) {
     assert.match(text, /访客.*作品大厅.*查找.*书名或公开署名/);
-    assert.match(text, /登录后.*作品大厅.*书名或创建者用户名.*可接力.*追更中.*我写过/);
+    assert.match(text, /登录后.*作品大厅.*书名或创建者用户名.*等待接力.*我在追更.*我参与的/);
     assert.doesNotMatch(text, /公开书架|登录.*后开放/);
   }
 });
@@ -102,7 +102,8 @@ test('知识库分别扫描编辑精选、站内主页与书房，旧书房地�
   assert.match(study, /书房.*今日进度.*档案/);
   assert.match(study, /主页 -> \.\/home\.html/);
   assert.doesNotMatch(study, /作品大厅|接力广场|追更动态|我的作品/);
-  assert.match(home, /作品大厅 -> \.\/wf\.html；接力广场 -> \.\/wf\.html\?login=1#plaza；追更动态 -> \.\/wf\.html\?login=1#activity；我的作品 -> \.\/wf\.html\?login=1#works/);
+  assert.match(home, /作品大厅.* -> \.\/wf\.html/);
+  assert.match(study, /我参与的故事.*scope=mine.*我在追更.*scope=subscribed/);
   assert.match(study, /新建私稿.*全部私稿.*练笔档案.*无用之物草稿.*无用之物发表记录/);
   assert.doesNotMatch(home, /相遇|创造|写个开头|全部故事|看征集/);
   assert.match(scanned, /wf\.html 访客、shelf\.html\?story=作品编号、\/1/);
@@ -148,7 +149,7 @@ test('书房的在写汇集本机私稿与账号稿，不改变存储范围', as
   assert.match(await ask('我的今日进度在哪？'), /书房「今日进度」.*清单.*写作.*练笔/);
   assert.match(await ask('昨天读到哪里了？'), /书房 → 读过.*访客或账号.*当前浏览器.*不跨设备/);
   for (const question of ['有没有人接了我的小说？', '我怎么知道有人续写了我的作品？', '接力动态在哪？']) {
-    assert.match(await ask(question), /登录后.*消息中心.*续写通知.*主页.*追更动态/);
+    assert.match(await ask(question), /登录后.*消息中心.*续写通知.*看看下文.*作品大厅.*我在追更/);
   }
 });
 
@@ -179,9 +180,9 @@ test('作品详情直接续写或阅读，其他操作在更多里按权限展�
   assert.doesNotMatch(await provider.answerSiteAssistant({ question: '创作团队在哪里？', android: true }), /更多 →/);
 });
 
-test('站内主页单列流浪小说的四个分区，另有创作和生活两个主题', async () => {
+test('站内主页直达作品大厅，另有创作和生活两个主题', async () => {
   for (const text of [CORE_GUIDE, await ask('网站有哪些功能？'), await ask('站内主页有哪些入口？'), await ask('全部入口去哪了？'), await ask('相遇去哪了？')]) {
-    assert.match(text, /顶栏有「主页」「书房」.*主页顶部.*「流浪小说」.*「作品大厅」「接力广场」「追更动态」「我的作品」/);
+    assert.match(text, /顶栏有「主页」「书房」.*主页顶部.*「流浪小说」.*「作品大厅」.*「等待接力」「我在追更」「我参与的」/);
     assert.match(text, /「创作」有「独自写作」「练笔工坊」「灵感笔记」.*「生活」有「人生进度条」「私人日记」「无用之物」/);
     assert.doesNotMatch(text, /「创造」|「相遇」|「写个开头」|「全部故事」|「看征集」|「写作」|书房 → (?:我写的|追更)/);
     assert.match(text, /主页和书房页脚.*「下载安卓版」.*「反馈与申诉」/);
@@ -204,15 +205,15 @@ test('只问位置时给出直达路径，不展开整个网站的功能', async
     ['灵感笔记在哪？', '主页「创作」点「灵感笔记」'],
     ['想记灵感要去哪里？', '主页「创作」点「灵感笔记」'],
     ['收藏在哪？', '书房 → 收藏'],
-    ['我写的在哪儿？', '主页「流浪小说」点「我的作品」'],
-    ['书房里的我写的去哪了？', '主页「流浪小说」点「我的作品」'],
-    ['书房追更不见了', '主页「流浪小说」点「追更动态」'],
+    ['我写的在哪儿？', '作品大厅 → 我参与的'],
+    ['书房里的我写的去哪了？', '作品大厅 → 我参与的'],
+    ['书房追更不见了', '作品大厅 → 我在追更'],
     ['顶栏写作入口去哪了？', '主页「创作」里的「独自写作」'],
     ['全部私稿在哪里？', '书房 → 档案 → 全部私稿'],
     ['练笔档案怎么打开？', '书房 → 档案 → 练笔档案'],
     ['看征集在哪？', '主页「生活」点「无用之物」'],
     ['草稿入口在哪？', '书房 → 在写'],
-    ['怎么打开我的作品？', '主页「流浪小说」点「我的作品」'],
+    ['怎么打开我的作品？', '作品大厅 → 我参与的'],
     ['消息中心在哪？', '铃铛'],
   ]) {
     const text = await ask(question);
@@ -221,15 +222,13 @@ test('只问位置时给出直达路径，不展开整个网站的功能', async
   }
 });
 
-test('四个分区可直达，只有大厅允许访客直接阅读，开篇留在大厅内', async () => {
+test('大厅允许访客直接阅读，旧入口改为筛选，开篇留在大厅内', async () => {
   for (const question of ['流浪小说在哪？', '流浪小说有哪几个分区？']) {
-    assert.match(await ask(question), /四个分区.*免登录阅读公开内容.*其他三个分区.*登录或注册.*回到所选分区/);
+    assert.match(await ask(question), /作品大厅.*免登录阅读公开内容.*登录后.*等待接力.*我在追更.*我参与的/);
   }
-  for (const name of ['接力广场', '追更动态', '我的作品']) {
+  for (const [name, scope] of [['接力广场', '等待接力'], ['追更动态', '我在追更'], ['我的作品', '我参与的']]) {
     const text = await ask('怎么打开' + name + '？');
-    assert.ok(text.startsWith('从主页「流浪小说」点「' + name + '」'), text);
-    assert.match(text, /访客登录或注册后会回到该分区/);
-    assert.doesNotMatch(text, /作品大厅|书房/);
+    assert.ok(text.startsWith('登录后打开「作品大厅 → ' + scope + '」'), text);
     assert.equal(await ask('不注册可以进' + name + '吗？'), text);
   }
   for (const question of ['写个开头去哪了？', '如何发起接力？', '怎么写新开篇？', '继续开篇在哪？', '如何让 AI 生成开头？']) {
@@ -246,23 +245,24 @@ test('练笔工坊和作品大厅保留分区与功能', async () => {
     assert.match(text, /精选已练.*复评不重复计题.*剩余.*批改次数.*墨滴余额.*墨滴商城/);
   }
   for (const text of [CORE_GUIDE, await ask('我的作品会展示哪些作品？')]) {
-    assert.match(text, /「我的作品」.*自己发起或已发表续写的作品/);
-    assert.match(text, /我的作品.*24 部.*加载更多作品/);
+    assert.match(text, /我参与的.*自己发起或已发表续写的作品/);
+    assert.match(text, /自动加载下一批/);
   }
   for (const text of [CORE_GUIDE, await ask('消息中心在哪？')]) {
     assert.match(text, /铃铛.*「消息中心」/);
   }
   for (const text of [CORE_GUIDE, await ask('在哪里看最新段落？')]) {
-    assert.match(text, /看最新段落.*最新段落.*回到待续/);
-    assert.match(text, /去接力.*不会自动锁笔/);
+    assert.match(text, /等待接力.*上一笔的留言.*最新段落/);
+    assert.match(text, /不会自动锁笔.*接力续写/);
   }
   for (const text of [CORE_GUIDE, await ask('如何从追更列表继续阅读？')]) {
-    assert.match(text, /继续阅读.*直接打开沉浸阅读.*阅读进度.*关闭后回到追更列表/);
-    assert.match(text, /书名.*详情.*取消追更.*看动态.*回到追更.*单独重试/);
+    assert.match(text, /我在追更.*书名.*详情.*继续阅读.*阅读进度/);
+    assert.match(text, /详情.*更多.*取消追更/);
   }
   assert.match(await ask('个人资料在哪里？'), /右上角.*账号.*个人资料.*退出登录/);
+  assert.match(await ask('怎么给下一位作者留言？'), /160 字.*草稿.*站内可见.*看看下文/);
   const question = '接力广场有什么？';
-  assert.match(await ask(question), /作品大厅.*接力广场.*追更动态.*我的作品.*账号.*个人资料/s);
+  assert.match(await ask(question), /作品大厅.*等待接力.*我在追更.*我参与的.*账号.*个人资料/s);
   assert.match(await provider.answerSiteAssistant({ question, android: true }), /追更与动态.*我的.*三个标签/);
 });
 
@@ -295,7 +295,7 @@ test('人生分区链接和登录回跳范围', async () => {
 test('网页大厅筛选与本机阅读进度', async () => {
   for (const text of [CORE_GUIDE, await ask('在哪里找我写过的小说？')]) {
     assert.match(text, /书名或创建者用户名/);
-    assert.match(text, /可接力.*追更中.*我写过/);
+    assert.match(text, /等待接力.*我在追更.*我参与的/);
   }
   for (const text of [CORE_GUIDE, await ask('项目大厅怎么查看其余作品？'), await ask('定位当前怎么用？'), await ask('展开全部项目在哪？')]) {
     assert.match(text, /滚动作品目录.*左侧选书.*正文保持打开.*定位当前.*返回作品列表.*50 部作品.*自动加载下一批/);

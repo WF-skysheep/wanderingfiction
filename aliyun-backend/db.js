@@ -333,6 +333,7 @@ function ensureContinuationHandoffColumns(db) {
     handoff_progress: "TEXT NOT NULL DEFAULT ''",
     handoff_threads: "TEXT NOT NULL DEFAULT ''",
     handoff_suggestion: "TEXT NOT NULL DEFAULT ''",
+    relay_note: "TEXT NOT NULL DEFAULT ''",
   };
   for (const [name, definition] of Object.entries(definitions)) {
     if (!names.has(name)) {
@@ -408,6 +409,7 @@ function ensureWritingDraftTables(db) {
     handoff_progress: "TEXT NOT NULL DEFAULT ''",
     handoff_threads: "TEXT NOT NULL DEFAULT ''",
     handoff_suggestion: "TEXT NOT NULL DEFAULT ''",
+    relay_note: "TEXT NOT NULL DEFAULT ''",
   };
   for (const [name, definition] of Object.entries(definitions)) {
     if (!names.has(name)) {
@@ -457,6 +459,10 @@ function ensureMessageColumns(db) {
   if (!names.has('target_id')) {
     db.exec("ALTER TABLE messages ADD COLUMN target_id TEXT NOT NULL DEFAULT ''");
   }
+  if (!names.has('relay_parent_id')) db.exec('ALTER TABLE messages ADD COLUMN relay_parent_id TEXT');
+  if (!names.has('relay_count')) db.exec('ALTER TABLE messages ADD COLUMN relay_count INTEGER NOT NULL DEFAULT 0');
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_messages_pending_relay
+    ON messages(project_id,user_id) WHERE is_read=0 AND relay_count>0`);
   if (!names.has('comment_id')) {
     db.exec('ALTER TABLE messages ADD COLUMN comment_id TEXT');
   }

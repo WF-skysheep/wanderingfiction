@@ -334,6 +334,7 @@ function createApp({
       title: row.title || '',
       content: row.content || '',
       aiRequirement: row.ai_requirement || '',
+      ...(row.relay_note ? { relayNote:row.relay_note } : {}),
       // A private preference is not a grant. Only /continue grants the submitted line.
       ...(row.reading_choice ? { readingChoice: JSON.parse(row.reading_choice) } : {}),
       createdAt: row.created_at,
@@ -370,6 +371,7 @@ function createApp({
     const contentVersion = draft ? createHash('sha256').update(JSON.stringify([
       draft.id, draft.openingMode, draft.title, draft.content, draft.aiRequirement,
       ...(draft.readingChoice ? [draft.readingChoice] : []),
+      ...(draft.relayNote ? [draft.relayNote] : []),
     ])).digest('hex') : 'none';
     const version = project ? project.lock_version + ':' + contentVersion : contentVersion;
     return { draft, version };
@@ -395,35 +397,38 @@ function createApp({
     content = '',
     aiRequirement = '',
     readingChoice = null,
+    relayNote = null,
   }) => {
     const t = nowIso();
     if (type === 'opening') {
       db.prepare(
         `INSERT INTO writing_drafts
-         (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at)
-         VALUES (?, ?, 'opening', NULL, ?, ?, ?, ?, ?, ?)
+         (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at, relay_note)
+         VALUES (?, ?, 'opening', NULL, ?, ?, ?, ?, ?, ?, COALESCE(?, ''))
          ON CONFLICT(owner_id) WHERE draft_type = 'opening' DO UPDATE SET
            opening_mode = excluded.opening_mode,
            title = excluded.title,
            content = excluded.content,
            ai_requirement = excluded.ai_requirement,
+           relay_note = COALESCE(?, writing_drafts.relay_note),
            updated_at = excluded.updated_at`
-      ).run(uuidv4(), ownerId, openingMode, title, content, aiRequirement, t, t);
+      ).run(uuidv4(), ownerId, openingMode, title, content, aiRequirement, t, t, relayNote, relayNote);
       return getWritingDraft(ownerId, 'opening', '');
     }
     db.prepare(
       `INSERT INTO writing_drafts
-       (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at, reading_choice)
-       VALUES (?, ?, 'continuation', ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, owner_id, draft_type, project_id, opening_mode, title, content, ai_requirement, created_at, updated_at, reading_choice, relay_note)
+       VALUES (?, ?, 'continuation', ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, ''))
        ON CONFLICT(owner_id, project_id) WHERE draft_type = 'continuation' DO UPDATE SET
          opening_mode = excluded.opening_mode,
          title = excluded.title,
          content = excluded.content,
          ai_requirement = excluded.ai_requirement,
          reading_choice = COALESCE(excluded.reading_choice, writing_drafts.reading_choice),
+         relay_note = COALESCE(?, writing_drafts.relay_note),
          updated_at = excluded.updated_at`
     ).run(uuidv4(), ownerId, projectId, openingMode, title, content, aiRequirement, t, t,
-      readingChoice ? JSON.stringify(readingChoice) : null);
+      readingChoice ? JSON.stringify(readingChoice) : null, relayNote, relayNote);
     return getWritingDraft(ownerId, 'continuation', projectId || '');
   });
 
@@ -1311,6 +1316,43 @@ function createApp({
     notifyUsersBatch(subscribers, senderId, content, { ...metadata, projectId });
   }
 
+  // Run inside the successful write transaction. An author can take part
+  // without ever subscribing or joining the team. Keep their direct reply
+  // addressable even if another update arrives before they open the bell.
+  const pendingRelay = db.prepare(`SELECT id,relay_parent_id FROM messages
+    WHERE project_id=? AND user_id=? AND is_read=0 AND relay_count>0`);
+  const addRelay = db.prepare(`INSERT INTO messages
+    (id,user_id,from_admin_id,content,kind,title,project_id,action,target_id,is_read,created_at,relay_parent_id,relay_count)
+    VALUES(?,?,?,?,'continuation',?,?,'project',?,0,?,?,1)`);
+  const updateRelay = db.prepare(`UPDATE messages SET from_admin_id=?,content=?,title=?,target_id=?,
+    created_at=?,relay_parent_id=?,relay_count=relay_count+1 WHERE id=?`);
+  const moreRelay = db.prepare('UPDATE messages SET relay_count=relay_count+1,created_at=? WHERE id=?');
+  function notifyNextLine(projectId, senderId, lineId, seq, now) {
+    const previous = db.prepare('SELECT id,author_id FROM continuations WHERE project_id=? AND seq=?')
+      .get(projectId, seq - 1);
+    const project = db.prepare('SELECT name FROM projects WHERE id=?').get(projectId);
+    const readers = db.prepare('SELECT subscriber_id FROM project_subscriptions WHERE project_id=?').pluck().all(projectId);
+    const team = new Set(projectParticipantIds(projectId));
+    const recipients = new Set([...team, ...readers, previous?.author_id]);
+    recipients.delete(senderId);
+    const author = db.prepare(`SELECT COALESCE(NULLIF(cp.display_name,''),u.username)
+      FROM users u LEFT JOIN creator_profiles cp ON cp.user_id=u.id WHERE u.id=?`).pluck().get(senderId);
+    for (const id of recipients) {
+      if (!id) continue;
+      const parentId = id === previous?.author_id ? previous.id : null;
+      const pending = pendingRelay.get(projectId, id);
+      if (pending?.relay_parent_id && !parentId) {
+        moreRelay.run(now, pending.id);
+        continue;
+      }
+      const title = parentId ? '你的故事有了下文' : team.has(id) ? '故事有了新段落' : '追更作品有了新段落';
+      const content = parentId ? `${author} 接着你的第 ${seq - 1} 段，写下了《${project.name}》的第 ${seq} 段。`
+        : `${author} 写下了《${project.name}》的第 ${seq} 段。`;
+      if (pending) updateRelay.run(senderId, content, title, lineId, now, parentId, pending.id);
+      else addRelay.run(uuidv4(), id, senderId, content, title, projectId, lineId, now, parentId);
+    }
+  }
+
   function mapMessage(row) {
     const legacyReview = row.action === 'reviews';
     const kind = legacyReview && row.review_paragraph ? 'comments' :
@@ -1319,6 +1361,8 @@ function createApp({
       NOTIFICATION_ACTIONS.has(row.action) ? row.action : row.project_name ? 'project' : '';
     const senderName = row.sender_display_name || row.sender_username ||
       (row.from_admin_id ? '已删除用户' : '系统');
+    const reply = Boolean(row.relay_parent_id);
+    const updates = Number(row.relay_count);
     return {
       id: row.id,
       title: row.title || NOTIFICATION_KIND_LABELS[kind],
@@ -1328,7 +1372,9 @@ function createApp({
       projectId: row.project_id || '',
       projectName: row.project_name || '',
       action,
-      actionLabel: NOTIFICATION_ACTION_LABELS[action] || '',
+      actionLabel: reply ? '看看下文' : updates ? '读这一段' : NOTIFICATION_ACTION_LABELS[action] || '',
+      ...(updates ? { relayCount:updates, relayReply:reply, relaySeq:row.relay_seq,
+        previousEnd: (row.previous_end || '').trim(), nextStart: (row.next_start || '').trim() } : {}),
       // Keep targetId as the paragraph for older clients.
       ...(action === 'comments' ? { commentId: legacyReview ? row.target_id : row.comment_id || '' } : {}),
       targetId: legacyReview && row.review_paragraph ? row.review_paragraph :
@@ -1347,6 +1393,8 @@ function createApp({
       .prepare(
         `SELECT m.id, m.from_admin_id, m.content, m.kind, m.title, m.project_id,
                 m.action, m.target_id, m.comment_id, m.is_read, m.created_at, m.read_at,
+                m.relay_parent_id, m.relay_count, following.seq AS relay_seq,
+                substr(previous.content,-48) AS previous_end, substr(following.content,1,64) AS next_start,
                 u.username AS sender_username,
                 cp.display_name AS sender_display_name,
                 p.name AS project_name, review.continuation_id AS review_paragraph
@@ -1354,6 +1402,8 @@ function createApp({
          LEFT JOIN users u ON u.id = m.from_admin_id
          LEFT JOIN creator_profiles cp ON cp.user_id = m.from_admin_id
          LEFT JOIN projects p ON p.id = m.project_id
+         LEFT JOIN continuations previous ON previous.id=m.relay_parent_id AND previous.project_id=m.project_id
+         LEFT JOIN continuations following ON m.relay_count>0 AND following.id=m.target_id AND following.project_id=m.project_id
          LEFT JOIN continuation_reviews review ON m.action='reviews' AND review.id=m.target_id AND review.project_id=p.id AND review.content <> ''
          WHERE m.user_id = ? ${unreadOnly ? 'AND m.is_read = 0' : ''}
          ORDER BY m.created_at DESC, m.rowid DESC
@@ -2675,13 +2725,13 @@ function createApp({
     return claimProjectTxInner.immediate(projectId, userId);
   }
 
-  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft, receiptId, permission) => {
+  const continueProjectTxInner = db.transaction((projectId, userId, content, ifVersion, clearDraft, receiptId, permission, relayNote) => {
     const safe = String(content || '').trim();
     // The first submission released the pen. A retry must not consume the next turn or its draft.
     if (receiptId) {
-      const prior = db.prepare('SELECT content FROM continuations WHERE id = ? AND project_id = ? AND author_id = ?')
+      const prior = db.prepare('SELECT content, relay_note FROM continuations WHERE id = ? AND project_id = ? AND author_id = ?')
         .get(receiptId, projectId, userId);
-      if (prior) return prior.content === safe
+      if (prior) return prior.content === safe && prior.relay_note === relayNote
         ? { ok: true, added: true, replay: true }
         : { ok: false, code: 409, error: '这次提交已发表过，请先核对原文' };
     }
@@ -2705,7 +2755,7 @@ function createApp({
       const nextSeqRow = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS nextSeq FROM continuations WHERE project_id = ?').get(projectId);
       db.prepare(
         `INSERT INTO continuations
-         (id, project_id, author_id, content, effective_chars, seq, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
+         (id, project_id, author_id, content, effective_chars, seq, created_at, relay_note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         continuationId,
         projectId,
@@ -2713,8 +2763,10 @@ function createApp({
         safe,
         countEffectiveChars(safe),
         nextSeqRow.nextSeq,
-        t
+        t,
+        relayNote
       );
+      notifyNextLine(projectId, userId, continuationId, nextSeqRow.nextSeq, t);
       if (permission?.approve) {
         grantReading(db, projectId, userId, signature || permission.byline || '匿名', t, continuationId);
       } else {
@@ -2732,8 +2784,8 @@ function createApp({
     };
   });
 
-  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false, receiptId = null, permission = null) {
-    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft, receiptId, permission);
+  function continueProjectTx(projectId, userId, content, ifVersion, clearDraft = false, receiptId = null, permission = null, relayNote = '') {
+    return continueProjectTxInner.immediate(projectId, userId, content, ifVersion, clearDraft, receiptId, permission, relayNote);
   }
 
   const reviseContinuationTxInner = db.transaction(({

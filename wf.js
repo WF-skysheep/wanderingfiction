@@ -146,7 +146,7 @@ async function bootstrap() {
   // plain hall route should be sent to the public catalogue.
   const entry = new URLSearchParams(location.search);
   if (location.pathname === '/wf.html' && me.loggedIn === false &&
-      !['login','project','next','openOpening','panel'].some(key => entry.has(key)) &&
+      !['login','project','next','openOpening','panel','scope'].some(key => entry.has(key)) &&
       !/^#(plaza|activity|works)$/.test(location.hash)) {
     location.replace('./shelf.html?hall=1');
     return;
@@ -178,7 +178,9 @@ async function bootstrap() {
     if (accountPanel === 'profile') openProfileSection();
     else openMessageCenter();
   }
-  const resumeId = requestedProjectId ? null : lastReadId();
+  lobbyScope = linkedLobbyScope();
+  reflectLobbyScope();
+  const resumeId = (requestedProjectId || lobbyScope !== 'all') ? null : lastReadId();
   state.selectedProjectId = requestedProjectId || resumeId;
   el('recentRead').hidden = true;
 
@@ -199,13 +201,13 @@ async function bootstrap() {
     awards.setAttribute('aria-busy', 'true');
     awards.textContent = '正在读取写作进度…';
   }
-  const loading = Promise.all([novelTabs.start(), refreshProjects(resumeId), refreshCreatorWorkspace()]);
+  const loading = Promise.all([refreshProjects(resumeId), refreshCreatorWorkspace()]);
   if (openOpeningRequested) openComposer();
   if (direct) {
     el('returnProjectList').hidden = false;
     await keepStoryInView(requestedProjectId, loading, focusProjectPanel());
   } else await loading;
-  if (!openOpeningRequested && requestedProjectId && communityTab === 'lobby' &&
+  if (!openOpeningRequested && requestedProjectId &&
       requestedProjectId === state.selectedProjectId && state.detail?.id === requestedProjectId &&
       !document.querySelector('dialog[open]')) {
     if (params.get('read') === '1') return openReader(requestedProjectId, state.detail);
@@ -235,7 +237,6 @@ async function bootstrap() {
 }
 
 function restoreStoryTop(panel, position) {
-  if (communityTab !== 'lobby') return;
   if (window.matchMedia('(min-width: 980px)').matches) return;
   if (position > panelScrollOffset(panel) + 2) {
     const activeBar = panel.querySelector('.project-reading-actions:focus-within');
@@ -338,11 +339,10 @@ function focusStoryTarget(target, panel = null) {
 
 async function selectProjectById(projectId) {
   if (!projectId) return;
-  showLobbyForDetail();
   state.selectedProjectId = projectId;
   if (state.focusWriteAfterRender !== projectId) state.focusWriteAfterRender = null;
   renderProjectBriefList();
-  if (!await loadProjectDetail(projectId) || communityTab !== 'lobby') return false;
+  if (!await loadProjectDetail(projectId)) return false;
   updateProjectUrl(projectId);
   return true;
 }
@@ -604,7 +604,6 @@ async function equipWritingAward(awardKey) {
     ++awardsRequestId;
     ++awardRevision;
     acceptWritingAwards(data);
-    communityLoaded.delete('plaza');
     communityDetail = null;
     toast(data.equippedAward ? `已佩戴写作称号「${data.equippedAward.title}」` : '已卸下写作称号');
     if (state.selectedProjectId) loadProjectDetail(state.selectedProjectId).catch(() => {});
@@ -675,6 +674,27 @@ let lobbyLoading = false;
 let lobbyFailed = false;
 let lobbyQuery = '';
 let lobbyScope = 'all';
+// Old section bookmarks and the study both resolve to this one catalogue.
+const lobbyBookmarks = new Map([['#plaza','open'], ['#activity','subscribed'], ['#works','mine']]);
+function linkedLobbyScope() {
+  const value = lobbyBookmarks.get(location.hash) || new URLSearchParams(location.search).get('scope');
+  return ['open','subscribed','mine'].includes(value) ? value : 'all';
+}
+function reflectLobbyScope() {
+  document.querySelectorAll('[data-lobby-scope]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.lobbyScope === lobbyScope));
+  });
+  const url = new URL(location.href);
+  if (lobbyBookmarks.has(url.hash)) url.hash = '';
+  if (lobbyScope === 'all') url.searchParams.delete('scope');
+  else url.searchParams.set('scope', lobbyScope);
+  if (url.href !== location.href) {
+    try { history.replaceState(history.state, '', url); } catch { /* Filters still work in restricted frames. */ }
+  }
+}
+window.addEventListener('hashchange', () => {
+  if (state.user && !state.emailBindRequired && lobbyBookmarks.has(location.hash)) searchLobby(linkedLobbyScope());
+});
 let lobbyTimer;
 const lobbyList = el('projectBriefList');
 
@@ -713,7 +733,7 @@ function syncLobbyStatus() {
     };
     const [headingText, hint] = lobbyQuery ? ['没有匹配的作品', lobbyScope === 'all'
       ? '试试更短的书名，或输入创建者的用户名。'
-      : '点「全部」在所有作品中查找，也可以换个关键词。'] : empty[lobbyScope];
+      : '点「全部作品」在所有作品中查找，也可以换个关键词。'] : empty[lobbyScope];
     const heading = document.createElement('strong');
     heading.textContent = headingText;
     status.replaceChildren(heading, hint);
@@ -792,7 +812,7 @@ lobbyList.addEventListener('scroll', () => {
   if (down && !lobbyRetry && lobbyList.scrollHeight - lobbyList.clientHeight - lastLobbyTop <= 96) loadNextProjects();
 }, { passive:true });
 window.addEventListener('scroll', () => {
-  if (desktopCatalogue.matches && communityTab === 'lobby') scheduleLobbyControls();
+  if (desktopCatalogue.matches) scheduleLobbyControls();
 }, { passive:true });
 window.addEventListener('resize', scheduleLobbyControls);
 lobbyPanelCard.addEventListener('animationend', event => {
@@ -849,9 +869,7 @@ function searchLobby(scope, delay = 0) {
   lobbyFailed = false;
   lobbyList.scrollTop = lastLobbyTop = 0;
   el('clearProjectSearch').hidden = !field.value;
-  document.querySelectorAll('[data-lobby-scope]').forEach(button => {
-    button.setAttribute('aria-pressed', String(button.dataset.lobbyScope === scope));
-  });
+  reflectLobbyScope();
   renderProjectBriefList();
   if (delay) lobbyTimer = setTimeout(refreshLobby, delay);
   else refreshLobby();
@@ -999,15 +1017,17 @@ function displayProjectDetail(project) {
   if (index >= 0) {
     const { continuations, ...summary } = project;
     const { segs, chars, authors } = projectStats(project);
+    // Detail responses have full lines, while scoped lists only receive a preview.
+    if (lobbyScope === 'open') {
+      const last = continuations?.at(-1);
+      summary.relayNote = last?.relayNote;
+      summary.relayTail = Array.from(last?.content || '').slice(-76).join('');
+    }
+    if (lobbyScope === 'mine') summary.myCount = continuations?.filter(line => line.authorId === state.user?.id).length;
     state.projects[index] = { ...summary, continuationCount: segs, characterCount: chars, authorCount: authors };
   }
   renderProjectBriefList();
   renderSelectedProjectDetail();
-}
-
-function bookSpine(name) {
-  const initial = String(name).match(/[\p{L}\p{N}]/u)?.[0] || '书';
-  return `<span class="shelf-spine" aria-hidden="true" data-ink="${initial.codePointAt(0) % 5}">${escapeHtml(initial)}</span>`;
 }
 
 // Only the illustrated titles have a vignette. Leave other manuscripts typographic.
@@ -1038,6 +1058,9 @@ function projectBriefMarkup(p) {
       <span class="project-brief-byline"><span class="visually-hidden">创建者</span>${author}</span>
       <span class="project-brief-meta">${st.segs} 段 · ${st.chars.toLocaleString('zh-CN')} 字</span>
     </span>
+    ${lobbyScope === 'open' && (p.relayNote || p.relayTail) ? `
+      <span class="brief-invite">${p.relayNote ? '<b>留给下一位</b>' : ''}${escapeHtml(p.relayNote || p.relayTail)}</span>` : ''}
+    ${lobbyScope === 'mine' ? `<span class="brief-role">${p.creatorId === state.user?.id ? '我发起的' : '参与续写'}${p.myCount ? ' · 写了 ' + Number(p.myCount) + ' 段' : ''}</span>` : ''}
   `;
 }
 
@@ -1144,6 +1167,14 @@ function projectStats(p) {
   return stats;
 }
 
+function updateRelayNote(field, value) {
+  if (value !== undefined) field.value = value;
+  const counter = field.closest('details').querySelector('summary span');
+  counter.textContent = field.value ? field.value.length + ' / 160' : '选填';
+}
+function relayDraftText(draft) {
+  return [draft?.content, draft?.relayNote && '给下一位作者的留言\n' + draft.relayNote].filter(Boolean).join('\n\n');
+}
 function relayReference(lines) {
   const last = lines.length - 1;
   return `<aside class="relay-reference" aria-label="上文参考">
@@ -1152,6 +1183,9 @@ function relayReference(lines) {
         ${lines.length ? `<label>上文段落<select aria-label="上文段落">${lines.map((line, i) =>
           `<option value="${i}" ${i === last ? 'selected' : ''}>第 ${i + 1} 段 · ${escapeHtml(segmentCredit(line))}</option>`
         ).join('')}</select></label>` : ''}
+        <div class="relay-incoming" ${lines[last]?.relayNote ? '' : 'hidden'}>
+          <strong>上一笔的留言</strong><p>${escapeHtml(lines[last]?.relayNote || '')}</p>
+        </div>
         <div class="relay-reference-text" role="region" aria-label="上文正文" tabindex="0">${last < 0 ? '暂无上文。' : escapeHtml(lines[last].content)}</div>
       </div>
     </div>
@@ -1160,9 +1194,11 @@ function relayReference(lines) {
 
 function setRelayReference(dialog, expanded) {
   const toggle = dialog.querySelector('.relay-reference-toggle');
-  if (toggle.getAttribute('aria-expanded') === String(expanded)) return;
   toggle.setAttribute('aria-expanded', String(expanded));
+  const note = dialog.querySelector('.relay-reference .relay-incoming:not([hidden])');
   toggle.textContent = expanded ? '收起上文' : '查看上文';
+  toggle.classList.toggle('has-note', Boolean(note) && !expanded);
+  toggle.setAttribute('aria-label', note && !expanded ? '查看上文和作者留言' : toggle.textContent);
 }
 
 // textarea 不提供光标坐标。仅在键盘压缩长稿时按原宽度排版到光标处，
@@ -1207,7 +1243,7 @@ function openRelayDialog(dialog, editor) {
     const oldHeight = editing && height < lastHeight && editor.selectionStart === editor.selectionEnd
       ? editor.clientHeight : 0;
     lastHeight = height;
-    if (editing && height < 480) setRelayReference(dialog, false);
+    if (height < 480 && (editing || document.activeElement?.id === 'relayNote')) setRelayReference(dialog, false);
     dialog.style.setProperty('--relay-height', height + 'px');
     dialog.style.setProperty('--relay-top', top + 'px');
     dialog.toggleAttribute('data-short', height < 480);
@@ -1472,6 +1508,11 @@ function renderProjectDetail(p) {
             <span class="cf-comma write-comma" aria-hidden="true"></span>
             <label class="relay-editor-label" for="relayContent">续写正文</label>
             <textarea id="relayContent" class="js-content" placeholder="接着上一段写下去…" autofocus></textarea>
+            <details class="relay-postscript">
+              <summary>给下一位作者留言 <span>选填</span></summary>
+              <textarea id="relayNote" rows="2" maxlength="160" aria-label="给下一位作者留言" placeholder="留个线索，或说说你想知道的结局…"></textarea>
+              <p>发布后站内可见，不计入正文。下一位作者可以自由发挥。</p>
+            </details>
             <div class="focus-editor-actions">
               <p class="word-count js-word-count">0 / 12000 字<span class="draft-tip js-draft-tip"></span> <button class="ghost js-retry-draft" type="button" hidden>重试读取</button></p>
               <div class="relay-permission">
@@ -1548,6 +1589,9 @@ function renderLineGroup(container, p, requested) {
           ${revisionCount ? ` · 已修订 ${revisionCount} 次` : ''}
         </div>
         <p class="line-content">${escapeHtml(line.content)}</p>
+        ${line.relayNote ? `<aside class="relay-incoming">
+          <strong>给下一位作者</strong><p>${escapeHtml(line.relayNote)}</p>
+        </aside>` : ''}
         <section class="line-menu">
           <div class="line-actions">
           <button class="ghost js-comment-line" type="button" data-line-id="${escapeHtml(line.id)}" data-seq="${i + 1}">写评论</button>
@@ -1596,7 +1640,7 @@ function renderLineGroup(container, p, requested) {
     select.scrollIntoView({ block: 'center', behavior: 'instant' });
   };
   container.querySelectorAll('.js-creator-profile').forEach(button => {
-    button.onclick = () => openCommunityCreator(button.dataset.creatorId);
+    button.onclick = () => showCommunityCreator(button.dataset.creatorId, button);
   });
   container.querySelectorAll('.js-comment-line').forEach((button) => {
     setDraftButton(button, pid, 'comment');
@@ -1706,7 +1750,7 @@ function bindSavedRelay(card, project) {
   const localRecord = () => {
     try {
       const value = JSON.parse(localStorage.getItem('wf_draft_' + owner + '_' + project.id));
-      return typeof value?.content === 'string' && value.content ? value : null;
+      return typeof value?.content === 'string' && (value.content || value.relayNote) ? value : null;
     } catch { return null; }
   };
   if (!project.hasMyContinuationDraft && !localRecord()) return;
@@ -1740,8 +1784,8 @@ function bindSavedRelay(card, project) {
     const path = '/projects/' + project.id + '/draft' + (receipt ? '?requestId=' + receipt : '');
     const data = await api(path).catch(() => null);
     if (request !== seq || !panel.isConnected || !panel.open || state.user?.id !== owner) return;
-    const remote = data?.draft?.content;
-    if (local && !data?.publishedContinuationId && local.content !== remote) showCopy('本机稿', local.content);
+    const remote = relayDraftText(data?.draft);
+    if (local && !data?.publishedContinuationId && relayDraftText(local) !== remote) showCopy('本机稿', relayDraftText(local));
     if (remote) showCopy('账号稿', remote);
     if (!data) status.textContent = '账号稿读取失败，收起再展开即可重试。';
     else if (body.children.length) status.textContent = '仅你可见。下载草稿不会接笔或发表。';
@@ -1816,7 +1860,7 @@ function bindProjectActions(pid) {
   const writingDialog = card.querySelector('.continuation-dialog');
 
     card.querySelectorAll('.project-byline .js-creator-profile').forEach((button) => {
-      button.onclick = () => openCommunityCreator(button.dataset.creatorId);
+      button.onclick = () => showCommunityCreator(button.dataset.creatorId, button);
     });
 
     const collaborationBtn = card.querySelector('.js-collaboration');
@@ -1845,7 +1889,13 @@ function bindProjectActions(pid) {
       const lines = currentProject?.continuations || [];
       if (select) select.onchange = () => {
         const text = reference.querySelector('.relay-reference-text');
-        text.textContent = lines[select.selectedIndex]?.content || '';
+        const current = lines[select.selectedIndex];
+        text.textContent = current?.content || '';
+        const note = reference.querySelector('.relay-incoming');
+        note.hidden = !current?.relayNote;
+        note.scrollTop = 0;
+        note.querySelector('p').textContent = current?.relayNote || '';
+        note.querySelector('strong').textContent = select.selectedIndex === lines.length - 1 ? '上一笔的留言' : '这段的留言';
         text.scrollTop = 0;
       };
     }
@@ -1867,6 +1917,7 @@ function bindProjectActions(pid) {
     };
 
     const contentEl = card.querySelector('.js-content');
+    const noteEl = card.querySelector('#relayNote');
     const wordCountEl = card.querySelector('.js-word-count');
     const draftTipEl = card.querySelector('.js-draft-tip');
     const draftOwnerId = state.user.id;
@@ -1886,7 +1937,7 @@ function bindProjectActions(pid) {
       return allowPublic.checked ? { approve: true, byline: publicByline.value.trim() } : { approve: false };
     }
     function effectiveChoice(draft) {
-      if (!draft?.content?.trim()) return null;
+      if (!draft?.content?.trim() && !draft?.relayNote?.trim()) return null;
       if (draft.readingChoice?.approve === false) return { approve: false };
       // A draft without a preference inherits this author's fixed
       // signature. A different explicitly entered pen name still conflicts.
@@ -1894,7 +1945,7 @@ function bindProjectActions(pid) {
         (publicByline?.readOnly ? publicByline.value : '') };
     }
     function sameDraft(a, b) {
-      if ((a?.content || '') !== (b?.content || '')) return false;
+      if ((a?.content || '') !== (b?.content || '') || (a?.relayNote || '') !== (b?.relayNote || '')) return false;
       const left = effectiveChoice(a);
       const right = effectiveChoice(b);
       return left?.approve === right?.approve && left?.byline === right?.byline;
@@ -1917,6 +1968,7 @@ function bindProjectActions(pid) {
     function normalizedContinuationDraft(draft) {
       return {
         content: String(draft?.content || ''),
+        relayNote: String(draft?.relayNote || ''),
         updatedAt: draft?.updatedAt || '',
         updatedAtEpochMs: Number(draft?.updatedAtEpochMs || 0),
         pendingSync: draft?.pendingSync === true,
@@ -1930,6 +1982,7 @@ function bindProjectActions(pid) {
     function currentContinuationDraft() {
       return normalizedContinuationDraft({
         content: contentEl?.value || '',
+        relayNote: noteEl.value,
         updatedAtEpochMs: Date.now(),
         baseVersion,
         cursor: readCursor(),
@@ -1960,6 +2013,7 @@ function bindProjectActions(pid) {
 
     function applyContinuationDraft(draft) {
       contentEl.value = draft?.content || '';
+      updateRelayNote(noteEl, draft?.relayNote || '');
       savedCursor = draft?.cursor || null;
       if (allowPublic) {
         allowPublic.checked = draft?.readingChoice?.approve !== false;
@@ -2014,15 +2068,15 @@ function bindProjectActions(pid) {
       enableContinuationEditing(false);
       card.querySelector('.relay-layout').classList.add('hidden');
       conflictPanel.classList.remove('hidden');
-      const remote = snapshot.draft?.content || '';
+      const remote = relayDraftText(snapshot.draft);
       const describe = draft => !draft?.content ? '' : draft.readingChoice?.approve === false
         ? ' · 仅站内' : ' · 允许公开（' + (effectiveChoice(draft)?.byline || '匿名') + '）';
       const [here, there] = conflictPanel.querySelectorAll('h4');
       here.textContent = '本机草稿' + describe(local);
       there.textContent = '账号草稿' + describe(snapshot.draft);
-      conflictPanel.querySelector('.js-local-sample').textContent = local.content || '本机已清空。';
+      conflictPanel.querySelector('.js-local-sample').textContent = relayDraftText(local) || '本机已清空。';
       conflictPanel.querySelector('.js-cloud-sample').textContent = remote || '账号上已没有这份续写，可能已在其他设备提交或清空。';
-      conflictPanel.querySelector('.js-relay-local').textContent = local.content ? '用本机稿同步到账号' : '清除账号稿';
+      conflictPanel.querySelector('.js-relay-local').textContent = relayDraftText(local) ? '用本机稿同步到账号' : '清除账号稿';
       conflictPanel.querySelector('.js-relay-cloud').textContent = remote ? '用账号稿替换本机稿' : '清除本机稿';
       if (writingDialog.open) conflictPanel.querySelector('h3').focus();
     }
@@ -2070,7 +2124,7 @@ function bindProjectActions(pid) {
       const timeout = setTimeout(() => controller.abort(), 12000);
       cloudDraftPromise = api('/projects/' + pid + '/draft', {
         method: 'POST', signal: controller.signal,
-        body: { content: draft.content, readingChoice: draft.readingChoice, ...versionFields() },
+        body: { content: draft.content, relayNote: draft.relayNote, readingChoice: draft.readingChoice, ...versionFields() },
       }).catch(error => {
         if (!error.snapshot) throw error;
         if (sameDraft(error.snapshot.draft, draft)) return error.snapshot;
@@ -2115,7 +2169,7 @@ function bindProjectActions(pid) {
 
     function enableContinuationEditing(ready) {
       draftReady = ready;
-      contentEl.readOnly = !ready;
+      noteEl.readOnly = contentEl.readOnly = !ready;
       card.querySelector('.js-submit').disabled = !ready;
       card.querySelector('.js-release-write').disabled = !ready;
       if (allowPublic) allowPublic.disabled = publicByline.disabled = !ready;
@@ -2184,7 +2238,7 @@ function bindProjectActions(pid) {
       if (!wordCountEl || !contentEl) return;
       const n = countEffectiveChars(contentEl.value);
       wordCountEl.firstChild.textContent = n + ' / 12000 字';
-      card.querySelector('.js-release-write').textContent = contentEl.value.trim() ? '存稿并让笔' : '只让笔';
+      card.querySelector('.js-release-write').textContent = contentEl.value.trim() || noteEl.value.trim() ? '存稿并让笔' : '只让笔';
       wordCountEl.classList.toggle('warn', n > 10000 && n <= 12000);
       wordCountEl.classList.toggle('over', n > 12000);
     }
@@ -2203,8 +2257,16 @@ function bindProjectActions(pid) {
     if (contentEl && !contentEl.disabled) {
       const changeReadingChoice = () => {
         showReadingChoice();
-        if (contentEl.value.trim()) markContinuationDraftChanged();
+        if (contentEl.value.trim() || noteEl.value.trim()) markContinuationDraftChanged();
       };
+      noteEl.addEventListener('input', () => {
+        updateRelayNote(noteEl);
+        refreshWordCount();
+        markContinuationDraftChanged();
+      });
+      noteEl.addEventListener('blur', () => {
+        if (pendingDraft && !draftSubmitted) syncContinuationDraft();
+      });
       allowPublic?.addEventListener('change', changeReadingChoice);
       publicByline?.addEventListener('input', changeReadingChoice);
       contentEl.addEventListener('input', () => {
@@ -2268,7 +2330,7 @@ function bindProjectActions(pid) {
     const submitBtn = card.querySelector('.js-submit');
     const releaseBtn = card.querySelector('.js-release-write');
     async function publishContinuation(draft) {
-      const publishId = (pendingDraft?.content === draft.content && pendingDraft.publishId) || newRequestId();
+      const publishId = (pendingDraft && sameDraft(pendingDraft, draft) && pendingDraft.publishId) || newRequestId();
       const saved = readContinuationDraft();
       pendingDraft = { ...draft, baseVersion, publishId, pendingSync: true };
       localCopySaved = (!saved || sameDraft(saved, draft)) && storeContinuationDraft(pendingDraft);
@@ -2278,7 +2340,7 @@ function bindProjectActions(pid) {
       try {
         const result = await api('/projects/' + pid + '/continue', {
           method: 'POST', signal: controller.signal,
-          body: { content: draft.content, ...versionFields(), requestId: publishId,
+          body: { content: draft.content, relayNote: draft.relayNote, ...versionFields(), requestId: publishId,
             publicReading: draft.readingChoice },
         });
         if (!result?.addedContent) throw new Error('尚未确认发表');
@@ -2322,7 +2384,7 @@ function bindProjectActions(pid) {
         toast('请先重试读取账号草稿，确认后再提交或移交', true);
         return;
       }
-      const keepDraft = releaseOnly && Boolean(content.trim());
+      const keepDraft = releaseOnly && Boolean(content.trim() || draft.relayNote.trim());
       if (releaseOnly && pendingDraft?.publishId) {
         toast('上次发表尚未确认，请先重新打开作品核对', true);
         return;
@@ -2347,7 +2409,7 @@ function bindProjectActions(pid) {
         if (keepDraft) {
           // Do not send any manuscript to /continue when the intent is to hand off privately.
           contRes = await api('/projects/' + pid + '/draft', { method: 'POST', signal: AbortSignal.timeout(20000),
-            body: { content, readingChoice: draft.readingChoice, ifVersion: baseVersion, release: true } });
+            body: { content, relayNote: draft.relayNote, readingChoice: draft.readingChoice, ifVersion: baseVersion, release: true } });
           if (!contRes.released || !sameDraft(contRes.draft, draft)) throw new Error('未确认存稿并让笔，请重新打开作品核对');
         } else if (releaseOnly) {
           contRes = await api('/projects/' + pid + '/continue', { method: 'POST',
@@ -3155,7 +3217,6 @@ el('saveRevision').onclick = async () => {
       announceUnlockedAwards(revRes.newlyUnlockedAwards);
     }
     refreshCreatorWorkspace().catch(() => {});
-    communityLoaded.delete('activity');
     communityDetail = null;
     if (state.selectedProjectId === view.projectId) {
       loadProjectDetail(view.projectId).catch(error => {
@@ -3197,8 +3258,10 @@ async function openNotificationTarget(message) {
   switch (target) {
     case 'collaboration': return openCollaboration(projectId, targetId || '');
     case 'activity':
-      communityLoaded.delete('activity');
-      return openCommunity('activity');
+      el('projectSearch').value = '';
+      searchLobby('subscribed');
+      el('lobbyTools').querySelector('[data-lobby-scope="subscribed"]').focus();
+      return;
     case 'awards': return openProfileSection('communityProfileAwards');
     case 'worldbook':
       location.href = './worldbook.html?book=' + encodeURIComponent(targetId);
@@ -3297,6 +3360,11 @@ function messageRow(message) {
   const source = message.projectName
     ? (sender === '系统' ? '' : sender + ' · ') + '《' + message.projectName + '》'
     : sender;
+  const extra = message.relayCount > 1 ? '另有 ' + (message.relayCount - 1) + ' 段更新' : '';
+  const excerpt = message.nextStart ? `<div class="notice-passage">
+    ${message.previousEnd ? `<p><span>你写的</span>${escapeHtml(message.previousEnd)}</p>` : ''}
+    <p><span>${message.relayReply ? '接着写' : '新段落'}</span>${escapeHtml(message.nextStart)}</p>
+  </div>` : '';
   const label = target ? message.actionLabel || '打开' : '标为已读';
   return `
     <article class="notification" data-kind="${escapeHtml(message.kind)}" data-unread="${!message.isRead}" tabindex="-1">
@@ -3305,8 +3373,9 @@ function messageRow(message) {
         ${message.kindLabel && title !== message.kindLabel ? `<span>${escapeHtml(message.kindLabel)}</span>` : ''}
       </div>
       <p class="notification-copy">${escapeHtml(message.content)}</p>
+      ${excerpt}
       <p class="notification-meta"><span>${message.isRead ? '已读' : '未读'}</span>
-        <span>${escapeHtml(source)}</span><time>${escapeHtml(fmtTime(message.createdAt).slice(0, 16))}</time>
+        ${message.relayCount ? (extra ? `<span>${extra}</span>` : '') : `<span>${escapeHtml(source)}</span>`}<time>${escapeHtml(fmtTime(message.createdAt).slice(0, 16))}</time>
       </p>
       ${target || !message.isRead ? `
         <button type="button" class="ghost" data-message-action="${escapeHtml(message.id)}"
@@ -3681,33 +3750,14 @@ function bindCollaborationRequestActions(root, refresh) {
   });
 }
 
-// ===== 接力广场 =====
-const COMMUNITY_TABS = new Set(['lobby', 'plaza', 'activity', 'works']);
-let communityTab = 'lobby';
-let communityOpenRelays = [];
-let communityRecentRelays = [];
-let communitySubscriptions = [];
+// 作品详情内的作者资料、个人资料和追更操作。
 let communityProfile = null;
-let myWorksRequestId = 0;
-let myWorksOrder = '';
-const myWorkIds = new Set();
 let communityDetail = null;
 let communityDetailOrigin = null;
 let communityCollaboration = null;
-let communityPlazaRequestId = 0;
-let communityFeedRequestId = 0;
-let communitySubscriptionsRequestId = 0;
-let communityReaderRequestId = 0;
 let communityDetailRequestId = 0;
 let communityProfileRequestId = 0;
 const communityLoaded = new Set();
-
-function normalizeCommunityTab(tab) {
-  if (COMMUNITY_TABS.has(tab)) return tab;
-  if (tab === 'feed' || tab === 'subscriptions') return 'activity';
-  // 已下线的旧标签（发现创作者 / 招募 / 协作中心）统一回落到「接力广场」。
-  return 'plaza';
-}
 
 function creatorInitial(profile) {
   return String(profile?.displayName || profile?.username || '创').trim().slice(0, 1) || '创';
@@ -3755,11 +3805,6 @@ function communityActivitiesHtml(activities, includeActor = true) {
   `).join('');
 }
 
-// WebKit 点击按钮时可能保留上一个焦点。进入作品前记住实际点击的入口。
-el('communitySections').addEventListener('click', event => {
-  event.target.closest('button[data-project-id]')?.focus({ preventScroll: true });
-}, true);
-
 function bindCommunityActions(root) {
   if (!root) return;
   root.querySelectorAll('.js-community-detail').forEach((button) => {
@@ -3782,20 +3827,8 @@ function bindCommunityActions(root) {
       openCollaboration(projectId);
     };
   });
-  root.querySelectorAll('.js-relay-go').forEach((button) => {
-    button.onclick = () => openRelayProject(button.dataset.projectId, '');
-  });
-  root.querySelectorAll('.js-relay-read').forEach((button) => {
-    button.onclick = () => openRelayProject(
-      button.dataset.projectId,
-      button.dataset.continuationId || ''
-    );
-  });
 }
 
-// ---------- Tab 1：接力广场 ----------
-
-// 与评论时间一致，服务端给出北京时间，避免再次做时区换算。
 function communityTime(value) {
   const stamp = fmtTime(value);
   if (!stamp) return '';
@@ -3803,159 +3836,6 @@ function communityTime(value) {
   return `<time class="meta" title="${escapeHtml(stamp)}">${escapeHtml(compact)}</time>`;
 }
 
-function relayAuthorHtml(id, name, award, title, time, label) {
-  return `<p class="meta relay-card-byline">
-    <span class="relay-author">${label} ${creatorNameButton(id, name)}</span>
-    ${award ? awardPillHtml(award) : ''}
-    ${title ? practiceTitlePillHtml(title) : ''}
-    ${communityTime(time)}
-  </p>`;
-}
-
-function openRelayCardHtml(item) {
-  const name = escapeHtml(item.name);
-  return `
-    <article class="relay-card" data-open-relay="${escapeHtml(item.id)}">
-      ${storyVignette(item.name)}
-      <div class="relay-card-head">
-        <h4 class="relay-card-title">${name}</h4>
-        ${item.isPinned ? '<span class="relay-flag open">置顶</span>' : ''}
-        ${item.isSubscribed ? '<span class="relay-flag">已追更</span>' : ''}
-        <span class="meta relay-card-stats">${Number(item.continuationCount || 0)} 段 · ${formatWordNumber(item.totalWords || 0)} 字</span>
-      </div>
-      ${relayAuthorHtml(item.lastAuthorId, item.lastAuthorName, item.lastAuthorAward,
-        item.lastAuthorPracticeTitle, item.lastUpdatedAt, '上一棒')}
-      ${item.endingSnippet
-        ? `<blockquote class="relay-quote">${escapeHtml(item.endingSnippet)}</blockquote>`
-        : '<p class="relay-quote">还没有正文。</p>'}
-      <div class="relay-card-actions">
-        <button class="js-relay-go" type="button" data-project-id="${escapeHtml(item.id)}"
-          aria-label="去接力《${name}》">去接力</button>
-      </div>
-    </article>
-  `;
-}
-
-function recentRelayCardHtml(item) {
-  const name = escapeHtml(item.projectName);
-  const seq = Number(item.seq || 1);
-  return `
-    <article class="relay-card" data-recent-relay="${escapeHtml(item.id)}">
-      ${storyVignette(item.projectName)}
-      <div class="relay-card-head">
-        <h4 class="relay-card-title">${name}</h4>
-        ${item.isOpenForRelay ? '<span class="relay-flag open">空笔待续</span>' : ''}
-        <span class="meta relay-card-stats">第 ${seq} 段 · ${formatWordNumber(item.wordCount || 0)} 字</span>
-      </div>
-      ${relayAuthorHtml(item.authorId, item.authorName, item.authorAward,
-        item.authorPracticeTitle, item.createdAt, '作者')}
-      ${item.excerpt ? `<blockquote class="relay-quote">${escapeHtml(item.excerpt)}</blockquote>` : ''}
-      <div class="relay-card-actions">
-        <button class="ghost js-relay-read" type="button"
-          data-project-id="${escapeHtml(item.projectId)}" data-continuation-id="${escapeHtml(item.id)}"
-          aria-label="读这一段《${name}》第 ${seq} 段">读这一段</button>
-      </div>
-    </article>
-  `;
-}
-
-document.querySelectorAll('[data-community-jump]').forEach((button) => {
-  button.onclick = () => {
-    const heading = el(button.dataset.communityJump);
-    heading.focus({ preventScroll: true });
-    scrollToSection(heading.parentElement);
-  };
-});
-
-function renderCommunityPlaza() {
-  el('communityPlazaPanel').querySelectorAll('[data-community-jump]').forEach((button) => {
-    button.hidden = !communityOpenRelays.length || !communityRecentRelays.length;
-  });
-  const openRoot = el('communityOpenRelays');
-  if (openRoot) {
-    openRoot.innerHTML = communityOpenRelays.length
-      ? communityOpenRelays.map(openRelayCardHtml).join('')
-      : '<div class="community-empty"><p>暂时没有可接笔的作品。</p></div>';
-    bindCommunityActions(openRoot);
-  }
-  const recentRoot = el('communityRecentRelays');
-  if (recentRoot) {
-    recentRoot.innerHTML = communityRecentRelays.length
-      ? communityRecentRelays.map(recentRelayCardHtml).join('')
-      : '<p class="community-empty">还没有人发布新段落，去写第一段吧。</p>';
-    bindCommunityActions(recentRoot);
-  }
-}
-
-async function loadCommunityPlaza() {
-  const requestId = ++communityPlazaRequestId;
-  const data = await api('/community/plaza');
-  if (requestId !== communityPlazaRequestId) return;
-  communityOpenRelays = Array.isArray(data.openRelayProjects) ? data.openRelayProjects : [];
-  communityRecentRelays = Array.isArray(data.recentRelays) ? data.recentRelays : [];
-  renderCommunityPlaza();
-  communityLoaded.add('plaza');
-}
-
-// ---------- 追更动态 ----------
-
-function communitySubscriptionCardHtml(item) {
-  const name = escapeHtml(item.projectName);
-  const id = escapeHtml(item.projectId);
-  return `
-    <article class="relay-card subscription-row">
-      ${storyVignette(item.projectName)}
-      <div class="relay-card-head">
-        <h4 class="relay-card-title">
-          <button class="js-community-project" type="button" data-project-id="${id}"
-            aria-label="查看《${name}》详情">${name}</button>
-        </h4>
-        <span class="relay-flag">${item.status === 'completed' ? '已完结' : '连载中'}</span>
-        <span class="meta relay-card-stats">${Number(item.continuationCount || 0)} 段 · ${Number(item.authorCount || 0)} 位作者 · ${Number(item.subscriberCount || 0)} 人追更</span>
-      </div>
-      ${relayAuthorHtml(item.creatorId, item.creatorName, null, null, item.updatedAt, '发起人')}
-      <p class="relay-quote">${escapeHtml(item.latestPreview || '还没有正文预览。')}</p>
-      <div class="relay-card-actions">
-        <button type="button" class="js-subscription-read" data-project-id="${id}"
-          aria-label="继续阅读《${name}》">继续阅读</button>
-        <button type="button" class="js-community-unsubscribe" data-project-id="${id}"
-          aria-label="取消追更《${name}》">取消追更</button>
-      </div>
-    </article>
-  `;
-}
-
-// 阅读追更不换掉大厅原作品。仅在读者明确选择「回到作品详情」时才切换。
-async function readSubscription(button) {
-  if (button.parentElement.querySelector('[aria-busy]')) return;
-  const id = button.dataset.projectId;
-  const requestId = ++communityReaderRequestId;
-  const viewId = communityViewId;
-  const active = () => requestId === communityReaderRequestId && viewId === communityViewId &&
-    button.isConnected && communityTab === 'activity';
-  button.focus({ preventScroll: true });
-  button.setAttribute('aria-busy', 'true');
-  button.textContent = '读取中…';
-  try {
-    const { project } = await api('/projects/' + encodeURIComponent(id), { readGroup: 'community-reader' });
-    if (!active()) return;
-    if (project?.id !== id || !Array.isArray(project.continuations)) throw new Error('正文暂时无法打开，请重试');
-    if (!project.continuations.length) throw new Error('这部作品暂时没有正文');
-    openReader(id, project);
-  } catch (error) {
-    if (active()) toast(error.status === 404 ? '作品已不存在，请刷新追更列表' : userErrorMessage(error), true);
-  } finally {
-    button.textContent = '继续阅读';
-    button.removeAttribute('aria-busy');
-  }
-}
-
-function updateActivityJumps() {
-  const both = el('communitySubscriptions').querySelector('article') && el('communityFeed').querySelector('article');
-  el('communityActivityPanel').querySelectorAll('[data-community-jump]').forEach(button => button.hidden = !both);
-}
-
-// 详情和追更动态共用写入状态。只更新受影响的数字和标签，不重建正文或正在打开的对话框。
 const subscriptionWrites = new Set();
 
 function updateSubscriptionControl(id) {
@@ -3988,7 +3868,6 @@ async function writeSubscription(id, subscribe) {
     }
     if (loadingDetail?.projectId === id) loadingDetail.subscription = update;
     if (lobbyScope === 'subscribed') refreshLobby();
-    communityLoaded.delete('plaza');
     return true;
   } finally {
     subscriptionWrites.delete(id);
@@ -4002,215 +3881,11 @@ async function toggleProjectSubscription(id) {
   const subscribe = !project.isSubscribed;
   try {
     if (!await writeSubscription(id, subscribe)) return;
-    communityLoaded.delete('activity');
-    if (communityTab === 'activity' && !communityDetailOrigin) {
-      await loadCommunityActivity();
-    }
-    toast(subscribe ? '已追更，更新会进入动态和创作通知' : '已取消追更');
+    toast(subscribe ? '已追更，有下文时会在消息中心提醒你' : '已取消追更');
   } catch (error) {
     toast(userErrorMessage(error), true);
   }
 }
-
-async function unsubscribeProject(button) {
-  const id = button.dataset.projectId;
-  if (button.parentElement.querySelector('[aria-busy]') || subscriptionWrites.has(id)) return;
-  button.focus({ preventScroll: true });
-  button.setAttribute('aria-busy', 'true');
-  button.textContent = '取消中…';
-  try {
-    if (!await writeSubscription(id, false)) return;
-    if (!button.isConnected || communityTab !== 'activity') {
-      communityLoaded.delete('activity');
-      // 在请求完成前关闭又打开了动态，重新获取两组最新内容。
-      if (communityTab === 'activity' && !communityDetailOrigin) {
-        await loadCommunityActivity();
-      }
-      return;
-    }
-    const row = button.closest('article');
-    const next = row.nextElementSibling || row.previousElementSibling;
-    const restore = button === document.activeElement;
-    communitySubscriptions = communitySubscriptions.filter(item => item.projectId !== id);
-    row.remove();
-    if (!communitySubscriptions.length) renderCommunitySubscriptions();
-    if (restore) {
-      const target = next?.querySelector('.js-subscription-read') || el('subscriptionsHeading');
-      target.focus({ preventScroll: true });
-      target.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    }
-    toast('已取消追更');
-    // 取消已写入，后续动态刷新失败也不能再显示原来的取消按钮。
-    loadActivityList('feed');
-  } catch (error) {
-    if (button.isConnected && communityTab === 'activity') toast(userErrorMessage(error), true);
-  } finally {
-    button.removeAttribute('aria-busy');
-    button.textContent = '取消追更';
-  }
-}
-
-function renderCommunitySubscriptions() {
-  const root = el('communitySubscriptions');
-  root.innerHTML = communitySubscriptions.length
-    ? communitySubscriptions.map(communitySubscriptionCardHtml).join('')
-    : '<p class="community-empty">还没有追更作品。打开感兴趣的小说，点「更多 → 追更作品」即可加入。</p>';
-  bindCommunityActions(root);
-  root.querySelectorAll('.js-subscription-read').forEach(button => button.onclick = () => readSubscription(button));
-  root.querySelectorAll('.js-community-unsubscribe').forEach(button => button.onclick = () => unsubscribeProject(button));
-}
-
-async function loadActivityList(kind, retry = false) {
-  const subscriptions = kind === 'subscriptions';
-  const root = el(subscriptions ? 'communitySubscriptions' : 'communityFeed');
-  const heading = el(subscriptions ? 'subscriptionsHeading' : 'activityHeading');
-  const request = subscriptions ? ++communitySubscriptionsRequestId : ++communityFeedRequestId;
-  const current = () => request === (subscriptions ? communitySubscriptionsRequestId : communityFeedRequestId);
-  if (retry) heading.focus({ preventScroll: true });
-  const label = subscriptions ? '追更作品' : '动态';
-  root.innerHTML = `<p class="meta" role="status">正在读取${label}…</p>`;
-  updateActivityJumps();
-  try {
-    const data = await api('/community/' + kind);
-    if (!current()) return;
-    if (subscriptions) {
-      if (!Array.isArray(data.subscriptions)) throw new Error('没有读到追更列表');
-      communitySubscriptions = data.subscriptions;
-      renderCommunitySubscriptions();
-    } else {
-      if (!Array.isArray(data.activities)) throw new Error('没有读到创作动态');
-      root.innerHTML = communityActivitiesHtml(data.activities);
-      bindCommunityActions(root);
-    }
-    updateActivityJumps();
-  } catch (error) {
-    if (!current()) return;
-    root.innerHTML = `<div class="activity-retry">
-      <p class="meta" role="status">${escapeHtml(userErrorMessage(error))}</p>
-      <button type="button" class="ghost">重试读取${label}</button>
-    </div>`;
-    root.querySelector('button').onclick = () => loadActivityList(kind, true);
-  }
-}
-
-async function loadCommunityActivity() {
-  const viewId = communityViewId;
-  const pending = [loadActivityList('subscriptions'), loadActivityList('feed')];
-  el('communityLoading').classList.add('hidden');
-  el('communityActivityPanel').classList.remove('hidden');
-  await Promise.all(pending);
-  if (viewId === communityViewId) communityLoaded.add('activity');
-}
-
-
-// ---------- 我的作品：沿用大厅「我写过」的分页范围，不依赖个人资料和勋章 ----------
-
-function myWorkRow(project) {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'my-work-link js-community-project';
-  row.dataset.projectId = project.id;
-  const role = project.creatorId === state.user?.id ? '我发起' : '参与续写';
-  const count = project.myCount == null ? '' : ` <span>· 我写 ${Number(project.myCount)} 段</span>`;
-  const status = project.status === 'completed' ? '已完结' :
-    project.currentWriterId === state.user?.id ? '我在写' : '连载中';
-  row.innerHTML = `
-    ${bookSpine(project.name)}
-    <span class="work-info">
-      <strong>${escapeHtml(project.name)}</strong>
-      <span class="meta">${role} <span>· 共 ${Number(project.continuationCount || 0)} 段</span>${count}</span>
-    </span>
-    <span class="work-status">${status}</span>
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>`;
-  row.onclick = () => openCommunityProject(project.id);
-  return row;
-}
-
-async function readMyWorks(requestId, append) {
-  const batch = 24;
-  const size = append ? myWorkIds.size : 0;
-  const target = size + batch;
-  let replace = !append;
-  let order = append ? myWorksOrder : '';
-  let offset = size;
-  const projects = [];
-  while (offset < target) {
-    const limit = Math.min(200, target - offset);
-    const result = await api(`/projects?summary=1&scope=mine&trackOrder=1&offset=${offset}&limit=${limit}`);
-    if (requestId !== myWorksRequestId) return null;
-    if (!Array.isArray(result?.projects)) throw new Error('暂时无法读取我的作品');
-    // 前面出现了插入、删除或调序。保留当前页面，读齐已展开范围后再整体切换。
-    if (offset && order && result.order?.previous !== order) {
-      if (replace) throw new Error('作品顺序又有更新，请再试一次');
-      replace = true;
-      offset = 0;
-      order = '';
-      continue;
-    }
-    order = result.order?.current || '';
-    projects.push(...result.projects);
-    offset += result.projects.length;
-    if (!result.hasMore || offset >= target) return { projects, replace, order, hasMore: result.hasMore };
-    if (!result.projects.length) throw new Error('暂时无法读取下一页');
-  }
-}
-
-async function loadMyWorks(append = false) {
-  const root = el('communityMyProjects');
-  const more = el('moreMyWorks');
-  const status = el('myWorksStatus');
-  if (append && (more.hidden || more.hasAttribute('aria-busy'))) return;
-  const requestId = ++myWorksRequestId;
-  status.textContent = '';
-  more.setAttribute('aria-busy', 'true');
-  more.textContent = '正在加载…';
-  try {
-    const result = await readMyWorks(requestId, append);
-    if (!result || requestId !== myWorksRequestId) return;
-    const oldIds = new Set(myWorkIds);
-    const restored = append && result.replace;
-    if (result.replace) myWorkIds.clear();
-    const rows = document.createDocumentFragment();
-    let first;
-    for (const project of result.projects) {
-      if (myWorkIds.has(project.id)) continue;
-      myWorkIds.add(project.id);
-      const row = myWorkRow(project);
-      if (!first && !oldIds.has(project.id)) first = row;
-      rows.append(row);
-    }
-    if (result.replace) root.replaceChildren(rows);
-    else root.append(rows);
-    myWorksOrder = result.order;
-    if (restored) status.textContent = '作品有更新，已按最新顺序排列。';
-    const count = myWorkIds.size;
-    el('myWorksTitle').textContent = count
-      ? `${result.hasMore ? '已显示' : '共'} ${count} 部作品` : '还没有作品';
-    if (!count) status.textContent = '在作品大厅写开篇，或去接力广场续写。';
-    if (append && document.activeElement === more) {
-      const target = first || (result.hasMore ? null : root.lastElementChild);
-      target?.focus({ preventScroll: true });
-      target?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    }
-    more.hidden = !result.hasMore;
-    more.textContent = '加载更多作品';
-    communityLoaded.add('works');
-  } catch (error) {
-    if (requestId !== myWorksRequestId) return;
-    if (!append) throw error;
-    status.textContent = userErrorMessage(error);
-    more.textContent = '重试加载更多';
-  } finally {
-    if (requestId === myWorksRequestId) more.removeAttribute('aria-busy');
-  }
-}
-
-el('moreMyWorks').onclick = (event) => {
-  event.currentTarget.focus({ preventScroll: true });
-  loadMyWorks(true);
-};
-
-// ---------- 个人资料与勋章 ----------
 
 function fillCommunityProfile() {
   const profile = communityProfile;
@@ -4378,43 +4053,16 @@ function renderCommunityCreatorDetail() {
   bindCommunityActions(root);
 }
 
-// 同一作者可能在广场的不同作品和段落多次出现。关注后列表会重建，须按行重新找到入口。
-function creatorSourceKey(button) {
-  const row = button.closest('article');
-  return row?.dataset.openRelay || row?.dataset.recentRelay || row?.dataset.activity ||
-    row?.querySelector('[data-project-id]')?.dataset.projectId || '';
-}
-
-async function closeCommunityCreatorDetail() {
-  const origin = communityDetailOrigin;
+function closeCommunityCreatorDetail() {
+  const button = communityDetailOrigin;
   closeCommunity();
-  if (!origin?.button || origin.tab !== communityTab) return;
-  const { list, button, key, offset } = origin;
-  const tab = document.querySelector('#mainNav [aria-selected=true]');
-  if (!communityLoaded.has(origin.tab)) {
-    tab.focus({ preventScroll: true });
-    await renderNovelSection(origin.tab);
-    if (origin.tab !== communityTab || document.activeElement !== tab) return;
-  }
-  const target = button.isConnected ? button : [...list.querySelectorAll('.js-community-detail')].find(
-    entry => entry.dataset.creatorId === button.dataset.creatorId && creatorSourceKey(entry) === key
-  );
-  if (!target) return;
-  const pos = Math.min(Math.max(offset, tab.offsetHeight + 8), Math.max(0, innerHeight - target.offsetHeight));
-  // 与打开名片时使用同一视口坐标，避免多层卡片边框和取整造成累计位移。
-  window.scrollBy({ top: target.getBoundingClientRect().top - pos, behavior: 'instant' });
-  target.focus({ preventScroll: true });
+  if (button?.isConnected) button.focus({ preventScroll:true });
 }
 
 async function showCommunityCreator(creatorId, button = null) {
   if (!creatorId) return;
-  window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
   const body = el('communityModal').querySelector('.community-body');
-  communityDetailOrigin = {
-    tab: communityTab, button, list: button?.closest('[id]'),
-    key: button ? creatorSourceKey(button) : '',
-    offset: button?.getBoundingClientRect().top || 0,
-  };
+  communityDetailOrigin = button;
   button?.focus({ preventScroll: true });
   const requestId = ++communityDetailRequestId;
   const root = el('communityCreatorDetail');
@@ -4446,9 +4094,7 @@ async function toggleCommunityFollow(creatorId, isFollowing, button) {
     const data = await api('/community/creators/' + encodeURIComponent(creatorId) + '/follow', {
       method: isFollowing ? 'DELETE' : 'POST',
     });
-    communityLoaded.delete('activity');
-    communityLoaded.delete('plaza');
-    toast(isFollowing ? '已取消关注' : '已关注，之后可在「追更动态」看到 TA 的创作');
+    toast(isFollowing ? '已取消关注' : '已关注，可在作者名片查看近期创作');
     if (communityDetail?.profile?.id === creatorId) {
       communityDetail.profile = data.profile;
       renderCommunityCreatorDetail();
@@ -4507,75 +4153,6 @@ function focusRelayTarget(projectId, continuationId) {
       nodes.forEach((node) => node.classList.remove('relay-focus'));
     }, 2600);
   }, 240);
-}
-
-async function openRelayProject(projectId, continuationId) {
-  if (!projectId) return;
-  closeCommunity();
-  if (!await selectProjectById(projectId)) return;
-  focusRelayTarget(projectId, continuationId);
-}
-
-// ---------- 页内分区与独立的资料对话框 ----------
-let communityViewId = 0;
-
-async function renderNovelSection(tab, load = true, restoring = false) {
-  window.WF_SITE_CONFIG?.cancelRead?.('community-reader');
-  const viewId = ++communityViewId;
-  const previous = communityTab;
-  communityTab = tab;
-  const status = el('communityLoading');
-  const retry = el('communityRetry');
-  retry.hidden = true;
-  status.classList.add('hidden');
-  if (tab === 'lobby') return;
-  const button = document.querySelector(`[data-community-tab="${tab}"]`);
-  const panel = el(button.getAttribute('aria-controls'));
-  if (!restoring && previous === 'lobby') communityLoaded.delete(tab);
-  const ready = communityLoaded.has(tab);
-  document.querySelectorAll('[data-community-panel]').forEach(node => {
-    node.classList.toggle('hidden', node !== panel || !ready);
-  });
-  if (!load || ready) return;
-  retry.onclick = () => {
-    button.focus({ preventScroll: true });
-    renderNovelSection(tab);
-  };
-  status.textContent = '正在读取' + button.textContent.trim() + '…';
-  status.classList.remove('hidden');
-  try {
-    await { plaza: loadCommunityPlaza, activity: loadCommunityActivity, works: loadMyWorks }[tab]();
-    if (viewId !== communityViewId) return;
-    status.classList.add('hidden');
-    panel.classList.remove('hidden');
-  } catch (error) {
-    if (viewId !== communityViewId) return;
-    status.textContent = userErrorMessage(error);
-    retry.hidden = false;
-  }
-}
-
-const novelTabs = window.createNovelTabs({
-  render: renderNovelSection,
-  project: () => state.selectedProjectId,
-  restoreProject: id => {
-    state.selectedProjectId = id;
-    renderProjectBriefList();
-    return loadProjectDetail(id);
-  },
-  beforeBack: () => {
-    if (el('communityModal').open) closeCommunity();
-    if (el('msgModal').open) closeMessageModal();
-    if (el('readerMask').open) closeReader();
-  },
-});
-
-function showLobbyForDetail() {
-  if (communityTab !== 'lobby') novelTabs.go('lobby', { detail: true, focus: false });
-}
-
-function openCommunity(tab = 'plaza', load = true) {
-  return novelTabs.go(normalizeCommunityTab(tab), { load });
 }
 
 function communityProfileEdited() {
@@ -5273,7 +4850,7 @@ function openReader(pid, p = projectById(pid)) {
   if (!p?.continuations) return;
   readerProject = p;
   readerFromStart = false;
-  if (communityTab === 'lobby') updateProjectUrl(pid);
+  updateProjectUrl(pid);
   const st = projectStats(p);
   el('readerTitle').textContent = p.name;
   el('readerBookTitle').textContent = p.name;
@@ -5447,11 +5024,10 @@ function jumpInReader(index, hit) {
 // The normal close path never moves the underlying page or loads comments.
 el('readerDetail').onclick = () => {
   const project = readerProject;
-  const fromSubscriptions = communityTab === 'activity';
-  if (!project || (!fromSubscriptions && state.selectedProjectId !== project.id)) return;
+  if (!project || state.selectedProjectId !== project.id) return;
   const index = updateReaderProgress();
   const line = project.continuations[index];
-  if (!line || (!fromSubscriptions && projectById(project.id) !== project)) {
+  if (!line || projectById(project.id) !== project) {
     toast('作品已更新，请重新打开阅读');
     return;
   }
@@ -5460,14 +5036,6 @@ el('readerDetail').onclick = () => {
   const content = line.content;
   closeReader();
   if (el('communityModal').open) closeCommunity();
-  showLobbyForDetail();
-  if (fromSubscriptions) {
-    ++state.projectDetailRequest;
-    window.WF_SITE_CONFIG?.cancelRead?.('story');
-    state.selectedProjectId = project.id;
-    state.focusWriteAfterRender = null;
-    displayProjectDetail(project);
-  }
   const container = el('projectDetail').querySelector('.project-lines');
   if (!container) return;
   updateProjectUrl(project.id);
@@ -5763,7 +5331,6 @@ async function submitBoost() {
     if (result?.inkBalance !== undefined) rememberInkBalance(result.inkBalance);
     toast('已开启限时置顶');
     if (dialog.open) dialog.close();
-    communityLoaded.delete('plaza');
     await refreshProjects();
     if (state.user?.role === 'admin') refreshAdminData().catch(() => {});
   } catch (error) {
@@ -5786,10 +5353,10 @@ let gifts;
 let giftOpenRequest = 0;
 
 async function getGifts() {
-  if (!window.WF_GIFTS) await window.WF_SITE_CONFIG.loadScript('./site-gifts.js?v=1');
+  if (!window.WF_GIFTS) await window.WF_SITE_CONFIG.loadScript('./site-gifts.js?v=2');
   gifts ||= window.WF_GIFTS.createGifts({
     el, state, api: (...args) => api(...args), projectById, ensureStaticDialog, newRequestId,
-    giftSummaryHtml, rememberInkBalance, invalidatePlaza: () => communityLoaded.delete('plaza'),
+    giftSummaryHtml, rememberInkBalance,
     escapeHtml, fmtTime, toast, userErrorMessage,
   });
   return gifts;
@@ -5881,6 +5448,7 @@ function currentOpeningDraft() {
     title: openingMode === 'ai' ? aiTitle : manualTitle,
     content: openingMode === 'ai' ? aiContent : manualContent,
     aiRequirement,
+    relayNote: el('openingRelayNote').value,
     manualTitle,
     manualContent,
     aiTitle,
@@ -5893,7 +5461,7 @@ function currentOpeningDraft() {
 function openingDraftHasContent(draft) {
   return Boolean(
     draft?.manualTitle || draft?.manualContent || draft?.aiTitle ||
-    draft?.aiContent || draft?.title || draft?.content || draft?.aiRequirement
+    draft?.aiContent || draft?.title || draft?.content || draft?.aiRequirement || draft?.relayNote
   );
 }
 
@@ -5956,6 +5524,7 @@ function applyOpeningDraft(draft) {
     el('openingText').value = draft.content || '';
   }
   el('aiRequirement').value = draft.aiRequirement || '';
+  updateRelayNote(el('openingRelayNote'), draft.relayNote || '');
   syncCreateMode();
   openingCountRefresh();
 }
@@ -5973,20 +5542,21 @@ function writeOpeningRecord(draft) {
 }
 
 function sameOpening(local, cloud) {
-  if (!cloud) return !local.title && !local.content && !local.aiRequirement;
-  return ['openingMode', 'title', 'content', 'aiRequirement'].every(key => (local[key] || '') === (cloud[key] || ''));
+  if (!cloud) return !local.title && !local.content && !local.aiRequirement && !local.relayNote;
+  return ['openingMode', 'title', 'content', 'aiRequirement', 'relayNote'].every(key => (local[key] || '') === (cloud[key] || ''));
 }
 
 // 发布接口只比较去掉首尾空白的书名和正文。草稿同步仍要逐字比较，包括创作要求。
 function openingRetryId(draft) {
   if (!unconfirmedOpening || unconfirmedOpening.ownerId !== state.user?.id) return;
   const { title, content, publishId } = unconfirmedOpening;
-  if (draft.title.trim() === title && draft.content.trim() === content) return publishId;
+  if (draft.title.trim() === title && draft.content.trim() === content &&
+      (draft.relayNote || '').trim() === unconfirmedOpening.relayNote) return publishId;
 }
 
 function rememberOpeningRetry(draft) {
   unconfirmedOpening = state.user && draft?.publishId ? {
-    ownerId: state.user.id, publishId: draft.publishId,
+    ownerId: state.user.id, publishId: draft.publishId, relayNote: (draft.relayNote || '').trim(),
     title: String(draft.title || '').trim(), content: String(draft.content || '').trim(),
   } : null;
 }
@@ -6033,7 +5603,7 @@ function showOpeningConflict(local, snapshot) {
   el('openingFields').disabled = true;
   el('openingFields').hidden = true;
   el('openingConflict').hidden = false;
-  const describe = draft => [draft.title || '未命名开篇', draft.content,
+  const describe = draft => [draft.title || '未命名开篇', relayDraftText(draft),
     draft.aiRequirement && '创作要求：' + draft.aiRequirement].filter(Boolean).join('\n\n');
   const cloud = snapshot.draft;
   el('openingLocalPreview').textContent = openingDraftHasContent(local) ? describe(local) : '本机已清空。';
@@ -6116,7 +5686,7 @@ function syncOpeningDraft() {
       try {
         const { openingMode, title, content, aiRequirement } = draft;
         const data = await api('/writing-drafts/opening', {
-          method: 'POST', body: { openingMode, title, content, aiRequirement, ifVersion: openingBaseVersion },
+          method: 'POST', body: { openingMode, title, content, aiRequirement, relayNote: draft.relayNote, ifVersion: openingBaseVersion },
           signal: controller.signal,
         });
         if (state.user?.id !== ownerId) return;
@@ -6318,6 +5888,8 @@ function clearCreateFields(publishId) {
   unconfirmedOpening = null;
   el('newProjectName').value = '';
   el('openingText').value = '';
+  updateRelayNote(el('openingRelayNote'), '');
+  el('openingRelayNote').closest('details').open = false;
   el('aiRequirement').value = '';
   el('aiProjectName').value = '';
   el('aiOpeningText').value = '';
@@ -6783,12 +6355,12 @@ if (authDestination) {
   // Keep the URL intact across sign-in, registration and email binding.
   const entry = new URLSearchParams(location.search);
   const destination = el('loginDestination');
-  const requestedTab = Array.from(document.querySelectorAll('#mainNav [data-community-tab]'))
-    .find(tab => tab.dataset.communityTab === location.hash.slice(1));
+  const requestedScope = linkedLobbyScope();
+  const requestedFilter = requestedScope !== 'all' && document.querySelector('[data-lobby-scope="' + requestedScope + '"]');
   if (entry.get('project') && entry.get('from') === 'edition') {
     destination.textContent = '登录或注册后进入作品详情';
-  } else if (!entry.has('project') && !entry.has('openOpening') && requestedTab) {
-    destination.textContent = '登录或注册后进入' + requestedTab.querySelector('span').textContent;
+  } else if (!entry.has('project') && !entry.has('openOpening') && requestedFilter) {
+    destination.textContent = '登录或注册后进入作品大厅 · ' + requestedFilter.textContent;
   } else {
     if (entry.get('openOpening') === '1') destination.textContent = '登录后打开私人开篇草稿。';
     else if (entry.get('project')) destination.textContent = '登录后返回这部作品，不会自动接笔。';
@@ -6894,7 +6466,6 @@ window.WF_ACCOUNT?.bindLogout(async () => {
 
 function showCreatedOpening(result, publishId) {
   openingDraftSubmitted = true;
-  showLobbyForDetail();
   state.selectedProjectId = result.projectId;
   updateProjectUrl(result.projectId);
   clearCreateFields(publishId);
@@ -6921,7 +6492,7 @@ async function publishOpening(body) {
   try {
     result = await api('/projects', {
       method: 'POST', signal: controller.signal,
-      body: { ...body, ifVersion: openingBaseVersion, requestId: publishId },
+      body: { ...body, relayNote: draft.relayNote, ifVersion: openingBaseVersion, requestId: publishId },
     });
     if (!result?.projectId) throw new Error('创建结果未确认');
   } catch (error) {
@@ -6953,7 +6524,6 @@ function closeAdminPanel() {
 el('closeAdminPanel').onclick = closeAdminPanel;
 el('btnAdmin').onclick = async () => {
   if (state.user?.role !== 'admin' || state.emailBindRequired) return;
-  showLobbyForDetail();
   const panel = el('adminPanel');
   if (!panel.classList.contains('hidden')) return closeAdminPanel();
   panel.classList.remove('hidden');
@@ -7033,7 +6603,6 @@ function bindAccountDialogs() {
       });
       if (!data?.profile) throw new Error('请重新核对资料');
       communityProfile = data.profile;
-      communityLoaded.delete('plaza');
       communityDetail = null;
       const edited = name.value !== submittedName || bio.value !== submittedBio;
       if (!edited) fillCommunityProfile();
@@ -7071,6 +6640,10 @@ function bindComposerActions() {
   window.addEventListener('pagehide', rememberOpeningCursor);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) rememberOpeningCursor();
+  });
+  el('openingRelayNote').addEventListener('input', event => {
+    updateRelayNote(event.target);
+    scheduleOpeningDraft();
   });
   Object.values(openingEditors).flat().forEach((id) => {
     el(id).addEventListener('focus', () => { lastOpeningField = id; });

@@ -1,6 +1,7 @@
 const { v4: uuidv4, v5: uuidv5 } = require('uuid');
 const {
   MAX_PROJECT_NAME_LENGTH,
+  validRelayNote,
   MAX_CONTINUATION_LENGTH,
   MAX_AI_REQUIREMENT_LENGTH,
   WORLDBOOK_RETIRED_MESSAGE,
@@ -97,11 +98,13 @@ function registerWorldbookRoutes(app, ctx) {
   // A receipt is just the existing project. No second copy of the draft is kept.
   const validReceipt = key => typeof key === 'string' && /^[a-f0-9]{32}$/.test(key);
   const receiptId = (userId, key) => uuidv5(JSON.stringify(['wf-opening', userId, key]), uuidv5.URL);
-  const priorOpening = db.prepare(`SELECT p.name, c.content FROM projects p
+  const priorOpening = db.prepare(`SELECT p.name, c.content, c.relay_note FROM projects p
     LEFT JOIN continuations c ON c.project_id = p.id AND c.seq = 1
     WHERE p.id = ? AND p.creator_id = ?`);
 
   app.post('/wf/api/projects', requireAuth, asyncHandler(async (req, res) => {
+    const relayNote = req.body?.relayNote;
+    if (!validRelayNote(relayNote)) return fail(res, 400, '给下一位作者的留言最多 160 字');
     let name = String(req.body?.name || '').trim();
     const openingMode = String(req.body?.openingMode || '').trim();
     const openingText = String(req.body?.openingText || '').trim();
@@ -155,7 +158,7 @@ function registerWorldbookRoutes(app, ctx) {
       // draft and a different device may already have started the next one.
       const prior = requestId && priorOpening.get(projectId, req.user.id);
       if (prior) {
-        return prior.name === name && prior.content === trimmedOpening
+        return prior.name === name && prior.content === trimmedOpening && prior.relay_note === (relayNote || '').trim()
           ? { replay: true }
           : { error: '这次提交已创建作品，请先核对作品内容' };
       }
@@ -168,8 +171,8 @@ function registerWorldbookRoutes(app, ctx) {
       ).run(projectId, name, req.user.id, t, t);
 
       db.prepare(
-        'INSERT INTO continuations (id, project_id, author_id, content, effective_chars, seq, created_at, ai_assisted) VALUES (?, ?, ?, ?, ?, 1, ?, ?)'
-      ).run(uuidv4(), projectId, req.user.id, trimmedOpening, countEffectiveChars(trimmedOpening), t, openingMode === 'ai' ? 1 : 0);
+        'INSERT INTO continuations (id, project_id, author_id, content, effective_chars, seq, created_at, ai_assisted, relay_note) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)'
+      ).run(uuidv4(), projectId, req.user.id, trimmedOpening, countEffectiveChars(trimmedOpening), t, openingMode === 'ai' ? 1 : 0, (relayNote || '').trim());
       deleteWritingDraft(req.user.id, 'opening');
     });
 
@@ -217,6 +220,8 @@ function registerWorldbookRoutes(app, ctx) {
   });
 
   app.post('/wf/api/writing-drafts/opening', requireAuth, writingWriteLimiter, (req, res) => {
+    const relayNote = req.body?.relayNote;
+    if (!validRelayNote(relayNote)) return fail(res, 400, '给下一位作者的留言最多 160 字');
     const openingMode = String(req.body?.openingMode || 'manual').trim();
     const title = String(req.body?.title || '');
     const content = String(req.body?.content || '');
@@ -230,8 +235,8 @@ function registerWorldbookRoutes(app, ctx) {
     const result = db.transaction(() => {
       const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion);
       if (conflict) return conflict;
-      if (!title && !content && !aiRequirement) deleteWritingDraft(req.user.id, 'opening');
-      else saveWritingDraft({ ownerId: req.user.id, type: 'opening', openingMode, title, content, aiRequirement });
+      if (!title && !content && !aiRequirement && !relayNote) deleteWritingDraft(req.user.id, 'opening');
+      else saveWritingDraft({ ownerId: req.user.id, type: 'opening', openingMode, title, content, aiRequirement, relayNote });
       return { ok: true, ...writingDraftSnapshot(req.user.id) };
     }).immediate();
     return res.status(result.ok ? 200 : 409).json(result);

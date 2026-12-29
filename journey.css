@@ -94,16 +94,18 @@
   .journey-foot>span{font-size:12px}
 }
 
-/* The photograph and the four destinations form a single section. */
-.serial-print{position:relative;isolation:isolate;background:#393939;margin-top:22px;height:clamp(185px,20vw,265px)}
+/* The entire photograph opens the catalogue. */
+.serial-print{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:clamp(5px,1vw,12px);padding-left:5.6%;position:relative;isolation:isolate;background:#393939;margin-top:22px;height:clamp(185px,20vw,265px)}
 .serial-print img,.serial-print::before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:55% 97%;filter:grayscale(1);z-index:-2}
 .serial-print::before{content:"";z-index:-1;background:linear-gradient(90deg,rgba(0,0,0,.56),rgba(0,0,0,.14) 53%,transparent 72%)}
-#novelTitle{position:absolute;top:50%;transform:translateY(-50%);left:5.6%;font:700 clamp(50px,6.35vw,86px)/1.35 var(--cf-sans);color:white;letter-spacing:.06em;white-space:nowrap}
+#novelTitle{margin:0;font:700 clamp(50px,6.35vw,86px)/1.35 var(--cf-sans);color:white;letter-spacing:.06em;white-space:nowrap}
 #novelTitle .cf-comma{width:.5em;height:.65em;vertical-align:-.17em;background:#e64926}
-.novel-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--cf-line)}
-.novel-links a{display:flex;position:relative;align-items:center;justify-content:center;gap:14px;min-height:clamp(74px,6.2vw,86px);font:550 clamp(17px,1.5vw,21px)/1.4 var(--cf-sans);letter-spacing:.04em}
-.novel-links a+a::before{content:"";position:absolute;left:0;width:1px;height:36%;background:var(--cf-line)}
-.novel-links svg{width:1.12em;height:1.12em;stroke:var(--cf-comma-ink);stroke-width:1.15;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.serial-enter{display:inline-flex;align-items:center;gap:12px;min-height:34px;font:500 clamp(14px,1.35vw,18px)/1.5 var(--cf-sans);color:#fff;letter-spacing:.06em;border-bottom:1px solid #ffffffa6}
+.serial-enter span{font:400 1.4em Georgia,serif}
+@media(prefers-reduced-motion:no-preference){
+  .serial-enter span{transition:transform .18s ease}
+  .serial-print:is(:hover,:focus-visible) .serial-enter span{transform:translateX(5px)}
+}
 
 #feature{display:flex;align-items:center;gap:4%;padding:19px 0;border-bottom:1px solid var(--cf-line)}
 #readFeature{display:flex;align-items:center;min-width:0;flex:1;gap:clamp(14px,2.2vw,36px)}
@@ -159,8 +161,7 @@
 }
 @media(max-width:740px){
   .serial-print{margin-top:14px;height:clamp(125px,38vw,205px)}
-  #novelTitle{font-size:clamp(29px,9.1vw,50px);left:5%}
-  .novel-links a{min-height:72px;gap:9px;font-size:16px}
+  #novelTitle{font-size:clamp(29px,9.1vw,50px)}
   #feature{padding:16px 0;gap:10px}
   #extract{display:none}
   .lead-text{flex:1;max-width:100%}
@@ -178,15 +179,11 @@
   .rubric h2{font-size:22px}
 }
 @media(max-width:600px){
-  .novel-links a{flex-direction:column;gap:6px;font-size:15px;letter-spacing:0}
-  .novel-links svg{width:20px;height:20px}
-  .novel-links a+a::before{height:42%}
 }
 @media(max-width:460px){
   #keyArt{display:none}
 }
 @media(max-width:359px){
-  .novel-links a{font-size:14px}
   #joinRelay::after{display:none}
   .route-list a{gap:6px;font-size:15px}
   .route-list small{font-size:11px}

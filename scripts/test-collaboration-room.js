@@ -59,7 +59,7 @@ async function browserTest() {
   lobby.scrollTop += chosen.getBoundingClientRect().top - lobby.getBoundingClientRect().top - 40;
   chosen.querySelector('.project-brief-name').click();
   await tick(); await frames();
-  check(el('projectDetail').textContent.includes('第 46 部修订版') && Math.abs(panelTop() - (mobile ? 60 : storyY)) <= 2,
+  check(el('projectDetail').textContent.includes('第 46 部修订版') && Math.abs(panelTop() - (mobile ? 10 : storyY)) <= 2,
     'mobile opens the chosen story at its title and desktop keeps a visible article in place');
   check(rows.every((row, i) => row === lobby.children[i]) && chosen.textContent.includes('第 46 部修订版') &&
     chosen.getAttribute('aria-pressed') === 'true', 'only the changed summary and selection need updates');
@@ -211,7 +211,6 @@ async function browserTest() {
   api = async (url, opts) => {
     if (url === '/writing-awards/me') return structuredClone(mockAwardsPayload);
     if (url === '/community/creators/owner') return {profile: sampleCreator};
-    if (url === '/community/plaza') return {openRelayProjects: communityOpenRelays, recentRelays: communityRecentRelays};
     if (url === '/community/profile?projects=0') {
       if (opts.method === 'POST') {
         profileSaves++;
@@ -284,47 +283,19 @@ async function browserTest() {
   check(document.querySelectorAll('.line-content button.wb-term').length === 0, 'no inline worldbook term highlighting rendered');
   check(document.querySelectorAll('[data-relay-tab]').length === 0, 'relay reference has no worldbook tab');
   check(typeof renderProjectFeedbackItems === 'undefined', 'project feedback renderer completely removed');
-  const communityTabs = [...document.querySelectorAll('[data-community-tab]')];
-  check(communityTabs.map(b => b.dataset.communityTab).join() === 'lobby,plaza,activity,works', 'plaza exposes a separate works tab');
-  check(communityTabs.every(b => b.closest('#mainNav') && b.getAttribute('role') === 'tab'), 'plaza tab orientation follows the layout');
-  await openCommunity('plaza', false);
-  check(el('btnCommunity').getAttribute('aria-selected') === 'true' && el('communityPlazaPanel').textContent.includes('等你接力') && el('communityPlazaPanel').textContent.includes('最新段落'), 'plaza tab and two inline sections');
-  check(!document.getElementById('communityDiscoverPanel') && !document.getElementById('communitySearch'), 'creator search directory is removed');
-  check(normalizeCommunityTab('feed') === 'activity' && normalizeCommunityTab('subscriptions') === 'activity', 'legacy activity tabs map to activity');
-  check(normalizeCommunityTab('recruitments') === 'plaza' && normalizeCommunityTab('collaboration') === 'plaza' && normalizeCommunityTab('discover') === 'plaza', 'retired tabs fall back to plaza');
-  communityOpenRelays = [{ id:'wb-demo', name:'雾港奇案', creatorId:'owner', creatorName:'林叙', continuationCount:2, totalWords:1200, lastContinuationId:'c1', lastAuthorId:'owner', lastAuthorName:'林叙', lastAuthorAward:{key:'words_10000', title:'万字灯塔', tier:'gold'}, lastUpdatedAt:'2026-12-06 01:00:00', endingSnippet:'…铜摆闷响', isSubscribed:false }];
-  communityRecentRelays = [{ id:'c1', projectId:'wb-demo', projectName:'雾港奇案', projectStatus:'in_progress', seq:1, authorId:'owner', authorName:'林叙', authorAward:null, wordCount:12, excerpt:'顾闻提灯走过钟楼', createdAt:'2026-12-06 01:00:00', isOpenForRelay:true }];
-  renderCommunityPlaza();
-  check(el('communityOpenRelays').textContent.includes('去接力') && el('communityOpenRelays').textContent.includes('铜摆闷响') && el('communityOpenRelays').textContent.includes('万字灯塔'), 'open-relay card shows go button, ending hook and last author title');
-  check(el('communityRecentRelays').textContent.includes('读这一段') && el('communityRecentRelays').textContent.includes('空笔待续') && el('communityRecentRelays').textContent.includes('顾闻提灯走过钟楼'), 'recent relay card shows read button, open flag and excerpt');
-  communityOpenRelays = Array.from({ length: 12 }, (_, index) => ({
-    ...communityOpenRelays[0], id: 'relay-' + index, isSubscribed: index % 2 === 0,
-  }));
-  await openCommunity('plaza');
-  const relayButtons = [...document.querySelectorAll('#communityOpenRelays .js-relay-go')];
-  const firstAction = relayButtons[0].getBoundingClientRect();
-  check(relayButtons.every(button => {
-    const rect = button.getBoundingClientRect();
-    return rect.height >= 44 && Math.abs(rect.right - firstAction.right) <= 1;
-  }), 'relay action position stays stable with and without a subscription');
-  check(!document.querySelector('[data-community-jump=latestRelayHeading]').hidden, 'both lists expose the shortcut');
-  const body = document.scrollingElement;
-  const trigger = document.querySelector('[data-open-relay=relay-9] .js-community-detail');
+  check(filters.map(b => b.dataset.lobbyScope).join() === 'all,open,subscribed,mine', 'one catalogue for every scope');
+  check(!document.querySelector('[data-community-tab], #communitySections'), 'no duplicated community views');
+  check(!document.querySelector('#communityDiscoverPanel, #communitySearch'), 'creator search directory is removed');
+  const trigger = document.querySelector('#projectDetail .js-creator-profile');
+  check(trigger, 'creator can still be opened from the project');
   trigger.scrollIntoView({ block: 'center', behavior: 'instant' });
-  const top = body.scrollTop;
-  check(top > 0, 'the tenth entry requires scrolling');
+  const top = document.scrollingElement.scrollTop;
   await showCommunityCreator('owner', trigger);
   check(el('communityModal').open && document.activeElement === el('backToCommunityCreators'), 'creator card opens at its back button');
   check(el('communityCreatorDetail').querySelector('.creator-handle').textContent === '@linxu', 'a distinct account handle stays visible');
-  communityLoaded.delete('plaza');
-  await closeCommunityCreatorDetail();
-  const returned = document.querySelector('[data-open-relay=relay-9] .js-community-detail');
-  check(returned !== trigger && document.activeElement === returned && Math.abs(top - body.scrollTop) <= 1,
-    'after refreshing a list with repeated authors, back returns to the same project and scroll offset ' + [returned !== trigger, document.activeElement === returned,top,body.scrollTop,returned?.getBoundingClientRect().top]);
-  communityRecentRelays = [];
-  renderCommunityPlaza();
-  check(document.querySelector('[data-community-jump=latestRelayHeading]').hidden, 'no jump to an empty relay list');
-  closeCommunity();
+  closeCommunityCreatorDetail();
+  check(document.activeElement === trigger && Math.abs(top - document.scrollingElement.scrollTop) <= 1,
+    'back returns to the original project without changing the scroll offset');
   const lockCard = renderProjectDetail({
     id:'lock-demo', name:'接力锁展示', status:'in_progress', creatorId:'reader', currentWriterId:'reader',
     lockExpiresAt:'2026-12-06 18:30:00', writerLockTimeoutHours:24, feedbackCount:5, continuations:[]

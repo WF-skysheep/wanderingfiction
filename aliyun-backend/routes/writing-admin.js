@@ -1,5 +1,6 @@
 const { v5: uuidv5 } = require('uuid');
 const {
+  validRelayNote,
   MAX_CONTINUATION_LENGTH,
   MAX_MESSAGE_LENGTH,
   MAX_PROJECT_NAME_LENGTH,
@@ -254,11 +255,13 @@ function registerWritingAdminRoutes(app, ctx) {
     const content = String(req.body?.content || '');
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
 
+    const relayNote = req.body?.relayNote;
+    if (!validRelayNote(relayNote)) return fail(res, 400, '给下一位作者的留言最多 160 字');
     const preference = readingChoice(req.body?.readingChoice);
     if (req.body?.readingChoice !== undefined && !preference) return fail(res, 400, '请检查公开阅读选择和笔名');
     const release = req.body?.release;
     if (release !== undefined && typeof release !== 'boolean') return fail(res, 400, '请确认是否让笔');
-    if (release && (!content.trim() || !preference || typeof req.body?.ifVersion !== 'string')) {
+    if (release && (!(content.trim() || relayNote?.trim()) || !preference || typeof req.body?.ifVersion !== 'string')) {
       return fail(res, 400, '存稿并让笔前请先核对账号草稿');
     }
     const draftTx = db.transaction(() => {
@@ -273,8 +276,8 @@ function registerWritingAdminRoutes(app, ctx) {
       }
       const conflict = writingDraftConflict(req.user.id, req.body?.ifVersion, project);
       if (conflict) return { conflict };
-      if (!content.trim()) deleteWritingDraft(req.user.id, 'continuation', project.id);
-      else saveWritingDraft({ ownerId: req.user.id, type: 'continuation', projectId: project.id, content, readingChoice: preference });
+      if (!content.trim() && !relayNote?.trim()) deleteWritingDraft(req.user.id, 'continuation', project.id);
+      else saveWritingDraft({ ownerId: req.user.id, type: 'continuation', projectId: project.id, content, readingChoice: preference, relayNote });
       if (release) {
         releaseWritingPen(project.id, req.user.id);
         project.lock_version++;
@@ -312,43 +315,19 @@ function registerWritingAdminRoutes(app, ctx) {
     if (checkMaxEffectiveLength(res, content, MAX_CONTINUATION_LENGTH, '续写内容')) return;
     const requestId = req.body?.requestId;
     if (requestId != null && (!content || !validReceipt(requestId))) return fail(res, 400, '续写请求编号不正确');
+    const relayNote = req.body?.relayNote;
+    if (!validRelayNote(relayNote)) return fail(res, 400, '给下一位作者的留言最多 160 字');
     const choice = req.body?.publicReading;
     const permission = readingChoice(choice);
     if (choice !== undefined && (!content || !permission))
       return fail(res, 400, '请确认这一笔的公开选择，笔名限 24 字以内');
     const result = continueProjectTx(req.params.id, req.user.id, content, req.body?.ifVersion,
-      req.body?.clearDraft === true, requestId ? receiptId(req, requestId) : null, permission);
+      req.body?.clearDraft === true, requestId ? receiptId(req, requestId) : null, permission, (relayNote || '').trim());
     if (result.conflict) return res.status(409).json(result.conflict);
     if (!result.ok) return fail(res, result.code, result.error);
     let newlyUnlockedAwards = [];
     if (result.added && !result.replay) {
       newlyUnlockedAwards = syncUserWritingAwards(req.user.id, { notify: true }).newlyUnlocked;
-      const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(req.params.id);
-      if (project) {
-        const updateText = `${req.user.username} 为《${project.name}》提交了新的续写，接力笔已经释放。`;
-        notifyProjectParticipants(
-          project.id,
-          req.user.id,
-          updateText,
-          {
-            kind: 'continuation',
-            title: '故事有了新段落',
-            action: 'project',
-            targetId: result.continuationId,
-          }
-        );
-        notifyProjectSubscribers(
-          project.id,
-          req.user.id,
-          updateText,
-          {
-            kind: 'continuation',
-            title: '追更作品有了新段落',
-            action: 'project',
-            targetId: result.continuationId,
-          }
-        );
-      }
     }
     return res.json({
       ok: true,
