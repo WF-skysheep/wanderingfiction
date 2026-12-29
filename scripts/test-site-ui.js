@@ -1445,6 +1445,12 @@ async function exercise(today, admin) {
     q('[data-target="journal.html"]').href.endsWith('/journal.html') && !visible('[data-sign-in]'),
     '登录后直接去练笔、清单与日记');
   await loadSection('study', '.desk-side [href="./practice.html#history"]', false);
+  const archiveToggle = q('#toggleFinished');
+  const archiveLink = q('.desk-side a[href="./journal.html"]');
+  const archiveStyle = element => frame.contentWindow.getComputedStyle(element);
+  check(archiveToggle.offsetHeight >= 44 && archiveToggle.offsetHeight === archiveLink.offsetHeight &&
+    ['fontFamily', 'fontSize', 'fontWeight'].every(key => archiveStyle(archiveToggle)[key] === archiveStyle(archiveLink)[key]),
+    '书房共同完成的故事与同组档案入口的字号、字形和行高一致');
   check([...doc().querySelectorAll('#studyDesk .cf-choices button')].map(el => el.textContent).join('|') === '在写|读过|收藏' &&
     !q('#studyDesk .cf-more, #study a[href*="#activity"], #study a[href*="#works"]') &&
     visible('.desk-side [href$="scope=mine"]') && visible('.desk-side [href$="scope=subscribed"]') &&

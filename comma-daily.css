@@ -261,7 +261,18 @@ body[data-wf-page="life"] .modal {
 #practiceApp .prompt-card .status-draft { color: var(--daily-seal); }
 #practiceApp .custom-details { background: none; border: 0; padding: 0; }
 #practiceApp #customSection { border-top: 1px solid var(--cf-line); }
-#practiceApp #customTitle { font-size: 20px; }
+#practiceApp #customTitle { font: 650 clamp(20px,2.1vw,28px)/1.4 var(--cf-serif); }
+#practiceApp #customSection :is(.custom-summary,.custom-form) { padding-inline:0; }
+#practiceApp #customSection .custom-summary { padding-block:18px 12px; }
+#practiceApp #customForm label { color:var(--cf-muted); font:500 14px/1.6 var(--cf-sans); }
+#practiceApp #customGenerateBtn, #lifeApp .quick-add-form button[type=submit] {
+  background:var(--cf-action); color:var(--cf-action-text); border-color:var(--cf-action);
+  border-radius:var(--cf-action-radius); min-height:44px; font:var(--cf-action-font);
+}
+#practiceApp #customGenerateBtn:hover:enabled, #lifeApp .quick-add-form button[type=submit]:hover:enabled {
+  background:var(--cf-action-hover); border-color:var(--cf-action-hover);
+}
+#lifeApp :is(.day-item,.goal-task-row,.subgoal-row,.goal-nav-item).done { opacity:1; }
 #practiceApp .custom-form :is(select, input, textarea) {
   border: 0;
   border-radius: 0;

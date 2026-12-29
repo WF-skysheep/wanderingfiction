@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-30 01:49 | `frontend` | `committed-local` | 统一站内标题、页边距与主按钮，改善窄屏书房和写作工具的可读性 | [2026-12-30-0149-shared-paper-ui.md](./2026-12-30-0149-shared-paper-ui.md) |
 | 2026-12-30 01:28 | `fullstack` | `deployed-aliyun` | 作者主页展示合写作品和摘句，完结作品可逐笔回看，编辑精选按周选稿 | [2026-12-30-0128-author-story-memory.md](./2026-12-30-0128-author-story-memory.md) |
 | 2026-12-30 01:02 | `fullstack` | `deployed-aliyun` | 作品大厅合并重复分区，开篇和续写可留话，上一笔作者收到合并的下文提醒 | [2026-12-30-0102-unified-relay.md](./2026-12-30-0102-unified-relay.md) |
 | 2026-12-30 00:16 | `fullstack` | `deployed-aliyun` | 独自写作与灵感笔记按账号跨设备同步，支持本机旧稿转存和版本冲突保护 | [2026-12-30-0016-account-studio-sync.md](./2026-12-30-0016-account-studio-sync.md) |

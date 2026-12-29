@@ -3,7 +3,7 @@
 body { font-size:15px; color-scheme:inherit }
 input,textarea,button,a { font:inherit; color:inherit; border:0; background:none; border-radius:0; padding:0; margin:0 }
 input,textarea { width:100%; min-width:0; caret-color:var(--cf-comma-ink) }
-input::placeholder,textarea::placeholder { color:var(--cf-muted); opacity:.68 }
+input::placeholder,textarea::placeholder { color:var(--cf-muted); opacity:1 }
 textarea { resize:none; scrollbar-width:thin; scrollbar-color:var(--cf-line) transparent }
 button,a { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; min-height:44px; text-decoration:none; transition:color .14s }
 button:disabled { opacity:.48; cursor:default }
@@ -11,9 +11,9 @@ a:hover,button:hover:enabled,.accent,#warning { color:var(--cf-comma-ink) }
 :focus-visible { outline:2px solid var(--cf-red); outline-offset:3px }
 #gate { margin:0 auto; width:min(80vw,700px); padding-top:22vh }
 #gate button { margin-left:1em; color:var(--cf-red) }
-#studio { margin:auto; height:100vh; height:100dvh; width:min(93vw,1380px); display:flex; flex-direction:column; padding-bottom:env(safe-area-inset-bottom) }
+#studio { margin:auto; height:100vh; height:100dvh; width:var(--cf-width); display:flex; flex-direction:column; padding-bottom:env(safe-area-inset-bottom) }
 #studio header,#studio footer,#warning,.actions,.heading { display:flex; align-items:center; gap:clamp(12px,2vw,28px); color:var(--cf-muted) }
-#studio header { padding:clamp(4px,1.35vh,16px) 0; border-bottom:1px solid var(--cf-line) }
+#studio header { min-height:var(--cf-bar-height); border-bottom:1px solid var(--cf-line) }
 #studio header :is(button,a) { min-width:44px }
 .back { gap:3px }
 .study { margin-right:auto }
@@ -34,6 +34,14 @@ a:hover,button:hover:enabled,.accent,#warning { color:var(--cf-comma-ink) }
 #studio footer { border-top:1px solid var(--cf-line); font-size:13px; padding:6px 0; font-variant-numeric:tabular-nums }
 #words { margin-right:auto }
 #saved:empty { display:none }
+#studio footer button { min-width:44px }
+#studio footer #saved:not(:empty)+button[data-open=history] { position:relative; padding-left:12px }
+#studio footer #saved:not(:empty)+button[data-open=history]::before {
+  content:""; position:absolute; left:0; height:14px; border-left:1px solid var(--cf-line);
+}
+#studio header :is(a,button):is(:hover,:focus-visible) { color:var(--cf-red) }
+#studio .mobile-tools button { min-width:44px }
+#studio .back svg { display:none }
 #drawer { margin:0 0 0 auto; width:min(450px,100vw); height:100%; max-height:100%; max-width:100vw; border:0; border-left:1px solid var(--cf-line); background:var(--cf-paper); color:var(--cf-ink); padding:0 clamp(22px,5vw,38px) 54px; overscroll-behavior:contain }
 #drawer::backdrop { background:rgb(21 16 11 / 24%) }
 .heading { position:sticky; top:0; z-index:1; background:var(--cf-paper); color:var(--cf-ink); justify-content:space-between; padding:22px 0; margin-bottom:12px; border-bottom:1px solid var(--cf-line) }
@@ -62,7 +70,6 @@ html[data-wf-focus=true] #studio :is(header>:not(#focusMode),footer,.cf-comma) {
 html[data-wf-focus=true] #focusMode { opacity:.68 }
 html[data-wf-focus=true] #focusMode:is(:focus,:hover) { opacity:1 }
 @media(max-width:650px) {
-  #studio { width:92vw }
   #studio :is(header,footer) { gap:clamp(4px,1.8vw,12px); font-size:14px }
   #studio footer { font-size:12px; justify-content:space-between; padding:0 }
   #studio header :is(button,a) { min-width:37px }
@@ -80,7 +87,8 @@ html[data-wf-focus=true] #focusMode:is(:focus,:hover) { opacity:1 }
 @media(max-height:530px) {
   #title { font-size:24px }
   #chapter { margin-top:2px; font-size:17px }
-  #studio header,#studio footer { padding:0 }
+  #studio header { min-height:45px }
+  #studio footer { padding:0 }
   .paper { margin-top:7px; font-size:17px }
   #text { padding-bottom:12px }
 }
@@ -141,8 +149,8 @@ html:not([data-kind=note]) .note-only,
 #deskRail pre,#deskRail #quickText { font:400 17px/1.9 var(--cf-serif); white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; margin:6px 0; min-height:75px }
 #deskRail #quickText { padding:10px; background:var(--wf-surface) }
 .return-list { align-self:flex-start; color:var(--cf-muted) }
-.solid { background:var(--cf-ink); color:var(--cf-paper); padding:0 16px; border-radius:3px }
-.solid:hover:enabled { background:var(--cf-comma-ink); color:var(--cf-paper) }
+.solid { background:var(--cf-action); color:var(--cf-action-text); padding:0 16px; border-radius:var(--cf-action-radius); font:var(--cf-action-font) }
+.solid:hover:enabled { background:var(--cf-action-hover); color:var(--cf-action-text) }
 #ideaError { color:var(--cf-comma-ink); font-size:14px }
 #deskMessage { position:absolute; bottom:12px; right:0; font-size:14px; color:var(--cf-comma-ink); background:var(--cf-paper); margin:0; padding:7px 10px; border-left:2px solid currentColor; pointer-events:none }
 html[data-kind=note] #deskMessage { bottom:76px }
@@ -187,19 +195,21 @@ html[data-wf-focus=true] #text { background:none }
   #studio main,html[data-kind=note] #studio main { width:90% }
   .paper .cf-comma { left:-5.2vw }
   #studio footer #words { flex:1; margin:0 5px }
-  #studio footer #saved { margin-right:4px }
 }
 @media(max-width:505px) {
-  #studio header :is(a,button) { min-width:0; flex:none }
-  #studio header { justify-content:space-between; gap:4px }
-  #deskBrand .cf-comma,.back svg { display:none }
+  #studio header { justify-content:space-between; gap:0; font-size:14px }
+  #studio header :is(a,button) { flex:1 1 auto; min-width:36px; white-space:nowrap }
+  #studio header .note-only span { display:none }
+  #studio #deskBrand { flex:none; margin-right:6px; font-size:15px }
   #studio .study { margin-right:0 }
-  #studio #legacyChapters { font-size:13px }
-  #studio header { font-size:13px }
-  #studio #deskBrand { font-size:14px }
+  #studio .mobile-tools { gap:6px }
+  #studio header [data-open=options] { margin-right:-6px }
 }
-@media(max-width:365px) {
-  #deskBrand { display:none }
+@media(max-width:360px) {
+  #studio header { font-size:13px }
+  #studio #deskBrand { font-size:14px; margin-right:2px }
+  #studio header:has(#legacyChapters:not([hidden])) #deskBrand .cf-comma { display:none }
+  #studio header:has(#legacyChapters:not([hidden])) :is(a,button) { min-width:34px }
 }
 @media(max-height:530px) {
   #studio main,html[data-kind=note] #studio main { margin-top:0 }

@@ -2,14 +2,12 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{line-height:1.65}
-header,main{width:min(680px,90vw);margin-inline:auto}
-header{padding-block:clamp(14px,4vh,40px)}
-header a{display:inline-flex;gap:16px;align-items:center;color:var(--cf-muted);font-size:14px}
-header .cf-comma{font-size:24px}
-main{padding-block:clamp(12px,4vh,34px) 12vh}
+main{width:min(680px,var(--cf-width));margin-inline:auto;padding-block:var(--cf-title-space) 12vh}
+#appearanceToggle{display:inline-flex;align-items:center;justify-content:center}
+#appearanceToggle svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.support-heading{margin-bottom:var(--cf-title-space)}
 h1,h2,p,fieldset{margin:0}
 h1,h2{font-family:var(--cf-serif);font-weight:600;line-height:1.35;letter-spacing:.04em}
-h1{font-size:clamp(32px,6vw,48px);margin-bottom:clamp(20px,4vh,36px)}
 h2{font-size:26px;margin-block:12px 20px;overflow-wrap:anywhere}
 input,button,textarea{font:inherit;color:inherit;accent-color:var(--cf-comma-ink)}
 button,a{min-height:44px;cursor:pointer;text-decoration:none;touch-action:manipulation}
@@ -23,11 +21,11 @@ button:not(:disabled):hover,a:hover{color:var(--cf-ink)}
 #access{color:var(--cf-muted)}
 #access:not(:empty),#status:not(:empty){margin-block:16px}
 #login{display:inline-flex;align-items:center}
-nav,footer,#actions,dialog form{display:flex;align-items:center;flex-wrap:wrap;gap:4px clamp(14px,3vw,28px)}
-nav{border-bottom:1px solid var(--cf-line);margin-bottom:20px}
-nav button{color:var(--cf-muted);position:relative}
-nav [aria-current]{color:var(--cf-ink);font-weight:600}
-nav [aria-current]::after{content:"";position:absolute;inset:auto 0 -1px;height:2px;background:var(--cf-comma-ink)}
+main nav,footer,#actions,dialog form{display:flex;align-items:center;flex-wrap:wrap;gap:4px clamp(14px,3vw,28px)}
+main nav{border-bottom:1px solid var(--cf-line);margin-bottom:20px}
+main nav button{color:var(--cf-muted);position:relative}
+main nav [aria-current]{color:var(--cf-ink);font-weight:600}
+main nav [aria-current]::after{content:"";position:absolute;inset:auto 0 -1px;height:2px;background:var(--cf-comma-ink)}
 fieldset{display:flex;gap:0 clamp(12px,5vw,36px);align-items:center;flex-wrap:wrap}
 fieldset label{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:15px;cursor:pointer}
 fieldset input{margin:0;width:16px;height:16px}
@@ -37,8 +35,8 @@ textarea{display:block;width:100%;resize:vertical;line-height:1.85;min-height:90
 textarea::placeholder{color:var(--cf-muted)}
 small,time{color:var(--cf-muted);font-size:13px}
 footer{justify-content:space-between;gap:12px}
-.primary{padding:8px 20px;background:var(--cf-ink);border-radius:4px;color:var(--cf-paper);font-weight:550}
-button.primary:not(:disabled):hover{background:var(--cf-comma-ink);color:var(--cf-paper)}
+.primary{padding:8px 20px;background:var(--cf-action);border-radius:var(--cf-action-radius);color:var(--cf-action-text);font:var(--cf-action-font)}
+button.primary:not(:disabled):hover{background:var(--cf-action-hover);color:var(--cf-action-text)}
 footer .primary{margin-left:auto}
 #rows button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;width:100%;text-align:left;border-bottom:1px solid var(--cf-line);padding:15px 0}
 #rows button span{grid-column:1/-1;font:400 18px/1.6 var(--cf-serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--cf-ink)}
@@ -57,8 +55,7 @@ dialog::backdrop{background:#17141466}
 dialog form{margin-top:20px;justify-content:flex-end}
 dialog button:first-child{color:var(--cf-muted)}
 @media (max-width:660px){
-  nav{gap:2px 12px}
-  nav button{font-size:14px}
-  main{padding-top:0}
+  main nav{gap:2px 12px}
+  main nav button{font-size:14px}
   #rows time{font-size:12px}
 }

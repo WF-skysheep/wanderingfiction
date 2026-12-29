@@ -42,6 +42,15 @@ html:root[data-appearance] {
   --cf-sans:var(--cf-glyph,"WF Comma"),"Helvetica Neue","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
   --cf-serif:var(--cf-glyph,"WF Comma"),"Songti SC",STSong,"Source Han Serif SC","Noto Serif CJK SC",serif;
   --cf-width:min(1190px,90vw);
+  --cf-bar-height:74px;
+  --cf-title-size:clamp(37px,3.9vw,50px);
+  --cf-title-font:750 var(--cf-title-size)/1.22 var(--cf-sans);
+  --cf-title-space:20px;
+  --cf-action:var(--cf-red);
+  --cf-action-hover:color-mix(in srgb,var(--cf-action) 72%,var(--cf-ink));
+  --cf-action-text:var(--cf-paper);
+  --cf-action-radius:3px;
+  --cf-action-font:550 15px/1.4 var(--cf-sans);
   --wf-font-sans:var(--cf-sans);--wf-font-serif:var(--cf-serif);
   --wf-font-mono:var(--cf-glyph,"WF Comma"),ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --wf-radius-sm:4px;--wf-radius-md:6px;--wf-shadow-sm:none;--wf-shadow-md:0 6px 18px #18120d09;
@@ -83,7 +92,7 @@ body[data-wf-page] ::selection{background:color-mix(in srgb,var(--cf-red) 17%,va
 body[data-wf-page] .home-brand-mark.cf-comma{width:30px;height:38px}
 :root body[data-wf-page] .home-header{
   display:flex;align-items:center;width:var(--cf-width);max-width:none;margin:0 auto;padding:0;background:none;
-  gap:clamp(14px,3vw,50px);position:relative;min-height:clamp(74px,8vw,100px);border:0;box-sizing:border-box;container-type:normal;
+  gap:clamp(14px,3vw,50px);position:relative;min-height:var(--cf-bar-height);border:0;box-sizing:border-box;container-type:normal;
 }
 .home-header::after{content:"";position:absolute;bottom:0;left:0;right:0;height:1px;background:var(--cf-line)}
 :root body[data-wf-page] .home-header .home-brand{
@@ -114,12 +123,12 @@ html[data-comma-in-page] .home-brand::before{content:"←";font:400 23px/1 var(-
 :root body.writing-page #main.wrap{max-width:none;width:var(--cf-width);padding-inline:0;margin:0 auto;padding-top:0}
 :root body.writing-page #main .writing-page-banner{
   border:0;box-shadow:none;border-radius:0;min-height:0;position:relative;
-  padding:clamp(27px,4vw,52px) 0 clamp(18px,2.5vw,32px);
+  padding:var(--cf-title-space) 0;
   margin:0;background:transparent;color:var(--cf-ink);overflow:visible;
 }
 :root body.writing-page #main .writing-page-banner::before,:root body.writing-page #main .writing-page-banner::after{display:none}
 :root body.writing-page #main .writing-page-banner h1{
-  font:730 clamp(32px,4.2vw,55px)/1.2 var(--cf-sans);color:var(--cf-ink);
+  font:var(--cf-title-font);color:var(--cf-ink);
   text-shadow:none;letter-spacing:-.045em;margin:0;padding:0;
 }
 :root body.writing-page #main .writing-page-banner :is(.desc,.banner-pitch){display:none}
@@ -198,35 +207,63 @@ html[data-wf-page] .hidden,body[data-wf-page] .home-header [hidden],body[data-wf
 @media (min-width:980px) and (min-height:501px) {
   :root body.writing-page #main:has(> .module-area:not(.hidden)) .writing-page-banner :is(.brand,.hero-top),
   :root[data-session-state="pending"] body.writing-page #main:has(> .module-area.hidden) .writing-page-banner :is(.brand,.hero-top) {
-    padding-block:20px;
+    padding-block:var(--cf-title-space);
   }
   :root body.writing-page #main:has(> .module-area:not(.hidden)) .writing-page-banner h1,
   :root[data-session-state="pending"] body.writing-page #main:has(> .module-area.hidden) .writing-page-banner h1 {
-    font-size:clamp(37px,3.9vw,50px);line-height:1.22;margin:0;
+    font-size:var(--cf-title-size);line-height:1.22;margin:0;
   }
   #main :is(#bannerMeta,#walletBar,#writingAwardStrip){border-bottom-color:var(--cf-line)}
 }
 @media (max-width:979px), (max-height:500px) {
   :root body.writing-page #main:has(> .module-area:not(.hidden)) .writing-page-banner{padding-block:0}
+  :root body.writing-page #main:has(#appArea:not(.hidden)) .hero h1.title,
   :root body.writing-page #main:has(> .module-area:not(.hidden)) .writing-page-banner h1{
-    font-size:clamp(21px,5.8vw,24px);white-space:nowrap
+    font-size:min(24px,var(--cf-title-size));white-space:nowrap
   }
 }
 @media(max-width:979px){
-  html:root[data-appearance]{--cf-width:min(94vw,calc(100vw - 24px))}
+  html:root[data-appearance]{
+    --cf-width:calc(100vw - clamp(24px,8vw,64px));
+    --cf-title-size:clamp(24px,6.4vw,32px);
+    --cf-title-space:16px;
+    --cf-action-font:550 14px/1.4 var(--cf-sans);
+  }
+}
+@media (max-width:740px) {
+  html:root[data-appearance]{--cf-bar-height:64px}
+}
+@media (max-height:500px) and (orientation:landscape) {
+  html:root[data-appearance]{--cf-bar-height:54px;--cf-title-space:8px}
+}
+@media (max-width:355px) {
+  html:root[data-appearance]{--cf-width:calc(100vw - 24px)}
 }
 @media (min-width:980px) and (min-height:501px) {
   :root body.writing-page #main:has(#appArea:not(.hidden)) .hero h1.title{
-    font-size:clamp(37px,3.9vw,50px);line-height:1.22;
+    font-size:var(--cf-title-size);line-height:1.22;
   }
 }
 @media (min-width:721px) and (max-width:979px) {
   :root body.writing-page #main:has(> .module-area:not(.hidden)) .writing-page-banner h1{
-    font-size:22px;line-height:1.15;
+    font-size:24px;line-height:1.15;
   }
   :root body.writing-page #main:has(> .module-area:not(.hidden)) .writing-page-banner #whoami{
     margin:0;font-size:12px;line-height:1.4;
   }
+}
+
+/* 目录、书房和反馈页共用页标题。作品标题与原文沿用书页排版。 */
+:root body[data-wf-page] :is(.desk-head, .thing-heading, .shelf-title, .support-heading) h1 {
+  margin:0; color:var(--cf-ink); font:var(--cf-title-font); letter-spacing:-.035em;
+}
+:root body[data-wf-page] .shelf-title h1 { margin-right:auto; }
+:root body[data-wf-page] .home-header :is(a,button):focus-visible,
+:root body[data-wf-page] :is(.journey-main,.home-main,.things) :is(a,button):focus-visible {
+  outline:2px solid var(--cf-red); outline-offset:2px;
+}
+:root body[data-wf-page] :is(.home-header,.journey-main,.home-main,.things) :is(a,button) {
+  touch-action:manipulation;
 }
 
 /* 我的书房 */
@@ -265,6 +302,7 @@ body[data-wf-page="worldbook"]{--border:var(--cf-line);--border-strong:var(--wf-
 #main .site-footer a:hover{color:var(--cf-red)}
 #appShell :is(input,button){min-height:44px}
 #appShell input{border:0;border-radius:0;border-bottom:1px solid var(--cf-line);padding-inline:2px;background:none;color:var(--cf-ink)}
+html[data-appearance="paper"] .to-paper,html[data-appearance="night"] .to-night,
 html[data-appearance="celadon"] .to-paper,html[data-appearance="parchment"] .to-paper,
 html[data-appearance="pine"] .to-night,html[data-appearance="indigo"] .to-night{display:none}
 

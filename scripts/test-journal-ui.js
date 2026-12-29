@@ -61,6 +61,11 @@ async function exercise(api) {
   check(today === (await request('journal')).today && !q('#content').value, '默认今天');
   check(q('#nextDay').disabled && !q('#calendar').offsetHeight, '手机日历收起');
   check(doc().documentElement.scrollWidth <= 320, '小屏不横滚');
+  const dateText = doc().createRange();
+  dateText.selectNodeContents(q('#weekday'));
+  check(new Set([...dateText.getClientRects()].map(box => Math.round(box.top))).size === 1 &&
+    q('#weekday').getBoundingClientRect().right <= q('.controls').getBoundingClientRect().left,
+    '窄屏日期提示单行显示并为日期操作留出空间');
   type('第一版，\n明天见。');
   await saved();
   check(q('#days .written').dataset.date === today, '日历标记');

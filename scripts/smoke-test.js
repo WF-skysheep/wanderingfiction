@@ -74,7 +74,7 @@ async function main() {
       assert.doesNotMatch(html, /<script[^>]*\ssrc="\.\/(?:practice|life|site-practice-[a-z-]+)\.js\?/, '访客不应提前加载工作区');
     }
     if (fileName === 'things.html') {
-      assert.ok(html.includes('href="./things.css?v=2"') && html.includes('src="./things.js?v=2"') &&
+      assert.ok(html.includes('href="./things.css?v=3"') && html.includes('src="./things.js?v=2"') &&
         html.includes('src="./site-thing-drafts.js?v=1"') &&
         html.indexOf('site-thing-drafts.js') < html.indexOf('things.js'), '无用之物先加载本机暂存模块');
     }
@@ -127,7 +127,7 @@ async function main() {
     '尾斜杠地址也必须从站点根目录读取样式和跳转');
   assert.equal(hubHtml.split('href="./things.html"').length, 2, '主页直接打开独立的无用之物征集页，入口唯一');
   assert.doesNotMatch(homeHtml, /shelf-more|cf-jump|home-nav/);
-  assert.ok(homeHtml.includes('href="./home.css?v=comma17"'), '书架样式需要有明确缓存版本');
+  assert.ok(homeHtml.includes('href="./home.css?v=comma18"'), '书架样式需要有明确缓存版本');
   const lifeHtml = fs.readFileSync(path.join(siteRoot, 'life.html'), 'utf8');
   assert.ok(lifeHtml.includes('href="./life.css?v=37"'), '人生进度条工作台样式需要有明确缓存版本');
   assert.ok(lifeHtml.includes('data-src="./life.js?v=43"'), '人生进度条逻辑更新需要升级脚本缓存版本');
@@ -171,13 +171,13 @@ async function main() {
   assert.equal(siteKnowledge.pageCount, mainPages.length + 4, '包括独立书房的主站页面均纳入知识库');
   const journalPage = fs.readFileSync(path.join(siteRoot, 'journal.html'), 'utf8');
   assert.match(journalPage, /journal\.js\?v=1/);
-  assert.match(journalPage, /journal\.css\?v=1/);
+  assert.match(journalPage, /journal\.css\?v=2/);
   assert.doesNotMatch(journalPage, /site-assistant|site-notices/);
   assert.ok(hubHtml.includes('data-target="journal.html"') && studyHtml.includes('href="./journal.html"'));
   const supportPage = fs.readFileSync(path.join(siteRoot, 'help.html'), 'utf8');
   assert.match(supportPage, /noindex, nofollow/);
   assert.match(supportPage, /help\.js\?v=1/);
-  assert.match(supportPage, /help\.css\?v=1/);
+  assert.match(supportPage, /help\.css\?v=2/);
   assert.doesNotMatch(supportPage, /site-assistant|site-notices|site-photos/);
   assert.match(novelHtml, /href="help\.html#review"/);
   assert.doesNotMatch(coverHtml, /help\.html|反馈与申诉/);
@@ -200,10 +200,10 @@ async function main() {
     const html = fs.readFileSync(path.join(siteRoot, page), 'utf8');
     assert.doesNotMatch(html, /(?:href|src)\s*=\s*["'](?:[^"']*\/)?trade(?:[/?#"'\s])/i, `${page} 不应引用模拟盘`);
     assert.doesNotMatch(html, /A\s*股模拟盘/i, `${page} 不应展示模拟盘入口文案`);
-    assert.equal(html.split('comma-shell.css?v=6"').length, 2, page + ' 公共字体版本一致');
+    assert.equal(html.split('comma-shell.css?v=7"').length, 2, page + ' 公共字体版本一致');
     assert.equal(html.split('./docs/brand/marks/wf-comma.woff2?v=2"').length, 2, page + ' 预加载彩色逗号');
     assert.equal(html.split('./comma-shell.js?v=15"').length, 2);
-    assert.equal(html.split('journey.css?v=7"').length, 2, page + ' 统一导航样式缓存号');
+    assert.equal(html.split('journey.css?v=8"').length, 2, page + ' 统一导航样式缓存号');
     assert.equal(html.split('class="journey-nav"').length, 2, page + ' 只有一组全站导航');
     assert.match(html, /class="journey-nav"[^>]*>[\s\S]*?href="\.\/home\.html"[^>]*>主页<\/a>\s*<a href="\.\/study\.html"[^>]*>书房<\/a>\s*<\/nav>/);
     assert.doesNotMatch(html, /class="cf-book"|name="wf-local"|\/__preview/, page + ' 正式模板不含旧书房弹窗或本机体验入口');

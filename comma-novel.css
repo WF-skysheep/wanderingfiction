@@ -130,23 +130,25 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 }
 #creatorWorkspace .workspace-item h3 { font: 650 18px/1.5 var(--cf-serif); }
 #creatorWorkspace #creatorWorkspaceTitle { font: 500 14px/52px var(--cf-sans); color: var(--cf-muted); }
+#authArea form button[type=submit], #mandatoryEmailBindArea #doBindEmail,
 #creatorWorkspace .workspace-item button, #projectsPanel #openComposerBtn,
 #projectDetail .story-primary button, #openingFields #createProject,
 .continuation-dialog .js-submit {
-  border: 1px solid var(--cf-ink);
-  background: var(--cf-ink);
-  color: var(--cf-paper);
-  font-family: var(--cf-sans);
-  border-radius: 2px;
+  border: 1px solid var(--cf-action);
+  background: var(--cf-action);
+  color: var(--cf-action-text);
+  font: var(--cf-action-font);
+  border-radius: var(--cf-action-radius);
   box-shadow: none;
   transition: color .16s, background-color .16s, border-color .16s;
 }
+#authArea form button[type=submit]:enabled:hover, #mandatoryEmailBindArea #doBindEmail:enabled:hover,
 #creatorWorkspace .workspace-item button:enabled:hover, #projectsPanel #openComposerBtn:enabled:hover,
 #projectDetail .story-primary button:enabled:hover, #openingFields #createProject:enabled:hover,
 .continuation-dialog .js-submit:enabled:hover {
-  background: var(--cf-red);
-  border-color: var(--cf-red);
-  color: var(--cf-paper);
+  background: var(--cf-action-hover);
+  border-color: var(--cf-action-hover);
+  color: var(--cf-action-text);
 }
 #lobbyPanel #recentRead:not([hidden]) {
   border-radius: 0;
@@ -236,9 +238,8 @@ body[data-wf-page="novel"] #main.wrap { padding-bottom: max(72px, env(safe-area-
 }
 #projectDetail .project-name {
   color: var(--cf-ink);
-  font: 900 clamp(32px, 4vw, 54px)/1.17 var(--cf-sans);
-  -webkit-text-stroke: .018em currentColor;
-  letter-spacing: -.045em;
+  font: 680 clamp(30px, 3.55vw, 48px)/1.32 var(--cf-serif);
+  letter-spacing: .015em;
   text-wrap: balance;
 }
 #projectDetail .project-head .badge, #appArea .boost-badge {
@@ -940,6 +941,20 @@ body[data-wf-page="novel"] :is(#readerMask, #composerMask, .continuation-dialog)
 #profileSaveStatus:empty { display:none; }
 #profileForm :is(#viewMyWriting,#saveCommunityProfile) { min-height:44px; width:100%; min-width:0; padding-inline:4px; }
 #historyTitle:focus { outline:none; }
+#communityCreatorDetail #backToCommunityCreators,
+:is(#communityModal,#storyHistory) .collaboration-head button.ghost {
+  min-height:44px; background:none; border:0; padding:0 4px; box-shadow:none; color:var(--cf-muted);
+  font:500 14px/1.5 var(--cf-sans);
+}
+#communityCreatorDetail #backToCommunityCreators:hover,
+:is(#communityModal,#storyHistory) .collaboration-head button.ghost:hover { color:var(--cf-red); }
+#communityCreatorDetail .js-community-follow { min-height:44px; border-color:var(--cf-line); color:var(--cf-red); border-radius:var(--cf-action-radius); }
+#communityCreatorDetail .js-community-follow[aria-pressed=true] { color:var(--cf-muted); background:none; }
+#communityCreatorDetail .author-page header { padding-top:0; }
+#communityCreatorDetail .author-page h4 { letter-spacing:.04em; }
+#communityCreatorDetail .author-books small { margin-left:4px; white-space:nowrap; }
+#communityCreatorDetail .author-words .ink-quote { padding-inline:8px; }
+#communityCreatorDetail .author-words .ink-quote:focus-visible { outline:2px solid var(--cf-red); }
 #historyBody li > button:hover span { text-decoration:underline; text-underline-offset:4px; }
 .author-nav { display:flex; justify-content:space-between; }
 .author-page section { margin:0 0 26px; }
@@ -954,7 +969,8 @@ body[data-wf-page="novel"] :is(#readerMask, #composerMask, .continuation-dialog)
 .ink-quote small { margin:6px 0 0; }
 .ink-quote i { color:var(--cf-red); font-style:normal; }
 #historyBody header small { display:flex; justify-content:center; flex-wrap:wrap; gap:2px 12px; margin:8px 0 20px; }
-#historyRead { min-height:44px; padding:0 22px; color:var(--cf-paper); background:var(--cf-red); border:0; border-radius:2px; }
+#historyRead { min-height:44px; padding:0 22px; color:var(--cf-action-text); background:var(--cf-action); border:0; border-radius:var(--cf-action-radius); font:var(--cf-action-font); }
+#historyRead:hover { background:var(--cf-action-hover); }
 #historyBody ol { list-style:none; margin:0 0 18px 6px; padding:0 0 0 22px; border-left:1px solid var(--cf-line); }
 #historyBody li { position:relative; }
 #historyBody li::before { content:""; position:absolute; left:-27px; top:24px; width:9px; height:9px; border-radius:50%; background:var(--cf-red); }

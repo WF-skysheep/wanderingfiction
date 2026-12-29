@@ -47,7 +47,11 @@ async function exercise() {
   await load('/studio.html?resume=book');
   check(q('#startRelay').hidden && !q('#text').value, '第一次写作直达空白稿');
   check(q('header a[href="./home.html"]') && q('header a[href="./study.html"]'), '首页和书房直达');
-  check(doc().documentElement.scrollWidth <= 320, '手机窄屏页宽');
+  const checkTools = () => check(q('#deskName').offsetWidth > 0 &&
+    [...doc().querySelectorAll('#studio header :is(a,button)')].filter(el => el.offsetWidth)
+      .every(el => el.scrollWidth <= el.clientWidth && el.offsetHeight >= 44) &&
+    doc().documentElement.scrollWidth <= 320, '手机显示工作区名称，工具文字不挤出点击区域');
+  checkTools();
   type('#title', '回忆之书，1st');
   const manuscript = '窗台，鸟。'.repeat(20999) + '窗[.*]';
   type('#text', manuscript);
@@ -339,6 +343,7 @@ async function exercise() {
   check(q('#text').value === '雨后的车站' && q('#title').value === '站台', '改写小说不动原笔记');
   frame.width = '320';
   await until(() => q('#mobileNotes').offsetWidth > 0, '窄屏笔记入口');
+  checkTools();
   click('#mobileNotes');
   await until(() => q('#compactShelf #ideaList a'), '窄屏共用笔记列表');
   check(q('#drawer').scrollWidth <= 320 && doc().documentElement.scrollWidth <= 320, '笔记不横向溢出');
