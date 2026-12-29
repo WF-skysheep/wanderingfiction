@@ -135,7 +135,7 @@ async function main() {
   assert.doesNotMatch(novelHtml, /site-novel-tabs\.js|id="mainNav"/);
   assert.ok(fs.readFileSync(path.join(siteRoot, 'wf.js'), 'utf8').includes('site-gifts.js?v=2'));
   assert.ok(novelHtml.includes('href="./wf.css?v=69"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=96"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=97"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.doesNotMatch(homeHtml, /id="privateDay"|class="day-link"/, '访客大厅和公开阅读不再重复书房的进度');
   assert.doesNotMatch(coverHtml, /readOn|阅读全文/);
   assert.doesNotMatch(homeHtml, /site-relay-trial|id="trial|试写/);

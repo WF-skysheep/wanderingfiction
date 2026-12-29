@@ -1956,9 +1956,13 @@ async function exercise(today, admin) {
   q('.js-content').value = '暂不发表，先留在书房。';
   q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
   check(q('.js-release-write').textContent === '存稿并让笔', '有正文时按钮同步切换为私人存稿');
+  q('#relayNote').closest('details').open = true;
+  q('#relayNote').value = '没人看过这封信。';
+  q('#relayNote').dispatchEvent(new Event('input', { bubbles:true }));
   q('.js-allow-public').click();
   q('.js-release-write').click();
   await until(() => visible('.js-claim') && visible('.js-recover-draft'), '自动保存前也可安全存稿并让笔');
+  check(q('#toast').textContent.includes('书房 → 在写'), '让笔成功提示应指向书房的在写列表');
   check((await opening()).lines.length === 3 && JSON.parse(localStorage.getItem(localKey)).readingChoice.approve === false,
     '让笔没有发布，保留不公开的选择');
   localStorage.removeItem(localKey);
@@ -1967,14 +1971,17 @@ async function exercise(today, admin) {
   await openStudy();
   const takeBack = '.cf-pages a[href*="wf-xhs-01&draft=1"]';
   await until(() => visible(takeBack), '书房能找到已让笔的私人续写');
-  check(!q('.cf-pages').textContent.includes('暂不发表') && q(takeBack).textContent.includes('取回'), '列表不显示草稿原文');
+  check(!/暂不发表|没人看过这封信/.test(q('.cf-pages').textContent) && q(takeBack).textContent.includes('取回'), '列表不显示草稿原文');
   q(takeBack).click();
   await until(() => visible('.saved-relay[open] textarea'), '直接打开我的草稿');
-  check(visible('.js-claim') && q('.saved-relay textarea').value === '暂不发表，先留在书房。' &&
+  check(visible('.js-claim') && q('.saved-relay textarea').value === '暂不发表，先留在书房。\n\n给下一位作者的留言\n没人看过这封信。' &&
     !doc().URL.includes('draft='), '取回账号稿不自动接笔，地址不重复触发取回');
   q('.js-claim').click();
   await until(canEdit, '可重新接笔');
-  check(!q('.js-allow-public').checked && q('.js-content').value === '暂不发表，先留在书房。', '先前的私稿和选择均已恢复');
+  check(!q('.js-allow-public').checked && q('.js-content').value === '暂不发表，先留在书房。' &&
+    q('#relayNote').value === '没人看过这封信。', '先前的私稿、留言和选择均已恢复');
+  q('#relayNote').value = '';
+  q('#relayNote').dispatchEvent(new Event('input', { bubbles:true }));
   q('.js-content').value = '';
   q('.js-content').dispatchEvent(new Event('input', { bubbles: true }));
   q('.js-release-write').click();

@@ -2430,7 +2430,7 @@ function bindProjectActions(pid) {
         if (Array.isArray(contRes?.newlyUnlockedAwards) && contRes.newlyUnlockedAwards.length) {
           announceUnlockedAwards(contRes.newlyUnlockedAwards);
         } else {
-          toast(keepDraft ? '已让笔，私稿在「我的书房 → 草稿」' : releaseOnly ? '已让笔' : '续写已发布，已让笔');
+          toast(keepDraft ? '已让笔，续写草稿可在「书房 → 在写」取回' : releaseOnly ? '已让笔' : '续写已发布，已让笔');
         }
         if (!releaseOnly) detailGroup = { id: pid, start: Number.MAX_SAFE_INTEGER };
         refreshProjectsAndWorkspace().catch(() => toast('已提交，刷新页面可查看最新作品', true));
