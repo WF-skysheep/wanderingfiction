@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-29 22:41 | `fullstack` | `committed-local` | 私人日记按日历补写、修改和恢复，随账号保存并支持手动导入本机旧稿 | [2026-12-29-2241-account-daily-journal.md](./2026-12-29-2241-account-daily-journal.md) |
+| 2026-12-29 22:41 | `fullstack` | `deployed-aliyun` | 私人日记按日历补写、修改和恢复，随账号保存并支持手动导入本机旧稿 | [2026-12-29-2241-account-daily-journal.md](./2026-12-29-2241-account-daily-journal.md) |
 | 2026-12-29 22:06 | `frontend` | `deployed-aliyun` | 抬高编辑精选页的小红书活动说明和续写按钮，短屏保持首屏可见 | [2026-12-29-2206-lift-edition-relay.md](./2026-12-29-2206-lift-edition-relay.md) |
 | 2026-12-29 20:39 | `db` | `deployed-aliyun` | 按指定作品 ID 彻底清除原文和关联历史，旧库恢复时不再重新出现 | [2026-12-29-2039-purge-two-retired-projects.md](./2026-12-29-2039-purge-two-retired-projects.md) |
 | 2026-12-29 20:27 | `fullstack` | `deployed-aliyun` | 从作品大厅移除使用教程和交流讨论区，保留原文、直链和个人阅读进度 | [2026-12-29-2027-wf-unlist-two-lobby-posts.md](./2026-12-29-2027-wf-unlist-two-lobby-posts.md) |
