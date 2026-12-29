@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-30 01:49:42 +08:00"
 scope: "frontend"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "5f8387b"
 summary: "统一站内标题、页边距与主按钮，改善窄屏书房和写作工具的可读性"
 files_changed:
@@ -55,7 +55,9 @@ files_changed:
 
 - `git diff --check`、`npm run check`、`npm test` 和 `npm run test:ui` 通过。`scripts/test-site-ui.js`、`scripts/test-studio-ui.js`、`scripts/test-journal-ui.js` 增加档案行字体和高度、320px 写作和笔记工具栏、日记星期提示的回归检查。
 - 隔离样例站对 19 个页面或状态检查 320、375、768、1360px 日间和 320、1360px 夜间共 114 组，未见页面横向溢出。抽查作品大厅、目录、书房、日记、灵感笔记、独自写作、创作历程、作者主页及反馈等截图。
-- Git 与部署处于 `committed-local`，待推送后仅发布 9 个 CSS 和 13 个 HTML，再验收线上登录流程。
+- `2879018` 已先推送 GitHub main，再将 9 个 CSS 和 13 个 HTML 发布至阿里云 `/var/www/wanderingfiction`。发布前后校验 123 个文件，公网逐一比对 22 份响应与 Git 一致，健康检查正常。旧静态文件在 `~/wf-releases/wf-20261230-2879018/backup/site-before.tgz`，无需重启服务。
+- 线上真实账号创建仅站内临时作品，核对正文和可见范围，发布并回读临时评论，删除该评论后回读空列表，再删除该作品并刷新搜索无匹配。21 张业务表验收前后摘要一致，测试标记检索无残留，SQLite 快检和外键检查正常。
+- 线上实测桌面大厅和书房标题坐标均为 (60, 94)，字号 46.8px。书房档案行同为 46px 高、18px 宋体，展开正常。反馈页标题与页头纵向对齐，保留居中窄表单。手机尺寸和暗色样式在本地 Chrome 模拟视口检查。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
