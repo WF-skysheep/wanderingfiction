@@ -113,7 +113,7 @@ function switchRole(req, res, role) {
   return true;
 }
 
-const pages = new Set(['/index.html', '/study.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const pages = new Set(['/index.html', '/study.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/journal.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
 const previewPath = url => /^\/1\/?$/.test(url) ? '/shelf.html' : url;
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
@@ -158,7 +158,7 @@ for (const photo of ['angler.webp', 'bench.webp', 'cape.webp', 'gate.webp', 'win
 }
 // Do not expose scripts/, work/, backend files, .git, backups or other project folders.
 const staticAssets = new Set([
-  'journey', 'home', 'edition', 'help', 'things', 'studio', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'journey', 'home', 'edition', 'help', 'things', 'studio', 'journal', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
   '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',

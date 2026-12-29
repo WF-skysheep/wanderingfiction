@@ -147,7 +147,9 @@ test('重新打开私稿与新建分开，私稿转接力仍由用户手动决�
     assert.match(text, /写作.*当前身份.*最近编辑的小说私稿.*白纸.*书房 → 在写/);
   }
   assert.match(await ask('想接着写昨天的小说'), /原浏览器.*书房 → 在写.*最近的小说私稿/);
-  assert.match(await ask('昨天写的日记在哪里'), /主页.*生活.*私人日记.*同类最近一份.*书房 → 在写/);
+  for (const text of [CORE_GUIDE, await ask('昨天写的日记在哪里'), await ask('日记别人能看吗？'), await ask('私人日记能在手机同步吗')]) {
+    assert.match(text, /主页.*生活.*私人日记.*每天一篇.*日历.*补写.*随账号跨设备同步.*仅本人可见.*导入本机日记/);
+  }
   assert.match(await ask('写作会自动公开吗'), /当前浏览器.*不会自动公开.*访客稿/);
   assert.match(await ask('想另起一篇'), /书房 → 新建私稿/);
   assert.match(await ask('登录后找不到私稿了'), /原浏览器.*书房 → 在写.*访客和账号.*分开保存.*不会自动迁移/);

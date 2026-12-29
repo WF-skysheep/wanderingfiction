@@ -132,7 +132,7 @@ async function main() {
   const novelHtml = fs.readFileSync(path.join(siteRoot, 'wf.html'), 'utf8');
   assert.ok(novelHtml.includes('src="./site-novel-tabs.js?v=1"'), '小说分区历史需要明确的脚本缓存版本');
   assert.ok(novelHtml.includes('href="./wf.css?v=67"'), '小说工作台样式需要有明确缓存版本');
-  assert.ok(novelHtml.includes('src="./wf.js?v=93-hall"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
+  assert.ok(novelHtml.includes('src="./wf.js?v=94-journal"'), '登录回跳和小说工作台脚本需要有明确缓存版本');
   assert.doesNotMatch(homeHtml, /id="privateDay"|class="day-link"/, '访客大厅和公开阅读不再重复书房的进度');
   assert.doesNotMatch(coverHtml, /readOn|阅读全文/);
   assert.doesNotMatch(homeHtml, /site-relay-trial|id="trial|试写/);
@@ -165,7 +165,12 @@ async function main() {
   assert.ok(archiveHtml.includes('data-wf-page="worldbook"'), 'worldbook.html 缺少页面标识');
   assert.doesNotMatch(archiveHtml, /<nav class="home-nav"[\s\S]*?worldbook\.html[\s\S]*?<\/nav>/i, 'worldbook.html 顶部导航不应再列出流浪世界书');
   const siteKnowledge = getSiteKnowledge(siteRoot, { forceRefresh: true });
-  assert.equal(siteKnowledge.pageCount, mainPages.length + 3, '包括独立书房的主站页面均纳入知识库');
+  assert.equal(siteKnowledge.pageCount, mainPages.length + 4, '包括独立书房的主站页面均纳入知识库');
+  const journalPage = fs.readFileSync(path.join(siteRoot, 'journal.html'), 'utf8');
+  assert.match(journalPage, /journal\.js\?v=1/);
+  assert.match(journalPage, /journal\.css\?v=1/);
+  assert.doesNotMatch(journalPage, /site-assistant|site-notices/);
+  assert.ok(hubHtml.includes('data-target="journal.html"') && studyHtml.includes('href="./journal.html"'));
   const supportPage = fs.readFileSync(path.join(siteRoot, 'help.html'), 'utf8');
   assert.match(supportPage, /noindex, nofollow/);
   assert.match(supportPage, /help\.js\?v=1/);
@@ -637,8 +642,8 @@ async function main() {
     result = await request(baseUrl, '/wf/api/assistant/status');
     assert.equal(result.response.status, 200);
     assert.equal(result.data.provider, 'test');
-    assert.equal(result.data.pageCount, mainPages.length + 3);
-    assert.deepEqual([...result.data.pages].sort(), [...mainPages, 'index.html', 'studio.html', 'help.html'].sort());
+    assert.equal(result.data.pageCount, mainPages.length + 4);
+    assert.deepEqual([...result.data.pages].sort(), [...mainPages, 'index.html', 'studio.html', 'journal.html', 'help.html'].sort());
     assert.ok(result.data.knowledgeVersion);
 
     result = await request(baseUrl, '/wf/api/assistant/chat', {

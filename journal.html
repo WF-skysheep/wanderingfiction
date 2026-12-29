@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN" data-appearance="paper">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#fbf9f3">
+  <meta name="robots" content="noindex">
+  <title>私人日记 · 流浪小说</title>
+  <link rel="preload" href="./docs/brand/marks/wf-comma.woff2?v=2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="./docs/brand/marks/wf-comma.svg?v=1">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
+  <link rel="stylesheet" href="./comma-shell.css?v=6">
+  <link rel="stylesheet" href="./journal.css?v=1">
+  <script src="./site-config.js?v=comma2"></script>
+  <script defer src="./journal.js?v=1"></script>
+</head>
+<body data-wf-page="journal">
+  <div class="book">
+    <header>
+      <a class="brand" href="./" aria-label="编辑精选"><span class="cf-comma" aria-hidden="true"></span></a>
+      <h1>私人日记</h1>
+      <nav aria-label="全站"><a href="./home.html">主页</a><a href="./study.html">书房</a></nav>
+      <button id="appearanceToggle" aria-label="纸色" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>
+      </button>
+    </header>
+    <section id="gate" aria-live="polite">
+      <p id="whoami">正在打开日记…</p>
+      <a id="login" class="primary" href="./wf.html?next=journal.html" hidden>登录或注册</a>
+      <a id="localGuest" href="./studio.html?resume=journal" hidden>打开旧版本机日记</a>
+      <noscript>请启用 JavaScript 后打开日记。</noscript>
+    </section>
+    <main id="journal" hidden>
+      <aside id="calendar" aria-label="日历">
+        <div class="month-bar">
+          <button id="prevMonth" aria-label="上个月">‹</button>
+          <strong id="monthName"></strong>
+          <button id="nextMonth" aria-label="下个月">›</button>
+        </div>
+        <div class="weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+        <div id="days"></div>
+        <div class="summary">
+          <span id="monthCount"></span>
+          <label>跳转日期<input id="jump" type="date" aria-label="跳转日期" min="0001-01-01"></label>
+        </div>
+        <div class="bookmarks">
+          <button id="earlier" hidden></button>
+          <button id="later" hidden></button>
+        </div>
+        <div class="aside-actions">
+          <button id="import">导入本机日记</button>
+          <button id="closeCalendar">收起日历</button>
+        </div>
+      </aside>
+      <section class="sheet" aria-label="每天一篇">
+        <div class="date-bar">
+          <div>
+            <p id="weekday"></p>
+            <h2 id="dayName"></h2>
+          </div>
+          <div class="controls">
+            <button id="toggleCalendar" aria-controls="calendar" aria-expanded="false">日历</button>
+            <button id="prevDay" aria-label="前一天">‹</button>
+            <button id="today">今天</button>
+            <button id="nextDay" aria-label="后一天">›</button>
+          </div>
+        </div>
+        <div class="byline">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></svg>
+          <span id="account"></span><span>仅自己可见</span><span id="words"></span>
+        </div>
+        <div id="notice" role="alert" hidden>
+          <span id="message"></span>
+          <button id="retry" hidden>重试</button>
+          <button id="compare" hidden>对照两版</button>
+          <button id="discard" hidden>撤销清空</button>
+        </div>
+        <input id="title" maxlength="180" placeholder="标题（选填）" aria-label="日记标题" autocomplete="off" spellcheck="false">
+        <textarea id="content" maxlength="100000" aria-label="日记正文" placeholder="今天，" autocomplete="off" spellcheck="false"></textarea>
+        <footer>
+          <span id="saved" role="status"></span>
+          <button id="versions">版本</button>
+          <button id="more" aria-label="更多操作">更多</button>
+          <button id="save" class="primary">保存</button>
+        </footer>
+      </section>
+    </main>
+  </div>
+  <dialog id="panel" aria-labelledby="heading">
+    <div class="panel-head"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button></div>
+    <section id="options" hidden>
+      <p>日记随账号保存，按北京时间每天一篇。登录同一账号即可在其他设备查看和修改。</p>
+      <button id="download">导出当天日记为 TXT</button>
+      <button id="importMore">导入本机日记</button>
+      <button id="remove" class="danger">删除当天日记</button>
+    </section>
+    <section id="deletion" hidden>
+      <p id="deleteHint"></p>
+      <button id="cancelDelete">取消</button>
+      <button id="confirmDelete" class="danger">确认删除</button>
+    </section>
+    <section id="history" hidden>
+      <p>保留最近 10 个旧版本。连续自动保存会合并记录。</p>
+      <div id="versionsList"></div>
+    </section>
+    <section id="legacy" hidden>
+      <p id="importHint"></p>
+      <div id="localList"></div>
+      <a href="./studio.html?library=1">查看本机原稿 ↗</a>
+    </section>
+    <section id="preview" hidden>
+      <p id="reviewHint"></p>
+      <pre id="reviewText"></pre>
+      <button id="use" class="primary"></button>
+    </section>
+    <section id="conflict" hidden>
+      <p>这一天在别处有改动。请对照后选择要保留的内容。</p>
+      <h3>账号里的版本</h3><pre id="remoteText"></pre>
+      <h3>这次的修改</h3><pre id="mineText"></pre>
+      <button id="useRemote">采用账号版本</button>
+      <button id="useMine" class="primary">保存这次的修改</button>
+    </section>
+  </dialog>
+</body>
+</html>

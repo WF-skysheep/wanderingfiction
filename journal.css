@@ -1,0 +1,109 @@
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+input,textarea,a,button { color:inherit; font:inherit; border:0; background:none; border-radius:0; padding:0; margin:0 }
+a,button { cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; min-height:44px }
+button:disabled { cursor:default; opacity:.42 }
+button:enabled:hover,a:hover,.danger,#notice { color:var(--cf-comma-ink) }
+:focus-visible { outline:2px solid var(--cf-comma-ink); outline-offset:2px }
+svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linejoin:round; stroke-linecap:round }
+h1,h2,h3,p { margin:0 }
+.book { width:min(1100px,91vw); margin:auto; font-size:15px; font-variant-numeric:tabular-nums; padding-bottom:env(safe-area-inset-bottom) }
+header,nav,.date-bar,.controls,.byline,footer,.month-bar,.summary,.aside-actions,.panel-head { display:flex; align-items:center }
+header { border-bottom:1px solid var(--cf-line); height:clamp(60px,9dvh,86px) }
+.brand { font-size:25px; margin-right:13px }
+h1 { font:700 21px var(--cf-serif); letter-spacing:.05em; margin-right:auto }
+nav,#appearanceToggle { gap:24px; color:var(--cf-muted) }
+#appearanceToggle { width:44px; margin:0 -10px 0 12px }
+#gate { max-width:480px; margin:20vh auto; line-height:1.8; text-align:center }
+#gate p { margin-bottom:15px }
+#gate :is(a,button) { margin:0 8px }
+#gate button { color:var(--cf-comma-ink) }
+#journal { display:grid; grid-template-columns:clamp(260px,25vw,310px) minmax(0,1fr); gap:clamp(44px,6vw,80px); margin-top:clamp(22px,6dvh,74px) }
+aside { align-self:start; padding-right:clamp(18px,2.6vw,36px); border-right:1px solid var(--cf-line) }
+.month-bar,.date-bar,.summary,.panel-head { justify-content:space-between }
+.month-bar { margin:0 -6px 14px }
+.month-bar strong { font-size:17px; font-weight:600 }
+.month-bar button,.controls button:not(#today,#toggleCalendar) { width:40px; font:400 26px/1 var(--cf-sans) }
+.weekdays,#days { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; font-size:14px }
+.weekdays { margin-bottom:6px; color:var(--cf-muted); font-size:12px }
+#days button { min-height:39px; position:relative; isolation:isolate }
+#days button::before { content:''; position:absolute; z-index:-1; height:34px; width:34px; border-radius:50% }
+#days button[aria-current=date] { font-weight:700; color:var(--cf-comma-ink) }
+#days button[aria-pressed=true]::before { background:var(--cf-comma-ink) }
+#days button[aria-pressed=true] { color:var(--cf-paper) }
+#days button:enabled:hover:not([aria-pressed=true])::before { background:var(--wf-surface) }
+#days button.written::after,#monthCount::before { content:''; display:inline-block; width:4px; height:4px; border-radius:50%; background:var(--cf-comma-ink) }
+#days button.written::after { position:absolute; bottom:5px }
+#days button.written[aria-pressed=true]::after { background:var(--cf-paper) }
+#monthCount::before { margin:0 7px 3px 0 }
+.summary { color:var(--cf-muted); margin:12px 0; font-size:13px }
+.summary label { position:relative; display:flex; align-items:center; min-height:44px; cursor:pointer }
+#jump { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer }
+#jump::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; cursor:pointer }
+.summary label:focus-within { outline:2px solid var(--cf-comma-ink) }
+.bookmarks { padding-top:12px; border-top:1px solid var(--cf-line) }
+.bookmarks button { display:flex; justify-content:space-between; width:100%; font-size:14px }
+.bookmarks span { color:var(--cf-muted) }
+.aside-actions { justify-content:space-between; margin-top:8px; font-size:14px; color:var(--cf-muted) }
+#toggleCalendar,#closeCalendar { display:none }
+.sheet { min-width:0; display:flex; flex-direction:column; height:calc(100dvh - clamp(60px,9dvh,86px) - clamp(22px,6dvh,74px) - env(safe-area-inset-bottom)); min-height:420px }
+#weekday,.byline,footer,.controls { color:var(--cf-muted) }
+#weekday { font-size:14px; letter-spacing:.08em }
+#dayName { font:700 clamp(36px,4.6vw,56px)/1.32 var(--cf-serif); margin-top:6px }
+.controls { margin-right:-9px; font-size:14px }
+.controls #today { min-width:44px }
+.byline { gap:7px; margin:10px 0 clamp(14px,3vh,38px); font-size:13px }
+.byline svg { width:15px; height:15px; flex:none }
+.byline span { flex:none }
+#account { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; flex:0 1 auto }
+#words { margin-left:auto }
+#notice { font-size:14px; line-height:1.6; margin-bottom:10px }
+#notice button { font-weight:600; margin-left:10px; text-decoration:underline }
+#title,#content { width:100%; caret-color:var(--cf-comma-ink); letter-spacing:.025em; outline:none }
+#title::placeholder,#content::placeholder { color:var(--cf-muted); opacity:.75 }
+#title { font:600 clamp(22px,2.3vw,28px)/1.6 var(--cf-serif); margin-bottom:12px }
+#content { flex:1; min-height:100px; font:400 clamp(18px,1.6vw,22px)/2.05 var(--cf-serif); resize:none; padding:0 4px 3em 0; overflow-wrap:anywhere; scrollbar-width:thin; scrollbar-color:var(--cf-line) transparent; background:repeating-linear-gradient(transparent 0 calc(2.05em - 1px),color-mix(in srgb,var(--cf-line) 50%,transparent) calc(2.05em - 1px) 2.05em) local }
+footer { font-size:14px; gap:clamp(8px,2.3vw,26px); padding:14px 0; border-top:1px solid var(--cf-line); margin-top:14px }
+footer button { flex:none; min-width:40px }
+#saved { font-size:13px; margin-right:auto; line-height:1.55 }
+.primary { padding:0 26px; background:var(--cf-ink); color:var(--cf-paper); border-radius:4px }
+.primary:hover:enabled,a.primary:hover { color:var(--cf-paper); background:var(--cf-comma-ink) }
+dialog { width:min(480px,92vw); max-height:85dvh; background:var(--cf-paper); color:var(--cf-ink); border:1px solid var(--cf-line); border-radius:8px; padding:0 24px 24px; overscroll-behavior:contain }
+dialog::backdrop { background:rgb(24 20 18 / 36%) }
+.panel-head { position:sticky; top:0; background:var(--cf-paper); padding:14px 0; margin-bottom:10px; border-bottom:1px solid var(--cf-line) }
+.panel-head h2 { font:700 23px var(--cf-serif) }
+#close { width:44px; margin-right:-10px; font-size:26px }
+dialog p,dialog a { font-size:14px; line-height:1.8; margin:10px 0; color:var(--cf-muted) }
+dialog button:not(#close) { display:flex; width:100%; margin-top:4px; overflow-wrap:anywhere }
+#options button,#localList button,#versionsList button { justify-content:flex-start; text-align:left; border-bottom:1px solid var(--cf-line) }
+dialog h3 { margin-top:20px; font-size:15px }
+pre { margin:10px 0 18px; padding:12px; background:var(--wf-surface); font:400 17px/1.8 var(--cf-serif); overflow-wrap:anywhere; white-space:pre-wrap; max-height:32vh; overflow-y:auto }
+@media (max-width:780px) {
+  .book { width:calc(100vw - 40px) }
+  header { height:60px }
+  h1 { font-size:18px }
+  .brand { font-size:19px; margin-right:8px }
+  nav { gap:16px; font-size:14px }
+  #appearanceToggle { margin-left:6px }
+  #journal { display:block; margin-top:22px }
+  aside { display:none; width:min(100%,360px); margin:auto; border-right:0; padding:0 }
+  #journal.expanded aside { display:block }
+  #journal.expanded .sheet { display:none }
+  #toggleCalendar,#closeCalendar { display:inline-flex; color:var(--cf-comma-ink) }
+  #toggleCalendar { min-width:40px }
+  #days button { min-height:44px }
+  #days button.written::after { bottom:7px }
+  .sheet { height:calc(100dvh - 82px - env(safe-area-inset-bottom)); min-height:370px }
+  #dayName { font-size:clamp(26px,7.8vw,36px) }
+  #weekday { font-size:13px }
+  .controls button:not(#today,#toggleCalendar) { width:34px }
+  footer { gap:6px; margin-top:8px; padding:10px 0 }
+  .primary { padding:0 18px }
+  #saved { font-size:12px }
+}
+@media (max-width:355px) {
+  .book { width:calc(100vw - 28px) }
+  .controls button:not(#today,#toggleCalendar) { width:28px }
+  #dayName { font-size:24px }
+  .byline { font-size:12px; gap:5px }
+}

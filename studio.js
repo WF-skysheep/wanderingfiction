@@ -735,6 +735,11 @@
     const params = new URLSearchParams(location.search);
     $('practiceLink').href = me.loggedIn && !me.emailBindRequired
       ? './practice.html#write' : './wf.html?next=practice.html%23write';
+    // Keep legacy drafts by ID local. Signed-in bookmarks open the daily journal.
+    if (me.loggedIn && !params.has('id') && (params.get('resume') === 'journal' || params.get('kind') === 'journal')) {
+      location.replace('./journal.html');
+      return;
+    }
     const create = params.has('new') || params.has('kind');
     const explicit = params.get('id');
     const resume = !create && !explicit && params.has('resume');

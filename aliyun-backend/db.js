@@ -92,6 +92,7 @@ function runMigrations(db) {
   }).immediate();
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '010_support.sql'), 'utf8'));
   runSecureMigration(db, '011_purge_retired_projects.sql', 'purge-retired-projects-v1');
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '012_private_journal.sql'), 'utf8'));
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`

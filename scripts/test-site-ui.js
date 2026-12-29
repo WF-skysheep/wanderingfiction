@@ -1417,7 +1417,7 @@ async function exercise(today, admin) {
   check(routes.map(a => a.getAttribute('href').slice(2)).join('|') === [
     'wf.html', 'wf.html?login=1#plaza', 'wf.html?login=1#activity', 'wf.html?login=1#works',
     'studio.html?resume=book', 'wf.html?next=practice.html%23write', 'studio.html?resume=note',
-    'wf.html?next=life.html%23day', 'studio.html?resume=journal', 'things.html',
+    'wf.html?next=life.html%23day', 'wf.html?next=journal.html', 'things.html',
   ].join('|'), '四分区和两主题均直达或保留登录目标');
   const homeLinks = [...doc().querySelectorAll('a[href]')].filter(a => a.offsetHeight).map(a => a.href);
   check(new Set(homeLinks).size === homeLinks.length && !q('#thingCard,#shelfPreview .rubric a') &&
@@ -1468,12 +1468,13 @@ async function exercise(today, admin) {
   await until(() => calls('creator/workspace'), '主页只载入一次当前写作进度');
   check(calls('creator/workspace') === 1 && !calls('messages') && q('#returning').childElementCount <= 1, '主页不重复展示消息中心的通知');
   check(q('[data-target="practice.html#write"]').href.endsWith('/practice.html#write') &&
-    q('[data-target="life.html#day"]').href.endsWith('/life.html#day') && !visible('[data-sign-in]'),
-    '登录后直接去练笔与清单');
+    q('[data-target="life.html#day"]').href.endsWith('/life.html#day') &&
+    q('[data-target="journal.html"]').href.endsWith('/journal.html') && !visible('[data-sign-in]'),
+    '登录后直接去练笔、清单与日记');
   await loadSection('study', '.desk-side [href="./practice.html#history"]', false);
   check([...doc().querySelectorAll('#studyDesk .cf-choices button')].map(el => el.textContent).join('|') === '在写|读过|收藏' &&
     !q('#studyDesk .cf-more, #study a[href*="#activity"], #study a[href*="#works"]') &&
-    q('.desk-side').querySelectorAll('a').length === 4, '书房三项与档案独立，作品与追更只归流浪小说');
+    q('.desk-side').querySelectorAll('a').length === 5 && visible('.desk-side a[href="./journal.html"]'), '书房三项与档案独立，作品与追更只归流浪小说');
   await post('auth/logout', {});
   frame.width = 320;
   const guestHistory = 'wf_public_recent_v1:guest';
