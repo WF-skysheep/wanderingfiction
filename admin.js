@@ -47,6 +47,7 @@
     session=null;
     generation++;
     if (dialog.open) dialog.close('cancel');
+    showMenu(false);
     desk.hidden=true;
     el('operator').textContent=el('description').textContent=el('askTitle').textContent='';
     el('stage').replaceChildren();
@@ -106,7 +107,25 @@
       go(location.hash.slice(1));
     } catch { if (ticket===verifyTicket) lock('暂时无法核对登录状态，请重新检查。'); }
   }
-  el('menu').onclick=()=>el('menu').setAttribute('aria-expanded',String(el('menu').getAttribute('aria-expanded')!=='true'));
+  const menu=el('menu'), narrow=matchMedia('(max-width:760px)');
+  function showMenu(open) {
+    el('shade').hidden=!open;
+    menu.setAttribute('aria-expanded',String(open));
+    menu.querySelector('span').textContent=open?'收起栏目':'切换栏目';
+  }
+  const menuOpen=()=>menu.getAttribute('aria-expanded')==='true';
+  menu.onclick=()=>showMenu(!menuOpen());
+  el('shade').onclick=()=>showMenu(false);
+  narrow.addEventListener('change',()=>showMenu(false));
+  document.addEventListener('keydown',e=>{
+    if (e.key==='Escape' && menuOpen()) {
+      showMenu(false);
+      menu.focus();
+    }
+  });
+  for (const type of ['click','focusin']) document.addEventListener(type,e=>{
+    if (menuOpen() && !e.target.closest('aside')) showMenu(false);
+  });
   nav.onclick=event=>{
     const link=event.target.closest('a');
     if (!link) return;
@@ -133,7 +152,8 @@
       if(link.hash==='#'+section) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
-    el('menu').setAttribute('aria-expanded','false');
+    const fromMenu=menuOpen();
+    showMenu(false);
     el('title').textContent=view==='content'?'正文管理':views[section][0];
     el('today').textContent=new Date().toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'});
     document.title=el('title').textContent+' · 流浪小说管理中心';
@@ -144,6 +164,7 @@
     root.innerHTML='<p class="empty" role="status">正在读取…</p>';
     el('stage').replaceChildren(root);
     window.scrollTo(0,0);
+    if (fromMenu) el('title').focus({preventScroll:true});
     try {
       if (view==='overview') await overview(root);
       else if (['users','comments','content'].includes(view)) await records(root,view,options,current);

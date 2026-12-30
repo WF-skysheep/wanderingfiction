@@ -9,30 +9,41 @@
   <title>管理中心 · 流浪小说</title>
   <link rel="icon" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
-  <link rel="stylesheet" href="./admin.css?v=1">
+  <link rel="stylesheet" href="./admin.css?v=2">
   <link rel="stylesheet" href="./admin-library.css?v=1">
   <script src="./site-config.js?v=comma3"></script>
   <script defer src="./site-photos.js?v=1"></script>
   <script defer src="./admin-library.js?v=1"></script>
-  <script defer src="./admin.js?v=1"></script>
+  <script defer src="./admin.js?v=2"></script>
 </head>
 <body data-wf-page="admin">
   <div id="gate" role="status"><h1>流浪小说</h1><p>正在核对管理权限…</p></div>
   <div id="desk" hidden>
-    <aside>
+    <aside aria-label="管理中心导航">
       <div class="between mast">
-        <a class="brand" href="./home.html"><img alt="" src="./docs/brand/marks/wf-comma.svg?v=1" width="35" height="35">流浪小说</a>
-        <button id="menu" type="button" aria-controls="nav" aria-expanded="false">切换栏目</button>
+        <a class="brand" href="./home.html"><img alt="" src="./docs/brand/marks/wf-comma.svg?v=1" width="34" height="34"><span>流浪小说<small>管理中心</small></span></a>
+        <button id="menu" type="button" aria-controls="drawer" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>切换栏目</span>
+        </button>
       </div>
-      <nav id="nav" aria-label="管理中心"></nav>
-      <div class="identity"><span class="badge">管理员</span><strong id="operator"></strong><p class="muted" id="permission"></p></div>
+      <div id="drawer">
+        <nav id="nav" aria-label="管理中心"></nav>
+        <div class="identity">
+          <div class="row"><strong id="operator"></strong><span class="badge">管理员</span></div>
+          <p class="muted" id="permission"></p>
+          <a href="./home.html"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回主页</a>
+        </div>
+      </div>
+      <div id="shade" hidden></div>
     </aside>
     <main id="main">
       <header class="between">
-        <div class="row"><a href="./home.html">返回主页</a><span class="muted">/</span><span>管理中心</span></div>
-        <div class="row"><button type="button" id="reload">刷新</button><button type="button" data-appearance-toggle hidden>换纸色</button></div>
+        <div class="row title"><h1 id="title" tabindex="-1"></h1><span class="muted" id="today"></span></div>
+        <div class="row head-tools">
+          <button type="button" id="reload" aria-label="刷新" title="刷新"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M5 9a8 8 0 0 1 15 2M4 13a8 8 0 0 0 15 2"/></svg><span>刷新</span></button>
+          <button type="button" data-appearance-toggle hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path fill="currentColor" d="M12 3.5a8.5 8.5 0 0 0 0 17z"/></svg><span>换纸色</span></button>
+        </div>
       </header>
-      <div class="between title"><h1 id="title" tabindex="-1"></h1><span class="muted" id="today"></span></div>
       <div id="stage"></div>
     </main>
   </div>
