@@ -39,7 +39,7 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
         `<button data-filter="${key}">${label}</button>`).join('')}</div>` : ''}
       ${support ? '<p class="muted"><span class="queue-order"></span> · 仅提交人和管理员可见</p>'
         : `<form class="row lib-search record-search" role="search">
-          <input type="search" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="80">
+          <input type="search" aria-label="${placeholder}" placeholder="${editorial ? '书名或公开署名' : '书名、创建者或执笔人'}" maxlength="80">
           <button class="primary" type="submit">搜索</button></form>`}
     </div>
     ${editorial ? '<p class="muted">这里只列出作者已授权公开的版本。授权撤回后，未获授权的段落不能入选。</p>' : ''}
@@ -82,7 +82,7 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
         <span class="book-state ${complete ? 'finished' : ''}">${complete ? '已完结' : '连载中'}</span>
         ${row.is_pinned ? tag('已置顶') : ''}${row.activeBoost ? tag('限时置顶') : ''}
       </div>
-      <p class="muted book-author">${esc(row.creator_name || '已删除用户')} · 创建于 ${time(row.created_at).slice(0,10)}
+      <p class="muted book-author">${esc(row.creator_name || '已删除用户')} · <time>创建于 ${time(row.created_at).slice(0,10)}</time>
         ${row.writer_name ? ' · <strong>' + esc(row.writer_name) + ' 正在执笔</strong>' : ''}</p>`;
   }
 
@@ -91,7 +91,7 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     if (support) root.querySelector('.queue-order').textContent = selected === 'pending' ? '最早提交的排在前面' : '最近回复的排在前面';
     root.querySelectorAll('[data-filter]').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.filter === selected)));
-    list.innerHTML = '<p class="empty" role="status">正在读取…</p>';
+    list.innerHTML = '<p class="empty loading" role="status">正在读取…</p>';
     const path = support ? `/admin/support?status=${selected}&page=${nextPage}` :
       editorial ? `/public/stories?featured=${selected}&columns=1&page=${nextPage}&q=${url(query)}`
         : `/admin/projects?limit=13&offset=${(nextPage - 1) * 12}&q=${url(query)}`;
@@ -152,7 +152,7 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
       click(record, '.lib-toggle', async () => {
         setOpen(body.hidden);
         if (body.hidden || body.childElementCount) return;
-        body.innerHTML = '<p class="muted">正在读取…</p>';
+        body.innerHTML = '<p class="muted loading" role="status">正在读取…</p>';
         try {
           if (support) await review(body, row);
           else if (editorial) await editFeature(body, row);

@@ -1299,8 +1299,19 @@ async function exercise(today, admin) {
   await until(() => visible('#stage .chart button'), '管理中心直接显示运营统计');
   check(doc().querySelectorAll('#nav a').length === 8 && doc().documentElement.scrollWidth <= 320,
     '窄屏管理中心显示八个分区，内容不溢出');
+  q('#menu').click();
+  check(visible('#drawer') && q('#menu').getAttribute('aria-expanded') === 'true', '展开窄屏管理导航');
+  q('#menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check(!visible('#drawer') && doc().activeElement === q('#menu'), 'Esc 关闭管理导航并恢复焦点');
   q('[data-days="30"]').click();
   check(doc().querySelectorAll('.chart button').length === 30, '运营概览切换到近 30 天');
+  q('[data-metric="views"]').click();
+  check(q('[data-series="views"]').getAttribute('aria-pressed') === 'true', '指标选择联动图表');
+  q('[data-step="-1"]').click();
+  check(q('.chart button:nth-child(29)').tabIndex === 0 && q('#point').textContent.includes('浏览量'), '窄屏逐日查看昨日浏览');
+  q('.chart button[tabindex="0"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  check(q('.chart button:first-child').tabIndex === 0 && q('[data-step="-1"]').disabled, '方向导航首日边界');
+  check(doc().documentElement.scrollWidth <= 320, '30 天趋势与切换按钮不超出窄屏');
   for (const [section,ready] of Object.entries({
     users:'.record .account-row', projects:'.lib-toggle', comments:'.list',
     featured:'.lib-list', support:'.lib-list', notices:'input[name="banner"]', audit:'article',
@@ -1321,12 +1332,25 @@ async function exercise(today, admin) {
     }
     if (section==='notices') {
       q('[name="title"]').value='本地预览';
-      q('textarea').value='仅预览，不发送';
+      q('textarea').value='<b>仅预览，不发送</b>';
+      q('textarea').dispatchEvent(new Event('input', {bubbles:true}));
+      check(q('.preview pre').textContent===q('textarea').value && !q('.preview pre b'), '内容预览按纯文本显示');
+      q('[name="banner"]').click();
+      check(q('.preview button').disabled, '未选渠道不能发出公告');
+      q('[name="inbox"]').click();
+      check(q('.delivery').textContent.includes('无法撤回'), '群发前提示不可撤回');
       q('#stage form').requestSubmit();
       await until(()=>visible('#ask[open]'), '发布通知需确认范围');
       q('#ask [value=cancel]').click();
       await tick();
       check(calls('admin/broadcasts')===1, '取消预览没有提交公告');
+    }
+    if (section==='audit') {
+      q('.audit-filter input').value='不匹配任何站务记录-测试';
+      q('.audit-filter input').dispatchEvent(new Event('input'));
+      check(!q('.audit-record') && visible('.clear-audit'), '没有匹配记录时显示清除筛选');
+      q('.clear-audit').click();
+      check(visible('.audit-record') && !!q('.audit-record dt'), '时间线和中文详情恢复');
     }
   }
   await post('auth/logout', {});

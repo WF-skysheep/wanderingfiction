@@ -6,9 +6,8 @@
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;',
   })[c]);
   const url = encodeURIComponent;
-  const date = value => !value ? '—' : typeof value === 'number'
-    ? new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
-    : value.replace('T',' ').slice(0,16);
+  const beijingTime=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',dateStyle:'short',timeStyle:'short'});
+  const date=value=>!value?'—':typeof value==='number'?beijingTime.format(value):value.replace('T',' ').slice(0,16);
   const num = n => n == null ? '—' : n.toLocaleString('zh-CN');
   const badge = title => `<span class="badge">${esc(title)}</span>`;
   const views = {
@@ -57,6 +56,8 @@
     el('operator').textContent=el('description').textContent=el('askTitle').textContent='';
     el('stage').replaceChildren();
     el('toast').hidden=true;
+    el('toast').textContent=el('permission').textContent='';
+    el('reload').removeAttribute('aria-busy');
     gate.hidden=false;
     gate.innerHTML=`<h1>管理中心</h1><p>${esc(message)}</p><div class="row">${login?'<a href="./wf.html?next=admin.html">登录管理账号</a>':'<button type="button">重新检查</button>'}<a href="./home.html">返回主页</a></div>`;
     if (!login) gate.querySelector('button').onclick=verify;
@@ -72,12 +73,12 @@
       credentials:'include',method,cache:'no-store',redirect:'error',
       ...(body===undefined ? {} : {headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
     });
-    const result=text && response.ok ? await response.text() : await response.json();
+    const result=text && response.ok ? await response.text() : await response.json().catch(()=>null);
     if (owner!==session) throw Error('登录状态已改变，请重新核对');
-    if (response.status===401 || result.error==='仅管理员可操作') {
+    if (response.status===401 || result?.error==='仅管理员可操作') {
       lock('登录已失效或没有管理权限。',response.status===401);
     }
-    if (!response.ok) throw Error(result.error || '操作未完成，请刷新后重试');
+    if (!response.ok || result===null) throw Error(result?.error || '暂时无法读取数据，请稍后重试');
     return result;
   }
   async function run(button,task) {
@@ -133,9 +134,14 @@
   });
   nav.onclick=event=>{
     const link=event.target.closest('a');
-    if (!link) return;
+    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     go(link.hash.slice(1));
+  };
+  desk.querySelector('.jump-main').onclick=e=>{
+    e.preventDefault();
+    showMenu(false);
+    el('title').focus();
   };
   el('reload').onclick=()=>go(activeView,params);
   window.addEventListener('hashchange',()=>go(location.hash.slice(1)));
@@ -157,7 +163,7 @@
       if(link.hash==='#'+section) link.setAttribute('aria-current','page');
       else link.removeAttribute('aria-current');
     }
-    const fromMenu=menuOpen();
+    const fromMenu=menuOpen() || nav.contains(document.activeElement);
     showMenu(false);
     el('title').textContent=view==='content'?'正文管理':views[section][0];
     el('today').textContent=new Date().toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'});
@@ -166,7 +172,9 @@
     const current=()=>generation===ticket && !!session;
     const root=document.createElement('section');
     root.className='stack';
-    root.innerHTML='<p class="empty" role="status">正在读取…</p>';
+    root.setAttribute('aria-labelledby','title');
+    el('reload').setAttribute('aria-busy','true');
+    root.innerHTML='<p class="empty loading" role="status">正在读取…</p>';
     el('stage').replaceChildren(root);
     window.scrollTo(0,0);
     if (fromMenu) el('title').focus({preventScroll:true});
@@ -177,7 +185,13 @@
       else if (view==='audit') await audit(root);
       else await window.adminLibrary(view,{root,api,esc,date,toast,confirm,run,go,user:session.user,current,options,icon});
     } catch(error) {
-      if (current()) root.innerHTML=`<p role="alert">${esc(error.message)}。请点击上方「刷新」重试。</p>`;
+      if (current()) {
+        root.innerHTML=`<div class="panel empty"><p role="alert">${esc(error.message || '暂时无法读取数据')}</p>
+          <div><button type="button">重新加载</button></div></div>`;
+        root.querySelector('button').onclick=()=>go(view,options);
+      }
+    } finally {
+      if (current()) el('reload').removeAttribute('aria-busy');
     }
   }
 
@@ -198,13 +212,13 @@
         <span>反馈与申诉</span><strong>${data.pending?num(data.pending)+' 项待处理':'暂无待处理'}</strong>${arrow}
       </button>
       <div class="metrics" aria-label="账号与访问统计">
-        ${metrics.map(([title,key])=>`<button data-metric="${key}">
+        ${metrics.map(([title,key])=>`<button data-metric="${key}"${key==='users'?'':' aria-controls="trend"'}>
           <span>${title}${key==='users'?arrow:''}</span>
           <strong style="--digits:${num(key==='users'?data.users:today[key]).length}">${num(key==='users'?data.users:today[key])}</strong>
           <small>${key==='users'?'查看账号':previous?.[key]==null?'暂无昨日数据':'昨日 '+num(previous[key])}</small>
         </button>`).join('')}
       </div>
-      <section class="panel analytics">
+      <section id="trend" class="panel analytics">
         <div class="between"><h2>访问与增长</h2>
           <div class="row split-choices" role="group" aria-label="统计区间">
             <button data-days="7">近 7 天</button><button data-days="30">近 30 天</button>
@@ -359,7 +373,7 @@
       ${lines?`<div class="between"><h2>《${esc(options.title)}》</h2><div class="row">${options.origin?'<button id="returnComments">返回评论列表</button>':''}<button id="projectList">返回作品</button><button id="filterComments">本书评论</button></div></div>
         <p class="muted">修订保留署名和历史记录。仅可删除未被续写的末段，开篇不可单独删除。</p>`:''}
       ${view==='comments' && options.id?`<div class="between">《${esc(options.title)}》<div class="row">${options.projectList?'<button id="fromBook">返回作品</button>':''}<button id="allComments">全部评论</button></div></div>`:''}
-      <form role="search" class="row record-search"><input type="search" aria-label="${hint}" placeholder="${hint}" maxlength="80">${users?'<select aria-label="账号范围"><option value="all">全部账号</option><option value="admin">管理员</option><option value="ban">封禁中</option><option value="mute">禁言中</option></select>':''}<button class="primary">搜索</button></form>
+      <form role="search" class="row record-search"><input type="search" aria-label="${hint}" placeholder="${users?hint:lines?'段号、作者或正文':'评论、用户名或书名'}" maxlength="80">${users?'<select aria-label="账号范围"><option value="all">全部账号</option><option value="admin">管理员</option><option value="ban">封禁中</option><option value="mute">禁言中</option></select>':''}<button class="primary">搜索</button></form>
       <div class="list"></div><div class="row pages"></div>
     </div>`;
     const list=root.querySelector('.list'), pages=root.querySelector('.pages');
@@ -390,7 +404,7 @@
       if (scope) args.set('scope',scope.value);
       if (view==='comments' && options.id) args.set('projectId',options.id);
       list.setAttribute('aria-busy','true');
-      list.innerHTML='<p class="empty" role="status">正在读取…</p>';
+      list.innerHTML='<p class="empty loading" role="status">正在读取…</p>';
       pages.replaceChildren();
       let result;
       try {
@@ -713,7 +727,7 @@
     const groups=[...new Set(entries.map(entry=>entry.group))];
     root.innerHTML=`<section class="panel">
       <div class="row record-search audit-filter">
-        <input type="search" aria-label="筛选操作记录" placeholder="搜索操作、管理员、对象或理由">
+        <input type="search" aria-label="筛选操作记录" placeholder="操作、管理员、对象或理由">
         <select aria-label="操作类别"><option value="">全部类别</option>
           ${groups.map(group=>`<option>${group}</option>`).join('')}</select>
       </div>

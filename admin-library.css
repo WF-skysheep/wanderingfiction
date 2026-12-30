@@ -14,6 +14,7 @@
 .book-state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
 .book-state::before { content: ""; width: 7px; height: 7px; background: var(--wf-ok); border-radius: 50%; }
 .book-state.finished::before { background: var(--wf-faint); }
+.book-author time { display: inline-block; }
 .book-author strong { color: var(--accent); font-weight: 500; }
 .lib-record:has(.lib-toggle[aria-expanded=true]) .book-title h3 { color: var(--accent); }
 .work-tools button { padding: 9px 12px; }
@@ -56,6 +57,7 @@
 .lib-featured .lib-body > section, .lib-issue { border-top: 1px solid var(--line); padding-top: 16px; }
 .lib-subject { line-height: 1.75; }
 .lib-support p:has(.queue-order) { text-wrap: balance; }
+.lib-support .queue-order { display: inline-block; }
 .lib-history { display: grid; gap: 12px; }
 .lib-history .lib-item { padding: 14px 18px; border: 0; border-radius: var(--wf-radius-sm); background: var(--surface); }
 .lib-history .answer { margin-left: 5%; border-left: 2px solid var(--accent); }
