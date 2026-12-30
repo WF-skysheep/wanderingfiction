@@ -659,31 +659,102 @@
     publish_broadcast:'发布通知',unpublish_banner:'撤下全站公告',force_complete_project:'强制完结',
     reopen_project:'重新开放作品',force_delete_project:'删除作品',force_release_writer:'释放续写权',
     pin_project:'置顶作品',unpin_project:'取消置顶',revoke_project_boost:'撤回限时置顶',writer_lock_auto_released:'续写权到期',
+    release_first_issue:'发布首期接力',retain_first_opening:'保留首期开篇',
     set_editorial_pick:'本周选稿',clear_editorial_pick:'撤下本周选稿',select_retained_opening:'调整开篇精选',
     unfeature_story:'撤下精选',feature_story:'选入精选',feature_story_photo:'更换精选配图',feature_story_issue:'调整期号',
     update_project_recruitment:'调整招募',remove_project_team_member:'移除团队成员',
   };
+  const auditFields={
+    username:'用户名',title:'标题',role:'账号身份',hours:'生效时长',until:'截止时间',released:'释放续写权数',
+    before:'原余额',delta:'调整数量',balance:'新余额',content:'消息内容',reason:'处理理由',
+    projectId:'作品编号',continuationId:'段落编号',authorId:'作者编号',revisionId:'修订编号',userId:'用户编号',
+    releasedUserId:'执笔人编号',releasedUsername:'执笔人',lastActiveAt:'最近活跃',timeoutHours:'超时小时数',
+    banner:'全站公告',sent:'送达账号数',replaced:'替换公告编号',slot:'栏目',seq:'段号',week:'当周起始日',
+    via:'操作来源',pinned:'置顶',featured:'入选精选',photo:'配图',from:'原期号',issue:'新期号',isOpen:'开放招募',boostIds:'助力编号',revokedAt:'撤回时间',
+  };
+  function auditGroup(log) {
+    if (log.target_type==='broadcast' || log.action==='send_message') return '通知';
+    if (log.target_type==='user') return '账号';
+    if (['continuation','comment','review'].includes(log.target_type)) return '正文与评论';
+    if (/feature|editorial|retained_opening|first_issue|first_opening/.test(log.action)) return '精选';
+    if (log.target_type==='project') return '作品与团队';
+    return '其他';
+  }
+  function auditValue(key,value) {
+    if (key==='hours') return value==null?'永久':value===0?'已解除':value+' 小时';
+    if (value==null) return '—';
+    if (typeof value==='boolean') return value?'是':'否';
+    if (key==='until' || key==='revokedAt') return date(value);
+    if (key==='role') return value==='admin'?'管理员':'普通账号';
+    if (key==='via') return value==='operator-cli'?'站点维护':value==='preview'?'本地预览':value;
+    if (key==='photo') return window.WF_PHOTOS.get(value)?.title || value;
+    if (key==='slot') return value==='opening'?'每周一个开头':value==='turn'?'本周最意外的一笔':value;
+    if (key==='delta') return (value>0?'+':'')+num(value);
+    return Array.isArray(value)?value.join('、'):typeof value==='number'?num(value):String(value);
+  }
+  function auditEntry(log) {
+    const group=auditGroup(log);
+    const action=actionNames[log.action] || log.action;
+    const by=log.operator || (log.action==='writer_lock_auto_released'?'系统':'已删除账号');
+    let details={};
+    try { details=JSON.parse(log.details || '{}') || {}; }
+    catch { details={note:'该条历史记录的详情无法解析'}; }
+    const subject=details.username || details.title || log.subject || '';
+    const fields=[['对象编号',log.target_id || '—'],...Object.entries(details).map(([k,v])=>
+      [k==='note'?'说明':auditFields[k] || k,auditValue(k,v)])];
+    const balance=log.action==='adjust_ink'?num(details.before)+' → '+num(details.balance)+' 墨滴':'';
+    const hint=[balance,details.reason].filter(Boolean).join(' · ');
+    const terms=[group,action,log.action,by,subject,date(log.created_at),log.details,...fields.flat()].join(' ').toLowerCase();
+    return {group,terms,day:date(log.created_at).slice(0,10),clock:date(log.created_at).slice(11,16),action,by,subject,hint,fields};
+  }
   async function audit(root) {
     const {logs}=await api('/admin/audit-logs');
-    root.innerHTML=`<section class="panel"><div class="between"><h2>最近 200 条记录</h2>
-      <input type="search" aria-label="筛选操作记录" placeholder="操作、管理员、对象或理由"></div><div class="list"></div></section>`;
-    const input=root.querySelector('input');
-    function draw() {
+    const entries=logs.map(auditEntry);
+    const groups=[...new Set(entries.map(entry=>entry.group))];
+    root.innerHTML=`<section class="panel">
+      <div class="row record-search audit-filter">
+        <input type="search" aria-label="筛选操作记录" placeholder="搜索操作、管理员、对象或理由">
+        <select aria-label="操作类别"><option value="">全部类别</option>
+          ${groups.map(group=>`<option>${group}</option>`).join('')}</select>
+      </div>
+      <div class="between"><p class="muted" role="status"></p><button class="small clear-audit" hidden>清除筛选</button></div>
+      <div class="list timeline"></div><div class="row pages"></div></section>`;
+    const input=root.querySelector('input'), scope=root.querySelector('select'), reset=root.querySelector('.clear-audit');
+    const list=root.querySelector('.list'), pages=root.querySelector('.pages'), limit=15;
+    function draw(page=0) {
       const q=input.value.trim().toLowerCase();
-      root.querySelector('.list').innerHTML=logs.map(log=>{
-        const action=actionNames[log.action] || log.action;
-        const by=log.operator || (log.action==='writer_lock_auto_released'?'系统':'已删除账号');
-        const details=JSON.parse(log.details||'{}');
-        const what=details.username || details.title || log.subject || '';
-        if (![action,by,what,log.target_id,log.details].join(' ').toLowerCase().includes(q)) return '';
-        return `<article class="record"><div class="between"><div class="row"><strong>${esc(action)}</strong>${esc(what)}</div>
-          <span class="muted">${esc(by)}　·　${esc(date(log.created_at))}</span></div>
-          ${details.reason?`<p>${esc(details.reason)}</p>`:''}
-          <details><summary class="muted">操作详情</summary><p>对象编号　${esc(log.target_id || '—')}</p>
-          ${log.details && Object.keys(details).length?`<pre>${esc(JSON.stringify(details,null,2))}</pre>`:''}</details></article>`;
-      }).join('') || '<p class="empty">没有匹配的记录</p>';
+      const matches=entries.filter(entry=>(!scope.value || scope.value===entry.group) && entry.terms.includes(q));
+      reset.hidden=!q && !scope.value;
+      root.querySelector('[role=status]').textContent=`最近 ${entries.length} 条操作记录${reset.hidden?'':' · 匹配 '+matches.length+' 条'}`;
+      const rows=matches.slice(page*limit,(page+1)*limit);
+      list.innerHTML=rows.map(({day,clock,group,action,by,subject,hint,fields},i)=>
+        `${rows[i-1]?.day===day?'':`<h3 class="audit-day">${esc(day)}</h3>`}
+        <article class="audit-record">
+          <time datetime="${esc(day+'T'+clock)}">${esc(clock)}</time>
+          <div>
+            <div class="between">
+              <div class="row">${badge(group)}<strong>${esc(action)}</strong>${subject?`<span>${esc(subject)}</span>`:''}</div>
+              <span class="muted">操作人 · ${esc(by)}</span>
+            </div>
+            ${hint?`<p class="audit-hint">${esc(hint)}</p>`:''}
+            <details><summary class="muted">操作详情</summary><dl>
+              ${fields.map(([name,value])=>`<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join('')}
+            </dl></details>
+          </div>
+        </article>`).join('') || `<p class="empty">${entries.length?'没有匹配的操作记录':'暂无操作记录'}</p>`;
+      const total=Math.ceil(matches.length/limit);
+      pages.innerHTML=total<=1?'':`<button ${page?'':'disabled'}>上一页</button>
+        <span class="muted">第 ${page+1} / ${total} 页</span><button ${page+1===total?'disabled':''}>下一页</button>`;
+      pages.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{
+        draw(page+(i?1:-1));
+        root.scrollIntoView({block:'start'});
+        const heading=list.querySelector('h3');
+        heading.tabIndex=-1;
+        heading.focus({preventScroll:true});
+      });
     }
-    input.oninput=draw;
+    input.oninput=scope.onchange=()=>draw();
+    reset.onclick=()=>{input.value=scope.value='';draw();input.focus();};
     draw();
   }
   verify();
