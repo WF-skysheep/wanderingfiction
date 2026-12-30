@@ -6,7 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-30 17:54 | `fullstack` | `committed-local` | 管理中心汇集账号任免、封禁禁言、墨滴、作品团队、正文修订、评论审核、申诉、精选、公告群发、统计和审计 | [2026-12-30-1754-unified-admin-center.md](./2026-12-30-1754-unified-admin-center.md) |
+| 2026-12-30 17:54 | `fullstack` | `deployed-aliyun` | 管理中心汇集账号任免、封禁禁言、墨滴、作品团队、正文修订、评论审核、申诉、精选、公告群发、统计和审计 | [2026-12-30-1754-unified-admin-center.md](./2026-12-30-1754-unified-admin-center.md) |
 | 2026-12-30 01:49 | `frontend` | `deployed-aliyun` | 统一站内标题、页边距与主按钮，改善窄屏书房和写作工具的可读性 | [2026-12-30-0149-shared-paper-ui.md](./2026-12-30-0149-shared-paper-ui.md) |
 | 2026-12-30 01:28 | `fullstack` | `deployed-aliyun` | 作者主页展示合写作品和摘句，完结作品可逐笔回看，编辑精选按周选稿 | [2026-12-30-0128-author-story-memory.md](./2026-12-30-0128-author-story-memory.md) |
 | 2026-12-30 01:02 | `fullstack` | `deployed-aliyun` | 作品大厅合并重复分区，开篇和续写可留话，上一笔作者收到合并的下文提醒 | [2026-12-30-0102-unified-relay.md](./2026-12-30-0102-unified-relay.md) |
