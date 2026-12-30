@@ -197,47 +197,90 @@
       <div class="metrics" aria-label="账号与访问统计">
         ${metrics.map(([title,key])=>`<button data-metric="${key}">
           <span>${title}${key==='users'?arrow:''}</span>
-          <strong>${num(key==='users'?data.users:today[key])}</strong>
+          <strong style="--digits:${num(key==='users'?data.users:today[key]).length}">${num(key==='users'?data.users:today[key])}</strong>
           <small>${key==='users'?'查看账号':previous?.[key]==null?'暂无昨日数据':'昨日 '+num(previous[key])}</small>
         </button>`).join('')}
       </div>
       <section class="panel analytics">
-          <div class="between"><h2>访问与增长</h2><div class="row split-choices">
-            <button data-days="7">近 7 天</button><button data-days="30">近 30 天</button></div></div>
-          <div class="row split-choices"><button data-series="joined">新增账号</button><button data-series="active">活跃账号</button><button data-series="views">浏览量</button></div>
-          <div class="chart"></div><p class="muted" id="point" aria-live="polite"></p>
-          <p class="muted">按北京时间统计。新增按现存账号注册日计算。活跃为当天载入网页的已登录账号数，浏览量含访客。自 ${esc(data.start)} 起记录，首日仅含上线后数据。</p>
-          <details><summary>查看每日明细</summary><div class="table-scroll"><table>
-            <thead><tr><th>日期</th><th>新增</th><th>活跃</th><th>浏览</th></tr></thead><tbody></tbody></table></div></details>
-        </section>
+        <div class="between"><h2>访问与增长</h2>
+          <div class="row split-choices" role="group" aria-label="统计区间">
+            <button data-days="7">近 7 天</button><button data-days="30">近 30 天</button>
+          </div>
+        </div>
+        <div class="row series" role="group" aria-label="统计指标">
+          <button data-series="joined">新增账号</button><button data-series="active">活跃账号</button><button data-series="views">浏览量</button>
+        </div>
+        <div class="chart" role="group" aria-label="每日数据，用左右方向键选择日期"></div>
+        <div class="point-controls">
+          <button aria-label="前一天" data-step="-1">${icon('M15 5l-7 7 7 7')}</button>
+          <p id="point" aria-live="polite" aria-atomic="true"></p>
+          <button aria-label="后一天" data-step="1">${icon('M9 5l7 7-7 7')}</button>
+        </div>
+        <div class="chart-notes">
+          <details><summary>每日明细</summary>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="每日统计明细"><table>
+              <thead><tr><th>日期</th><th>新增</th><th>活跃</th><th>浏览</th></tr></thead><tbody></tbody>
+            </table></div>
+          </details>
+          <details><summary>统计口径</summary>
+            <p class="muted">按北京时间统计。新增按现存账号注册日计算。活跃为当天载入网页的已登录账号数，浏览量含访客。自 ${esc(data.start)} 起记录，首日仅含上线后数据。“—”表示当日尚未开始统计。</p>
+          </details>
+        </div>
+      </section>
       <section class="panel shortcuts">
         <h2>常用入口</h2>
         <div>${shortcuts.map(([key,title,info])=>
           `<button class="jump" data-jump="${key}">${icon(views[key][1])}${title}<small>${info}</small>${arrow}</button>`).join('')}
         </div>
       </section>`;
-    let days=7, series='joined';
+    const chart=root.querySelector('.chart'), point=root.querySelector('#point');
+    const prev=root.querySelector('[data-step="-1"]'), next=root.querySelector('[data-step="1"]');
+    let days=7, series='joined', selected=0;
+    function inspect(index,focus=false) {
+      const button=chart.children[index];
+      if (!button) return;
+      selected=index;
+      for (const day of chart.children) {
+        day.tabIndex=day===button?0:-1;
+        day.setAttribute('aria-pressed',String(day===button));
+      }
+      prev.disabled=index===0;
+      next.disabled=index===chart.children.length-1;
+      point.innerHTML=`<span>${esc(button.dataset.day)}</span> ${esc(button.dataset.label)} <strong>${esc(button.dataset.value)}</strong>`;
+      if (focus) button.focus({preventScroll:true});
+    }
+    prev.onclick=()=>inspect(selected-1);
+    next.onclick=()=>inspect(selected+1);
+    chart.onkeydown=e=>{
+      const positions={ArrowLeft:selected-1,ArrowRight:selected+1,Home:0,End:chart.children.length-1};
+      if (!Object.hasOwn(positions,e.key)) return;
+      e.preventDefault();
+      inspect(positions[e.key],true);
+    };
     function draw() {
       const range=data.days.slice(-days);
       const peak=Math.max(1,...range.map(d=>d[series]||0));
-      const chart=root.querySelector('.chart');
-      const point=root.querySelector('#point');
       for(const b of root.querySelectorAll('[data-days],[data-series],[data-metric]:not([data-metric=users])'))
         b.setAttribute('aria-pressed',String(b.dataset.days===String(days) || (b.dataset.series || b.dataset.metric)===series));
       const title=root.querySelector('[data-series="'+series+'"]').textContent;
       chart.classList.toggle('long',days===30);
+      chart.classList.toggle('large-values',peak>=1000);
       chart.replaceChildren();
-      range.forEach(d=>{
+      range.forEach((d,index)=>{
         const b=document.createElement('button');
         const value=d[series];
-        b.title=d.day+'　'+title+'　'+(value===null?'尚未统计':num(value));
-        b.setAttribute('aria-label',b.title);
-        b.innerHTML=`<i data-value="${num(value)}" style="--bar:${value===null?0:Math.max(2,value/peak*135)}px"></i><span>${d.day.slice(5).replace('-','/')}</span>`;
-        b.onfocus=b.onmouseenter=b.onclick=()=>{point.textContent=b.title;};
+        b.dataset.day=d.day;
+        b.dataset.label=title;
+        b.dataset.value=value==null?'未统计':num(value);
+        b.setAttribute('aria-label',d.day+' '+title+' '+b.dataset.value);
+        b.className=value==null?'missing':value===0?'zero':'';
+        b.innerHTML=`<i data-value="${num(value)}" style="--bar:${value?value/peak*100:0}%"></i><span>${esc(d.day.slice(5).replace('-','/'))}</span>`;
+        b.onclick=b.onfocus=()=>inspect(index);
+        b.onpointerenter=e=>{if (e.pointerType==='mouse' && !chart.contains(document.activeElement)) inspect(index);};
         chart.append(b);
       });
-      point.textContent=chart.lastElementChild.title;
-      root.querySelector('tbody').innerHTML=range.reverse().map(d=>`<tr><td>${d.day}</td><td>${num(d.joined)}</td><td>${num(d.active)}</td><td>${num(d.views)}</td></tr>`).join('');
+      inspect(range.length-1);
+      root.querySelector('tbody').innerHTML=range.reverse().map(d=>`<tr><th scope="row">${esc(d.day)}</th><td>${num(d.joined)}</td><td>${num(d.active)}</td><td>${num(d.views)}</td></tr>`).join('');
     }
     root.onclick=e=>{
       const b=e.target.closest('button');
