@@ -71,16 +71,26 @@ header{padding:32px 0 26px}
 .head-tools button,#menu{color:var(--muted);background:none;align-items:center;justify-content:center;gap:7px;padding:9px 12px;border-color:transparent;border-radius:var(--wf-radius-sm)}
 .head-tools button{display:flex}
 .head-tools button:hover:not(:disabled),#menu[aria-expanded=true]{color:var(--accent);background:var(--soft);border-color:transparent}
-.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;border-block:1px solid var(--line);padding:18px 0}
-.metrics button{text-align:left;background:transparent;border:none;border-radius:0;padding:6px 16px;border-left:1px solid var(--line);display:grid;gap:10px}
-.metrics button:first-child{padding-left:4px;border:0}
-.metrics strong,.big-number{font:500 clamp(32px,3.4vw,52px)/1.1 Georgia,serif;font-variant-numeric:lining-nums tabular-nums}
-.metrics span{font-size:14px;color:var(--muted)}
-.metrics button:hover span{color:inherit}
-.dashboard{gap:26px}
-.dashboard-layout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(245px,1fr);gap:20px}
-.jump{display:flex;align-items:center;justify-content:space-between;gap:12px;border:0;background:none;border-radius:0;padding:14px 0;border-top:1px solid var(--line);text-align:left}
-.jump b{font-weight:500;color:var(--accent);font-size:16px}
+.dashboard{grid-template-columns:minmax(0,1.95fr) minmax(274px,1fr);grid-template-areas:"metrics metrics" "chart triage" "chart quick";gap:16px 20px;grid-template-rows:auto auto 1fr}
+.metrics{grid-area:metrics;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:4px}
+.metrics button{text-align:left;display:grid;justify-items:start;gap:7px;padding:16px clamp(16px,1.7vw,28px);border:1px solid var(--line)}
+.metrics button[aria-pressed=true]{background:var(--surface);border-color:var(--wf-primary-line);box-shadow:inset 0 3px var(--accent)}
+.metrics strong{font:500 clamp(29px,2.8vw,42px)/1.12 Georgia,serif;font-variant-numeric:lining-nums tabular-nums}
+.metrics span{display:flex;align-items:center;gap:7px;font-weight:500}
+.metrics small,.jump small{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.metrics svg{width:16px;height:16px}
+.analytics{grid-area:chart}
+.triage{grid-area:triage;display:flex;align-items:center;gap:10px;padding:18px 20px;background:var(--rail);border:1px solid var(--line)}
+.triage strong,.jump small{margin-left:auto}
+.triage.pending,.triage:hover:not(:disabled){color:var(--wf-on-primary);background:var(--wf-primary);border-color:var(--wf-primary)}
+.triage.pending:hover:not(:disabled){background:var(--wf-primary-hover)}
+.triage strong{font-size:15px}
+.shortcuts{grid-area:quick;gap:12px;align-self:start}
+.jump{display:flex;width:100%;align-items:center;gap:10px;border:0;background:none;border-radius:0;padding:15px 0;border-top:1px solid var(--line);text-align:left}
+.jump svg{color:var(--muted);width:17px}
+.jump:hover:not(:disabled){background:transparent;border-color:var(--line)}
+.jump:hover :is(svg,small){color:inherit}
+.jump:last-child{padding-bottom:4px}
 .split-choices{gap:4px}
 .split-choices button{border-color:transparent;background:transparent;color:var(--muted);padding:6px 9px}
 .chart {display:flex;gap:clamp(2px,.75vw,14px);align-items:stretch;position:relative;height:188px;isolation:isolate}
@@ -103,7 +113,10 @@ dialog::backdrop{background:color-mix(in srgb,var(--ink) 40%,transparent)}
 #toast {position:fixed;z-index:50;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 20px;width:max-content;max-width:92vw;border-radius:var(--wf-radius-md);box-shadow:var(--wf-shadow-md)}
 @media(max-width:1010px){
   #desk{grid-template-columns:188px minmax(0,1fr)} aside{padding-inline:15px}
-  .dashboard-layout{grid-template-columns:minmax(0,1fr)}
+  .dashboard{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;grid-template-areas:"triage" "metrics" "chart" "quick"}
+  .metrics{gap:8px;margin:0}
+  .metrics button{padding:14px}
+  .triage{padding:14px 18px}
 }
 @media(max-width:760px){
   #desk{display:block}
@@ -129,9 +142,7 @@ dialog::backdrop{background:color-mix(in srgb,var(--ink) 40%,transparent)}
   .head-tools button span{display:none}
   .title{gap:12px}
   main{padding:0 16px 70px}
-  .metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 0}
-  .metrics button:nth-child(odd){border:none;padding-left:4px}
-  .panel{padding:16px}.dashboard{gap:18px}h2{font-size:20px}
+  .panel{padding:16px}.dashboard{gap:12px}h2{font-size:20px}
   input,textarea,select{font-size:16px}
   .chart{gap:3px}
   .chart.long{margin-inline:5px}
@@ -139,4 +150,10 @@ dialog::backdrop{background:color-mix(in srgb,var(--ink) 40%,transparent)}
   #nav a,button{min-height:40px}
 }
 .split-choices button[aria-pressed=true]{color:var(--accent);background:var(--soft);border-color:var(--wf-primary-line)}
+@media(max-width:580px){
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .metrics button{gap:4px;padding:12px 14px}
+  .triage{gap:7px;padding:13px 12px}
+  .triage strong{font-size:14px}
+}
 @media(max-width:480px){#today{display:none}form[role=search]:has(select) input{flex-basis:100%}form[role=search] select{flex:1}}

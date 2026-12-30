@@ -21,8 +21,10 @@
     notices:['公告与群发','M4 9h5l11-5v16L9 15H4z M9 9v6 M5 15l2 6h3l-2-6'],
     audit:['操作记录','M3 12a9 9 0 1 0 2-6L3 9 M3 4v5h5 M12 7v5l4 2'],
   };
+  const icon=path=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+  const arrow=icon('M5 12h14m-6-6 6 6-6 6');
   const nav = el('nav');
-  nav.innerHTML = Object.entries(views).map(([key,[title,path]]) => `<a href="#${key}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>${title}</a>`).join('');
+  nav.innerHTML = Object.entries(views).map(([key,[title,path]]) => `<a href="#${key}">${icon(path)}${title}</a>`).join('');
   let session, generation=0, verifyTicket=0, timeout, activeView, params;
   const desk=el('desk'), gate=el('gate'), dialog=el('ask');
   function toast(text) {
@@ -178,14 +180,28 @@
 
   async function overview(root) {
     const data=await api('/admin/dashboard');
-    const today=data.days.at(-1);
+    const today=data.days.at(-1), previous=data.days.at(-2);
+    const metrics=[['累计账号','users'],['今日新增','joined'],['今日活跃','active'],['今日浏览','views']];
+    const shortcuts=[
+      ['projects','接力作品',`${num(data.projects)} 部 · ${num(data.lines)} 段`],
+      ['comments','评论审核',''],
+      ['featured','编辑精选',''],
+      ['notices','全站公告',data.banner?'展示中':'未发布'],
+      ['users','管理员',num(data.admins)+' 人'],
+    ];
     root.classList.add('dashboard');
-    root.innerHTML=`<div class="metrics">
-      ${[['累计账号',data.users,'users'],['今日新增',today.joined,'joined'],['今日活跃',today.active,'active'],['今日浏览',today.views,'views']].map(([title,n,key])=>
-        `<button data-metric="${key}"><span>${title}</span><strong>${num(n)}</strong></button>`).join('')}
+    root.innerHTML=`<button class="triage ${data.pending?'pending':''}" data-jump="support">
+        ${icon(data.pending?views.support[1]:'M4 12l5 5L20 6')}
+        <span>反馈与申诉</span><strong>${data.pending?num(data.pending)+' 项待处理':'暂无待处理'}</strong>${arrow}
+      </button>
+      <div class="metrics" aria-label="账号与访问统计">
+        ${metrics.map(([title,key])=>`<button data-metric="${key}">
+          <span>${title}${key==='users'?arrow:''}</span>
+          <strong>${num(key==='users'?data.users:today[key])}</strong>
+          <small>${key==='users'?'查看账号':previous?.[key]==null?'暂无昨日数据':'昨日 '+num(previous[key])}</small>
+        </button>`).join('')}
       </div>
-      <div class="dashboard-layout">
-        <section class="panel">
+      <section class="panel analytics">
           <div class="between"><h2>访问与增长</h2><div class="row split-choices">
             <button data-days="7">近 7 天</button><button data-days="30">近 30 天</button></div></div>
           <div class="row split-choices"><button data-series="joined">新增账号</button><button data-series="active">活跃账号</button><button data-series="views">浏览量</button></div>
@@ -194,23 +210,20 @@
           <details><summary>查看每日明细</summary><div class="table-scroll"><table>
             <thead><tr><th>日期</th><th>新增</th><th>活跃</th><th>浏览</th></tr></thead><tbody></tbody></table></div></details>
         </section>
-        <section class="panel"><h2>站务</h2>
-          <p class="muted">待处理的反馈与申诉</p><strong class="big-number">${num(data.pending)}</strong>
-          <button class="primary" data-jump="support">进入处理列表 →</button>
-          <div class="stack">
-            ${[['projects','接力作品',data.projects+' 部'],['comments','检查评论',''],['featured','编辑精选',''],['notices','全站公告',data.banner?'展示中':''],['users','管理员',data.admins+' 人']].map(([key,title,n])=>
-              `<button class="jump" data-jump="${key}">${title}<b>${n}　→</b></button>`).join('')}
-          </div>
-        </section>
-      </div>`;
+      <section class="panel shortcuts">
+        <h2>常用入口</h2>
+        <div>${shortcuts.map(([key,title,info])=>
+          `<button class="jump" data-jump="${key}">${icon(views[key][1])}${title}<small>${info}</small>${arrow}</button>`).join('')}
+        </div>
+      </section>`;
     let days=7, series='joined';
     function draw() {
       const range=data.days.slice(-days);
       const peak=Math.max(1,...range.map(d=>d[series]||0));
       const chart=root.querySelector('.chart');
       const point=root.querySelector('#point');
-      for(const b of root.querySelectorAll('[data-days],[data-series]'))
-        b.setAttribute('aria-pressed',String(b.dataset.days===String(days) || b.dataset.series===series));
+      for(const b of root.querySelectorAll('[data-days],[data-series],[data-metric]:not([data-metric=users])'))
+        b.setAttribute('aria-pressed',String(b.dataset.days===String(days) || (b.dataset.series || b.dataset.metric)===series));
       const title=root.querySelector('[data-series="'+series+'"]').textContent;
       chart.classList.toggle('long',days===30);
       chart.replaceChildren();

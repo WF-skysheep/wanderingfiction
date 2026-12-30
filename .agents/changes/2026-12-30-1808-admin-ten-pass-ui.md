@@ -19,11 +19,12 @@ files_changed:
 ## 2. 核心改动定位 (Where & What)
 
 1. **收拢页头与分区导航**　`admin.html`、`admin.css` 和 `admin.js` 的 #drawer、showMenu、go 将标题和工具放在同一行，桌面分组导航常驻，移动版提供遮罩、Esc 收起及选中后标题焦点。
+2. **把待办与关键数据放到首屏**　`overview()`、.metrics、.triage 和 .shortcuts 将待处理反馈置于手机首位，桌面靠右，指标对照昨日并联动图表。常用入口包括接力作品与段数、评论、精选、公告状态和管理员筛选。
 
 ## 3. 契约与联动影响 (Contracts & Side Effects)
 
 - 仅调整管理中心前端，保留账号菜单及大厅入口。沿用现有角色鉴权、API、数据表、审计和站点主题设置，无新存储键。
-- admin.html 引用 admin.css?v=2、admin-library.css?v=1、admin-library.js?v=1、admin.js?v=2。线上缓存按完整查询串区分。
+- admin.html 引用 admin.css?v=3、admin-library.css?v=1、admin-library.js?v=1、admin.js?v=3。线上缓存按完整查询串区分。
 - 已核对 aliyun-backend/site-knowledge.js 的 CORE_GUIDE。管理中心入口和管理权限没有变化，沿用原引导。
 
 ## 4. 验证与发布状态 (Verification & Deploy)
@@ -31,9 +32,10 @@ files_changed:
 本机隔离预览使用模拟作品、账号与统计数据，以下均为开发环境的浏览器检查。
 
 1. 1360、780、375、320 像素宽度下检查导航和列表，验证 Esc、点按遮罩、切换焦点及普通账号和游客拦截。
+2. 320 至 1360 像素下测试有待办、无待办、昨日缺数，点击指标、待处理和管理员均到达对应状态。
 
 
-基线 8db72af。当前 1/10 轮已验证，代码随记录提交到 GitHub main，状态为 committed-local，尚未部署阿里云。
+基线 8db72af。当前 2/10 轮已验证，代码随记录提交到 GitHub main，状态为 committed-local，尚未部署阿里云。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
