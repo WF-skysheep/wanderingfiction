@@ -41,6 +41,7 @@ public final class WfTestRunner extends AndroidJUnitRunner {
     static final class Fixture {
         volatile String id = "writer";
         volatile boolean admin;
+        final AdminFixture center = new AdminFixture();
         volatile boolean bound;
         final AtomicInteger practice = new AtomicInteger();
         final AtomicInteger projects = new AtomicInteger();
@@ -74,10 +75,22 @@ public final class WfTestRunner extends AndroidJUnitRunner {
             boolean required = !server.admin && !server.bound;
             try {
                 JSONObject body = request.size() == 0 ? new JSONObject() : new JSONObject(request.toString("UTF-8"));
+                if (path.startsWith("/photos/")) return getRequestProperty("Cookie") == null ? 404 : 400;
+                if (path.startsWith("/admin/") || path.startsWith("/public/stories")
+                    || path.startsWith("/projects/story/collaboration") || path.startsWith("/continuations/")) {
+                    if (!signedIn || !server.admin) return 403;
+                    if ("DELETE".equals(method) && (request.size() == 0
+                        || !String.valueOf(getRequestProperty("Content-Type")).startsWith("application/json"))) return 415;
+                    if ("GET".equals(method)) server.adminReads.incrementAndGet();
+                    response = server.center.reply(path, method, url.getQuery(), body);
+                    return server.center.stale && !"GET".equals(method) ? 409 : 200;
+                }
                 switch (path) {
                     case "/auth/me":
                         response = signedIn ? ScreenTools.json("loggedIn", true, "user", server.user(),
-                            "emailBindRequired", required) : ScreenTools.json("loggedIn", false);
+                            "emailBindRequired", required, "canManageRoles", server.admin && server.center.canManageRoles,
+                            "ban", server.center.banned ? ScreenTools.json("reason", "test") : JSONObject.NULL)
+                            : ScreenTools.json("loggedIn", false);
                         break;
                     case "/auth/login":
                         if (!server.id.equals(body.optString("username")) || !"fixture".equals(body.optString("password"))) return 401;
@@ -107,10 +120,6 @@ public final class WfTestRunner extends AndroidJUnitRunner {
                             response = ScreenTools.json("code", "EMAIL_BIND_REQUIRED");
                             return 403;
                         }
-                        break;
-                    case "/admin/users":
-                        if (!signedIn || !server.admin) return 403;
-                        server.adminReads.incrementAndGet();
                         break;
                     case "/practice/prompts/today":
                         if (!signedIn || required) return 403;

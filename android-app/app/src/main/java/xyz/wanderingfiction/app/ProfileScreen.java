@@ -86,6 +86,14 @@ public final class ProfileScreen implements AppScreen {
             emailText.setPadding(0, Ui.dp(activity, 8), 0, 0);
             account.addView(emailText);
         }
+        if (activity.isAdmin()) {
+            account.addView(Ui.space(activity, 14));
+            Button admin = Ui.button(activity, "管理中心", true);
+            admin.setOnClickListener(view -> activity.navigate(new NovelAdminScreen(activity)));
+            account.addView(admin, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 46)
+            ));
+        }
         page.addView(account);
 
         addInkPanel(page);

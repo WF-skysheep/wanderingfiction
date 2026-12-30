@@ -21,6 +21,12 @@ public interface AppScreen {
     default void onVisible() {
     }
 
+    default void onHidden() {
+    }
+
+    default void onForeground() {
+    }
+
     default boolean handleBack() {
         return false;
     }

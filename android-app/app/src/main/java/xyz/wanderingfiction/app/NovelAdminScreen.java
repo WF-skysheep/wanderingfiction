@@ -1,332 +1,289 @@
 package xyz.wanderingfiction.app;
 
 import android.app.AlertDialog;
+import android.graphics.drawable.InsetDrawable;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+
+/** One authenticated surface for all moderation tools. History holds navigation, never server rows. */
 public final class NovelAdminScreen implements AppScreen {
-    private final MainActivity activity;
+    enum Section {
+        HOME("运营概览"), USERS("账号管理"), SUPPORT("反馈与申诉"), PROJECTS("作品与团队"),
+        COMMENTS("评论审核"), PICKS("编辑精选"), NOTICES("公告与群发"), AUDIT("操作记录"),
+        LINES("已发布正文"), TEAM("创作团队"), THREAD("反馈详情"), FEATURE("精选设置");
+
+        final String label;
+        Section(String label) { this.label = label; }
+    }
+
+    static final class Route {
+        final Section section;
+        final String id;
+        final String title;
+        String query = "";
+        String filter = "";
+        String anchor = "";
+        String expanded = "";
+        int page;
+        int scroll;
+
+        Route(Section section) { this(section, "", ""); }
+
+        Route(Section section, String id, String title) {
+            this.section = section;
+            this.id = id;
+            this.title = title;
+        }
+
+        void reset(int next) {
+            page = Math.max(0, next);
+            scroll = 0;
+            anchor = "";
+            expanded = "";
+        }
+    }
+
+    final MainActivity activity;
+    final String owner;
+    boolean canManageRoles;
+    private final ArrayDeque<Route> back = new ArrayDeque<>();
+    private final ArrayList<AlertDialog> dialogs = new ArrayList<>();
+    private Route route = new Route(Section.HOME);
     private FrameLayout host;
-    private JSONArray users = new JSONArray();
-    private JSONArray projects = new JSONArray();
-    private JSONArray logs = new JSONArray();
-    private int pending = 3;
+    private ScrollView scroll;
+    private AdminPage page;
+    private boolean hidden;
+    private int check;
 
     public NovelAdminScreen(MainActivity activity) {
         this.activity = activity;
+        owner = activity.session().id;
     }
 
-    @Override
-    public String title() {
-        return "小说管理";
-    }
+    @Override public String title() { return "管理中心"; }
+    @Override public String navSection() { return NAV_PROFILE; }
+    @Override public String assistantPath() { return "/admin.html"; }
 
-    @Override
-    public String navSection() {
-        return AppScreen.NAV_FEATURES;
-    }
-
-    @Override
-    public String assistantPath() {
-        return "/wf.html#admin";
-    }
-
-    @Override
-    public View createView() {
+    @Override public View createView() {
         host = new FrameLayout(activity);
-        host.addView(Ui.loading(activity));
-        loadAll();
+        verify();
         return host;
     }
 
-    private void loadAll() {
-        pending = 3;
-        load("/admin/users", "users");
-        load("/admin/projects", "projects");
-        load("/admin/audit-logs", "logs");
+    private boolean active() {
+        return !hidden && !activity.isFinishing() && !activity.isDestroyed()
+            && activity.currentScreenForAssistant() == this
+            && activity.isAdmin() && activity.session().ownsWorkspace(owner);
     }
 
-    private void load(String path, String key) {
-        activity.api().get(path, new ApiClient.JsonCallback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                JSONArray value = ScreenTools.array(data, key);
-                if ("users".equals(key)) users = value;
-                else if ("projects".equals(key)) projects = value;
-                else logs = value;
-                done();
+    boolean current(AdminPage candidate) { return page == candidate && active(); }
+
+    AlertDialog.Builder dialog(String title) {
+        int style = Ui.isLightTheme() ? android.R.style.Theme_Material_Light_Dialog_Alert
+            : android.R.style.Theme_Material_Dialog_Alert;
+        TextView header = Ui.heading(activity, title, 19);
+        int inset = Ui.dp(activity, 20);
+        header.setPadding(inset, inset, inset, Ui.dp(activity, 12));
+        return new AlertDialog.Builder(activity, style).setCustomTitle(header);
+    }
+
+    void show(AlertDialog dialog) {
+        if (!active()) return;
+        AlertDialog previous = dialogs.isEmpty() ? null : dialogs.get(dialogs.size() - 1);
+        if (previous != null) previous.hide();
+        dialogs.add(dialog);
+        dialog.setOnDismissListener(event -> {
+            dialogs.remove(dialog);
+            if (active() && previous != null && dialogs.contains(previous)) previous.show();
+        });
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new InsetDrawable(
+                Ui.background(Ui.SURFACE, Ui.BORDER_STRONG, 10, activity), Ui.dp(activity, 12)));
+        }
+        Button yes = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (yes != null) yes.setTextColor(Ui.PRIMARY_INK);
+        Button no = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if (no != null) no.setTextColor(Ui.TEXT);
+    }
+
+    private void clear() {
+        page = null;
+        scroll = null;
+        for (AlertDialog dialog : new ArrayList<>(dialogs)) dialog.dismiss();
+        dialogs.clear();
+        if (host != null) host.removeAllViews();
+    }
+
+    @Override public void onHidden() {
+        if (scroll != null) route.scroll = scroll.getScrollY();
+        hidden = true;
+        check++;
+        clear();
+    }
+
+    @Override public void onForeground() {
+        if (hidden) verify();
+    }
+
+    private void verify() {
+        hidden = false;
+        clear();
+        int ticket = ++check;
+        if (!active()) {
+            host.addView(Ui.empty(activity, "没有管理权限", "请使用管理员账号登录。"));
+            return;
+        }
+        host.addView(Ui.loading(activity));
+        activity.api().get("/auth/me", new ApiClient.JsonCallback() {
+            @Override public void onSuccess(JSONObject data) {
+                if (ticket != check || !active()) return;
+                AccountSession fresh = AccountSession.fromMe(data);
+                if (!fresh.isAdmin() || !fresh.id.equals(owner)) {
+                    deny();
+                    return;
+                }
+                canManageRoles = data.optBoolean("canManageRoles", false);
+                render();
             }
 
-            @Override
-            public void onError(String message, int status) {
-                Ui.toast(activity, message);
-                done();
+            @Override public void onError(String message, int status) {
+                if (ticket != check || !active()) return;
+                if (status == 401 || status == 403) {
+                    deny();
+                    return;
+                }
+                host.removeAllViews();
+                LinearLayout box = Ui.page(activity, 24, 24);
+                box.addView(Ui.empty(activity, "无法核对管理权限", message));
+                Button retry = Ui.button(activity, "重新验证", true);
+                retry.setOnClickListener(v -> verify());
+                box.addView(retry);
+                host.addView(box);
             }
         });
     }
 
-    private void done() {
-        pending--;
-        if (pending <= 0) render();
+    void deny() {
+        check++;
+        clear();
+        Ui.toast(activity, "管理权限已变化，请重新核对账号");
+        activity.showRoot(new ProfileScreen(activity));
+        activity.refreshSession(null);
+    }
+
+    private void menu() {
+        ArrayList<Section> sections = new ArrayList<>();
+        ArrayList<String> labels = new ArrayList<>();
+        for (Section item : Section.values()) {
+            if (item == Section.LINES) break;
+            sections.add(item);
+            labels.add(item.label);
+        }
+        show(dialog("切换栏目")
+            .setItems(labels.toArray(new String[0]), (d, i) -> jump(sections.get(i)))
+            .setNegativeButton("取消", null).create());
+    }
+
+    void jump(Section section) {
+        back.clear();
+        if (section != Section.HOME) back.push(new Route(Section.HOME));
+        route = new Route(section);
+        render();
+    }
+
+    void open(Route next) {
+        if (scroll != null) route.scroll = scroll.getScrollY();
+        back.push(route);
+        route = next;
+        render();
+    }
+
+    boolean from(Section section) {
+        return !back.isEmpty() && back.peek().section == section;
+    }
+
+    void returnTo(Section section) {
+        while (!back.isEmpty() && !from(section)) back.pop();
+        if (!handleBack()) jump(section);
+    }
+
+    @Override public boolean handleBack() {
+        if (page == null || back.isEmpty() || !active()) return false;
+        route = back.pop();
+        render();
+        return true;
+    }
+
+    void reload() {
+        if (scroll != null) route.scroll = scroll.getScrollY();
+        render();
     }
 
     private void render() {
-        host.removeAllViews();
-        LinearLayout page = Ui.page(activity, 14, 30);
-
-        page.addView(Ui.sectionTitle(activity, "用户"));
-        for (int i = 0; i < users.length(); i++) {
-            JSONObject user = users.optJSONObject(i);
-            if (user == null) continue;
-            LinearLayout panel = Ui.panel(activity);
-            TextView name = Ui.heading(activity, user.optString("username"), 16);
-            panel.addView(name);
-            panel.addView(Ui.text(
-                activity,
-                user.optString("role") + " · " + user.optInt("project_count") + " 个项目 · " + ScreenTools.shortDate(user.optString("created_at")),
-                12,
-                Ui.MUTED
-            ));
-            LinearLayout actions = Ui.row(activity);
-            actions.setPadding(0, Ui.dp(activity, 10), 0, 0);
-            Button message = Ui.button(activity, "发消息", false);
-            message.setOnClickListener(view -> messageUser(user));
-            actions.addView(message);
-            if (!"admin".equals(user.optString("role"))) {
-                Button delete = Ui.dangerButton(activity, "删除用户");
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 42)
-                );
-                params.leftMargin = Ui.dp(activity, 8);
-                actions.addView(delete, params);
-                delete.setOnClickListener(view -> Ui.confirm(
-                    activity,
-                    "删除用户",
-                    "该账号及其关联数据会永久删除。",
-                    "删除",
-                    () -> request("DELETE", "/admin/users/" + user.optString("id"), null)
-                ));
-            }
-            panel.addView(actions);
-            page.addView(panel);
-            page.addView(Ui.space(activity, 8));
-        }
-
-        page.addView(Ui.sectionTitle(activity, "项目"));
-        for (int i = 0; i < projects.length(); i++) {
-            JSONObject project = projects.optJSONObject(i);
-            if (project == null) continue;
-            LinearLayout panel = Ui.panel(activity);
-            panel.addView(Ui.heading(activity, project.optString("name"), 16));
-            panel.addView(Ui.text(
-                activity,
-                project.optString("creator_name", "已删除用户") + " · "
-                    + ("completed".equals(project.optString("status")) ? "已完成" : "进行中")
-                    + (ScreenTools.string(project, "writer_name").isEmpty() ? "" : " · " + ScreenTools.string(project, "writer_name") + " 持有续写权"),
-                12,
-                Ui.MUTED
-            ));
-            JSONObject activeBoost = project.optJSONObject("activeBoost");
-            String boostCooldownUntil = ScreenTools.string(project, "boostCooldownUntil");
-            if (activeBoost != null) {
-                String boosterName = activeBoost.optString("boosterName", "").trim();
-                if (boosterName.isEmpty()) boosterName = "书友";
-                String expiresAt = ScreenTools.shortDate(activeBoost.optString("expiresAt"));
-                LinearLayout boostRow = Ui.row(activity);
-                boostRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
-                boostRow.addView(Ui.badge(activity, "限时置顶中", Ui.PRIMARY_INK, Ui.PRIMARY_SOFT));
-                TextView boostText = Ui.text(
-                    activity,
-                    "由 " + boosterName + " 助力" + (expiresAt.isEmpty() ? "" : " · 至 " + expiresAt),
-                    12,
-                    Ui.TEXT
-                );
-                LinearLayout.LayoutParams boostTextParams = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1
-                );
-                boostTextParams.leftMargin = Ui.dp(activity, 8);
-                boostRow.addView(boostText, boostTextParams);
-                panel.addView(boostRow);
-
-                LinearLayout revokeRow = Ui.row(activity);
-                revokeRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
-                Button revoke = Ui.dangerButton(activity, "撤回限时置顶");
-                final String boostProjectId = project.optString("id");
-                final String boostProjectName = project.optString("name", "");
-                final String boosterLabel = boosterName;
-                revoke.setOnClickListener(view -> Ui.confirm(
-                    activity,
-                    "撤回限时置顶",
-                    "将立即撤回《" + boostProjectName + "》当前生效的限时置顶（由 "
-                        + boosterLabel + " 助力）。",
-                    "撤回",
-                    () -> revokeBoost(boostProjectId)
-                ));
-                revokeRow.addView(revoke);
-                panel.addView(revokeRow);
-            } else if (!boostCooldownUntil.isEmpty()) {
-                TextView cooldown = Ui.text(
-                    activity,
-                    "上次限时置顶刚结束，冷却至 " + ScreenTools.shortDate(boostCooldownUntil) + "，暂不可再次置顶",
-                    12,
-                    Ui.MUTED
-                );
-                cooldown.setPadding(0, Ui.dp(activity, 8), 0, 0);
-                panel.addView(cooldown);
-            }
-
-            LinearLayout first = Ui.row(activity);
-            first.setPadding(0, Ui.dp(activity, 10), 0, 0);
-            boolean complete = "completed".equals(project.optString("status"));
-            Button state = Ui.button(activity, complete ? "重新开放" : "标记完成", false);
-            state.setOnClickListener(view -> request(
-                "POST",
-                "/admin/projects/" + project.optString("id") + (complete ? "/reopen" : "/complete"),
-                new JSONObject()
-            ));
-            first.addView(state);
-            Button pin = Ui.button(activity, project.optInt("is_pinned") == 1 ? "取消置顶" : "置顶", false);
-            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 42)
-            );
-            actionParams.leftMargin = Ui.dp(activity, 7);
-            first.addView(pin, actionParams);
-            pin.setOnClickListener(view -> request(
-                "POST",
-                "/admin/projects/" + project.optString("id") + (
-                    project.optInt("is_pinned") == 1 ? "/unpin" : "/pin"
-                ),
-                new JSONObject()
-            ));
-            panel.addView(first);
-
-            LinearLayout second = Ui.row(activity);
-            second.setPadding(0, Ui.dp(activity, 8), 0, 0);
-            if (!ScreenTools.string(project, "current_writer_id").isEmpty()) {
-                Button release = Ui.button(activity, "释放续写权", false);
-                release.setOnClickListener(view -> request(
-                    "POST",
-                    "/admin/projects/" + project.optString("id") + "/release-writer",
-                    new JSONObject()
-                ));
-                second.addView(release);
-            }
-            Button delete = Ui.dangerButton(activity, "删除");
-            LinearLayout.LayoutParams deleteParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 42)
-            );
-            deleteParams.leftMargin = second.getChildCount() > 0 ? Ui.dp(activity, 7) : 0;
-            second.addView(delete, deleteParams);
-            delete.setOnClickListener(view -> Ui.confirm(
-                activity, "删除项目", "项目和全部段落都会永久删除。", "删除",
-                () -> request("DELETE", "/admin/projects/" + project.optString("id"), null)
-            ));
-            panel.addView(second);
-            page.addView(panel);
-            page.addView(Ui.space(activity, 8));
-        }
-
-        page.addView(Ui.sectionTitle(activity, "最近管理记录"));
-        LinearLayout audit = Ui.panel(activity);
-        int count = Math.min(50, logs.length());
-        if (count == 0) {
-            audit.addView(Ui.text(activity, "暂无记录", 14, Ui.MUTED));
-        }
-        for (int i = 0; i < count; i++) {
-            JSONObject log = logs.optJSONObject(i);
-            if (log == null) continue;
-            audit.addView(Ui.heading(activity, log.optString("action"), 13));
-            audit.addView(Ui.text(
-                activity,
-                log.optString("target_type") + " · " + ScreenTools.shortDate(log.optString("created_at")),
-                11,
-                Ui.MUTED
-            ));
-            if (i < count - 1) {
-                audit.addView(Ui.space(activity, 10));
-                audit.addView(Ui.divider(activity));
-                audit.addView(Ui.space(activity, 10));
-            }
-        }
-        page.addView(audit);
-        host.addView(Ui.scroll(activity, page));
+        if (!active()) return;
+        clear();
+        LinearLayout root = Ui.column(activity);
+        LinearLayout bar = Ui.page(activity, 8, 8);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        Button menu = Ui.button(activity, "栏目 ▾", false);
+        menu.setOnClickListener(v -> menu());
+        bar.addView(menu);
+        TextView title = Ui.heading(activity, route.section.label, 17);
+        title.setGravity(Gravity.CENTER);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button refresh = Ui.button(activity, "刷新", false);
+        refresh.setOnClickListener(v -> {
+            if (scroll != null) route.scroll = scroll.getScrollY();
+            verify();
+        });
+        bar.addView(refresh);
+        root.addView(bar);
+        root.addView(Ui.divider(activity));
+        LinearLayout body = Ui.page(activity, 12, 28);
+        scroll = Ui.scroll(activity, body);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        host.addView(root);
+        page = switch (route.section) {
+            case HOME, NOTICES, AUDIT -> new AdminOperations(this, route, body);
+            case USERS, SUPPORT, THREAD -> new AdminAccounts(this, route, body);
+            case PROJECTS, TEAM -> new AdminProjects(this, route, body);
+            case COMMENTS, LINES -> new AdminContent(this, route, body);
+            case PICKS, FEATURE -> new AdminEditorial(this, route, body);
+        };
+        page.load();
     }
 
-    private void messageUser(JSONObject user) {
-        EditText input = Ui.input(activity, "输入管理员消息", true);
-        LinearLayout holder = Ui.column(activity);
-        holder.setPadding(Ui.dp(activity, 20), 0, Ui.dp(activity, 20), 0);
-        holder.addView(input);
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-            .setTitle("发送给 " + user.optString("username"))
-            .setView(holder)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("发送", null)
-            .create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            String content = input.getText().toString().trim();
-            if (content.isEmpty()) return;
-            activity.api().post(
-                "/admin/messages",
-                ScreenTools.json("toUserId", user.optString("id"), "content", content),
-                new ApiClient.JsonCallback() {
-                    @Override
-                    public void onSuccess(JSONObject data) {
-                        dialog.dismiss();
-                        Ui.toast(activity, "消息已发送");
-                    }
-
-                    @Override
-                    public void onError(String message, int status) {
-                        Ui.toast(activity, message);
-                    }
-                }
-            );
-        }));
-        dialog.show();
-    }
-
-    private void revokeBoost(String projectId) {
-        activity.api().adminRevokeProjectBoost(projectId, new ApiClient.JsonCallback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                Ui.toast(activity, "已撤回限时置顶");
-                host.removeAllViews();
-                host.addView(Ui.loading(activity));
-                loadAll();
+    void moveTo(View target) {
+        ScrollView container = scroll;
+        container.post(() -> {
+            if (container != scroll) return;
+            int y = route.scroll;
+            if (target != null && target.isAttachedToWindow()) {
+                int[] position = new int[2];
+                int[] origin = new int[2];
+                target.getLocationInWindow(position);
+                container.getLocationInWindow(origin);
+                y = container.getScrollY() + position[1] - origin[1] - Ui.dp(activity, 8);
             }
-
-            @Override
-            public void onError(String message, int status) {
-                Ui.toast(activity, message);
-            }
+            container.scrollTo(0, Math.max(0, y));
         });
     }
 
-    private void request(String method, String path, JSONObject body) {
-        ApiClient.JsonCallback callback = new ApiClient.JsonCallback() {
-            @Override
-            public void onSuccess(JSONObject data) {
-                Ui.toast(activity, "操作已完成");
-                host.removeAllViews();
-                host.addView(Ui.loading(activity));
-                loadAll();
-            }
-
-            @Override
-            public void onError(String message, int status) {
-                Ui.toast(activity, message);
-            }
-        };
-        if ("DELETE".equals(method)) activity.api().delete(path, callback);
-        else activity.api().post(path, body == null ? new JSONObject() : body, callback);
+    void goTo(int number) {
+        route.reset(number);
+        render();
     }
 }

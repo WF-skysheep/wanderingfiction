@@ -188,6 +188,13 @@ public final class NovelScreen implements AppScreen {
         primaryActions.addView(create, new LinearLayout.LayoutParams(
             0, Ui.dp(activity, 44), 1
         ));
+        if (activity.isAdmin()) {
+            Button admin = Ui.button(activity, "管理中心", false);
+            LinearLayout.LayoutParams adminParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1);
+            adminParams.leftMargin = Ui.dp(activity, 8);
+            primaryActions.addView(admin, adminParams);
+            admin.setOnClickListener(view -> activity.navigate(new NovelAdminScreen(activity)));
+        }
         actions.addView(primaryActions);
 
         LinearLayout accountActions = Ui.row(activity);
@@ -210,13 +217,6 @@ public final class NovelScreen implements AppScreen {
         msgParams.leftMargin = Ui.dp(activity, 8);
         accountActions.addView(messages, msgParams);
         messages.setOnClickListener(view -> activity.showRoot(new ProfileScreen(activity)));
-        if (activity.isAdmin()) {
-            Button admin = Ui.button(activity, "管理", false);
-            LinearLayout.LayoutParams adminParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1);
-            adminParams.leftMargin = Ui.dp(activity, 8);
-            accountActions.addView(admin, adminParams);
-            admin.setOnClickListener(view -> activity.navigate(new NovelAdminScreen(activity)));
-        }
         page.addView(actions);
 
         if (awardsSummary != null) {

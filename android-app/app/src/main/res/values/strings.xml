@@ -17,4 +17,8 @@
     <string name="opening_conflict">你已有未发布的开篇草稿，确认覆盖后再转入。</string>
     <string name="opening_conflict_titled">你已有未发布的开篇草稿《%1$s》，确认覆盖后再转入。</string>
     <string name="continuation_word_count">%1$d / %2$d 字（不含空白）</string>
+    <string name="admin_cover_current">当前配图 · %1$s</string>
+    <string name="admin_cover_pending">待保存 · %1$s</string>
+    <string name="admin_notice_count">标题 %1$d / 60　正文 %2$d / 1200</string>
+    <string name="admin_conflict">%1$s\n数据已变化，请刷新后核对。</string>
 </resources>

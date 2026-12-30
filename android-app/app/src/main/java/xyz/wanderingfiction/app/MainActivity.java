@@ -418,6 +418,7 @@ public final class MainActivity extends Activity {
         if (changed) {
             afterBinding = null;
             history.clear();
+            if (currentScreen != null) currentScreen.onHidden();
             currentScreen = new HomeScreen(this);
             AssistantDialog.clearHistory();
             resetAppearanceForGuest();
@@ -753,6 +754,7 @@ public final class MainActivity extends Activity {
     }
 
     private void display(AppScreen screen) {
+        if (currentScreen != null) currentScreen.onHidden();
         currentScreen = screen;
         if (isEmailBindRequired()) {
             showMandatoryBindGate();
@@ -880,8 +882,15 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        if (currentScreen != null) currentScreen.onHidden();
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (currentScreen != null) currentScreen.onForeground();
         if (updateManager != null) updateManager.onResume();
     }
 

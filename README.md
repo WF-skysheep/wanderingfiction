@@ -47,7 +47,7 @@ WF 以流浪小说为核心，给每个人留下用自己的方式理解和使�
 - `site-ui.css` / `site-writing.css`：全站共享界面规格、移动端触控尺寸与写作页样式
 - `site-assistant.js` / `site-assistant.css`：全站统一的 AI 使用助手
 - `site-notices.js`：站内未读通知提示弹窗
-- `android-app/`：正式站点的原生 Android 客户端工程（流浪小说、人生进度条、接力广场、普通用户强制绑定邮箱（管理员免绑）、账号与历史世界书只读归档）
+- `android-app/`：正式站点的原生 Android 客户端工程（流浪小说、人生进度条、接力广场、普通用户强制绑定邮箱（管理员免绑）、管理中心、账号与历史世界书只读归档）
 - `aliyun-backend/`：Express + SQLite API 服务（`wf-app.js` 领域服务 + `routes/` 模块化路由）
 - `aliyun-backend/deploy/`：PM2 与 Nginx 部署模板
 - `.agents/`：Agent 协作规则、变更交接索引与必用技能（`agent-change-log`）
@@ -157,13 +157,17 @@ npm run test:all
 
 Android 应用名为“流浪地”，应用 ID 为 `xyz.wanderingfiction.app`。默认采用与网站一致的暗夜活字（墨玉与朱砂）深色风格，并支持暗夜活字 / 日间纸色 / 青玉宣纸 / 古籍羊皮 / 松烟墨绿 / 靛蓝夜航共 6 套主题皮肤随账号跨设备同步。主要功能为流浪小说、练笔工坊与人生进度条（今日清单 / 目标 / 复盘 / 生命商店）三大入口，并同步墨滴权益商城（限定主题皮肤 / 限定练笔称号 / 作者名片装扮 / 作品限时置顶）、墨滴流水、AI 五维批改与改稿复评、一键转开篇、双称号并列与段落文房赠礼、接力广场（等你接力 / 全站新鲜接力流 / 追更与动态 / 写作勋章墙）、项目大厅搜索筛选与最近阅读、长篇十段分组导航、段落目录与本机阅读进度、通知未读分页与精准定位、草稿/商店冲突保护、普通用户强制绑定邮箱（管理员免绑）、主流邮箱唯一认证、账号找回与历史世界书只读归档，数据与网页端实时同步。正式版本以下载清单为准。
 
+Android 1.1.32 起，管理员在「我的」或小说大厅可打开原生管理中心。运营概览、账号管理、反馈与申诉、作品与团队、评论审核、编辑精选、公告与群发和操作记录沿用网页端权限与数据。修订已发布的接力正文会保留原署名、修订历史和理由。详见 [Android 使用与发布说明](android-app/README.md)。
+
 应用启动时最多每 6 小时自动读取一次 `downloads/android-release.json` 检查更新，并展示版本号、发布日期和更新说明；“我的”页面也可手动检查。每次发布必须同步更新 `android-app/version.properties` 和 `android-app/release-notes.json`，再运行构建与发布脚本。
 
 正式签名文件仅保存在本机 `android-app/signing/`，不会提交到版本库。后续版本必须继续使用同一签名，才能覆盖安装。
 
 最新版安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-latest.apk`
 
-[V1.1.31 安装包](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.31.apk)
+[V1.1.32 安装包](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.32.apk)
+
+[V1.1.31 历史版本](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.31.apk)
 
 V1.1.30 历史版本：`https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.30.apk`
 

@@ -204,10 +204,6 @@ public final class ApiClient {
         );
     }
 
-    public void adminRevokeProjectBoost(String projectId, JsonCallback callback) {
-        post("/admin/projects/" + ScreenTools.encode(projectId) + "/boost/revoke", new JSONObject(), callback);
-    }
-
     public void sendContinuationGift(
         String continuationId,
         String giftKey,
@@ -236,8 +232,9 @@ public final class ApiClient {
             HttpURLConnection connection = null;
             try {
                 connection = open(method, path, cookie);
-                if (body != null) {
-                    byte[] encoded = body.toString().getBytes(StandardCharsets.UTF_8);
+                // Android can attach a form content type to an empty DELETE. The API accepts JSON writes.
+                if (body != null || "DELETE".equals(method)) {
+                    byte[] encoded = (body == null ? "{}" : body.toString()).getBytes(StandardCharsets.UTF_8);
                     connection.setDoOutput(true);
                     connection.setFixedLengthStreamingMode(encoded.length);
                     connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");

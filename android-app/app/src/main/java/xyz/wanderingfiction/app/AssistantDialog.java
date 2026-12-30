@@ -57,7 +57,10 @@ public final class AssistantDialog {
         root.addView(scroll, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1
         ));
-        addBubble(activity, messages, "你好，我可以说明流浪地的功能，也能带你完成具体操作。", false);
+        String welcome = activity.isAdmin() && activity.currentScreenForAssistant() instanceof NovelAdminScreen
+            ? "管理中心可从「我的」或小说大厅打开。点「栏目」切换功能，点「作品与团队」管理已发布的接力正文。请勿在聊天中填写密码、验证码或申诉人的个人信息。"
+            : "你好，我可以说明流浪地的功能，也能带你完成具体操作。";
+        addBubble(activity, messages, welcome, false);
 
         String accountKey = activity.user() == null
             ? "guest"
