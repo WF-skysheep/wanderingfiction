@@ -166,7 +166,20 @@ header{padding:32px 0 26px}
   .admin-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .account-row .badge{padding:2px 5px}
 }
-.excerpt{max-height:230px;overflow:auto;padding-right:5px}
+.passage-meta .row{gap:8px}
+.excerpt{font:16px/1.85 var(--serif);white-space:pre-wrap;overflow-wrap:anywhere}
+.excerpt.short{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.passage-actions button.danger{margin-left:auto;border-color:transparent;background:none}
+.passage-actions .expand-text{color:var(--accent);background:none;border-color:transparent;padding-inline:0}
+.record.located{border:1px solid var(--wf-primary-line);border-left:4px solid var(--accent);background:color-mix(in srgb,var(--soft) 42%,var(--surface));padding:18px;border-radius:var(--wf-radius-sm)}
+.record.located:focus{outline:none}
+.action-form textarea[name=content]{line-height:1.8;background:var(--wf-field)}
+@container(max-width:470px){
+  .passage-meta{align-items:flex-start;gap:5px}
+  .record.located{padding:12px}
+  .passage-actions .expand-text{flex:1 1 100%;text-align:left}
+  .passage-actions button.small{padding-inline:6px}
+}
 .table-scroll{overflow:auto;max-height:330px}
 table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px;text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
 th,td{border-bottom:1px solid var(--line);padding:9px clamp(4px,1.5cqi,12px)}

@@ -47,6 +47,7 @@
   }
   function lock(message,login=false) {
     session=null;
+    params=null;
     generation++;
     if (dialog.open) dialog.close('cancel');
     showMenu(false);
@@ -321,24 +322,40 @@
         <div class="tools" hidden></div>
       </div>`;
   }
-  function textCard(r,comment) {
-    return `<div class="between"><div class="row"><strong>${esc(r.authorName)}</strong>
-      <span class="muted">${esc(date(r.createdAt))}</span></div>
-      <span class="muted">${comment?'《'+esc(r.projectName)+'》':''}第 ${r.seq} 段</span></div>
-      <pre class="excerpt">${esc(r.content)}</pre>
-      <div class="row">${comment?
-        `<button class="small" data-action="open">查看作品正文</button><button class="danger small" data-action="remove">移除评论</button>`:
-        `<button class="small" data-action="revise">修订正文</button><button class="danger small" data-action="drop">删除段落</button>
-         <span class="muted">${r.revisionCount} 次修订</span>`}</div>`;
+  function textCard(r,comment,last,filtered) {
+    const kind=r.source==='review'?'段评':r.parentId?'回复':'评论';
+    const long=r.content.length>180 || r.content.split('\n').length>4;
+    return `<div class="between passage-meta">
+        <div class="row">${comment?badge(kind):badge('第 '+r.seq+' 段')}<strong>${esc(r.authorName)}</strong>
+          <span class="muted">${esc(date(r.createdAt))}</span></div>
+        <span class="muted">${comment?'《'+esc(r.projectName)+'》第 '+r.seq+' 段':r.revisionCount?'已修订 '+num(r.revisionCount)+' 次':'原始版本'}</span>
+      </div>
+      <pre class="excerpt ${long?'short':''}">${esc(r.content)}</pre>
+      <div class="row passage-actions">
+        ${long?'<button class="small expand-text" aria-expanded="false">展开全文</button>':''}
+        ${comment?
+          `<button class="small" data-action="open">查看作品正文</button><button class="danger small" data-action="remove">移除评论</button>`:
+          `${filtered?'<button class="small" data-action="context">查看上下文</button>':''}<button class="small" data-action="revise">修订正文</button>
+           ${last && r.seq>1?'<button class="danger small" data-action="drop">删除段落</button>':''}`}
+      </div>`;
+  }
+
+  function revisionPreview(original,content) {
+    const before=Array.from(original), after=Array.from(content.trim());
+    let start=0;
+    while (start<before.length && before[start]===after[start]) start++;
+    const excerpt=chars=>(start>24?'…':'')+chars.slice(Math.max(0,start-24),start+90).join('')+(chars.length>start+90?'…':'');
+    return `首处修改对照\n原文　${excerpt(before)}\n修订　${excerpt(after)}`;
   }
 
   async function records(root,view,options,current) {
     const users=view==='users',lines=view==='content';
     const hint=users?'搜索用户名':lines?'搜索段号、作者或正文':'搜索评论、用户名或书名';
     const path=users?'/admin/users':lines?'/admin/projects/'+url(options.id)+'/lines':'/admin/comments';
-    let page=0, query='', ticket=0;
+    let page=0, query=options.query || '', ticket=0;
     root.innerHTML=`<div class="panel">
-      ${lines?`<div class="between"><h2>《${esc(options.title)}》</h2><div class="row"><button id="projectList">返回作品</button><button id="filterComments">本书评论</button></div></div>`:''}
+      ${lines?`<div class="between"><h2>《${esc(options.title)}》</h2><div class="row">${options.origin?'<button id="returnComments">返回评论列表</button>':''}<button id="projectList">返回作品</button><button id="filterComments">本书评论</button></div></div>
+        <p class="muted">修订保留署名和历史记录。仅可删除未被续写的末段，开篇不可单独删除。</p>`:''}
       ${view==='comments' && options.id?`<div class="between">《${esc(options.title)}》<button id="allComments">全部评论</button></div>`:''}
       <form role="search" class="row record-search"><input type="search" aria-label="${hint}" placeholder="${hint}" maxlength="80">${users?'<select aria-label="账号范围"><option value="all">全部账号</option><option value="admin">管理员</option><option value="ban">封禁中</option><option value="mute">禁言中</option></select>':''}<button class="primary">搜索</button></form>
       <div class="list"></div><div class="row pages"></div>
@@ -346,12 +363,14 @@
     const list=root.querySelector('.list'), pages=root.querySelector('.pages');
     if (lines) {
       root.querySelector('#projectList').onclick=()=>go('projects');
-      root.querySelector('#filterComments').onclick=()=>go('comments',options);
+      root.querySelector('#filterComments').onclick=()=>go('comments',{id:options.id,title:options.title});
+      if (options.origin) root.querySelector('#returnComments').onclick=()=>go('comments',options.origin);
     }
     if (root.querySelector('#allComments')) root.querySelector('#allComments').onclick=()=>go('comments');
     const search=root.querySelector('form');
     const scope=search.querySelector('select');
     const input=search.querySelector('input');
+    input.value=query;
     if (scope) {
       scope.value=options.scope || 'all';
       scope.onchange=()=>search.requestSubmit();
@@ -362,7 +381,7 @@
       load(0);
     };
     input.oninput=()=>{if (!input.value && query) search.requestSubmit();};
-    async function load(next) {
+    async function load(next,target) {
       const check=++ticket;
       const args=new URLSearchParams({limit:users?13:12,offset:next*12,q:query});
       if (scope) args.set('scope',scope.value);
@@ -376,20 +395,46 @@
       } catch(error) {
         if (!current() || check!==ticket) return;
         list.innerHTML=`<div class="empty"><p role="alert">${esc(error.message)}</p><button class="small">重试</button></div>`;
-        list.querySelector('button').onclick=()=>load(next);
+        list.querySelector('button').onclick=()=>load(next,target);
         return;
       } finally {
         if (check===ticket) list.removeAttribute('aria-busy');
       }
       if (!current() || check!==ticket) return;
       const rows=users?result.users:lines?result.lines:result.comments;
+      // Published sequences start at 1. Check the immutable ID in case a tail was replaced.
+      const hit=target?rows.findIndex(row=>row.id===target.id && row.source===target.source):-1;
+      if (lines && target && hit<0) {
+        list.innerHTML='<div class="empty"><p role="alert">对应的段落已变动，请重新核对。</p><button class="small">查看当前正文</button></div>';
+        list.querySelector('button').onclick=()=>load(0);
+        return;
+      }
       if (!rows.length && next>0) return load(next-1);
       page=next;
+      options.page=page;
+      options.query=query;
+      options.target=target;
+      if (scope) options.scope=scope.value;
       const more=users ? rows.length>12 : result.hasMore;
-      list.innerHTML=rows.slice(0,12).map((row,i)=>`<article class="record" data-i="${i}">
-        ${users?accountCard(row,i):textCard(row,!lines)+'<div class="tools" hidden></div>'}</article>`).join('') ||
+      list.innerHTML=rows.slice(0,12).map((row,i)=>`<article class="record ${i===hit?'located':''}" data-i="${i}">
+        ${users?accountCard(row,i):textCard(row,!lines,!more && !query && i===rows.length-1,!!query)+'<div class="tools" hidden></div>'}</article>`).join('') ||
         `<div class="empty"><p role="status">${query?'没有与“'+esc(query)+'”匹配的记录':users?'该范围内暂无账号':lines?'这部作品暂无已发布段落':'暂无评论'}</p>
          ${query || (scope && scope.value!=='all')?'<button type="button" class="reset-list">清除筛选</button>':''}</div>`;
+      if (hit>=0) {
+        const record=list.querySelector('.located');
+        record.tabIndex=-1;
+        const marker=lines ? (target.context?'定位段落':'评论所在段落') : '原评论';
+        record.querySelector('.passage-meta .row').insertAdjacentHTML('afterbegin',badge(marker));
+        if (lines && options.origin) {
+          const back=document.createElement('button');
+          back.className='small';
+          back.textContent='返回原评论';
+          back.onclick=()=>go('comments',options.origin);
+          record.querySelector('.passage-actions').append(back);
+        }
+        record.focus({preventScroll:true});
+        record.scrollIntoView({block:'center'});
+      }
       const reset=list.querySelector('.reset-list');
       if (reset) reset.onclick=()=>{
         input.value='';
@@ -403,6 +448,15 @@
         if (current()) search.scrollIntoView({block:'center'});
       }));
       list.onclick=e=>{
+        const expand=e.target.closest('.expand-text');
+        if (expand) {
+          const excerpt=expand.closest('article').querySelector('.excerpt');
+          const collapsed=excerpt.classList.toggle('short');
+          expand.setAttribute('aria-expanded',String(!collapsed));
+          expand.textContent=collapsed?'展开全文':'收起全文';
+          if (collapsed) excerpt.scrollIntoView({block:'nearest'});
+          return;
+        }
         const manage=e.target.closest('.manage');
         if (manage) {
           const panel=manage.closest('article').querySelector('.account-tools');
@@ -418,7 +472,14 @@
         if (!action) return;
         const article=action.closest('article'), row=rows[Number(article.dataset.i)];
         const key=action.dataset.action;
-        if (key==='open') return go('content',{id:row.projectId,title:row.projectName});
+        if (key==='context') {
+          input.value=query='';
+          return load(Math.floor((row.seq-1)/12),{id:row.id,context:true});
+        }
+        if (key==='open') return go('content',{
+          id:row.projectId,title:row.projectName,page:Math.floor((row.seq-1)/12),
+          target:{id:row.continuationId},origin:{...options,target:{id:row.id,source:row.source}},
+        });
         const tools=article.querySelector('.tools');
         if (tools.querySelector(':disabled')) return;
         tools.hidden=false;
@@ -432,13 +493,13 @@
           delete:`<label>永久删除该账号及关联的私人数据，输入用户名「${esc(row.username)}」确认<input name="check" autocomplete="off" required></label>`,
           drop:'<p class="danger">将同时永久删除本段的评论和修订历史。</p>',
           revise:`<label>正文<textarea name="content" rows="10" maxlength="24000" required>${esc(row.content)}</textarea></label>
-            <p class="muted">保留原署名和版本历史。处理理由对站内读者可见，修改会使原公开授权失效。</p>`,
+            <p class="muted">保留原署名和版本历史。修改会使原公开授权失效。</p>`,
         };
         const settings=role ? '<label>验证你的管理员密码<input type="password" name="password" autocomplete="current-password" required></label><p class="muted">对方需要重新登录。站内任命的管理员不能任免其他账号。</p>'
           :['ban','mute'].includes(key)?`<label>生效时长<select name="hours"><option value="1">1 小时</option><option value="24" selected>24 小时</option><option value="72">3 天</option><option value="168">7 天</option><option value="720">30 天</option><option value="">永久</option></select></label>
             <p class="muted">释放正在占用的续写权，保留草稿和申诉渠道。${key==='mute'?'仍可阅读和私人写作。':'暂停账号的站内业务。'}</p>`:fields[key]||'';
         tools.innerHTML=`<form class="action-form stack"><h3>${labels[key]} · ${esc(target)}</h3>${settings}
-          ${reason?`<label>处理理由（对方可见）<textarea name="reason" maxlength="${users?300:500}" required></textarea></label>`:''}
+          ${reason?`<label>处理理由（${key==='revise'?'站内读者可见':'对方可见'}）<textarea name="reason" maxlength="${users?300:500}" required></textarea></label>`:''}
           <div class="row"><button type="submit" class="primary">继续</button><button type="button">取消</button></div></form>`;
         const form=tools.querySelector('form');
         if (key==='ink') form.elements.delta.oninput=()=>{
@@ -484,7 +545,8 @@
             } else if (key==='revise') {
               endpoint=path+'/'+url(row.id)+'/revise';
               body={content:data.content,reason:data.reason,baseRevisionCount:row.revisionCount};
-              detail+=' 将产生新版本，原公开授权失效。';
+              if (data.content.trim()===row.content) throw Error('正文尚未修改');
+              detail+=' 将产生新版本，原公开授权失效。\n\n'+revisionPreview(row.content,data.content);
             } else {
               endpoint='/continuations/'+url(row.id);method='DELETE';
               detail+=' 的正文、评论及修订历史都会删除，无法撤销。\n'+row.content;
@@ -501,9 +563,8 @@
         };
       };
     }
-    await load(0);
+    await load(options.page || 0,options.target);
   }
-
 
   async function notices(root) {
     const data=await api('/admin/broadcasts');
