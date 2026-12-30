@@ -1,3 +1,4 @@
+const { accountInfo } = require('./admin-accounts');
 const { v5: uuidv5 } = require('uuid');
 const {
   validRelayNote,
@@ -168,7 +169,7 @@ function registerWritingAdminRoutes(app, ctx) {
   function deleteProjectHandler(req, res, { adminMode = false } = {}) {
     const deleteTx = db.transaction(() => {
       const project = db
-        .prepare('SELECT id, creator_id, worldbook_id, lock_version FROM projects WHERE id = ?')
+        .prepare('SELECT id, name, creator_id, worldbook_id, lock_version FROM projects WHERE id = ?')
         .get(req.params.id);
       if (!project) return { ok: false, code: 404, error: '项目不存在' };
 
@@ -187,7 +188,7 @@ function registerWritingAdminRoutes(app, ctx) {
         syncWorldbookLegacyLinkedProject(project.worldbook_id);
       }
       if (isAdminAction) {
-        writeAudit(req.user.id, 'force_delete_project', 'project', project.id, {});
+        writeAudit(req.user.id, 'force_delete_project', 'project', project.id, { title: project.name });
       }
       return { ok: true, project, isAdminAction };
     });
@@ -445,17 +446,22 @@ function registerWritingAdminRoutes(app, ctx) {
   app.get('/wf/api/admin/users', requireAdmin, (req, res) => {
     const page = parsePagination(req, res);
     if (!page) return;
+    const scope = req.query.scope ?? 'all';
+    if (!['all','admin','ban','mute'].includes(scope)) return fail(res,400,'请选择账号范围');
     const users = db
       .prepare(
         `SELECT u.id, u.username, u.role, u.created_at,
                 (SELECT COUNT(*) FROM projects p WHERE p.creator_id = u.id) AS project_count
          FROM users u
          WHERE u.deleted_at IS NULL AND (@query = '' OR instr(lower(u.username), lower(@query)) > 0)
+           AND (@scope='all' OR (@scope='admin' AND u.role='admin')
+                OR EXISTS(SELECT 1 FROM account_restrictions r WHERE r.user_id=u.id AND r.kind=@scope
+                  AND (r.until_ms IS NULL OR r.until_ms>@now)))
          ORDER BY u.created_at DESC, u.id
          LIMIT @limit OFFSET @offset`
       )
-      .all(page);
-    res.json({ users });
+      .all({ ...page, scope, now: Date.now() });
+    res.json({ users: users.map(user => ({ ...user, ...accountInfo(db, user.id) })) });
   });
 
   app.post('/wf/api/admin/messages', requireAdmin, (req, res) => {
@@ -479,7 +485,7 @@ function registerWritingAdminRoutes(app, ctx) {
 
   app.delete('/wf/api/admin/users/:id', requireAdmin, (req, res) => {
     const tx = db.transaction(() => {
-      const user = db.prepare('SELECT id, role FROM users WHERE id = ?').get(req.params.id);
+      const user = db.prepare('SELECT id, role, username FROM users WHERE id = ?').get(req.params.id);
       if (!user) return { ok: false, code: 404, error: '用户不存在' };
       if (user.role === 'admin') return { ok: false, code: 400, error: '不能删除管理员账号' };
 
@@ -491,7 +497,7 @@ function registerWritingAdminRoutes(app, ctx) {
          WHERE current_writer_id = ?`
       ).run(nowIso(), user.id);
       db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
-      writeAudit(req.user.id, 'delete_user', 'user', user.id, {});
+      writeAudit(req.user.id, 'delete_user', 'user', user.id, { username: user.username });
       return { ok: true };
     });
     const outcome = tx.immediate();
@@ -554,11 +560,13 @@ function registerWritingAdminRoutes(app, ctx) {
     const releaseTx = db.transaction(() => {
       releaseExpiredWriterLocks(req.params.id, { force: true });
       const project = db
-        .prepare('SELECT id, name, current_writer_id FROM projects WHERE id = ?')
+        .prepare('SELECT id, name, current_writer_id, lock_version FROM projects WHERE id = ?')
         .get(req.params.id);
       if (!project) return { ok: false, code: 404, error: '项目不存在' };
       if (!project.current_writer_id) return { ok: false, code: 409, error: '当前项目没有用户持有续写权' };
 
+      const stale = changedWriter(req, project);
+      if (stale) return stale;
       const releasedUser = db
         .prepare('SELECT id, username FROM users WHERE id = ?')
         .get(project.current_writer_id);
@@ -675,7 +683,11 @@ function registerWritingAdminRoutes(app, ctx) {
   });
 
   app.get('/wf/api/admin/audit-logs', requireAdmin, (_req, res) => {
-    const logs = db.prepare('SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 200').all();
+    const logs = db.prepare(`SELECT a.*, u.username AS operator,
+        COALESCE(p.name,t.username) AS subject FROM audit_logs a
+      LEFT JOIN users u ON u.id=a.admin_id
+      LEFT JOIN users t ON a.target_type='user' AND a.target_id=t.id
+      LEFT JOIN projects p ON a.target_type='project' AND a.target_id=p.id ORDER BY a.created_at DESC, a.rowid DESC LIMIT 200`).all();
     res.json({ logs });
   });
 }

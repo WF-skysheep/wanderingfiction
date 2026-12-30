@@ -66,6 +66,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       id: line.id,
       authorId: line.author_id,
       authorName: visibleName(line),
+      ...(line.author_role === 'admin' ? { authorIsAdmin: true } : {}),
       authorAward: awardMeta
         ? { key: awardMeta.key, title: awardMeta.title, tier: awardMeta.tier }
         : null,
@@ -294,7 +295,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       allLines = db.prepare(
           `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted, c.relay_note,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
-                u.username AS author_name,
+                u.username AS author_name, u.role AS author_role,
                 CASE
                   WHEN COALESCE(cp.equipped_award_key, '') <> ''
                     AND EXISTS(
@@ -394,7 +395,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
   )
   SELECT t.continuation_id, t.total, t.rootTotal, k.id, k.parentId, k.created_at AS createdAt,
          k.replyCount, substr(coalesce(p.content, r.content), 1, 80) AS content,
-         coalesce(u.username, '已删除用户') AS authorName
+         coalesce(u.username, '已删除用户') AS authorName, u.role AS authorRole
   FROM totals t LEFT JOIN selected k ON k.continuation_id = t.continuation_id
   LEFT JOIN paragraph_comments p ON k.source = 1 AND p.rowid = k.pos
   LEFT JOIN continuation_reviews r ON k.source = 0 AND r.rowid = k.pos
@@ -434,7 +435,7 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       .prepare(
           `SELECT c.id, c.project_id, c.author_id, c.content, c.seq, c.created_at, c.ai_assisted, c.relay_note,
                 COALESCE(rv.revision_count, 0) AS revision_count, rv.revised_at,
-                u.username AS author_name,
+                u.username AS author_name, u.role AS author_role,
                 CASE
                   WHEN COALESCE(cp.equipped_award_key, '') <> ''
                     AND EXISTS(
@@ -506,6 +507,8 @@ function registerProjectsCollaborationRoutes(app, ctx) {
       line.commentCount = total;
       line.rootCommentCount = rootTotal;
       if (preview.id == null) continue;
+      if (preview.authorRole === 'admin') preview.authorIsAdmin = true;
+      delete preview.authorRole;
       preview.deleted = preview.content === '';
       if (preview.parentId == null) {
         line.commentPreview.push({ ...preview, replyCount: 0, replyPreview: [] });

@@ -1,0 +1,44 @@
+.lib [hidden] { display: none !important; }
+.lib-search { flex: 1 1 19rem; }
+.lib-search input { flex: 1 1 8rem; min-width: 0; }
+.lib [aria-pressed=true], .lib [aria-expanded=true] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.lib .lib-record { display: block; }
+.lib-heading { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.lib-heading p { margin: .35rem 0 0; }
+.lib-excerpt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-body, .lib .lib-team-box {
+  margin-top: 1rem;
+  padding: clamp(.75rem, 2vw, 1.25rem);
+  border-radius: 10px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.lib .lib-team-box { margin-top: 0; background: var(--surface); }
+.lib-body label, .lib-body select { min-width: 0; max-width: 100%; }
+.lib-body select { display: block; width: 100%; margin: .5rem 0; }
+.lib-body input[type=checkbox] { width: auto; min-height: 0; }
+.lib-body .lib-issue { align-items: end; }
+.lib-body .lib-issue input { display: block; }
+.lib-body details > :nth-child(2) { margin-top: .75rem; }
+.lib-pages { justify-content: center; padding-top: 1rem; }
+.lib-item { padding-block: .75rem; border-bottom: 1px solid var(--line); }
+.lib-item > p { margin: .45rem 0; }
+.lib-reading { max-height: 44vh; overflow: auto; }
+.lib-reading p { margin: 0 0 .6rem; }
+.lib-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; }
+.lib-prints, .lib-columns { display: grid; gap: .65rem; margin-block: .7rem; }
+.lib-prints { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.lib-prints button { display: grid; gap: .35rem; padding: .28rem; min-width: 0; }
+.lib-prints img { width: 100%; aspect-ratio: 1.6; object-fit: cover; border-radius: 5px; }
+.lib-columns { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.lib-columns > div { padding: 1rem; border-left: 2px solid var(--accent); background: var(--paper); overflow-wrap: anywhere; }
+.lib-columns p { margin: 0 0 .45rem; }
+@media (max-width: 830px) {
+  .lib-prints { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .lib-columns { grid-template-columns: 1fr; }
+  .lib-columns > div { padding: .7rem; }
+}

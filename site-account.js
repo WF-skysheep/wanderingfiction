@@ -55,6 +55,18 @@
   }
   window.addEventListener('wf-session', ({ detail }) => {
     const active = detail.loggedIn && !detail.emailBindRequired;
+    const staff = Boolean(active && detail.isAdmin);
+    button.toggleAttribute('data-staff', staff);
+    button.title = staff ? '管理员账号' : '账号';
+    button.querySelector('.tool-label').textContent = button.title;
+    menu.querySelector('.staff-link')?.remove();
+    if (staff) {
+      const admin = document.createElement('a');
+      admin.className = 'staff-link';
+      admin.href = './admin.html';
+      admin.innerHTML = '管理中心 <small>管理员</small>';
+      menu.prepend(admin);
+    }
     controls.hidden = !active;
     if (!active) toggle(false);
     const holder = active || !bindSlot ? menu : bindSlot;

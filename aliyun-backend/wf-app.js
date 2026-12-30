@@ -52,6 +52,9 @@ const { registerPublicReadingRoutes, grantReading } = require('./routes/public-r
 const { registerThingRoutes } = require('./routes/things');
 const { registerSupportRoutes } = require('./routes/support');
 const { registerProjectsCollaborationRoutes } = require('./routes/projects-collaboration');
+const { registerAdminAccounts } = require('./routes/admin-accounts');
+const { registerAdminContent } = require('./routes/admin-content');
+const { registerDashboard } = require('./routes/admin-dashboard');
 const { registerWritingAdminRoutes } = require('./routes/writing-admin');
 const {
   DEFAULT_MAX_DAILY_PRACTICE_GRADES,
@@ -2795,6 +2798,7 @@ function createApp({
     content,
     note,
     baseRevisionCount,
+    adminMode = false,
   }) => {
     const continuation = db
       .prepare(
@@ -2806,7 +2810,8 @@ function createApp({
       )
       .get(continuationId, projectId);
     if (!continuation) return { ok: false, code: 404, error: '正文段落不存在' };
-    if (continuation.author_id !== editor.id) {
+    if (adminMode && editor.role !== 'admin') return { ok: false, code: 403, error: '仅管理员可操作' };
+    if (!adminMode && continuation.author_id !== editor.id) {
       return { ok: false, code: 403, error: '只能修订自己创作的段落' };
     }
     const currentRevisionCount = Number(
@@ -2844,6 +2849,18 @@ function createApp({
     db.prepare('UPDATE continuations SET content = ?, effective_chars = ? WHERE id = ?')
       .run(content, countEffectiveChars(content), continuation.id);
     db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').run(t, projectId);
+    // The same UPDATE invalidates public-reading grants for both kinds of edit.
+    // The original author stays credited, and the editor owns the revision.
+    if (adminMode) {
+      writeAudit(editor.id, 'revise_continuation', 'continuation', continuation.id, {
+        projectId, authorId: continuation.author_id, revisionId, reason: note,
+      });
+      if (continuation.author_id && continuation.author_id !== editor.id) {
+        notifyUser(continuation.author_id, editor.id,
+          `管理员修订了你在《${continuation.project_name}》第 ${continuation.seq} 段的正文。理由为「${note}」。如需公开全文，请重新核对授权。`,
+          { kind: 'revision', title: '管理员修订了你的正文', projectId, action: 'revisions', targetId: continuation.id });
+      }
+    }
     return {
       ok: true,
       revisionId,
@@ -2976,6 +2993,9 @@ function createApp({
     getPracticeOverview: (userId) => getPracticeOverview(db, userId),
   };
 
+  registerAdminAccounts(app, routeContext);
+  registerAdminContent(app, routeContext);
+  registerDashboard(app, routeContext);
   registerAuthAssistantRoutes(app, routeContext);
   registerCommunityRoutes(app, routeContext);
   registerWorldbookRoutes(app, routeContext);

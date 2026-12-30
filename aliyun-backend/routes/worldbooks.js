@@ -1,4 +1,5 @@
 const { v4: uuidv4, v5: uuidv5 } = require('uuid');
+const { blockedBeforePublish } = require('./admin-accounts');
 const {
   MAX_PROJECT_NAME_LENGTH,
   validRelayNote,
@@ -151,6 +152,7 @@ function registerWorldbookRoutes(app, ctx) {
     if (checkMaxEffectiveLength(res, trimmedOpening, MAX_CONTINUATION_LENGTH, '开头内容')) return;
 
     const projectId = requestId ? receiptId(req.user.id, requestId) : uuidv4();
+    if (openingMode === 'ai' && blockedBeforePublish(db, req.user.id, res)) return;
     const t = nowIso();
 
     const tx = db.transaction(() => {

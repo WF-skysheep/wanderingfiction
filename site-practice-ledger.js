@@ -2,6 +2,7 @@
   'use strict';
 
   const LEDGER_KIND_LABELS = {
+    admin_adjust: '管理员调整',
     practice_reward: '练笔奖励',
     perk_purchase: '解锁权益',
     project_boost: '作品置顶',

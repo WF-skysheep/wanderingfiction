@@ -1294,8 +1294,41 @@ async function exercise(today, admin) {
   check(calls('admin/messages') === 1, '重复提交只发送一次');
   q('#closeAdminPanel').click();
   check(!visible('#adminPanel') && doc().activeElement === q('#btnAdmin'), '收起管理台并恢复焦点');
+  check(visible('#adminCenter') && q('.staff-link')?.href.endsWith('/admin.html'), '管理员入口同时在作品大厅和账号菜单');
+  q('#adminCenter').click();
+  await until(() => visible('#stage .chart button'), '管理中心直接显示运营统计');
+  check(doc().querySelectorAll('#nav a').length === 8 && doc().documentElement.scrollWidth <= 320,
+    '窄屏管理中心显示八个分区，内容不溢出');
+  q('[data-days="30"]').click();
+  check(doc().querySelectorAll('.chart button').length === 30, '运营概览切换到近 30 天');
+  for (const [section,ready] of Object.entries({
+    users:'[data-action="mute"]', projects:'.lib-toggle', comments:'.list',
+    featured:'.lib-list', support:'.lib-list', notices:'input[name="banner"]', audit:'article',
+  })) {
+    q('#menu').click();
+    q('#nav a[href="#'+section+'"]').click();
+    await until(() => visible('#stage '+ready), '管理中心打开 '+section);
+    check(doc().documentElement.scrollWidth <= 320, '管理中心窄屏 '+section);
+    if (section==='users') {
+      q('select').value='admin';
+      q('select').dispatchEvent(new Event('change'));
+      await until(()=>!q('[data-action="mute"]') && !!q('.record'), '只筛选管理员账号');
+      check(!q('[data-action="delete"]'), '不能删除管理员');
+    }
+    if (section==='notices') {
+      q('[name="title"]').value='本地预览';
+      q('textarea').value='仅预览，不发送';
+      q('#stage form').requestSubmit();
+      await until(()=>visible('#ask[open]'), '发布通知需确认范围');
+      q('#ask [value=cancel]').click();
+      await tick();
+      check(calls('admin/broadcasts')===1, '取消预览没有提交公告');
+    }
+  }
   await post('auth/logout', {});
   await post('auth/login', account);
+  q('#reload').click();
+  await until(()=>visible('#gate a') && !q('#stage article'), '切换到普通账号时清空后台');
   const noticeOwner = (await (await fetch('/wf/api/auth/me')).json()).user.id;
   localStorage.setItem('wf_notice_mode:' + noticeOwner, 'popup');
   await load('wf.html', '.entry-notices[open] .entry-notices-list strong');
@@ -2214,10 +2247,11 @@ async function main() {
     app.get('/local.js', (_, res) => res.type('js').send('window.WF_API_BASE = location.origin;'));
     // The only test injection sets the API origin. The guest hall, legacy routes,
     // masthead, study and home all use the shipped HTML and navigation scripts.
-    for (const name of ['index', 'home', 'study', 'shelf', 'help', 'wf', 'practice', 'life', 'worldbook']) {
+    for (const name of ['admin', 'index', 'home', 'study', 'shelf', 'help', 'wf', 'practice', 'life', 'worldbook']) {
       const html = fs.readFileSync(path.join(root, name + '.html'), 'utf8');
       const routes = name === 'shelf' ? ['/shelf.html', '/1', '/1/', '/reader-fixture'] : '/' + name + '.html';
-      app.get(routes, (_, res) => res.type('html').send(html.replace('<head>', '<head><script src="/local.js"></script>')));
+      app.get(routes, (_, res) => res.type('html').send(html.replace('<head>', name === 'admin'
+        ? '<head><meta name="wf-local" content="preview">' : '<head><script src="/local.js"></script>')));
     }
     let failWorkspace = false;
     app.post('/fail-workspace-once', (_, res) => { failWorkspace = true; res.sendStatus(204); });
@@ -2227,7 +2261,7 @@ async function main() {
       failWorkspace = false;
       res.sendStatus(503);
     });
-    app.get(/^\/(?:site-[a-z-]+|comma-(?:shell|daily|novel)|edition|journey|home|hub|help|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
+    app.get(/^\/(?:admin(?:-library)?|site-[a-z-]+|comma-(?:shell|daily|novel)|edition|journey|home|hub|help|wf|practice|life|worldbook|scroll-hint)\.(?:css|js)$|^\/school-of-athens-(?:(?:bg|home)(?:-mobile)?\.jpg|bg-(?:1366|mobile)\.webp)$/, (req, res) => res.sendFile(root + req.path));
     let finish;
     const done = new Promise(resolve => { finish = resolve; });
     app.post('/result', express.json(), (req, res) => { res.sendStatus(200); finish(req.body); });

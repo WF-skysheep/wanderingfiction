@@ -21,9 +21,10 @@
   <link rel="stylesheet" href="./site-motion.css?v=20261228-main1">
   <link rel="stylesheet" href="./comma-shell.css?v=7">
   <link rel="stylesheet" href="./comma-novel.css?v=11">
-  <script src="./site-config.js?v=comma2"></script>
+  <link rel="stylesheet" href="./site-operations.css?v=1">
+  <script src="./site-config.js?v=comma3"></script>
   <script defer src="./site-assistant.js?v=reply3"></script>
-  <script defer src="./site-account.js?v=3"></script>
+  <script defer src="./site-account.js?v=4"></script>
   <script defer src="./site-notice-targets.js?v=1"></script>
   <script defer src="./site-notices.js?v=entry19"></script>
   <link rel="stylesheet" href="./site-focus.css?v=1">
@@ -63,7 +64,8 @@
           <button type="button" id="showRegister" aria-controls="registerPanel" aria-pressed="false">注册</button>
         </div>
         <div id="accountActions" class="btn-row hidden">
-          <button class="soft hidden" id="btnAdmin" type="button" aria-controls="adminPanel" aria-expanded="false">管理员台</button>
+          <a id="adminCenter" href="./admin.html" hidden>管理中心</a>
+          <button class="soft hidden" id="btnAdmin" type="button" aria-controls="adminPanel" aria-expanded="false">快捷管理</button>
           <button class="ghost" id="btnLogout" type="button">退出登录</button>
         </div>
       </div>
@@ -595,7 +597,7 @@
   </dialog>
   <div class="toast" id="toast" role="status"></div>
 
-  <script defer src="./wf.js?v=98"></script>
+  <script defer src="./wf.js?v=99"></script>
   <script defer src="./comma-shell.js?v=15"></script>
   <script defer src="./site-focus.js?v=2"></script>
 </body>

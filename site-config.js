@@ -201,7 +201,7 @@
   const accountEvent = 'wf_account_change_v1';
   let account = null;
   let access = null;
-  const accessFor = me => me.loggedIn ? [me.user.role, Boolean(me.emailBindRequired)].join('/') : 'guest';
+  const accessFor = me => me.loggedIn ? [me.user.role, Boolean(me.emailBindRequired), Boolean(me.ban), Boolean(me.mute)].join('/') : 'guest';
   function setAccount(me) {
     const next = me.loggedIn ? me.user.id : 'guest';
     access = accessFor(me);
@@ -246,10 +246,51 @@
     delete root.dataset.sessionState;
     session = { loggedIn: Boolean(loggedIn), emailBindRequired: Boolean(emailBindRequired) };
     adoptSessionTheme(preferences, session.loggedIn && !session.emailBindRequired);
+    showLimit(me);
     window.dispatchEvent(new CustomEvent('wf-session', {
-      detail: { loggedIn, emailBindRequired, unreadCount, inkBalance, preferences: preferences || null },
+      detail: { loggedIn, emailBindRequired, isAdmin: loggedIn && me.user?.role === 'admin', unreadCount, inkBalance, preferences: preferences || null },
     }));
   }
+
+  function showLimit(me) {
+    document.getElementById('accountLimit')?.remove();
+    const rule = me.ban || me.mute;
+    if (!rule || !me.loggedIn || me.emailBindRequired) return;
+    const node = document.createElement('div');
+    node.id = 'accountLimit';
+    node.role = 'status';
+    const until = rule.until ? '至 ' + new Date(rule.until).toLocaleString('zh-CN') : '长期';
+    node.textContent = (me.ban ? '账号已封禁' : '账号已禁言') + '（' + until + '）。' + rule.reason;
+    const appeal = document.createElement('a');
+    appeal.href = './help.html';
+    appeal.textContent = '反馈与申诉';
+    node.append(appeal);
+    document.body.prepend(node);
+  }
+
+  // One count per document, including guests. Send no page path or reading data.
+  document.addEventListener('DOMContentLoaded', async () => {
+    if (window.self !== window.top || document.body.dataset.wfPage === 'admin' || !/^https?:$/.test(location.protocol)) return;
+    try {
+      const result = await fetch(getApiBases()[0] + '/wf/api/site/visit', {
+        method: 'POST', credentials: 'include', referrerPolicy: 'no-referrer',
+        headers: { 'Content-Type': 'application/json' }, body: '{"pageView":true}',
+      });
+      if (!result.ok) return;
+      const { banner } = await result.json();
+      if (!banner || safeStorageGet('wf_notice_closed') === banner.id) return;
+      const note = document.createElement('div');
+      note.id = 'siteBanner';
+      note.innerHTML = '<details><summary></summary><p></p></details><button type="button" aria-label="关闭这则公告">关闭</button>';
+      note.querySelector('summary').textContent = '公告 · ' + banner.title;
+      note.querySelector('p').textContent = banner.body;
+      note.querySelector('button').onclick = () => {
+        try { localStorage.setItem('wf_notice_closed',banner.id); } catch {}
+        note.remove();
+      };
+      document.body.prepend(note);
+    } catch { /* Reading and writing remain available during a notice outage. */ }
+  });
 
   function sessionUnavailable(retry, message = '暂时无法确认登录状态') {
     const status = document.getElementById('whoami');

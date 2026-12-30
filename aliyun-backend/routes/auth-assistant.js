@@ -1,4 +1,5 @@
 const bcrypt = require('bcryptjs');
+const { sessionPermissions } = require('./admin-accounts');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const { getSiteKnowledge, resolveKnownPage } = require('../site-knowledge');
@@ -424,7 +425,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     const rawEmail = String(req.body?.email || '').trim();
     const emailCode = String(req.body?.emailCode || '').trim();
     const strictEmail = resolvedRequireRegisterEmail === true || Boolean(rawEmail) || Boolean(emailCode);
-    // 公开注册接口永远只授予普通用户权限；管理员提权须通过本机运维脚本 promote-admin.js 执行。
+    // 注册只授予普通用户权限。管理员任命走独立的受保护流程。
     const role = 'user';
 
     if (!strictEmail) {
@@ -524,6 +525,11 @@ function registerAuthAssistantRoutes(app, ctx) {
     if (!user || !passwordMatched) {
       return fail(res, 401, '用户名或密码错误');
     }
+    // Do not revive an old identity if the account changed during bcrypt.
+    const current = db.prepare(selectUser.replace('%s', 'id')).get(user.id);
+    if (!current || user.password_hash !== current.password_hash || user.role !== current.role)
+      return fail(res, 409, '账号状态已变化，请重新登录');
+    user = current;
 
     const previousSid = req.cookies?.wf_sid;
     if (previousSid) deleteSession.run(previousSid);
@@ -558,6 +564,7 @@ function registerAuthAssistantRoutes(app, ctx) {
     return res.json({
       ok: true,
       user: sessionUser,
+      ...sessionPermissions(db, sessionUser),
       emailBindRequired: needsEmailBinding(sessionUser),
     });
   }));
@@ -648,15 +655,18 @@ function registerAuthAssistantRoutes(app, ctx) {
 
   app.get('/wf/api/auth/me', (req, res) => {
     if (!req.user) return res.json({ loggedIn: false });
-    // 需要绑定的普通账号只返回绑定视图所需数据。
-    if (needsEmailBinding(req.user)) {
-      return res.json({ loggedIn: true, user: req.user, unreadCount: 0, emailBindRequired: true });
+    const permissions = sessionPermissions(db, req.user);
+    const emailBindRequired = needsEmailBinding(req.user);
+    // A blocked account can still identify itself to submit an appeal.
+    if (emailBindRequired || permissions.ban) {
+      return res.json({ loggedIn: true, user: req.user, unreadCount: 0, emailBindRequired, ...permissions });
     }
     cleanMessageData(db);
     const unread = db.prepare('SELECT COUNT(*) AS c FROM messages WHERE user_id = ? AND is_read = 0').get(req.user.id).c;
     const payload = {
       loggedIn: true,
       user: req.user,
+      ...permissions,
       unreadCount: unread,
       emailBindRequired: false,
       inkBalance: getInkBalance(req.user.id),

@@ -1573,6 +1573,8 @@ module.exports = {
   registerPracticeRoutes,
   getInkAccount,
   getInkBalance,
+  creditInk,
+  debitInk,
   getUnlockedPerkKeys,
   getUserPreferences,
   getCreatorPerkFields,

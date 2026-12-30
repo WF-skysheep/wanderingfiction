@@ -95,6 +95,8 @@ function runMigrations(db) {
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '012_private_journal.sql'), 'utf8'));
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '013_private_studio.sql'), 'utf8'));
   db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '014_editorial_picks.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '015_account_moderation.sql'), 'utf8'));
+  db.exec(fs.readFileSync(path.join(__dirname, 'migrations', '016_admin_dashboard.sql'), 'utf8'));
   dropRetiredTradeTables(db);
   // Retired project feedback: purge historical rows and feedback notifications.
   db.exec(`

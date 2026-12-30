@@ -113,7 +113,7 @@ function switchRole(req, res, role) {
   return true;
 }
 
-const pages = new Set(['/index.html', '/study.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/journal.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
+const pages = new Set(['/admin.html', '/index.html', '/study.html', '/home.html', '/shelf.html', '/help.html', '/things.html', '/studio.html', '/journal.html', '/wf.html', '/practice.html', '/life.html', '/paca.html', '/worldbook.html']);
 const previewPath = url => /^\/1\/?$/.test(url) ? '/shelf.html' : url;
 app.use(cookieParser(), (req, res, next) => {
   const previous = req.cookies[browserCookie];
@@ -158,10 +158,10 @@ for (const photo of ['angler.webp', 'bench.webp', 'cape.webp', 'gate.webp', 'win
 }
 // Do not expose scripts/, work/, backend files, .git, backups or other project folders.
 const staticAssets = new Set([
-  'journey', 'home', 'edition', 'help', 'things', 'studio', 'journal', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
+  'admin', 'admin-library', 'journey', 'home', 'edition', 'help', 'things', 'studio', 'journal', 'site-focus', 'wf', 'practice', 'life', 'worldbook', 'scroll-hint', 'site-assistant',
   'comma-shell', 'comma-novel', 'comma-daily',
 ].flatMap(name => ['/' + name + '.js', '/' + name + '.css']).concat([
-  '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
+  '/site-operations.css', '/site-account.js', '/site-config.js', '/site-photos.js', '/site-gifts.js', '/site-notices.js', '/site-notice-targets.js',
   '/site-novel-tabs.js', '/site-practice-drafts.js', '/site-practice-ledger.js', '/site-tabs.js', '/studio-archive.js', '/studio-sync.js', '/site-thing-drafts.js',
   '/site-workspace.js', '/site-motion.css', '/site-tokens.css', '/site-ui.css', '/site-writing.css',
   '/school-of-athens-bg-1366.webp', '/school-of-athens-bg-mobile.webp', '/school-of-athens-bg-mobile.jpg',

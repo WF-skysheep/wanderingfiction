@@ -1,0 +1,19 @@
+/* Shared account mark and dismissible notice. No layout space when inactive. */
+body[data-wf-page] #btnAccount[data-staff] { color:var(--wf-primary-ink);background:var(--wf-primary-soft);border-radius:50% }
+body[data-wf-page] #accountMenu .staff-link,body[data-wf-page] #adminCenter { color:var(--wf-primary-ink);font-weight:600 }
+body[data-wf-page] #accountMenu .staff-link {display:flex;align-items:center;gap:8px}
+#accountMenu .staff-link small {font-size:11px}
+#adminCenter {display:inline-flex;align-items:center;padding:8px 12px;min-height:44px;font-size:14px;text-decoration:none;border-radius:var(--wf-radius-md);background:var(--wf-primary-soft)}
+#adminCenter[hidden]{display:none}
+#siteBanner,#accountLimit {position:relative;margin:10px auto;padding:10px 18px;width:min(94%,1080px);box-sizing:border-box;background:var(--wf-bg-elevated);border-left:3px solid var(--wf-primary-ink);color:var(--wf-text);font:14px/1.6 var(--wf-font-sans);overflow-wrap:anywhere;text-align:left}
+#siteBanner {display:flex;gap:12px;align-items:start;justify-content:space-between}
+#siteBanner details{min-width:0;flex:1}
+#siteBanner summary {cursor:pointer;color:var(--wf-primary-ink);min-height:32px;line-height:32px}
+#siteBanner p {white-space:pre-wrap;max-height:42vh;overflow:auto;margin:8px 0}
+#siteBanner button {color:var(--wf-muted);background:none;box-shadow:none;border:0;padding:4px 6px;min-height:32px;cursor:pointer;font:inherit}
+#accountLimit a {color:var(--wf-primary-ink);margin-left:10px}
+@media(max-width:480px){
+  #accountActions:has(#adminCenter:not([hidden])){gap:2px}
+  #accountActions #adminCenter{font-size:13px;padding:5px 8px}
+}
+body[data-wf-page] .staff-seal {display:inline-flex;align-items:center;border:1px solid var(--wf-primary-line);padding:1px 5px;color:var(--wf-primary-ink);border-radius:var(--wf-radius-sm);font:600 11px/1.45 var(--wf-font-sans);vertical-align:middle;white-space:nowrap}

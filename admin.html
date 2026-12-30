@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="same-origin">
+  <meta name="theme-color" content="#fbf9f3">
+  <title>管理中心 · 流浪小说</title>
+  <link rel="icon" href="./docs/brand/marks/wf-comma.svg?v=1">
+  <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
+  <link rel="stylesheet" href="./admin.css?v=1">
+  <link rel="stylesheet" href="./admin-library.css?v=1">
+  <script src="./site-config.js?v=comma3"></script>
+  <script defer src="./site-photos.js?v=1"></script>
+  <script defer src="./admin-library.js?v=1"></script>
+  <script defer src="./admin.js?v=1"></script>
+</head>
+<body data-wf-page="admin">
+  <div id="gate" role="status"><h1>流浪小说</h1><p>正在核对管理权限…</p></div>
+  <div id="desk" hidden>
+    <aside>
+      <div class="between mast">
+        <a class="brand" href="./home.html"><img alt="" src="./docs/brand/marks/wf-comma.svg?v=1" width="35" height="35">流浪小说</a>
+        <button id="menu" type="button" aria-controls="nav" aria-expanded="false">切换栏目</button>
+      </div>
+      <nav id="nav" aria-label="管理中心"></nav>
+      <div class="identity"><span class="badge">管理员</span><strong id="operator"></strong><p class="muted" id="permission"></p></div>
+    </aside>
+    <main id="main">
+      <header class="between">
+        <div class="row"><a href="./home.html">返回主页</a><span class="muted">/</span><span>管理中心</span></div>
+        <div class="row"><button type="button" id="reload">刷新</button><button type="button" data-appearance-toggle hidden>换纸色</button></div>
+      </header>
+      <div class="between title"><h1 id="title" tabindex="-1"></h1><span class="muted" id="today"></span></div>
+      <div id="stage"></div>
+    </main>
+  </div>
+  <dialog id="ask" aria-labelledby="askTitle"><form method="dialog" class="stack">
+    <h2 id="askTitle"></h2><p id="description"></p>
+    <div class="row"><button value="cancel" autofocus>取消</button><button id="agree" class="primary" value="yes">确认</button></div>
+  </form></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

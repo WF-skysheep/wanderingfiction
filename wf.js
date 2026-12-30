@@ -107,6 +107,7 @@ function authVisible(loggedIn) {
 function applyMandatoryBindGate(required) {
   const gate = Boolean(required);
   state.emailBindRequired = gate;
+  el('adminCenter').hidden = gate || state.user?.role !== 'admin';
   const area = el('mandatoryEmailBindArea');
   if (area) area.classList.toggle('hidden', !gate);
   if (gate) {
@@ -159,6 +160,13 @@ async function bootstrap() {
   if (me.loggedIn && me.emailBindRequired === true) {
     // 强制绑定门禁：到此为止，不加载项目、工作台、勋章等任何业务数据
     applyMandatoryBindGate(true);
+    return;
+  }
+  if (me.ban && authDestination?.page !== 'help.html') {
+    applyMandatoryBindGate(false);
+    el('authArea').classList.add('hidden');
+    el('appArea').classList.add('hidden');
+    renderWhoami();
     return;
   }
   // 从旧登录页或收藏的登录地址进入时，账号可能已在另一页登录。
@@ -1592,6 +1600,7 @@ function renderLineGroup(container, p, requested) {
           ${line.authorId
             ? `<button class="creator-link js-creator-profile" type="button" data-creator-id="${escapeHtml(line.authorId)}">${escapeHtml(line.authorName)}</button>`
             : escapeHtml(line.authorName)}
+          ${line.authorIsAdmin ? '<span class="staff-seal">管理员</span>' : ''}
           ${line.ai ? '<span class="source-credit">AI 辅助开篇</span>' : ''}
           ${line.authorAward ? awardPillHtml(line.authorAward, 'author-award-pill') : ''}
           ${line.authorPracticeTitle ? practiceTitlePillHtml(line.authorPracticeTitle, 'author-practice-pill') : ''}
@@ -2705,7 +2714,8 @@ function indexComments(comments, partial = false) {
 }
 
 function summarizeComments(tree) {
-  const excerpt = ({id, parentId, authorName, createdAt, content, deleted}) => ({
+  const excerpt = ({id, parentId, authorName, authorIsAdmin, createdAt, content, deleted}) => ({
+    authorIsAdmin,
     id, parentId: parentId ?? null, authorName, createdAt, deleted: !!deleted,
     content: deleted ? '' : Array.from(content).slice(0,80).join(''),
   });
@@ -2724,7 +2734,7 @@ function commentArticle(item, parent, depth, inline) {
   article.dataset.commentId = item.id;
   const parentText = parent?.deleted ? '评论已删除' : parent?.content;
   const content = item.deleted ? '评论已删除' : escapeHtml(item.content);
-  const author = `<strong>${escapeHtml(item.authorName)}</strong>`;
+  const author = `<strong>${escapeHtml(item.authorName)}</strong>${item.authorIsAdmin ? ' <span class="staff-seal">管理员</span>' : ''}`;
   // The API stores Beijing wall time; display it directly, independent of browser timezone.
   const stamp = fmtTime(item.createdAt);
   const time = stamp ? `<time class="comment-published meta" title="北京时间 ${escapeHtml(stamp)}" datetime="${escapeHtml(stamp.replace(' ', 'T'))}+08:00">${escapeHtml(stamp.slice(0, 16))}</time>` : '';
@@ -5996,7 +6006,7 @@ async function submitAuth(event) {
     const loginRes = await api('/auth/login', { method: 'POST', body: { username, password } });
     window.WF_SITE_CONFIG?.notifyAccountChange?.();
     el('loginPass').value = '';
-    if (loginRes?.emailBindRequired === true) {
+    if (loginRes?.emailBindRequired === true || loginRes?.ban) {
       // 未绑定邮箱：先留在本页完成强制绑定，保留 ?next= 以便绑定后无缝回跳
       await bootstrap();
       return;
@@ -6066,7 +6076,7 @@ const EMAIL_PANELS = {
 function renderWhoami() {
   const node = el('whoami');
   if (!node) return;
-  node.textContent = state.user ? '' : '未登录';
+  node.textContent = state.user ? (state.user.role === 'admin' ? '管理员 · ' + state.user.username : '') : '未登录';
 }
 
 function applyAuthConfig() {
@@ -6308,6 +6318,7 @@ function getAuthDestination() {
   if (next === 'home.html') return { url: './home.html', page: 'home.html', label: '站内主页' };
   if (next === 'home.html?desk=drafts') return { url: './study.html', page: 'home.html', label: '书房草稿' };
   const labels = {
+    'admin.html': '管理中心',
     'help.html': '反馈与申诉',
     'help.html#mine': '我的反馈',
     'help.html#review': '反馈与申诉',
@@ -6338,6 +6349,7 @@ const authDestination = getAuthDestination();
 if (authDestination) {
   const context = {
     'home.html': authDestination.label === '站内主页' ? ['流浪小说', '', ''] : ['我的书房', '查看自己的草稿。', ''],
+    'admin.html': ['管理中心', '请使用管理员账号登录。', ''],
     'help.html': ['反馈与申诉', '在「我的记录」中查看处理依据或申请复核。', ''],
     'journal.html': ['私人日记', '每天一篇，按日历回看和补写。', '随账号保存 · 仅自己可见'],
     'life.html': ['人生进度条', '安排今天，回顾目标进展。', '今日清单 · 目标 · 复盘 · 生命商店'],

@@ -1,4 +1,5 @@
 const { v4: uuidv4, v5: uuidv5 } = require('uuid');
+const { moderationReason } = require('./admin-content');
 const {
   checkMaxLength,
   compactTextPreview,
@@ -10,7 +11,7 @@ const {
 
 const MAX_COMMENT_REPLY_DEPTH = 20;
 
-function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteLimiter, notifyUser }) {
+function registerParagraphCommentsRoutes(app, { db, requireAuth, requireAdmin, communityWriteLimiter, notifyUser, writeAudit }) {
   const writeLimit = communityWriteLimiter || ((_req, _res, next) => next());
   const path = '/wf/api/projects/:id/continuations/:continuationId/comments';
   const paragraph = db.prepare(`SELECT c.id, c.project_id, c.author_id, c.seq, p.name
@@ -25,7 +26,7 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
   const reviewHasReplies = `EXISTS (SELECT 1 FROM paragraph_comments
     WHERE continuation_id = @paragraph AND parent_review_id = c.id)`;
   const comments = db.prepare(`SELECT c.id, c.parentId, c.author_id AS authorId,
-    COALESCE(u.username, '已删除用户') AS authorName, c.content, c.created_at AS createdAt
+    COALESCE(u.username, '已删除用户') AS authorName, u.role AS authorRole, c.content, c.created_at AS createdAt
     FROM (${sources}) c LEFT JOIN users u ON u.id = c.author_id
     WHERE c.source = 1 OR c.content <> '' OR ${reviewHasReplies}
     ORDER BY c.created_at, c.source, c.pos`);
@@ -37,6 +38,7 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
 
   const existingComment = db.prepare(`SELECT author_id, content, COALESCE(parent_comment_id, parent_review_id) AS parentId
     FROM paragraph_comments WHERE id = ? AND continuation_id = ?`);
+  const moderated = db.prepare("SELECT 1 FROM audit_logs WHERE action='remove_comment' AND target_id=? LIMIT 1");
   const saveComment = db.transaction((projectId, continuationId, user, content, parentId, requestId) => {
     const line = paragraph.get(projectId, continuationId);
     if (!line) return { ok: false, code: 404, error: '正文段落不存在' };
@@ -50,6 +52,8 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
         if (prior.author_id === user.id && prior.content === content && prior.parentId === parentId) return { ok: true, id };
         return { ok: false, code: 409, error: '本次评论已处理，请核对评论区后再发布' };
       }
+      // A retry after moderation must not recreate a deleted leaf.
+      if (moderated.get(id)) return { ok: false, code: 409, error: '本次评论已被管理员移除' };
     }
     if (Number(countComments.get(line.id).c || 0) >= MAX_CONTINUATION_REVIEWS) {
       return { ok: false, code: 409, error: `单段最多保存 ${MAX_CONTINUATION_REVIEWS} 条评论` };
@@ -92,33 +96,48 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
   }));
   const linked = db.prepare('SELECT 1 FROM continuation_revision_reviews WHERE review_id=? LIMIT 1');
   const redactReview = db.prepare(`UPDATE messages SET content='这条评审已撤回。'
-    WHERE kind='review' AND action='reviews' AND project_id=? AND target_id=? AND from_admin_id=?`);
+    WHERE kind='review' AND action='reviews' AND project_id=? AND target_id=? AND from_admin_id IS ?`);
   // Prefer the exact notice. Only old rows without an id need the excerpt fallback.
   const redactCommentScoped = db.prepare(`UPDATE messages SET content='这条段落评论已撤回。'
     WHERE id = (
       SELECT id FROM messages
       WHERE kind='comments' AND action='comments' AND project_id=@project AND target_id=@paragraph
-        AND from_admin_id=@author AND (@recipient IS NULL OR user_id=@recipient)
+        AND from_admin_id IS @author AND (@recipient IS NULL OR user_id=@recipient)
         AND (comment_id=@id OR (comment_id IS NULL AND substr(CAST(content AS BLOB), -length(@ending))=@ending))
       ORDER BY (comment_id IS NOT NULL) DESC, created_at DESC, rowid DESC
       LIMIT 1
     )`);
-  const withdraw = db.transaction((project, paragraphId, id, userId) => {
+  const withdraw = db.transaction((project, paragraphId, id, userId, moderation = null) => {
     const line = paragraph.get(project, paragraphId);
     if (!line) return { ok: false, code: 404, error: '正文段落不存在' };
     const key = { project, paragraph: paragraphId, id };
     let item = lookup.get(key);
     if (!item?.content) return { ok: false, code: 404, error: '评论不存在或已撤回' };
-    if (item.author_id !== userId) return { ok: false, code: 403, error: '只能删除自己发表的评论' };
+    if (moderation) {
+      const { source, reason } = moderation;
+      if (source !== (item.source === 0 ? 'review' : 'comment')) {
+        return { ok: false, code: 409, error: '评论来源不符，请刷新后核对' };
+      }
+      writeAudit(userId, 'remove_comment', source, id, {
+        projectId: project, continuationId: paragraphId, authorId: item.author_id, reason,
+      });
+      if (item.author_id && item.author_id !== userId) {
+        notifyUser(item.author_id, userId,
+          `管理员移除了你在《${line.name}》第 ${line.seq} 段的评论。理由为「${reason}」。如有异议，可前往「反馈与申诉」。`,
+          { kind: 'system', title: '评论已被管理员移除', projectId: project, action: 'comments', targetId: paragraphId });
+      }
+    } else if (item.author_id !== userId) {
+      return { ok: false, code: 403, error: '只能删除自己发表的评论' };
+    }
     if (item.source === 0) {
-      redactReview.run(project, id, userId);
+      redactReview.run(project, id, item.author_id);
     } else {
       const parent = item.parentId ? lookup.get({ ...key, id: item.parentId }) : null;
       const recipient = parent ? parent.author_id : line.author_id;
       redactCommentScoped.run({
         id, project,
         paragraph: paragraphId,
-        author: userId,
+        author: item.author_id,
         recipient: recipient || null,
         ending: Buffer.from(`${item.parentId ? '回复了你的评论' : '发表了评论'}：${compactTextPreview(item.content, 80)}`),
       });
@@ -145,12 +164,25 @@ function registerParagraphCommentsRoutes(app, { db, requireAuth, communityWriteL
     return res.json({ ok: true });
   });
 
+  // Keep the author's DELETE scoped to their own comment. Staff must use
+  // a separate route so removal always has a reason, audit and notification.
+  app.post('/wf/api/admin/comments/:id/remove', requireAdmin, writeLimit, (req, res) => {
+    const reason = moderationReason(req, res);
+    if (!reason) return;
+    const { projectId, continuationId, source } = req.body;
+    if (typeof projectId !== 'string' || typeof continuationId !== 'string' ||
+        !['review', 'comment'].includes(source)) return fail(res, 400, '请核对评论所属作品、段落和来源');
+    const result = withdraw.immediate(projectId, continuationId, req.params.id, req.user.id, { source, reason });
+    if (!result.ok) return fail(res, result.code, result.error);
+    return res.json({ ok: true });
+  });
+
   app.get(path, requireAuth, (req, res) => {
     const { id, continuationId } = req.params;
     const line = paragraph.get(id, continuationId);
     if (!line) return fail(res, 404, '正文段落不存在');
-    return res.json({ continuationSeq: line.seq, comments: comments.all({ project: id, paragraph: continuationId }).map(row => ({
-      ...row, deleted: row.content === '', canDelete: row.content !== '' && row.authorId === req.user.id,
+    return res.json({ continuationSeq: line.seq, comments: comments.all({ project: id, paragraph: continuationId }).map(({authorRole,...row}) => ({
+      ...row, ...(authorRole === 'admin' ? { authorIsAdmin: true } : {}), deleted: row.content === '', canDelete: row.content !== '' && row.authorId === req.user.id,
     })) });
   });
 

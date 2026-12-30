@@ -1,0 +1,460 @@
+(() => {
+  'use strict';
+  const site = window.WF_SITE_CONFIG;
+  const el = id => document.getElementById(id);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;',
+  })[c]);
+  const url = encodeURIComponent;
+  const date = value => !value ? '—' : typeof value === 'number'
+    ? new Date(value).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})
+    : value.replace('T',' ').slice(0,16);
+  const num = n => n == null ? '—' : n.toLocaleString('zh-CN');
+  const badge = title => `<span class="badge">${esc(title)}</span>`;
+  const views = {
+    overview:['运营概览','M3 3h7v8H3z M14 3h7v5h-7z M3 15h7v6H3z M14 12h7v9h-7z'],
+    users:['账号管理','M16 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M17 3a4 4 0 0 1 0 8 M22 21v-2a5 5 0 0 0-4-5'],
+    support:['反馈与申诉','M3 4h18v13H9l-6 4z M7 9h10 M7 13h5'],
+    projects:['作品与团队','M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15'],
+    comments:['评论审核','M21 11a9 9 0 0 1-13 8l-6 2 2-6a9 9 0 1 1 17-4 M8 11l3 3 5-6'],
+    featured:['编辑精选','M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z'],
+    notices:['公告与群发','M4 9h5l11-5v16L9 15H4z M9 9v6 M5 15l2 6h3l-2-6'],
+    audit:['操作记录','M3 12a9 9 0 1 0 2-6L3 9 M3 4v5h5 M12 7v5l4 2'],
+  };
+  const nav = el('nav');
+  nav.innerHTML = Object.entries(views).map(([key,[title,path]]) => `<a href="#${key}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>${title}</a>`).join('');
+  let session, generation=0, verifyTicket=0, timeout, activeView, params;
+  const desk=el('desk'), gate=el('gate'), dialog=el('ask');
+  function toast(text) {
+    const box=el('toast');
+    box.textContent=text;
+    box.hidden=false;
+    clearTimeout(timeout);
+    timeout=setTimeout(()=>{ box.hidden=true; },4500);
+  }
+  function confirm(title,description,button='确认') {
+    if (dialog.open || !session) return Promise.resolve(false);
+    dialog.returnValue='';
+    el('askTitle').textContent=title;
+    el('description').textContent=description;
+    el('agree').textContent=button;
+    return new Promise(resolve=>{
+      dialog.addEventListener('close',()=>resolve(dialog.returnValue==='yes'),{once:true});
+      dialog.showModal();
+    });
+  }
+  function lock(message,login=false) {
+    session=null;
+    generation++;
+    if (dialog.open) dialog.close('cancel');
+    desk.hidden=true;
+    el('operator').textContent=el('description').textContent=el('askTitle').textContent='';
+    el('stage').replaceChildren();
+    el('toast').hidden=true;
+    gate.hidden=false;
+    gate.innerHTML=`<h1>管理中心</h1><p>${esc(message)}</p><div class="row">${login?'<a href="./wf.html?next=admin.html">登录管理账号</a>':'<button type="button">重新检查</button>'}<a href="./home.html">返回主页</a></div>`;
+    if (!login) gate.querySelector('button').onclick=verify;
+  }
+  // Only send a role confirmation password to the site's own API.
+  const local=['127.0.0.1','localhost'].includes(location.hostname);
+  const base=local ? (document.documentElement.dataset.commaPreview ? location.origin : 'http://127.0.0.1:8788')
+    : 'https://api.wanderingfiction.xyz';
+  async function api(path,{method='GET',body,text=false}={}) {
+    const owner=session;
+    if (!owner) throw Error('请先登录管理账号');
+    const response=await site.accountFetch(base+'/wf/api'+path,{
+      credentials:'include',method,cache:'no-store',redirect:'error',
+      ...(body===undefined ? {} : {headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),
+    });
+    const result=text && response.ok ? await response.text() : await response.json();
+    if (owner!==session) throw Error('登录状态已改变，请重新核对');
+    if (response.status===401 || result.error==='仅管理员可操作') {
+      lock('登录已失效或没有管理权限。',response.status===401);
+    }
+    if (!response.ok) throw Error(result.error || '操作未完成，请刷新后重试');
+    return result;
+  }
+  async function run(button,task) {
+    if (button.disabled || !button.isConnected || !session) return;
+    const owner=session;
+    button.disabled=true;
+    try { await task(); }
+    catch(error) { if (session===owner) toast(error.message || '操作未完成'); }
+    finally { button.disabled=false; }
+  }
+  async function verify() {
+    const ticket=++verifyTicket;
+    try {
+      const response=await fetch(base+'/wf/api/auth/me',{credentials:'include',cache:'no-store',redirect:'error'});
+      if (!response.ok) throw Error();
+      const me=await response.json();
+      if (ticket!==verifyTicket) return;
+      if (!me.loggedIn) return lock('请登录管理员账号后继续。',true);
+      if (me.user?.role!=='admin' || me.ban) return lock('当前账号没有管理权限。');
+      if (session && me.user.id===session.user.id && me.canManageRoles===session.canManageRoles) {
+        desk.hidden=false;
+        gate.hidden=true;
+        return;
+      }
+      if (session) lock('正在核对管理权限…');
+      session=me;
+      site.announceSession(me);
+      el('operator').textContent=me.user.username;
+      el('permission').textContent=me.canManageRoles?'站点授权 · 可任免':'站内任命';
+      gate.hidden=true;
+      desk.hidden=false;
+      go(location.hash.slice(1));
+    } catch { if (ticket===verifyTicket) lock('暂时无法核对登录状态，请重新检查。'); }
+  }
+  el('menu').onclick=()=>el('menu').setAttribute('aria-expanded',String(el('menu').getAttribute('aria-expanded')!=='true'));
+  nav.onclick=event=>{
+    const link=event.target.closest('a');
+    if (!link) return;
+    event.preventDefault();
+    go(link.hash.slice(1));
+  };
+  el('reload').onclick=()=>go(activeView,params);
+  window.addEventListener('hashchange',()=>go(location.hash.slice(1)));
+  window.addEventListener('wf-account-check',()=>{ lock('正在核对管理权限…');verify(); });
+  window.addEventListener('pagehide',()=>{verifyTicket++;lock('正在核对管理权限…');});
+  window.addEventListener('pageshow',event=>{if(event.persisted)verify();});
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden) verify();
+    else if (session) { desk.hidden=true; if (dialog.open) dialog.close('cancel'); }
+  });
+
+  async function go(view,options={}) {
+    if (!session) return;
+    if (!Object.hasOwn(views,view) && !(view==='content' && options.id)) view='overview';
+    activeView=view; params=options;
+    const section=view==='content'?'projects':view;
+    if (location.hash!=='#'+section) history.pushState(null,'','#'+section);
+    for (const link of nav.children) {
+      if(link.hash==='#'+section) link.setAttribute('aria-current','page');
+      else link.removeAttribute('aria-current');
+    }
+    el('menu').setAttribute('aria-expanded','false');
+    el('title').textContent=view==='content'?'正文管理':views[section][0];
+    el('today').textContent=new Date().toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',month:'long',day:'numeric',weekday:'long'});
+    document.title=el('title').textContent+' · 流浪小说管理中心';
+    const ticket=++generation;
+    const current=()=>generation===ticket && !!session;
+    const root=document.createElement('section');
+    root.className='stack';
+    root.innerHTML='<p class="empty" role="status">正在读取…</p>';
+    el('stage').replaceChildren(root);
+    window.scrollTo(0,0);
+    try {
+      if (view==='overview') await overview(root);
+      else if (['users','comments','content'].includes(view)) await records(root,view,options,current);
+      else if (view==='notices') await notices(root);
+      else if (view==='audit') await audit(root);
+      else await window.adminLibrary(view,{root,api,esc,date,toast,confirm,run,go,user:session.user,current});
+    } catch(error) {
+      if (current()) root.innerHTML=`<p role="alert">${esc(error.message)}。请点击上方「刷新」重试。</p>`;
+    }
+  }
+
+  async function overview(root) {
+    const data=await api('/admin/dashboard');
+    const today=data.days.at(-1);
+    root.classList.add('dashboard');
+    root.innerHTML=`<div class="metrics">
+      ${[['累计账号',data.users,'users'],['今日新增',today.joined,'joined'],['今日活跃',today.active,'active'],['今日浏览',today.views,'views']].map(([title,n,key])=>
+        `<button data-metric="${key}"><span>${title}</span><strong>${num(n)}</strong></button>`).join('')}
+      </div>
+      <div class="dashboard-layout">
+        <section class="panel">
+          <div class="between"><h2>访问与增长</h2><div class="row split-choices">
+            <button data-days="7">近 7 天</button><button data-days="30">近 30 天</button></div></div>
+          <div class="row split-choices"><button data-series="joined">新增账号</button><button data-series="active">活跃账号</button><button data-series="views">浏览量</button></div>
+          <div class="chart"></div><p class="muted" id="point" aria-live="polite"></p>
+          <p class="muted">按北京时间统计。新增按现存账号注册日计算。活跃为当天载入网页的已登录账号数，浏览量含访客。自 ${esc(data.start)} 起记录，首日仅含上线后数据。</p>
+          <details><summary>查看每日明细</summary><div class="table-scroll"><table>
+            <thead><tr><th>日期</th><th>新增</th><th>活跃</th><th>浏览</th></tr></thead><tbody></tbody></table></div></details>
+        </section>
+        <section class="panel"><h2>站务</h2>
+          <p class="muted">待处理的反馈与申诉</p><strong class="big-number">${num(data.pending)}</strong>
+          <button class="primary" data-jump="support">进入处理列表 →</button>
+          <div class="stack">
+            ${[['projects','接力作品',data.projects+' 部'],['comments','检查评论',''],['featured','编辑精选',''],['notices','全站公告',data.banner?'展示中':''],['users','管理员',data.admins+' 人']].map(([key,title,n])=>
+              `<button class="jump" data-jump="${key}">${title}<b>${n}　→</b></button>`).join('')}
+          </div>
+        </section>
+      </div>`;
+    let days=7, series='joined';
+    function draw() {
+      const range=data.days.slice(-days);
+      const peak=Math.max(1,...range.map(d=>d[series]||0));
+      const chart=root.querySelector('.chart');
+      const point=root.querySelector('#point');
+      for(const b of root.querySelectorAll('[data-days],[data-series]'))
+        b.setAttribute('aria-pressed',String(b.dataset.days===String(days) || b.dataset.series===series));
+      const title=root.querySelector('[data-series="'+series+'"]').textContent;
+      chart.classList.toggle('long',days===30);
+      chart.replaceChildren();
+      range.forEach(d=>{
+        const b=document.createElement('button');
+        const value=d[series];
+        b.title=d.day+'　'+title+'　'+(value===null?'尚未统计':num(value));
+        b.setAttribute('aria-label',b.title);
+        b.innerHTML=`<i data-value="${num(value)}" style="--bar:${value===null?0:Math.max(2,value/peak*135)}px"></i><span>${d.day.slice(5).replace('-','/')}</span>`;
+        b.onfocus=b.onmouseenter=b.onclick=()=>{point.textContent=b.title;};
+        chart.append(b);
+      });
+      point.textContent=chart.lastElementChild.title;
+      root.querySelector('tbody').innerHTML=range.reverse().map(d=>`<tr><td>${d.day}</td><td>${num(d.joined)}</td><td>${num(d.active)}</td><td>${num(d.views)}</td></tr>`).join('');
+    }
+    root.onclick=e=>{
+      const b=e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.jump || b.dataset.metric==='users') return go(b.dataset.jump || 'users', b.dataset.jump==='users'?{scope:'admin'}:{});
+      if (b.dataset.days) days=Number(b.dataset.days);
+      else if (b.dataset.series || b.dataset.metric) series=b.dataset.series || b.dataset.metric;
+      else return;
+      draw();
+    };
+    draw();
+  }
+
+  const labels={
+    ban:'封禁',mute:'禁言',unban:'解除封禁',unmute:'解除禁言',ink:'调整墨滴',message:'发消息',
+    promote:'任命管理员',demote:'撤销管理员',delete:'删除账号',remove:'移除评论',revise:'修订正文',drop:'删除段落',
+  };
+  function accountCard(u) {
+    const admin=u.role==='admin';
+    const actions=u.id===session.user.id ? [] : admin ? ['message'] :
+      ['message','ink',u.mute?'unmute':'mute',u.ban?'unban':'ban'];
+    if (session.canManageRoles && (!admin || u.delegated) && u.id!==session.user.id) actions.push(admin?'demote':'promote');
+    if (!admin) actions.push('delete');
+    const limits=['ban','mute'].map(k=>u[k] ?
+      `<p class="danger">${labels[k]} · ${u[k].until?'至 '+date(u[k].until):'永久'}　${esc(u[k].reason)}</p>`:'').join('');
+    return `<div class="row"><h3>${esc(u.username)}</h3>
+      ${admin?badge(u.delegated?'管理员 · 站内任命':'管理员 · 站点授权'):'<span class="muted">普通账号</span>'}
+      ${u.id===session.user.id?badge('本人'):''}</div>
+      <p class="muted">注册于 ${esc(date(u.created_at).slice(0,10))} · ${u.project_count} 部作品 · ${num(u.inkBalance)} 墨滴</p>
+      ${limits}<div class="row">${actions.map(k=>`<button class="small ${['delete','demote','ban'].includes(k)?'danger':''}" data-action="${k}">${labels[k]}</button>`).join('')}</div>`;
+  }
+  function textCard(r,comment) {
+    return `<div class="between"><div class="row"><strong>${esc(r.authorName)}</strong>
+      <span class="muted">${esc(date(r.createdAt))}</span></div>
+      <span class="muted">${comment?'《'+esc(r.projectName)+'》':''}第 ${r.seq} 段</span></div>
+      <pre class="excerpt">${esc(r.content)}</pre>
+      <div class="row">${comment?
+        `<button class="small" data-action="open">查看作品正文</button><button class="danger small" data-action="remove">移除评论</button>`:
+        `<button class="small" data-action="revise">修订正文</button><button class="danger small" data-action="drop">删除段落</button>
+         <span class="muted">${r.revisionCount} 次修订</span>`}</div>`;
+  }
+
+  async function records(root,view,options,current) {
+    const users=view==='users',lines=view==='content';
+    const hint=users?'搜索用户名':lines?'搜索段号、作者或正文':'搜索评论、用户名或书名';
+    const path=users?'/admin/users':lines?'/admin/projects/'+url(options.id)+'/lines':'/admin/comments';
+    let page=0, query='', ticket=0;
+    root.innerHTML=`<div class="panel">
+      ${lines?`<div class="between"><h2>《${esc(options.title)}》</h2><div class="row"><button id="projectList">返回作品</button><button id="filterComments">本书评论</button></div></div>`:''}
+      ${view==='comments' && options.id?`<div class="between">《${esc(options.title)}》<button id="allComments">全部评论</button></div>`:''}
+      <form role="search" class="row"><input type="search" aria-label="${hint}" placeholder="${hint}" maxlength="80">${users?'<select aria-label="账号范围"><option value="all">全部账号</option><option value="admin">管理员</option><option value="ban">封禁中</option><option value="mute">禁言中</option></select>':''}<button>搜索</button></form>
+      <div class="list"></div><div class="row pages"></div>
+    </div>`;
+    const list=root.querySelector('.list'), pages=root.querySelector('.pages');
+    if (lines) {
+      root.querySelector('#projectList').onclick=()=>go('projects');
+      root.querySelector('#filterComments').onclick=()=>go('comments',options);
+    }
+    if (root.querySelector('#allComments')) root.querySelector('#allComments').onclick=()=>go('comments');
+    const search=root.querySelector('form');
+    const scope=search.querySelector('select');
+    if (scope) {
+      scope.value=options.scope || 'all';
+      scope.onchange=()=>search.requestSubmit();
+    }
+    search.onsubmit=e=>{
+      e.preventDefault();
+      query=search.elements[0].value.trim();
+      run(search.querySelector('button'),()=>load(0));
+    };
+    search.elements[0].oninput=e=>{if (!e.target.value && query) search.requestSubmit();};
+    async function load(next) {
+      const check=++ticket;
+      const args=new URLSearchParams({limit:users?13:12,offset:next*12,q:query});
+      if (scope) args.set('scope',scope.value);
+      if (view==='comments' && options.id) args.set('projectId',options.id);
+      const result=await api(path+'?'+args);
+      if (!current() || check!==ticket) return;
+      const rows=users?result.users:lines?result.lines:result.comments;
+      if (!rows.length && next>0) return load(next-1);
+      page=next;
+      const more=users ? rows.length>12 : result.hasMore;
+      list.innerHTML=rows.slice(0,12).map((row,i)=>`<article class="record" data-i="${i}">
+        ${users?accountCard(row):textCard(row,!lines)}<div class="tools" hidden></div></article>`).join('') ||
+        '<p class="empty">没有符合条件的记录</p>';
+      pages.innerHTML=`<button ${!page?'disabled':''}>上一页</button><span class="muted">第 ${page+1} 页</span><button ${!more?'disabled':''}>下一页</button>`;
+      pages.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>run(b,async()=>{
+        await load(page+(i?1:-1));
+        if (current()) search.scrollIntoView({block:'center'});
+      }));
+      list.onclick=e=>{
+        const action=e.target.closest('[data-action]');
+        if (!action) return;
+        const article=action.closest('article'), row=rows[Number(article.dataset.i)];
+        const key=action.dataset.action;
+        if (key==='open') return go('content',{id:row.projectId,title:row.projectName});
+        const tools=article.querySelector('.tools');
+        if (tools.querySelector(':disabled')) return;
+        tools.hidden=false;
+        const target=users?row.username:'《'+(row.projectName||options.title)+'》第 '+row.seq+' 段';
+        const role=key==='promote'||key==='demote';
+        const reason=key!=='message' && key!=='delete' && key!=='drop';
+        const fields={
+          message:'<label>站内消息<textarea name="content" maxlength="1200" required></textarea></label>',
+          ink:'<label>调整数量（增加填正数，扣除填负数）<input name="delta" type="number" min="-100000" max="100000" required></label>',
+          delete:`<label>永久删除该账号及关联的私人数据，输入用户名「${esc(row.username)}」确认<input name="check" autocomplete="off" required></label>`,
+          drop:'<p class="danger">将同时永久删除本段的评论和修订历史。</p>',
+          revise:`<label>正文<textarea name="content" rows="10" maxlength="24000" required>${esc(row.content)}</textarea></label>
+            <p class="muted">保留原署名和版本历史。处理理由对站内读者可见，修改会使原公开授权失效。</p>`,
+        };
+        const settings=role ? '<label>验证你的管理员密码<input type="password" name="password" autocomplete="current-password" required></label><p class="muted">对方需要重新登录。站内任命的管理员不能任免其他账号。</p>'
+          :['ban','mute'].includes(key)?`<label>生效时长<select name="hours"><option value="1">1 小时</option><option value="24" selected>24 小时</option><option value="72">3 天</option><option value="168">7 天</option><option value="720">30 天</option><option value="">永久</option></select></label>
+            <p class="muted">释放正在占用的续写权，保留草稿和申诉渠道。${key==='mute'?'仍可阅读和私人写作。':'暂停账号的站内业务。'}</p>`:fields[key]||'';
+        tools.innerHTML=`<form class="action-form stack"><h3>${labels[key]} · ${esc(target)}</h3>${settings}
+          ${reason?`<label>处理理由（对方可见）<textarea name="reason" maxlength="${users?300:500}" required></textarea></label>`:''}
+          <div class="row"><button type="submit" class="primary">继续</button><button type="button">取消</button></div></form>`;
+        const form=tools.querySelector('form');
+        form.querySelector('input,textarea,select,button').focus();
+        form.querySelector('[type=button]').onclick=()=>{tools.replaceChildren();tools.hidden=true;action.focus();};
+        form.onsubmit=event=>{
+          event.preventDefault();
+          const submit=form.querySelector('[type=submit]');
+          run(submit,async()=>{
+            const data=Object.fromEntries(new FormData(form));
+            const userPath='/admin/users/'+url(row.id);
+            let endpoint=userPath, body, detail=target, method='POST';
+            if (key==='message') {
+              endpoint='/admin/messages';body={toUserId:row.id,content:data.content};
+              detail+='将收到这条站内消息。\n'+data.content;
+            } else if (key==='delete') {
+              if (data.check!==row.username) throw Error('用户名不匹配');
+              method='DELETE';detail+=' 的账号及关联的私人数据将被永久删除，无法恢复。';
+            } else if (role) {
+              endpoint+='/role';
+              body={role:key==='promote'?'admin':'user',password:data.password,reason:data.reason};
+              detail+=' 将被退出所有已登录设备。';
+              if (key==='promote') detail+='重新登录后可管理作品、用户、全站公告和墨滴。';
+            } else if (key==='ink') {
+              const delta=Number(data.delta);
+              if (!delta || row.inkBalance+delta<0) throw Error('请填写非零数量，调整后余额不能为负');
+              endpoint+='/ink';body={delta,expectedBalance:row.inkBalance,reason:data.reason};
+              detail+=' 的墨滴余额将从 '+row.inkBalance+' 变为 '+(row.inkBalance+delta)+'。';
+            } else if (users) {
+              const hours=key.startsWith('un')?0:data.hours?Number(data.hours):null;
+              endpoint+='/restriction';body={kind:key.replace(/^un/,''),hours,reason:data.reason};
+              detail+=hours===0?' 将解除该项限制。':' 将被'+labels[key]+(hours===null?'（永久）':hours+' 小时')+'。';
+            } else if (key==='remove') {
+              endpoint='/admin/comments/'+url(row.id)+'/remove';
+              body={projectId:row.projectId,continuationId:row.continuationId,source:row.source,reason:data.reason};
+              detail+=' · '+row.authorName+'\n'+row.content;
+            } else if (key==='revise') {
+              endpoint=path+'/'+url(row.id)+'/revise';
+              body={content:data.content,reason:data.reason,baseRevisionCount:row.revisionCount};
+              detail+=' 将产生新版本，原公开授权失效。';
+            } else {
+              endpoint='/continuations/'+url(row.id);method='DELETE';
+              detail+=' 的正文、评论及修订历史都会删除，无法撤销。\n'+row.content;
+            }
+            if (reason) detail+='\n处理理由　'+data.reason;
+            if (!await confirm(labels[key]+'？',detail,labels[key]) || !current() || !form.isConnected) return;
+            if (role) form.elements.password.value='';
+            await api(endpoint,{method,body});
+            if (!current()) return;
+            tools.replaceChildren();
+            toast('已完成 · '+labels[key]);
+            await load(page);
+          });
+        };
+      };
+    }
+    await load(0);
+  }
+
+
+  async function notices(root) {
+    const data=await api('/admin/broadcasts');
+    const banner=data.banner;
+    root.innerHTML=`<section class="panel">
+      <h2>发布通知</h2>
+      <form class="stack">
+        <label>标题<input name="title" maxlength="60" required></label>
+        <label>正文<textarea name="body" rows="5" maxlength="1200" required></textarea></label>
+        <label class="row"><input type="checkbox" name="banner" checked>在全站展示公告，访客可见${banner?'，将替换当前公告':''}</label>
+        <label class="row"><input type="checkbox" name="inbox">发送站内消息给全部 ${num(data.users)} 个账号</label>
+        <p class="muted">可单选或同时选择。公告可以撤下，已送达的站内消息无法撤回。</p>
+        <div><button class="primary">预览并确认</button></div>
+      </form></section>
+      ${banner?`<section class="panel"><div class="between"><h2>当前公告</h2><button class="danger" id="removeBanner">撤下公告</button></div>
+        <h3>${esc(banner.title)}</h3><pre>${esc(banner.body)}</pre></section>`:''}
+      <section class="panel"><h2>最近发布</h2>
+      ${data.items.map(b=>`<details><summary>${esc(b.title)}　<span class="muted">${esc(date(b.created_at))} · ${esc(b.username||'已删除账号')}</span></summary>
+        <p class="muted">${b.banner?(b.removed_at?'公告已撤下':'公告展示中'):''} ${b.sent?'已送达 '+num(b.sent)+' 个账号':''}</p><pre>${esc(b.body)}</pre></details>`).join('')||'<p class="muted">还没有发布记录</p>'}</section>`;
+    const form=root.querySelector('form');
+    let id=crypto.randomUUID();
+    form.oninput=()=>{id=crypto.randomUUID();};
+    form.onsubmit=e=>{
+      e.preventDefault();
+      run(form.querySelector('button'),async()=>{
+        const fields=form.elements;
+        const body={id,title:fields.title.value.trim(),body:fields.body.value.trim(),banner:fields.banner.checked,
+          inbox:fields.inbox.checked,expectedUsers:data.users,expectedBanner:banner?.id || null};
+        if (!body.banner && !body.inbox) throw Error('请选择公告或站内消息');
+        const target=[body.banner?(banner?'替换全站公告':'发布全站公告'):'',body.inbox?'群发给 '+num(data.users)+' 个账号，无法撤回':''].filter(Boolean).join('，');
+        if (!await confirm(target+'？',body.title+'\n\n'+body.body,'确认发布') || !root.isConnected) return;
+        const result=await api('/admin/broadcasts',{method:'POST',body});
+        if (!root.isConnected) return;
+        toast(result.sent?'已发送给 '+num(result.sent)+' 个账号':'公告已发布');
+        await go('notices');
+      });
+    };
+    const close=root.querySelector('#removeBanner');
+    if (close) close.onclick=()=>run(close,async()=>{
+      if (!await confirm('撤下「'+banner.title+'」？','新打开的页面将不再显示。已送达的站内消息会保留。','撤下') || !root.isConnected) return;
+      await api('/admin/broadcasts/'+url(banner.id),{method:'DELETE'});
+      if (root.isConnected) {toast('已撤下公告');await go('notices');}
+    });
+  }
+
+  const actionNames={
+    ban_user:'封禁账号',unban_user:'解除封禁',mute_user:'禁言',unmute_user:'解除禁言',grant_admin:'任命管理员',
+    revoke_admin:'撤销管理员',adjust_ink:'调整墨滴',send_message:'发送站内消息',delete_user:'删除账号',
+    remove_comment:'移除评论',revise_continuation:'修订正文',delete_any_continuation:'删除正文段落',
+    publish_broadcast:'发布通知',unpublish_banner:'撤下全站公告',force_complete_project:'强制完结',
+    reopen_project:'重新开放作品',force_delete_project:'删除作品',force_release_writer:'释放续写权',
+    pin_project:'置顶作品',unpin_project:'取消置顶',revoke_project_boost:'撤回限时置顶',writer_lock_auto_released:'续写权到期',
+    set_editorial_pick:'本周选稿',clear_editorial_pick:'撤下本周选稿',select_retained_opening:'调整开篇精选',
+    unfeature_story:'撤下精选',feature_story:'选入精选',feature_story_photo:'更换精选配图',feature_story_issue:'调整期号',
+    update_project_recruitment:'调整招募',remove_project_team_member:'移除团队成员',
+  };
+  async function audit(root) {
+    const {logs}=await api('/admin/audit-logs');
+    root.innerHTML=`<section class="panel"><div class="between"><h2>最近 200 条记录</h2>
+      <input type="search" aria-label="筛选操作记录" placeholder="操作、管理员、对象或理由"></div><div class="list"></div></section>`;
+    const input=root.querySelector('input');
+    function draw() {
+      const q=input.value.trim().toLowerCase();
+      root.querySelector('.list').innerHTML=logs.map(log=>{
+        const action=actionNames[log.action] || log.action;
+        const by=log.operator || (log.action==='writer_lock_auto_released'?'系统':'已删除账号');
+        const details=JSON.parse(log.details||'{}');
+        const what=details.username || details.title || log.subject || '';
+        if (![action,by,what,log.target_id,log.details].join(' ').toLowerCase().includes(q)) return '';
+        return `<article class="record"><div class="between"><div class="row"><strong>${esc(action)}</strong>${esc(what)}</div>
+          <span class="muted">${esc(by)}　·　${esc(date(log.created_at))}</span></div>
+          ${details.reason?`<p>${esc(details.reason)}</p>`:''}
+          <details><summary class="muted">操作详情</summary><p>对象编号　${esc(log.target_id || '—')}</p>
+          ${log.details && Object.keys(details).length?`<pre>${esc(JSON.stringify(details,null,2))}</pre>`:''}</details></article>`;
+      }).join('') || '<p class="empty">没有匹配的记录</p>';
+    }
+    input.oninput=draw;
+    draw();
+  }
+  verify();
+})();
