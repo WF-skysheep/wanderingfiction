@@ -3,7 +3,7 @@
 window.adminLibrary = async function adminLibrary(view, helpers) {
   'use strict';
 
-  const { root, api, esc, date, toast, confirm, run, go, user, current } = helpers;
+  const { root, api, esc, date, toast, confirm, run, go, user, current, options, icon } = helpers;
   const url = encodeURIComponent;
   const post = (path, body = {}) => api(path, { method: 'POST', body });
   const live = node => current() && root.contains(node);
@@ -15,9 +15,9 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
   const filters = support ? [['pending', '待处理'], ['answered', '已回复']]
     : editorial ? [['0', '全部公开'], ['1', '已入选']] : [];
   const placeholder = editorial ? '搜索书名或公开署名' : '搜索书名、创建者或执笔人';
-  let selected = filters[0]?.[0];
+  let selected = options.selected ?? filters[0]?.[0];
   let page = 1;
-  let query = '';
+  let query = options.query || '';
   let ticket = 0;
 
   function click(node, selector, fn) {
@@ -33,14 +33,14 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     };
   }
 
-  root.innerHTML = `<div class="panel stack lib">
+  root.innerHTML = `<div class="panel stack lib lib-${view}">
     <div class="between">
       ${filters.length ? `<div class="row">${filters.map(([key, label]) =>
         `<button data-filter="${key}">${label}</button>`).join('')}</div>` : ''}
       ${support ? '<p class="muted">按提交时间先后处理。仅提交人和管理员可查看。</p>'
-        : `<form class="row lib-search" role="search">
+        : `<form class="row lib-search record-search" role="search">
           <input type="search" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="80">
-          <button type="submit">搜索</button></form>`}
+          <button class="primary" type="submit">搜索</button></form>`}
     </div>
     ${editorial ? '<p class="muted">这里只列出作者已授权公开的版本。授权撤回后，未获授权的段落不能入选。</p>' : ''}
     <div class="lib-list"></div>
@@ -51,7 +51,12 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
   });
   const search = root.querySelector('form.lib-search');
   if (search) {
-    submit(search, fields => { query = fields[0].value.trim(); return load(1); });
+    search.elements[0].value = query;
+    search.onsubmit = event => {
+      event.preventDefault();
+      query = search.elements[0].value.trim();
+      load(1);
+    };
     search.querySelector('input').oninput = event => {
       if (!event.target.value && query) search.requestSubmit();
     };
@@ -66,11 +71,13 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
       ${row.issue ? tag('第 ' + row.issue + ' 期') : ''}${row.spotlight ? tag('活动置顶') : ''}</div>
       <p class="muted">${esc(row.bylines.join('、'))} · ${row.lineCount} 笔</p>
       <p class="lib-excerpt">${esc(row.excerpt)}</p>`;
-    return `<div class="row"><strong>${esc(row.name)}</strong>
-      ${tag(row.status === 'completed' ? '已完结' : '连载中')}
-      ${row.is_pinned ? tag('已置顶') : ''}${row.activeBoost ? tag('限时置顶') : ''}</div>
-      <p class="muted">${esc(row.creator_name || '已删除用户')} 创建于 ${time(row.created_at)}
-        ${row.writer_name ? ' · ' + esc(row.writer_name) + ' 正在执笔' : ''}</p>`;
+    const complete = row.status === 'completed';
+    return `<div class="row book-title"><h3>${esc(row.name)}</h3>
+        <span class="book-state ${complete ? 'finished' : ''}">${complete ? '已完结' : '连载中'}</span>
+        ${row.is_pinned ? tag('已置顶') : ''}${row.activeBoost ? tag('限时置顶') : ''}
+      </div>
+      <p class="muted book-author">${esc(row.creator_name || '已删除用户')} · 创建于 ${time(row.created_at).slice(0,10)}
+        ${row.writer_name ? ' · <strong>' + esc(row.writer_name) + ' 正在执笔</strong>' : ''}</p>`;
   }
 
   async function load(nextPage, reopenId) {
@@ -94,12 +101,13 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     const rows = data.items || data.stories || data.projects.slice(0, 12);
     if (nextPage > 1 && !rows.length) return load(nextPage - 1);
     page = nextPage;
+    Object.assign(options, {page,query,selected,reopenId});
     const more = data.hasMore ?? data.projects.length > rows.length;
     const empty = query ? '未找到匹配结果' : support ? (selected === 'pending' ? '暂无待处理记录' : '暂无回复记录')
       : editorial && selected === '1' ? '尚未选稿，可从「全部公开」中选择' : '暂无作品';
     list.innerHTML = (data.columns ? columnSummary(data.columns) : '') +
       rows.map((row, index) => `<article class="record lib-record">
-        <div class="between">
+        <div class="lib-summary">
           <div class="lib-heading">${summary(row)}</div>
           <button class="small lib-toggle" aria-expanded="false" aria-controls="lib-body-${index}">
             ${support ? '查看记录' : editorial ? (row.featured ? '管理精选' : '查看并选入') : '管理作品'}
@@ -107,11 +115,20 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
         </div>
         <div class="lib-body stack" id="lib-body-${index}" hidden></div>
       </article>`).join('') +
-      (rows.length ? '' : `<p class="empty">${empty}</p>`) +
+      (rows.length ? '' : `<div class="empty"><p role="status">${empty}</p>${query ? '<button class="lib-reset">清除搜索</button>' : ''}</div>`) +
       (more || page > 1 ? `<div class="row lib-pages"><button class="small lib-prev" ${page === 1 ? 'disabled' : ''}>上一页</button>
         <span>第 ${page} 页</span><button class="small lib-next" ${more ? '' : 'disabled'}>下一页</button></div>` : '');
-    click(list, '.lib-prev', () => load(page - 1));
-    click(list, '.lib-next', () => load(page + 1));
+    click(list, '.lib-reset', () => {
+      search.elements[0].value = '';
+      search.requestSubmit();
+      search.elements[0].focus();
+    });
+    const turn = async delta => {
+      await load(page + delta);
+      if (current()) root.scrollIntoView({block:'start'});
+    };
+    click(list, '.lib-prev', () => turn(-1));
+    click(list, '.lib-next', () => turn(1));
     list.querySelectorAll('.lib-record').forEach((record, index) => {
       const row = rows[index];
       const body = record.querySelector('.lib-body');
@@ -138,6 +155,7 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
       });
       if (row.id === reopenId) {
         toggle.click();
+        record.scrollIntoView({block:'nearest'});
         toggle.focus({ preventScroll: true });
       }
     });
@@ -156,15 +174,24 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
       ...(row.activeBoost ? [['boost/revoke', '撤回限时置顶', '本次墨滴助力将立即结束。']] : []),
       ['delete', '删除作品', writer + '整部作品、所有段落、评论及相关草稿都会永久删除，无法撤销。'],
     ];
-    body.innerHTML = `<div class="row">
-      <button class="primary lib-content">管理正文</button>
-      <button class="lib-team" aria-expanded="false">创作团队</button>
-      <button class="lib-copy">复制全文</button><button class="lib-save">导出 TXT</button>
-    </div>
-    <div class="row">${actions.map(([key, label]) =>
-      `<button class="${key === 'delete' ? 'danger' : ''}" data-action="${key}">${label}</button>`).join('')}</div>
-    <div class="lib-team-box stack" hidden></div>`;
-    click(body, '.lib-content', () => go('content', { id: row.id, title: row.name }));
+    body.innerHTML = `<div class="between work-tools">
+        <div class="row">
+          <button class="primary lib-content">管理正文</button>
+          <button class="lib-team" aria-controls="team-${body.id}" aria-expanded="false">创作团队</button>
+          <button class="lib-comments">本书评论</button>
+        </div>
+        <div class="row exports">
+          <button class="lib-copy">${icon('M15 7V3H3v13h4 M8 8h13v13H8z')}复制全文</button>
+          <button class="lib-save">${icon('M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5')}导出 TXT</button>
+        </div>
+      </div>
+      <div id="team-${body.id}" class="lib-team-box stack" hidden></div>
+      <div class="row work-controls"><span class="muted">作品设置</span>
+        ${actions.map(([key, label]) => `<button class="small ${key === 'delete' ? 'danger' : ''}" data-action="${key}">${label}</button>`).join('')}
+      </div>`;
+    const target = () => ({ id: row.id, title: row.name, projectList: { page, query, reopenId: row.id } });
+    click(body, '.lib-content', () => go('content', target()));
+    click(body, '.lib-comments', () => go('comments', target()));
     click(body, '.lib-team', async button => {
       const area = body.querySelector('.lib-team-box');
       if (!area.hidden) {
@@ -230,7 +257,9 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     area.innerHTML = `<section>
       <h3>团队成员 · ${members.length} / 20</h3>
       ${members.map((member, i) => `<div class="between lib-item">
-        <span>${esc(member.displayName)} ${member.username ? ' @' + esc(member.username) : ''} · ${esc(member.role)}</span>
+        <div class="row"><strong>${esc(member.displayName)}</strong>
+          ${member.username && member.username !== member.displayName ? '<span class="muted">@' + esc(member.username) + '</span>' : ''}
+          ${tag(member.role)}</div>
         ${member.isOwner ? '' : `<button class="small danger" data-remove="${i}">移除</button>`}</div>`).join('')}
     </section>
     <details><summary>团队招募 · ${recruitment.isOpen && !closed ? '开放中' : '未开放'}</summary>
@@ -242,7 +271,7 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
       </form>
     </details>
     ${closed ? '' : '<details><summary>邀请作者</summary><div class="stack lib-invite"></div></details>'}
-    <section><h3>合作请求 · ${requests.length}</h3>
+    <section class="team-requests"><h3>合作请求 · ${requests.length}</h3>
       ${requests.map((req, i) => `<div class="lib-item">
         <p>${esc(req.requesterName)} → ${esc(req.recipientName)} · ${esc(req.requestTypeLabel)} · ${esc(req.role)}</p>
         <p class="muted">${time(req.createdAt)} · ${esc(req.statusLabel)}</p>
@@ -477,5 +506,5 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     });
   }
 
-  await load(1);
+  await load(options.page || 1, options.reopenId);
 };

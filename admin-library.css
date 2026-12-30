@@ -7,17 +7,53 @@
   background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
 .lib .lib-record { display: block; }
-.lib-heading { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.lib-summary { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 14px; align-items: center; }
+.lib-heading { min-width: 0; overflow-wrap: anywhere; }
+.lib-toggle { min-width: 78px; }
+.book-title h3 { font: 700 19px/1.45 var(--serif); letter-spacing: .03em; }
+.book-state { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.book-state::before { content: ""; width: 7px; height: 7px; background: var(--wf-ok); border-radius: 50%; }
+.book-state.finished::before { background: var(--wf-faint); }
+.book-author strong { color: var(--accent); font-weight: 500; }
+.lib-record:has(.lib-toggle[aria-expanded=true]) .book-title h3 { color: var(--accent); }
+.work-tools button { padding: 9px 12px; }
+.exports { gap: 0; }
+.exports button { display: flex; align-items: center; gap: 7px; padding: 8px; background: none; border-color: transparent; color: var(--muted); }
+.exports svg { height: 16px; width: 16px; }
+.work-controls { padding-top: 14px; border-top: 1px solid var(--line); }
+.work-controls .danger { margin-left: auto; border-color: transparent; background: transparent; }
+.lib-team-box details { border-block-end: 1px solid var(--line); padding: 5px 0; }
+.lib-team-box details[open] { padding-bottom: 18px; }
+.lib-team-box summary { font-weight: 500; }
+.lib-team-box details[open] summary { color: var(--accent); }
+.lib-team-box .lib-item:last-child { border: none; padding-bottom: 0; }
+.team-requests h3 { margin-bottom: 8px; }
+@container(max-width:520px) {
+  .lib-summary { gap: 10px; }
+  .book-title { gap: 6px; }
+  .book-title h3 { font-size: 17px; }
+  .work-tools, .work-tools > .row { width: 100%; gap: 8px; }
+  .work-tools button { padding: 8px 6px; flex: 1; justify-content: center; font-size: 13px; }
+  .work-controls .muted { width: 100%; }
+  .work-controls .danger { margin-left: 0; }
+}
+@container(max-width:360px) {
+  .book-title h3 { width: 100%; }
+  .work-tools > .row:first-child { display: grid; grid-template-columns: 1fr 1fr; }
+  .work-tools .primary { grid-column: 1 / -1; }
+  .lib-body .work-controls { gap: 6px; }
+  .work-controls button.small { padding-inline: 8px; }
+}
 .lib-heading p { margin: .35rem 0 0; }
 .lib-excerpt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-body, .lib .lib-team-box {
   margin-top: 1rem;
   padding: clamp(.75rem, 2vw, 1.25rem);
-  border-radius: 10px;
-  background: var(--paper);
+  border-radius: var(--wf-radius-md);
+  background: var(--wf-surface);
   overflow-wrap: anywhere;
 }
-.lib .lib-team-box { margin-top: 0; background: var(--surface); }
+.lib .lib-team-box { margin-top: 0; background: var(--surface); gap: 12px; }
 .lib-body label, .lib-body select { min-width: 0; max-width: 100%; }
 .lib-body select { display: block; width: 100%; margin: .5rem 0; }
 .lib-body input[type=checkbox] { width: auto; min-height: 0; }

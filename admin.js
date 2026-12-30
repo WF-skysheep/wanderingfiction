@@ -173,7 +173,7 @@
       else if (['users','comments','content'].includes(view)) await records(root,view,options,current);
       else if (view==='notices') await notices(root);
       else if (view==='audit') await audit(root);
-      else await window.adminLibrary(view,{root,api,esc,date,toast,confirm,run,go,user:session.user,current});
+      else await window.adminLibrary(view,{root,api,esc,date,toast,confirm,run,go,user:session.user,current,options,icon});
     } catch(error) {
       if (current()) root.innerHTML=`<p role="alert">${esc(error.message)}。请点击上方「刷新」重试。</p>`;
     }
@@ -356,16 +356,17 @@
     root.innerHTML=`<div class="panel">
       ${lines?`<div class="between"><h2>《${esc(options.title)}》</h2><div class="row">${options.origin?'<button id="returnComments">返回评论列表</button>':''}<button id="projectList">返回作品</button><button id="filterComments">本书评论</button></div></div>
         <p class="muted">修订保留署名和历史记录。仅可删除未被续写的末段，开篇不可单独删除。</p>`:''}
-      ${view==='comments' && options.id?`<div class="between">《${esc(options.title)}》<button id="allComments">全部评论</button></div>`:''}
+      ${view==='comments' && options.id?`<div class="between">《${esc(options.title)}》<div class="row">${options.projectList?'<button id="fromBook">返回作品</button>':''}<button id="allComments">全部评论</button></div></div>`:''}
       <form role="search" class="row record-search"><input type="search" aria-label="${hint}" placeholder="${hint}" maxlength="80">${users?'<select aria-label="账号范围"><option value="all">全部账号</option><option value="admin">管理员</option><option value="ban">封禁中</option><option value="mute">禁言中</option></select>':''}<button class="primary">搜索</button></form>
       <div class="list"></div><div class="row pages"></div>
     </div>`;
     const list=root.querySelector('.list'), pages=root.querySelector('.pages');
     if (lines) {
-      root.querySelector('#projectList').onclick=()=>go('projects');
-      root.querySelector('#filterComments').onclick=()=>go('comments',{id:options.id,title:options.title});
+      root.querySelector('#projectList').onclick=()=>go('projects',options.projectList);
+      root.querySelector('#filterComments').onclick=()=>go('comments',{id:options.id,title:options.title,projectList:options.projectList});
       if (options.origin) root.querySelector('#returnComments').onclick=()=>go('comments',options.origin);
     }
+    if (root.querySelector('#fromBook')) root.querySelector('#fromBook').onclick=()=>go('projects',options.projectList);
     if (root.querySelector('#allComments')) root.querySelector('#allComments').onclick=()=>go('comments');
     const search=root.querySelector('form');
     const scope=search.querySelector('select');
@@ -477,7 +478,7 @@
           return load(Math.floor((row.seq-1)/12),{id:row.id,context:true});
         }
         if (key==='open') return go('content',{
-          id:row.projectId,title:row.projectName,page:Math.floor((row.seq-1)/12),
+          id:row.projectId,title:row.projectName,page:Math.floor((row.seq-1)/12),projectList:options.projectList,
           target:{id:row.continuationId},origin:{...options,target:{id:row.id,source:row.source}},
         });
         const tools=article.querySelector('.tools');
