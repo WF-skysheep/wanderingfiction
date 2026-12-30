@@ -298,19 +298,28 @@
     ban:'封禁',mute:'禁言',unban:'解除封禁',unmute:'解除禁言',ink:'调整墨滴',message:'发消息',
     promote:'任命管理员',demote:'撤销管理员',delete:'删除账号',remove:'移除评论',revise:'修订正文',drop:'删除段落',
   };
-  function accountCard(u) {
-    const admin=u.role==='admin';
-    const actions=u.id===session.user.id ? [] : admin ? ['message'] :
+  function accountCard(u,index) {
+    const admin=u.role==='admin', self=u.id===session.user.id;
+    const actions=self ? [] : admin ? ['message'] :
       ['message','ink',u.mute?'unmute':'mute',u.ban?'unban':'ban'];
-    if (session.canManageRoles && (!admin || u.delegated) && u.id!==session.user.id) actions.push(admin?'demote':'promote');
-    if (!admin) actions.push('delete');
-    const limits=['ban','mute'].map(k=>u[k] ?
-      `<p class="danger">${labels[k]} · ${u[k].until?'至 '+date(u[k].until):'永久'}　${esc(u[k].reason)}</p>`:'').join('');
-    return `<div class="row"><h3>${esc(u.username)}</h3>
-      ${admin?badge(u.delegated?'管理员 · 站内任命':'管理员 · 站点授权'):'<span class="muted">普通账号</span>'}
-      ${u.id===session.user.id?badge('本人'):''}</div>
-      <p class="muted">注册于 ${esc(date(u.created_at).slice(0,10))} · ${u.project_count} 部作品 · ${num(u.inkBalance)} 墨滴</p>
-      ${limits}<div class="row">${actions.map(k=>`<button class="small ${['delete','demote','ban'].includes(k)?'danger':''}" data-action="${k}">${labels[k]}</button>`).join('')}</div>`;
+    if (session.canManageRoles && (!admin || u.delegated) && !self) actions.push(admin?'demote':'promote');
+    if (!admin && !self) actions.push('delete');
+    const limits=['ban','mute'].filter(k=>u[k]).map(k=>
+      `<p class="restriction"><strong>${labels[k]}中</strong> ${u[k].until?'至 '+date(u[k].until):'永久'} · ${esc(u[k].reason)}</p>`).join('');
+    const identity=admin?badge(u.delegated?'管理员 · 站内任命':'管理员 · 站点授权'):'<span class="muted">普通账号</span>';
+    return `<div class="account-row">
+        <span class="initial ${admin?'staff':''}" aria-hidden="true">${esc(Array.from(u.username)[0])}</span>
+        <div class="account-name"><h3>${esc(u.username)}</h3>${identity}</div>
+        <div class="account-facts muted"><span>${esc(date(u.created_at).slice(0,10))} 注册</span>
+          <span>${num(u.project_count)} 部作品</span><span>${num(u.inkBalance)} 墨滴</span>
+        </div>
+        ${self?badge('本人'):`<button class="small manage" aria-expanded="false" aria-controls="account-${index}">管理账号</button>`}
+      </div>
+      ${limits}
+      <div id="account-${index}" class="account-tools stack" hidden>
+        <div class="row admin-actions">${actions.map(k=>`<button class="small ${['delete','demote','ban'].includes(k)?'danger':''}" data-action="${k}">${labels[k]}</button>`).join('')}</div>
+        <div class="tools" hidden></div>
+      </div>`;
   }
   function textCard(r,comment) {
     return `<div class="between"><div class="row"><strong>${esc(r.authorName)}</strong>
@@ -331,7 +340,7 @@
     root.innerHTML=`<div class="panel">
       ${lines?`<div class="between"><h2>《${esc(options.title)}》</h2><div class="row"><button id="projectList">返回作品</button><button id="filterComments">本书评论</button></div></div>`:''}
       ${view==='comments' && options.id?`<div class="between">《${esc(options.title)}》<button id="allComments">全部评论</button></div>`:''}
-      <form role="search" class="row"><input type="search" aria-label="${hint}" placeholder="${hint}" maxlength="80">${users?'<select aria-label="账号范围"><option value="all">全部账号</option><option value="admin">管理员</option><option value="ban">封禁中</option><option value="mute">禁言中</option></select>':''}<button>搜索</button></form>
+      <form role="search" class="row record-search"><input type="search" aria-label="${hint}" placeholder="${hint}" maxlength="80">${users?'<select aria-label="账号范围"><option value="all">全部账号</option><option value="admin">管理员</option><option value="ban">封禁中</option><option value="mute">禁言中</option></select>':''}<button class="primary">搜索</button></form>
       <div class="list"></div><div class="row pages"></div>
     </div>`;
     const list=root.querySelector('.list'), pages=root.querySelector('.pages');
@@ -342,36 +351,69 @@
     if (root.querySelector('#allComments')) root.querySelector('#allComments').onclick=()=>go('comments');
     const search=root.querySelector('form');
     const scope=search.querySelector('select');
+    const input=search.querySelector('input');
     if (scope) {
       scope.value=options.scope || 'all';
       scope.onchange=()=>search.requestSubmit();
     }
     search.onsubmit=e=>{
       e.preventDefault();
-      query=search.elements[0].value.trim();
-      run(search.querySelector('button'),()=>load(0));
+      query=input.value.trim();
+      load(0);
     };
-    search.elements[0].oninput=e=>{if (!e.target.value && query) search.requestSubmit();};
+    input.oninput=()=>{if (!input.value && query) search.requestSubmit();};
     async function load(next) {
       const check=++ticket;
       const args=new URLSearchParams({limit:users?13:12,offset:next*12,q:query});
       if (scope) args.set('scope',scope.value);
       if (view==='comments' && options.id) args.set('projectId',options.id);
-      const result=await api(path+'?'+args);
+      list.setAttribute('aria-busy','true');
+      list.innerHTML='<p class="empty" role="status">正在读取…</p>';
+      pages.replaceChildren();
+      let result;
+      try {
+        result=await api(path+'?'+args);
+      } catch(error) {
+        if (!current() || check!==ticket) return;
+        list.innerHTML=`<div class="empty"><p role="alert">${esc(error.message)}</p><button class="small">重试</button></div>`;
+        list.querySelector('button').onclick=()=>load(next);
+        return;
+      } finally {
+        if (check===ticket) list.removeAttribute('aria-busy');
+      }
       if (!current() || check!==ticket) return;
       const rows=users?result.users:lines?result.lines:result.comments;
       if (!rows.length && next>0) return load(next-1);
       page=next;
       const more=users ? rows.length>12 : result.hasMore;
       list.innerHTML=rows.slice(0,12).map((row,i)=>`<article class="record" data-i="${i}">
-        ${users?accountCard(row):textCard(row,!lines)}<div class="tools" hidden></div></article>`).join('') ||
-        '<p class="empty">没有符合条件的记录</p>';
-      pages.innerHTML=`<button ${!page?'disabled':''}>上一页</button><span class="muted">第 ${page+1} 页</span><button ${!more?'disabled':''}>下一页</button>`;
+        ${users?accountCard(row,i):textCard(row,!lines)+'<div class="tools" hidden></div>'}</article>`).join('') ||
+        `<div class="empty"><p role="status">${query?'没有与“'+esc(query)+'”匹配的记录':users?'该范围内暂无账号':lines?'这部作品暂无已发布段落':'暂无评论'}</p>
+         ${query || (scope && scope.value!=='all')?'<button type="button" class="reset-list">清除筛选</button>':''}</div>`;
+      const reset=list.querySelector('.reset-list');
+      if (reset) reset.onclick=()=>{
+        input.value='';
+        if (scope) scope.value='all';
+        search.requestSubmit();
+        input.focus();
+      };
+      if (page || more) pages.innerHTML=`<button ${!page?'disabled':''}>上一页</button><span class="muted">第 ${page+1} 页</span><button ${!more?'disabled':''}>下一页</button>`;
       pages.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>run(b,async()=>{
         await load(page+(i?1:-1));
         if (current()) search.scrollIntoView({block:'center'});
       }));
       list.onclick=e=>{
+        const manage=e.target.closest('.manage');
+        if (manage) {
+          const panel=manage.closest('article').querySelector('.account-tools');
+          if (panel.querySelector('button:disabled')) return;
+          panel.hidden=!panel.hidden;
+          manage.setAttribute('aria-expanded',String(!panel.hidden));
+          manage.textContent=panel.hidden?'管理账号':'收起';
+          const password=panel.querySelector('[type=password]');
+          if (password) password.value='';
+          return;
+        }
         const action=e.target.closest('[data-action]');
         if (!action) return;
         const article=action.closest('article'), row=rows[Number(article.dataset.i)];
@@ -385,7 +427,8 @@
         const reason=key!=='message' && key!=='delete' && key!=='drop';
         const fields={
           message:'<label>站内消息<textarea name="content" maxlength="1200" required></textarea></label>',
-          ink:'<label>调整数量（增加填正数，扣除填负数）<input name="delta" type="number" min="-100000" max="100000" required></label>',
+          ink:`<label>调整数量（增加填正数，扣除填负数）<input name="delta" type="number" min="-100000" max="100000" required></label>
+            <p class="muted">当前余额 ${num(row.inkBalance)} 墨滴<span class="balance" aria-live="polite"></span></p>`,
           delete:`<label>永久删除该账号及关联的私人数据，输入用户名「${esc(row.username)}」确认<input name="check" autocomplete="off" required></label>`,
           drop:'<p class="danger">将同时永久删除本段的评论和修订历史。</p>',
           revise:`<label>正文<textarea name="content" rows="10" maxlength="24000" required>${esc(row.content)}</textarea></label>
@@ -398,6 +441,13 @@
           ${reason?`<label>处理理由（对方可见）<textarea name="reason" maxlength="${users?300:500}" required></textarea></label>`:''}
           <div class="row"><button type="submit" class="primary">继续</button><button type="button">取消</button></div></form>`;
         const form=tools.querySelector('form');
+        if (key==='ink') form.elements.delta.oninput=()=>{
+          const field=form.elements.delta, amount=field.valueAsNumber, result=row.inkBalance+amount;
+          const invalid=!amount || result<0 || !Number.isInteger(amount) || Math.abs(amount)>100000;
+          const output=form.querySelector('.balance');
+          output.classList.toggle('danger',invalid);
+          output.textContent=!field.value?'':invalid?' · 请核对调整数量':' → 调整后 '+num(result)+' 墨滴';
+        };
         form.querySelector('input,textarea,select,button').focus();
         form.querySelector('[type=button]').onclick=()=>{tools.replaceChildren();tools.hidden=true;action.focus();};
         form.onsubmit=event=>{

@@ -1302,7 +1302,7 @@ async function exercise(today, admin) {
   q('[data-days="30"]').click();
   check(doc().querySelectorAll('.chart button').length === 30, '运营概览切换到近 30 天');
   for (const [section,ready] of Object.entries({
-    users:'[data-action="mute"]', projects:'.lib-toggle', comments:'.list',
+    users:'.record .account-row', projects:'.lib-toggle', comments:'.list',
     featured:'.lib-list', support:'.lib-list', notices:'input[name="banner"]', audit:'article',
   })) {
     q('#menu').click();
@@ -1310,9 +1310,13 @@ async function exercise(today, admin) {
     await until(() => visible('#stage '+ready), '管理中心打开 '+section);
     check(doc().documentElement.scrollWidth <= 320, '管理中心窄屏 '+section);
     if (section==='users') {
+      const action = q('[data-action="mute"]');
+      check(!!action && !visible('[data-action="mute"]'), '账号操作默认收起');
+      action.closest('article').querySelector('.manage').click();
+      await until(()=>visible('[data-action="mute"]'), '展开普通账号可进行禁言');
       q('select').value='admin';
       q('select').dispatchEvent(new Event('change'));
-      await until(()=>!q('[data-action="mute"]') && !!q('.record'), '只筛选管理员账号');
+      await until(()=>!q('[data-action="mute"]') && !!q('.account-row .staff'), '只筛选管理员账号');
       check(!q('[data-action="delete"]'), '不能删除管理员');
     }
     if (section==='notices') {
