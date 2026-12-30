@@ -35,9 +35,9 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
 
   root.innerHTML = `<div class="panel stack lib lib-${view}">
     <div class="between">
-      ${filters.length ? `<div class="row">${filters.map(([key, label]) =>
+      ${filters.length ? `<div class="row lib-filters" role="group" aria-label="筛选范围">${filters.map(([key, label]) =>
         `<button data-filter="${key}">${label}</button>`).join('')}</div>` : ''}
-      ${support ? '<p class="muted">按提交时间先后处理。仅提交人和管理员可查看。</p>'
+      ${support ? '<p class="muted"><span class="queue-order"></span> · 仅提交人和管理员可见</p>'
         : `<form class="row lib-search record-search" role="search">
           <input type="search" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="80">
           <button class="primary" type="submit">搜索</button></form>`}
@@ -65,12 +65,18 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
   function summary(row) {
     if (support) return `<div class="row">${tag(types[row.kind])}
       ${row.version > 2 ? tag('复核') : ''}<span class="muted">${time(row.updatedAt)}</span></div>
-      <p>${esc(row.summary)}</p>`;
-    if (editorial) return `<div class="row"><strong>${esc(row.title)}</strong>
-      ${row.featured ? tag('已入选') : ''}${row.openingOnly ? tag('仅开篇') : ''}
-      ${row.issue ? tag('第 ' + row.issue + ' 期') : ''}${row.spotlight ? tag('活动置顶') : ''}</div>
-      <p class="muted">${esc(row.bylines.join('、'))} · ${row.lineCount} 笔</p>
-      <p class="lib-excerpt">${esc(row.excerpt)}</p>`;
+      <p class="lib-subject">${esc(row.summary)}${Array.from(row.summary).length === 48 ? '…' : ''}</p>`;
+    if (editorial) {
+      const print = window.WF_PHOTOS.get(row.photo);
+      return `<div class="lib-cover">${print ?
+        `<img loading="lazy" src="${esc(print.src)}" alt="${esc(print.title)}" style="object-position:${esc(print.position)}">` :
+        icon('M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15')}</div>
+        <div class="story-intro"><div class="row book-title"><h3>${esc(row.title)}</h3>
+        ${row.featured ? tag('已入选') : ''}${row.openingOnly ? tag('仅开篇') : ''}
+        ${row.issue ? tag('第 ' + row.issue + ' 期') : ''}${row.spotlight ? tag('活动置顶') : ''}</div>
+        <p class="muted">${esc(row.bylines.join('、'))} · ${row.lineCount} 笔</p>
+        <p class="lib-excerpt">${esc(row.excerpt)}</p></div>`;
+    }
     const complete = row.status === 'completed';
     return `<div class="row book-title"><h3>${esc(row.name)}</h3>
         <span class="book-state ${complete ? 'finished' : ''}">${complete ? '已完结' : '连载中'}</span>
@@ -82,6 +88,7 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
 
   async function load(nextPage, reopenId) {
     const request = ++ticket;
+    if (support) root.querySelector('.queue-order').textContent = selected === 'pending' ? '最早提交的排在前面' : '最近回复的排在前面';
     root.querySelectorAll('[data-filter]').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.filter === selected)));
     list.innerHTML = '<p class="empty" role="status">正在读取…</p>';
@@ -122,6 +129,9 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
       search.elements[0].value = '';
       search.requestSubmit();
       search.elements[0].focus();
+    });
+    list.querySelectorAll('.lib-cover img').forEach(img => {
+      img.onerror = () => { img.hidden = true; };
     });
     const turn = async delta => {
       await load(page + delta);
@@ -369,13 +379,15 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     const photos = [...window.WF_PHOTOS];
     const selectedPhoto = photos.find(([key]) => key === story.photo)?.[0];
     body.innerHTML = `<details><summary>公开原文 · ${story.lines.length} 笔</summary>
-      <div class="lib-reading">${story.lines.map(line => `<p class="muted">第 ${line.seq} 笔 · ${esc(line.byline)}${line.ai ? ' · AI 辅助' : ''}</p>
+      <div class="lib-reading" role="region" aria-label="公开原文" tabindex="0">${story.lines.map(line => `<p class="muted">第 ${line.seq} 笔 · ${esc(line.byline)}${line.ai ? ' · AI 辅助' : ''}</p>
         <p class="lib-text">${esc(line.content)}</p>`).join('')}</div></details>
       <section>
-        <h3>首页配图</h3>
+        <div class="between"><h3>首页配图</h3>
+          <p class="muted selected-print" aria-live="polite">${selectedPhoto ? '当前配图 · ' + esc(window.WF_PHOTOS.get(selectedPhoto).title) : '尚未指定配图'}</p>
+        </div>
         <div class="lib-prints">${photos.map(([key, photo]) =>
           `<button data-photo="${esc(key)}" aria-pressed="${key === selectedPhoto}">
-            <img src="${esc(photo.src)}" alt="" loading="lazy"><span>${esc(photo.title)}</span></button>`).join('')}</div>
+            <img src="${esc(photo.src)}" alt="" title="${esc(photo.alt)}" style="object-position:${esc(photo.position)}" loading="lazy"><span>${esc(photo.title)}</span></button>`).join('')}</div>
       </section>
       <div class="row">
         <button class="primary lib-feature">${story.featured ? '保存配图' : '选入首页精选'}</button>
@@ -389,8 +401,13 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
       <button class="lib-pick" aria-expanded="false">本周栏目选稿</button><div class="stack lib-picks" hidden></div>` :
       '<p class="muted">入选后可设置期号及每周栏目。</p>'}`;
     body.querySelectorAll('[data-photo]').forEach(button => {
-      button.onclick = () => body.querySelectorAll('[data-photo]').forEach(other =>
-        other.setAttribute('aria-pressed', String(button === other)));
+      button.onclick = () => {
+        body.querySelectorAll('[data-photo]').forEach(other =>
+          other.setAttribute('aria-pressed', String(button === other)));
+        const key = button.dataset.photo;
+        body.querySelector('.selected-print').textContent =
+          (key === selectedPhoto ? '当前配图 · ' : '待保存 · ') + window.WF_PHOTOS.get(key).title;
+      };
       button.querySelector('img').onerror = event => { event.target.hidden = true; };
     });
     async function save(endpoint, payload, message) {
@@ -466,22 +483,23 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     const path = '/admin/support/' + url(row.id);
     const data = await api(path);
     if (!live(body)) return;
-    body.innerHTML = `<h3>${esc(data.from)} · ${types[data.kind]}</h3>
+    body.innerHTML = `<div class="between"><h3>${esc(data.from)} · ${types[data.kind]}</h3>
+        ${tag(data.status === 'pending' ? '待处理' : '已回复')}</div>
       <button class="lib-earlier small" ${data.hasEarlier ? '' : 'hidden'}>更早记录</button>
-      <div class="lib-history"></div>
+      <div class="lib-history" role="list" aria-label="处理经过"></div>
       ${data.status !== 'pending' ? '' : data.own ? '<p>自己的记录需要其他管理员回复。</p>' :
-        `<form class="stack">
+        `<form class="stack lib-response">
           <label>处理意见<textarea name="content" required maxlength="2000" rows="4"></textarea></label>
           <label>处理依据<textarea name="basis" required maxlength="600" rows="3"></textarea></label>
           <div class="row"><button class="primary" type="submit">提交回复</button><span class="muted">意见和依据均对提交人可见。</span></div>
         </form>`}`;
     const history = body.querySelector('.lib-history');
     function prepend(entries) {
-      history.insertAdjacentHTML('afterbegin', entries.map(entry => `<div class="lib-item">
+      history.insertAdjacentHTML('afterbegin', entries.map(entry => `<div role="listitem" class="lib-item ${entry.basis ? 'answer' : 'request'}">
         <div class="row">${tag(entry.basis ? '管理员回复' : entry.seq === 1 ? '提交记录' : '申请复核')}
           <span class="muted">${time(entry.createdAt)}</span></div>
         <p class="lib-text">${esc(entry.content)}</p>
-        ${entry.basis ? `<p class="lib-text muted">依据　${esc(entry.basis)}</p>` : ''}</div>`).join(''));
+        ${entry.basis ? `<p class="lib-text muted"><strong>处理依据</strong>　${esc(entry.basis)}</p>` : ''}</div>`).join(''));
     }
     prepend(data.entries);
     let before = data.entries[0].seq;
@@ -497,7 +515,8 @@ window.adminLibrary = async function adminLibrary(view, helpers) {
     if (form) submit(form, async fields => {
       const payload = { version: data.version, content: fields.content.value.trim(), basis: fields.basis.value.trim() };
       if (!payload.content || !payload.basis) throw Error('请填写处理意见和依据。');
-      if (!await confirm('回复 ' + data.from + '？', '处理意见和依据会一并送达，提交后无法修改。', '提交回复')) return;
+      const preview = `处理意见和依据会一并送达，提交后无法修改。\n\n处理意见\n${payload.content}\n\n处理依据\n${payload.basis}`;
+      if (!await confirm('回复 ' + data.from + '？', preview, '提交回复')) return;
       if (!live(body)) return;
       await post(path + '/reply', payload);
       if (!live(body)) return;
