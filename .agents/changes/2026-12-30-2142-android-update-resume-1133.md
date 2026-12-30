@@ -1,7 +1,7 @@
 ---
 timestamp: "2026-12-30 21:42:05 +08:00"
 scope: "android"
-deploy_status: "committed-local"
+deploy_status: "deployed-aliyun"
 base_commit: "34b05ab"
 summary: "Android 1.1.33 在覆盖安装后清理旧安装任务，避免重启重复提示，保留管理中心和原下载文件"
 files_changed:
@@ -35,7 +35,9 @@ files_changed:
 - `npm run test:android`、`npm run apk:build`、`git diff --check` 通过。Debug / Release 各 11 项单测通过，Lint 无问题。Android 16 手机（1080×2400）和平板（1800×1600）尺寸 `npm run test:android:device` 各 20 项通过。八栏目隔离后端联调详情见 [1.1.32 记录](./2026-12-30-2135-android-admin-center-1132.md)。
 - 原样保留 1.1.31 → 1.1.32 的重复安装提示，签名版 1.1.33 覆盖安装后两次冷启动均无重复提示。首次安装时间、原下载文件 SHA-256 不变，「我的」显示 1.1.33。
 - 正式包 212588 字节，SHA-256 为 `c126e6c810bc82b359899f23a494c545e7f2dbcc26345ac20ee7da74f98c2028`。签名 v2 通过，证书 SHA-256 为 `b822135378f37eeacb58d5208ca975765a659568eefe8eaa81c833af2071513d`，与 1.1.31、1.1.32 相同。最低 API 24，目标 API 36。
-- Git 基准 `34b05ab`，本记录与修正代码一同提交推送。当前为 `committed-local`，线上下载清单仍为 1.1.32。
+- 基准 `34b05ab`，提交 `2ddd67b` 已先推送并核对 GitHub main。备份在 `~/backups/wf-android-1133-2ddd67b`。通过 `npm run apk:deploy` 更新 `39.97.40.93:/var/www/wanderingfiction/downloads`，当前为 `deployed-aliyun`。从公网回读版本包、latest、二者校验文件和版本清单，全部 HTTP 200，与构建文件和签名一致。原 1.1.32 版本包未变。
+- 发布后在另一台 Android 16 模拟器（320dp）上用线上 1.1.31 自动发现并下载 1.1.33。ATD 镜像无系统权限设置页，临时模拟器预设本应用安装权限，系统安装器确认升级后恢复默认值。首次安装时间保持不变，安装后 base.apk 哈希匹配。重开「我的 → 检查更新」显示「已是最新版本」。
+- 网页管理中心通过已有真实管理员登录会话只读核对，八个栏目、角色和统计均可见。未搬运会话，未改动任何线上作品或评论。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 
