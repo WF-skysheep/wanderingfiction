@@ -40,9 +40,11 @@
     el('askTitle').textContent=title;
     el('description').textContent=description;
     el('agree').textContent=button;
+    el('agree').classList.toggle('irreversible',/^(删除|移除|撤销|封禁|强制完结|撤下)/.test(button));
     return new Promise(resolve=>{
       dialog.addEventListener('close',()=>resolve(dialog.returnValue==='yes'),{once:true});
       dialog.showModal();
+      el('description').scrollTop=0;
     });
   }
   function lock(message,login=false) {
@@ -570,34 +572,73 @@
   async function notices(root) {
     const data=await api('/admin/broadcasts');
     const banner=data.banner;
-    root.innerHTML=`<section class="panel">
-      <h2>发布通知</h2>
-      <form class="stack">
-        <label>标题<input name="title" maxlength="60" required></label>
-        <label>正文<textarea name="body" rows="5" maxlength="1200" required></textarea></label>
-        <label class="row"><input type="checkbox" name="banner" checked>在全站展示公告，访客可见${banner?'，将替换当前公告':''}</label>
-        <label class="row"><input type="checkbox" name="inbox">发送站内消息给全部 ${num(data.users)} 个账号</label>
-        <p class="muted">可单选或同时选择。公告可以撤下，已送达的站内消息无法撤回。</p>
-        <div><button class="primary">预览并确认</button></div>
-      </form></section>
-      ${banner?`<section class="panel"><div class="between"><h2>当前公告</h2><button class="danger" id="removeBanner">撤下公告</button></div>
-        <h3>${esc(banner.title)}</h3><pre>${esc(banner.body)}</pre></section>`:''}
-      <section class="panel"><h2>最近发布</h2>
-      ${data.items.map(b=>`<details><summary>${esc(b.title)}　<span class="muted">${esc(date(b.created_at))} · ${esc(b.username||'已删除账号')}</span></summary>
-        <p class="muted">${b.banner?(b.removed_at?'公告已撤下':'公告展示中'):''} ${b.sent?'已送达 '+num(b.sent)+' 个账号':''}</p><pre>${esc(b.body)}</pre></details>`).join('')||'<p class="muted">还没有发布记录</p>'}</section>`;
+    const sent=b=>b.sent?'已送达 '+num(b.sent)+' 个账号':'';
+    root.innerHTML=`<form class="stack notice-form">
+        <section class="panel">
+          <h2>发布通知</h2>
+          <label><span class="between">标题<small class="muted" data-count="title"></small></span>
+            <input name="title" maxlength="60" required></label>
+          <label><span class="between">正文<small class="muted" data-count="body"></small></span>
+            <textarea name="body" rows="6" maxlength="1200" required></textarea></label>
+          <fieldset class="channels"><legend>发布范围 <small class="muted">可多选</small></legend>
+            <label><input type="checkbox" name="banner" checked>
+              <span>全站公告<small>访客也能看到${banner?'，将替换当前公告':'，可随时撤下'}</small></span></label>
+            <label><input type="checkbox" name="inbox">
+              <span>站内群发<small>全部 ${num(data.users)} 个账号，送达后无法撤回</small></span></label>
+          </fieldset>
+        </section>
+        <section class="panel preview">
+          <div class="between"><h2>内容预览</h2><span class="badge">未发布</span></div>
+          <div class="notice-copy"><h3></h3><pre></pre></div>
+          <p class="delivery" role="status"></p>
+          <button class="primary">预览并确认</button>
+        </section>
+      </form>
+      ${banner?`<section class="panel"><div class="between"><div class="row"><h2>当前公告</h2>${badge('展示中')}</div><button class="danger small" id="removeBanner">撤下公告</button></div>
+        <div class="notice-copy"><h3>${esc(banner.title)}</h3><pre>${esc(banner.body)}</pre></div></section>`:''}
+      <section class="panel notice-history"><h2>最近发布</h2>
+        <div>${data.items.map(b=>`<details><summary><strong>${esc(b.title)}</strong>
+          <span class="muted">${[b.banner?(b.removed_at?'已撤下':'展示中'):'',sent(b)].filter(Boolean).join(' · ')}</span></summary>
+          <p class="muted">${esc(date(b.created_at))} · ${esc(b.username||'已删除账号')}</p>
+          <pre>${esc(b.body)}</pre></details>`).join('')||'<p class="muted">还没有发布记录</p>'}</div></section>`;
     const form=root.querySelector('form');
+    const fields=form.elements;
     let id=crypto.randomUUID();
-    form.oninput=()=>{id=crypto.randomUUID();};
+    function preview() {
+      for (const [name,tag,hint] of [['title','h3','通知标题'],['body','pre','在正文框输入内容即可预览。']]) {
+        const field=fields[name], copy=form.querySelector('.notice-copy '+tag);
+        copy.textContent=field.value.trim() || hint;
+        copy.classList.toggle('placeholder',!field.value.trim());
+        form.querySelector('[data-count="'+name+'"]').textContent=field.value.length+' / '+field.maxLength;
+      }
+      const announce=fields.banner.checked, inbox=fields.inbox.checked;
+      const delivery=form.querySelector('.delivery');
+      const messages=[];
+      if (announce) messages.push(banner?'将替换全站公告「'+banner.title+'」。':'将在全站展示，访客可见。');
+      if (inbox) messages.push('将发给 '+num(data.users)+' 个账号，无法撤回。');
+      const instruction=messages.join('\n') || '请至少选择一种发布范围。';
+      if (delivery.textContent!==instruction) delivery.textContent=instruction;
+      delivery.classList.toggle('danger',inbox || !announce);
+      form.querySelector('button').disabled=!announce && !inbox;
+    }
+    preview();
+    form.oninput=()=>{
+      id=crypto.randomUUID();
+      preview();
+    };
     form.onsubmit=e=>{
       e.preventDefault();
       run(form.querySelector('button'),async()=>{
-        const fields=form.elements;
         const body={id,title:fields.title.value.trim(),body:fields.body.value.trim(),banner:fields.banner.checked,
           inbox:fields.inbox.checked,expectedUsers:data.users,expectedBanner:banner?.id || null};
         if (!body.banner && !body.inbox) throw Error('请选择公告或站内消息');
+        if (!body.title || !body.body) throw Error('请填写标题和正文');
         const target=[body.banner?(banner?'替换全站公告':'发布全站公告'):'',body.inbox?'群发给 '+num(data.users)+' 个账号，无法撤回':''].filter(Boolean).join('，');
         if (!await confirm(target+'？',body.title+'\n\n'+body.body,'确认发布') || !root.isConnected) return;
-        const result=await api('/admin/broadcasts',{method:'POST',body});
+        form.inert=true;
+        let result;
+        try { result=await api('/admin/broadcasts',{method:'POST',body}); }
+        finally { form.inert=false; }
         if (!root.isConnected) return;
         toast(result.sent?'已发送给 '+num(result.sent)+' 个账号':'公告已发布');
         await go('notices');

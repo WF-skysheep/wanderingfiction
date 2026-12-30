@@ -28,11 +28,12 @@ files_changed:
 5. **打通评论定位与已发布正文修订**　`textCard`、`records.load` 和 `revisionPreview` 区分评论、回复与段评。按段号算页，核对原 ID 后定位；返回评论保留词、页码与原行。长文折叠，修订确认展示首个修改处，搜索可回上下文。按服务端规则只在未过滤的最后一段且非开篇时显示删除。
 6. **整理作品、团队与本书评论入口**　`admin-library.js` 的 `project/team/load`、`admin-library.css` 的 .lib-summary、.work-tools、.work-controls 将常用操作、导出及作品设置分组。新增直达本书评论，`go` 用内存参数恢复作品列表条件和展开项。
 7. **明确精选配图状态和申诉处理经过**　`admin-library.js` 的 `summary/editFeature/review` 与 .lib-cover、.lib-history、.lib-response 区分当前配图和待保存选择，复用六张站内图。按时间显示提问、意见和依据，回复确认可核对两段内容。
+8. **加入公告实时预览和接收范围核对**　`notices.preview`、.notice-form、.channels、.notice-history 与 #ask 同步标题、正文长度、公告替换和群发人数，保留最终二次确认、默认仅公告、无选择禁用和幂等请求号。确认弹窗可滚动并标出不可逆操作。
 
 ## 3. 契约与联动影响 (Contracts & Side Effects)
 
 - 仅调整管理中心前端，保留账号菜单及大厅入口。沿用现有角色鉴权、API、数据表、审计和站点主题设置，无新存储键。
-- admin.html 引用 admin.css?v=6、admin-library.css?v=8、admin-library.js?v=8、admin.js?v=7。线上缓存按完整查询串区分。
+- admin.html 引用 admin.css?v=9、admin-library.css?v=8、admin-library.js?v=8、admin.js?v=9。线上缓存按完整查询串区分。
 - 已核对 aliyun-backend/site-knowledge.js 的 CORE_GUIDE。管理中心入口和管理权限没有变化，沿用原引导。
 
 ## 4. 验证与发布状态 (Verification & Deploy)
@@ -46,9 +47,10 @@ files_changed:
 5. 隔离环境验证跨页第 18 段高亮、长文、修改对照、取消、返回搜索及第二页，模拟末段替换后没有显示错误目标的管理控件。
 6. 320、375、480、780、1060、1360 像素下检查作品查找、团队招募、正文和评论往返、取消删除、搜索复位。
 7. 本机检查精选切换、封面及待保存提示、周栏目、待处理与已回复详情，取消回复保留输入。桌面和 320、375 像素手机无横向溢出。
+8. 320 至 1360 像素检查全站、群发、双选与全不选、1200 字、换行和文本转义。取消确认与 Esc 均未触发发送。
 
 
-基线 8db72af。当前 7/10 轮已验证，代码随记录提交到 GitHub main，状态为 committed-local，尚未部署阿里云。
+基线 8db72af。当前 8/10 轮已验证，代码随记录提交到 GitHub main，状态为 committed-local，尚未部署阿里云。
 
 ## 5. 后续 Agent 注意事项 (Invariants & Gotchas)
 

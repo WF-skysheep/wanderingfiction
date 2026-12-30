@@ -9,12 +9,12 @@
   <title>管理中心 · 流浪小说</title>
   <link rel="icon" href="./docs/brand/marks/wf-comma.svg?v=1">
   <link rel="stylesheet" href="./site-tokens.css?v=20261228-main1">
-  <link rel="stylesheet" href="./admin.css?v=6">
+  <link rel="stylesheet" href="./admin.css?v=9">
   <link rel="stylesheet" href="./admin-library.css?v=8">
   <script src="./site-config.js?v=comma3"></script>
   <script defer src="./site-photos.js?v=1"></script>
   <script defer src="./admin-library.js?v=8"></script>
-  <script defer src="./admin.js?v=7"></script>
+  <script defer src="./admin.js?v=9"></script>
 </head>
 <body data-wf-page="admin">
   <div id="gate" role="status"><h1>流浪小说</h1><p>正在核对管理权限…</p></div>
@@ -47,8 +47,8 @@
       <div id="stage"></div>
     </main>
   </div>
-  <dialog id="ask" aria-labelledby="askTitle"><form method="dialog" class="stack">
-    <h2 id="askTitle"></h2><p id="description"></p>
+  <dialog id="ask" aria-labelledby="askTitle" aria-describedby="description"><form method="dialog" class="stack">
+    <h2 id="askTitle"></h2><p id="description" tabindex="0"></p>
     <div class="row"><button value="cancel" autofocus>取消</button><button id="agree" class="primary" value="yes">确认</button></div>
   </form></dialog>
   <div id="toast" role="status" hidden></div>
