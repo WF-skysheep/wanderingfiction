@@ -35,6 +35,7 @@ public final class AppUpdateManager {
         "https://wanderingfiction.xyz/downloads/android-release.json";
     private static final String PREFERENCES = "wf_updates";
     private static final String PENDING_DOWNLOAD = "pending_download";
+    private static final String PENDING_VERSION = "pending_version_code";
     private static final String PENDING_SHA256 = "pending_sha256";
     private static final String LAST_PROMPTED_CODE = "last_prompted_code";
     private static final String LAST_PROMPTED_AT = "last_prompted_at";
@@ -51,7 +52,8 @@ public final class AppUpdateManager {
     private boolean receiverRegistered;
     private boolean automaticCheckStarted;
     private boolean checking;
-    private boolean verifying;
+    private long verifyingId = -1L;
+    private boolean destroyed;
     private boolean permissionPromptShown;
 
     public AppUpdateManager(MainActivity activity) {
@@ -68,7 +70,17 @@ public final class AppUpdateManager {
                 }
             }
         };
-        if (preferences.getLong(PENDING_DOWNLOAD, -1L) > 0) registerDownloadReceiver();
+        if (preferences.getLong(PENDING_DOWNLOAD, -1L) > 0) {
+            // Before 1.1.33, the version was recorded when the download prompt opened.
+            long target = preferences.getLong(PENDING_VERSION, preferences.getLong(LAST_PROMPTED_CODE, 0L));
+            if (target <= currentVersionCode()) {
+                // A manual or store install may have completed while our installer was waiting.
+                clearPending();
+            } else {
+                preferences.edit().putLong(PENDING_VERSION, target).apply();
+                registerDownloadReceiver();
+            }
+        }
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -129,6 +141,8 @@ public final class AppUpdateManager {
     }
 
     public void destroy() {
+        destroyed = true;
+        main.removeCallbacksAndMessages(null);
         unregisterDownloadReceiver();
         if (verifier != null) verifier.shutdownNow();
     }
@@ -294,6 +308,7 @@ public final class AppUpdateManager {
             long id = downloadManager.enqueue(request);
             preferences.edit()
                 .putLong(PENDING_DOWNLOAD, id)
+                .putLong(PENDING_VERSION, release.optLong("versionCode"))
                 .putString(PENDING_SHA256, sha256)
                 .apply();
             registerDownloadReceiver();
@@ -304,7 +319,8 @@ public final class AppUpdateManager {
     }
 
     private void verifyAndInstall(long downloadId) {
-        if (verifying || downloadId <= 0) return;
+        if (destroyed || verifyingId == downloadId || downloadId <= 0
+            || downloadId != preferences.getLong(PENDING_DOWNLOAD, -1L)) return;
         Uri downloadedUri = completedDownloadUri(downloadId);
         if (downloadedUri == null) return;
         String expected = preferences.getString(PENDING_SHA256, "");
@@ -313,14 +329,15 @@ public final class AppUpdateManager {
             Ui.toast(activity, "更新校验信息已失效，请重新下载");
             return;
         }
-        verifying = true;
+        verifyingId = downloadId;
         if (verifier == null || verifier.isShutdown()) {
             verifier = Executors.newSingleThreadExecutor();
         }
         verifier.execute(() -> {
             String actual = digest(downloadedUri);
             main.post(() -> {
-                verifying = false;
+                if (destroyed || verifyingId != downloadId || downloadId != preferences.getLong(PENDING_DOWNLOAD, -1L)) return;
+                verifyingId = -1L;
                 if (!expected.equals(actual)) {
                     downloadManager.remove(downloadId);
                     clearPending();
@@ -336,7 +353,11 @@ public final class AppUpdateManager {
         try (Cursor cursor = downloadManager.query(
             new DownloadManager.Query().setFilterById(downloadId)
         )) {
-            if (cursor == null || !cursor.moveToFirst()) return null;
+            if (cursor == null) return null;
+            if (!cursor.moveToFirst()) {
+                clearPending();
+                return null;
+            }
             int statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
             if (statusIndex < 0) return null;
             int status = cursor.getInt(statusIndex);
@@ -375,7 +396,8 @@ public final class AppUpdateManager {
             new AlertDialog.Builder(activity)
                 .setTitle("允许安装应用更新")
                 .setMessage("请在系统设置中允许“流浪地”安装此更新，返回后会继续。")
-                .setNegativeButton("取消", null)
+                .setNegativeButton("取消", (dialog, which) -> cancelPending(downloadId))
+                .setOnCancelListener(dialog -> cancelPending(downloadId))
                 .setPositiveButton("前往设置", (dialog, which) -> {
                     try {
                         Intent settings = new Intent(
@@ -402,9 +424,16 @@ public final class AppUpdateManager {
         }
     }
 
+    private void cancelPending(long downloadId) {
+        if (downloadId == preferences.getLong(PENDING_DOWNLOAD, -1L)) clearPending();
+    }
+
     private void clearPending() {
+        permissionPromptShown = false;
+        verifyingId = -1L;
         preferences.edit()
             .remove(PENDING_DOWNLOAD)
+            .remove(PENDING_VERSION)
             .remove(PENDING_SHA256)
             .apply();
         unregisterDownloadReceiver();

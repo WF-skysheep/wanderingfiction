@@ -165,7 +165,9 @@ Android 1.1.32 起，管理员在「我的」或小说大厅可打开原生管�
 
 最新版安装包：`https://wanderingfiction.xyz/downloads/WanderingFiction-latest.apk`
 
-[V1.1.32 安装包](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.32.apk)
+[V1.1.33 安装包](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.33.apk)
+
+[V1.1.32 历史版本](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.32.apk)
 
 [V1.1.31 历史版本](https://wanderingfiction.xyz/downloads/WanderingFiction-v1.1.31.apk)
 

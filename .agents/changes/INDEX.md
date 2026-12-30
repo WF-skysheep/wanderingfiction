@@ -6,6 +6,7 @@
 
 | 时间 (Asia/Shanghai) | 范围 | 发布状态 | 摘要 | 详情文档 |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-30 21:42 | `android` | `committed-local` | Android 1.1.33 在覆盖安装后清理旧安装任务，避免重启重复提示，保留管理中心和原下载文件 | [2026-12-30-2142-android-update-resume-1133.md](./2026-12-30-2142-android-update-resume-1133.md) |
 | 2026-12-30 21:35 | `android` | `deployed-aliyun` | Android 1.1.32 同步网页管理中心八个栏目，按账号复核权限，保留接力正文修订记录并修复空参数删除请求 | [2026-12-30-2135-android-admin-center-1132.md](./2026-12-30-2135-android-admin-center-1132.md) |
 | 2026-12-30 18:08 | `frontend` | `deployed-aliyun` | 管理中心十轮界面优化，覆盖导航、看板、账号、内容审核、团队、精选、申诉、公告与记录 | [2026-12-30-1808-admin-ten-pass-ui.md](./2026-12-30-1808-admin-ten-pass-ui.md) |
 | 2026-12-30 17:54 | `fullstack` | `deployed-aliyun` | 管理中心汇集账号任免、封禁禁言、墨滴、作品团队、正文修订、评论审核、申诉、精选、公告群发、统计和审计 | [2026-12-30-1754-unified-admin-center.md](./2026-12-30-1754-unified-admin-center.md) |

@@ -207,6 +207,27 @@ public class SessionFlowTest extends SessionScenario {
         }
     }
 
+    @Test public void externalInstallClearsLegacyAndVersionedPendingUpdateWithoutTouchingLogin() {
+        server.admin = true;
+        login();
+        SharedPreferences updates = app.getSharedPreferences("wf_updates", Context.MODE_PRIVATE);
+        for (boolean legacy : new boolean[]{true, false}) {
+            scenario.close();
+            SharedPreferences.Editor pending = updates.edit()
+                .putLong("pending_download", Long.MAX_VALUE)
+                .putString("pending_sha256", "unused")
+                .putLong("last_prompted_code", legacy ? 34 : 9999);
+            if (!legacy) pending.putLong("pending_version_code", 35);
+            pending.commit();
+            launch();
+            scenario.onActivity(a -> assertTrue(a.isAdmin()));
+            assertFalse(updates.contains("pending_download"));
+            assertFalse(updates.contains("pending_sha256"));
+            assertFalse(updates.contains("pending_version_code"));
+            assertTrue(updates.contains("last_prompted_code"));
+        }
+    }
+
     @Test public void publicUpdateManifestIsIndependentOfLogin() throws Exception {
         server.bound = true;
         login();

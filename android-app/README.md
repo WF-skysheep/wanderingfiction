@@ -5,7 +5,7 @@
 ## 版本
 
 - 应用 ID：`xyz.wanderingfiction.app`
-- 版本名：`1.1.32`
+- 版本名：`1.1.33`
 - 最低系统：Android 7.0（API 24）
 - 目标系统：Android 16 / API 36
 
@@ -47,7 +47,7 @@ npm run apk:build
 ./scripts/create-release-signing.sh
 ```
 
-构建结果写入 `release/WanderingFiction-v1.1.32.apk`，并同时生成 SHA-256 校验文件和
+构建结果写入 `release/WanderingFiction-v1.1.33.apk`，并同时生成 SHA-256 校验文件和
 `release/android-release.json` 在线版本清单。
 
 ## 发布更新
@@ -65,4 +65,4 @@ npm run apk:deploy
 ```
 
 应用启动时最多每 6 小时读取一次在线版本清单并提示更新；“我的”页面也可以随时手动检查。
-安装包下载完成后会先核对 SHA-256，再交由 Android 系统校验签名和安装。
+安装包下载完成后会先核对 SHA-256，再交由 Android 系统校验签名和安装。若已通过浏览器或文件管理器安装相同或更新版本，应用启动时会清除旧的待安装状态，保留下载文件。
